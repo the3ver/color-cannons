@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createGame,
+  deckShots,
   discard,
   FIRE_INTERVAL_TICKS,
   PROJECTILE_TICKS,
@@ -36,12 +37,19 @@ function columnWith(s: GameState, color: number): number {
 }
 
 describe('deck', () => {
+  it('buffer is exact percent, rounded up', () => {
+    expect(deckShots(100, 0.1)).toBe(110);
+    expect(deckShots(100, 0.2)).toBe(120);
+    expect(deckShots(7, 0.15)).toBe(9);
+    expect(deckShots(0, 0.2)).toBe(0);
+  });
+
   it('holds cube count + buffer shots per color, rows full', () => {
     const l = LEVELS[4]!;
     const s = createGame(l);
     for (let c = 0; c < 6; c++) {
       const n = l.voxels.filter((v) => v.color === c).length;
-      expect(allShots(s, c)).toBe(n === 0 ? 0 : Math.ceil(n * 1.15));
+      expect(allShots(s, c)).toBe(deckShots(n, l.bufferPct));
     }
     expect(s.rows[0].every(Boolean)).toBe(true);
     expect(s.rows[1].every(Boolean)).toBe(true);

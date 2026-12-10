@@ -68,6 +68,12 @@ export interface GameState {
   rng: Rng;
 }
 
+/** Shots in the deck for a color: cube count plus buffer, rounded up. */
+export function deckShots(cubes: number, bufferPct: number): number {
+  // Round away float noise first: 100 * 1.1 = 110.00000000000001 must stay 110.
+  return cubes > 0 ? Math.ceil(Math.round(cubes * (1 + bufferPct) * 1e6) / 1e6) : 0;
+}
+
 /** Cannon shot sizes: multiples of 5, larger for colors with many cubes. */
 function cannonSizes(total: number, rng: Rng): number[] {
   const maxUnits = Math.min(8, Math.max(2, Math.round(total / 6 / 5)));
@@ -114,7 +120,7 @@ export function createGame(level: Level): GameState {
     nextId: 1,
     rng: new Rng(level.seed),
   };
-  state.deck = makeCannons(state, remaining.map((n) => (n > 0 ? Math.ceil(n * (1 + level.bufferPct)) : 0)));
+  state.deck = makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct)));
   for (let c = 0; c < SLOT_COUNT; c++) {
     state.rows[0][c] = state.deck.shift() ?? null;
   }

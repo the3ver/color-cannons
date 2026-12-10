@@ -1,0 +1,63 @@
+name: APK
+
+# Every PR: tests + debug APK as workflow artifact.
+# Tag v*: additionally attaches the APK to the GitHub release of that tag.
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Install
+        run: npm ci
+
+      - name: Tests
+        run: npx tsc --noEmit && npx vitest run
+
+      - name: Version matches tag
+        if: env.TAG != ''
+        run: test "v$(node -p "require('./package.json').version")" = "$TAG"
+
+      - name: Build debug APK
+        run: npm run apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: color-cannons-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Attach to release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk "color-cannons-$TAG.apk"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Color Cannons $TAG" --notes "Debug-APK zum Installieren auf Android (unbekannte Quellen erlauben)."
+          gh release upload "$TAG" "color-cannons-$TAG.apk" --clobber

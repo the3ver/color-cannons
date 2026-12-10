@@ -4,9 +4,11 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 
 ## Befehle
 - `npm run dev`: Dev-Server
-- `npm test`: vitest (Logik, Level, Verträge)
+- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 10 Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
+- `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915)
+- `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau
 ```
@@ -14,7 +16,14 @@ src/core/    reine Logik ohne Three.js/DOM: Typen, Palette, Grid, Kamera-Geometr
 src/levels/  Level-Generator, Level-Prüfer, LEVELS (10 Level)
 src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
-src/main.ts  Einstieg
+src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/tapSlot/discard, Ereignisse
+src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
+src/render/  Three.js-Ansicht (GameView), liest GameState
+src/ui/      DOM-Oberfläche, Level-Liste, Fortschritt (localStorage), Gesten
+src/platform.ts  Capacitor-Lebenszyklus, Vibration, Zurück-Taste
+src/main.ts  Einstieg, URL-Parameter
+android/     Capacitor-Projekt (AGP 9.5.3, Gradle 9.9.3)
+scripts/proof.mjs  Screenshots + Context-Loss- und Pause-Prüfung
 tests/       vitest
 ```
 - `src/core` importiert nie `three` oder DOM-APIs. Rendering liest nur den Zustand.
@@ -43,6 +52,17 @@ Ein Level ist gültig, wenn alle drei Regeln gelten:
 ## Versionen
 Version steht synchron in `package.json`, `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName`); `tests/contracts.test.ts` prüft das. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
 
+## Spielregeln (Kurzfassung, Details in src/core/game.ts)
+- 5 Plätze, darunter 2 Warte-Reihen. Tipp auf vordere Kanone: rückt auf den Platz darüber, wenn frei; hintere Reihe und Deck rücken nach.
+- Tipp auf Kanone im Platz: aktiviert sie, 4 Schuss/s auf den nächsten sichtbaren, nicht reservierten Würfel ihrer Farbe, Flugzeit 0,3 s, Treffer sicher. Bei 0 Schuss verschwindet sie.
+- Wischen nach unten oder lang drücken auf einen Platz: Kanone verwerfen, kostet 1 Stern (min. 0).
+- Deck: je Farbe Würfelzahl + bufferPct Schüsse, gemischt per Level-Seed. Deck leer und Würfel übrig: Nachschub exakt für die nicht gedeckten Würfel.
+- Farbe fertig: alle Kanonen dieser Farbe verschwinden (Platz, Reihen, Deck).
+- Sterne pro Level in `localStorage` (`color-cannons.progress.v1`), Level n offen, wenn n-1 geschafft.
+
 ## Nutzer-Weg
-- Spiel starten: `npm run dev`, im Browser auf Handyformat stellen (z. B. 412x915).
-- Ein Level spielen und Screenshots: folgt mit dem Spiel (`npm run proof`).
+- Spiel starten: `npm run dev`, Browser auf Handyformat (z. B. 412x915), Level antippen.
+- Ein Level spielen: vordere Kanone antippen (rückt hoch), Kanone im Platz antippen (feuert). Gewonnen, wenn alle Würfel weg sind.
+- URL-Parameter: `?level=3` startet direkt, `&autoplay=1` lässt den Bot spielen (`autoplay=discard` mit Verwerfen), `&speed=8` beschleunigt.
+- Screenshots: `npm run proof` schreibt `proof/1-level-list.png`, `2-game-projectiles.png`, `3-win.png`, `4-after-context-restore.png` und bricht bei Browser-Fehlern ab.
+- Auf dem Handy: `npm run apk`, APK installieren (`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`).

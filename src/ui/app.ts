@@ -16,6 +16,7 @@ import { colorHex } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { LEVELS } from '../levels';
 import { onBackButton, onLifecycle, vibrate } from '../platform';
+import { HAPTICS } from './haptics';
 import { GameView } from '../render/view';
 import { classifyGesture, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { isUnlocked, loadProgress, recordWin } from './progress';
@@ -265,22 +266,22 @@ export class App {
         break;
       case 'place':
         this.audio.play('place', e.cannon.color);
-        vibrate(8);
+        vibrate(HAPTICS.place);
         break;
       case 'activate':
         this.audio.play('activate', state.slots[e.slot]?.color);
-        vibrate(15);
+        vibrate(HAPTICS.activate);
         break;
       case 'empty':
         this.audio.play('empty');
         break;
       case 'discard':
         this.audio.play('discard');
-        vibrate([30, 40, 30]);
+        vibrate(HAPTICS.discard);
         break;
       case 'blocked':
         this.audio.play('blocked');
-        vibrate(5);
+        vibrate(HAPTICS.blocked);
         break;
       case 'refill':
         break;
@@ -292,7 +293,7 @@ export class App {
 
   private onWin(state: GameState): void {
     this.audio.play('win');
-    vibrate([20, 60, 20, 60, 60]);
+    vibrate(HAPTICS.win);
     recordWin(localStorage, state.level.id, state.stars);
     this.root.dataset.status = 'won';
     const next = LEVELS[state.level.id];

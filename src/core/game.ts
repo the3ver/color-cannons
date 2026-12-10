@@ -155,11 +155,14 @@ export function slotWorldPosition(level: Level, slot: number): Vec3 {
   const lane = LANES[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
   const m = Math.max(level.size.x, level.size.y, level.size.z);
-  const x = lane.x * m;
-  const z = m * 0.8;
-  const c = Math.cos(lane.yaw);
-  const s = Math.sin(lane.yaw);
-  return { x: c * x + s * z, y: -m * 0.9, z: -s * x + c * z };
+  return rotateY({ x: lane.x * m, y: -m * 0.9, z: m * 0.8 }, lane.yaw);
+}
+
+/** Rotate a point around the vertical axis through the shape centre (same sense as lane yaw). */
+export function rotateY(v: Vec3, yaw: number): Vec3 {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return { x: c * v.x + s * v.z, y: v.y, z: -s * v.x + c * v.z };
 }
 
 /** Fill gaps from the deck: front row left to right first, then the back row. */

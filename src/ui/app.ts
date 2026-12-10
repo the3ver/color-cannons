@@ -12,6 +12,7 @@ import {
   type GameEvent,
   type GameState,
   laneOrigin,
+  laneTiltDeg,
 } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
@@ -178,6 +179,7 @@ export class App {
       s.dataset.slot = String(i);
       this.bindSlotGesture(s, i);
       slots.append(s);
+      s.style.setProperty('--tilt', `${laneTiltDeg(i)}deg`);
       this.slotEls.push(s);
     }
     board.append(slots);
@@ -186,6 +188,7 @@ export class App {
       for (let c = 0; c < SLOT_COUNT; c++) {
         const cell = el('div', 'cell');
         cell.dataset.col = String(c);
+        cell.style.setProperty('--tilt', `${laneTiltDeg(c)}deg`);
         if (r === 0) cell.addEventListener('click', () => this.input((s) => tapFront(s, c)));
         row.append(cell);
         this.rowEls[r].push(cell);

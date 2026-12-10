@@ -213,7 +213,7 @@ button {
 .slots,
 .row {
   display: grid;
-  grid-template-columns: repeat(var(--lanes, 5), 1fr);
+  grid-template-columns: repeat(var(--lanes, 4), 1fr);
   gap: 8px;
 }
 
@@ -239,15 +239,10 @@ button {
   touch-action: none;
 }
 
-/* Outer lanes shoot from the flanks: tilt their slot and both waiting cells outward. */
-.slot:first-child,
-.cell:first-child {
-  transform: rotate(-12deg);
-}
-
-.slot:last-child,
-.cell:last-child {
-  transform: rotate(12deg);
+/* Swung lanes: --tilt per column comes from LANES[i].yaw (laneTiltDeg). */
+.slot,
+.cell {
+  transform: rotate(var(--tilt, 0deg));
 }
 
 .row-back {

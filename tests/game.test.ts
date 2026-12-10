@@ -5,6 +5,7 @@ import {
   findTarget,
   LANES,
   laneOrigin,
+  laneTiltDeg,
   SIDE_ORIGIN_PULL,
   slotWorldPosition,
   discard,
@@ -90,6 +91,18 @@ describe('lanes', () => {
     expect(right.x).toBeGreaterThan(mid.x);
     expect(left.x).toBeLessThanOrEqual(1);
     expect(right.x).toBeGreaterThanOrEqual(6);
+  });
+
+  it('rejects unknown lanes instead of silently using the centre', () => {
+    expect(() => laneOrigin({ x: 0, y: 0, z: 1 }, SLOT_COUNT)).toThrow(/no lane/);
+    expect(() => laneTiltDeg(-1)).toThrow(/no lane/);
+  });
+
+  it('tilts the outer columns by ±12° from their yaw, central ones not at all', () => {
+    expect(laneTiltDeg(0)).toBeCloseTo(-12);
+    expect(laneTiltDeg(1)).toBe(0);
+    expect(laneTiltDeg(2)).toBe(0);
+    expect(laneTiltDeg(3)).toBeCloseTo(12);
   });
 
   it('projectile origins of the outer lanes come from the side of their cannon, central ones stay put', () => {

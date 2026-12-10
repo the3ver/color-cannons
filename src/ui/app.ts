@@ -74,6 +74,7 @@ export class App {
     this.root = root;
     this.speed = opts.speed ?? 1;
     root.append(this.canvas, this.listScreen, this.gameScreen);
+    root.style.setProperty('--lanes', String(SLOT_COUNT));
     this.view = new GameView(this.canvas);
     this.buildGameScreen();
     this.showList();

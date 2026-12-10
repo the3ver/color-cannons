@@ -5,7 +5,18 @@ import type { ColorId, Level, Vec3, Voxel } from './types';
 import { isVisible } from './visibility';
 
 export const TICK_HZ = 60;
-export const SLOT_COUNT = 5;
+/**
+ * Lanes from left to right. Each lane is a slot plus its two waiting rows.
+ * x: sideways offset of the cannon in multiples of the largest shape axis.
+ * yaw: rotation of the cannon position around the shape's vertical axis in radians
+ * (positive = swung to the right), so outer lanes can fire at the flanks.
+ */
+export interface Lane {
+  x: number;
+  yaw: number;
+}
+export const LANES: readonly Lane[] = [-0.6, -0.3, 0, 0.3, 0.6].map((x) => ({ x, yaw: 0 }));
+export const SLOT_COUNT = LANES.length;
 export const FIRE_INTERVAL_TICKS = TICK_HZ / 4; // 4 shots per second
 export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
 export const START_STARS = 3;
@@ -130,10 +141,19 @@ export function createGame(level: Level): GameState {
   return state;
 }
 
-/** Approximate world position of a slot: below the shape, towards the camera. */
+/**
+ * World position of a lane's cannon relative to the shape centre: below the shape,
+ * towards the camera, swung around the vertical axis by the lane's yaw.
+ */
 export function slotWorldPosition(level: Level, slot: number): Vec3 {
+  const lane = LANES[slot];
+  if (!lane) throw new Error(`no lane ${slot}`);
   const m = Math.max(level.size.x, level.size.y, level.size.z);
-  return { x: (slot - (SLOT_COUNT - 1) / 2) * m * 0.3, y: -m * 0.9, z: m * 0.8 };
+  const x = lane.x * m;
+  const z = m * 0.8;
+  const c = Math.cos(lane.yaw);
+  const s = Math.sin(lane.yaw);
+  return { x: c * x + s * z, y: -m * 0.9, z: -s * x + c * z };
 }
 
 /** Fill gaps from the deck: front row left to right first, then the back row. */

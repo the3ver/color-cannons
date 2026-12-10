@@ -44,7 +44,8 @@ try {
   // 2. Running game: real taps on the first front cannons, then the bot keeps going.
   await page.goto(`${BASE}?level=5`);
   await page.waitForSelector('#app[data-screen="game"]');
-  for (let c = 0; c < 5; c++) {
+  const lanes = await page.locator('.row-front .cell').count();
+  for (let c = 0; c < lanes; c++) {
     await page.tap(`.row-front .cell[data-col="${c}"]`);
     await page.tap(`.slot[data-slot="${c}"]`);
   }

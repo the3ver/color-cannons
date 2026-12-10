@@ -13,3 +13,4 @@ android/.gradle/
 android/local.properties
 android/app/src/main/assets/public/
 *.apk
+.claude/worktrees/

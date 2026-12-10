@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyGesture, LONG_PRESS_MS } from '../src/ui/gesture';
 import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin } from '../src/ui/progress';
+import { HAPTICS } from '../src/ui/haptics';
 
 function memoryStorage(init: Record<string, string> = {}) {
   const data = new Map(Object.entries(init));
@@ -61,5 +62,17 @@ describe('slot gesture', () => {
     expect(classifyGesture(0, 0, LONG_PRESS_MS)).toBe('discard');
     expect(classifyGesture(60, 10, 200)).toBe('none');
     expect(classifyGesture(0, -60, 200)).toBe('none');
+  });
+});
+
+describe('haptics', () => {
+  it('vibrates noticeably on phones (ms values agreed with Frank)', () => {
+    expect(HAPTICS).toEqual({
+      place: 25,
+      activate: 30,
+      blocked: 15,
+      discard: [40, 50, 40],
+      win: [30, 70, 30, 70, 90],
+    });
   });
 });

@@ -158,6 +158,20 @@ export function slotWorldPosition(level: Level, slot: number): Vec3 {
   return rotateY({ x: lane.x * m, y: -m * 0.9, z: m * 0.8 }, lane.yaw);
 }
 
+/**
+ * Horizontal distance factor for projectile starts of swung lanes. The screen point sits close to
+ * the camera; swung at full distance it would leave the view, so it is pulled towards the shape.
+ */
+export const SIDE_ORIGIN_PULL = 0.55;
+
+/** Projectile start for a lane: a point in front of the central view, swung by the lane's yaw like slotWorldPosition. */
+export function laneOrigin(p: Vec3, slot: number): Vec3 {
+  const yaw = LANES[slot]?.yaw ?? 0;
+  if (yaw === 0) return p;
+  const r = rotateY(p, yaw);
+  return { x: r.x * SIDE_ORIGIN_PULL, y: p.y, z: r.z * SIDE_ORIGIN_PULL };
+}
+
 /** Rotate a point around the vertical axis through the shape centre (same sense as lane yaw). */
 export function rotateY(v: Vec3, yaw: number): Vec3 {
   const c = Math.cos(yaw);

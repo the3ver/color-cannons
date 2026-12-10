@@ -53,6 +53,18 @@ try {
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${OUT}/2-game-projectiles.png` });
 
+  // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
+  // Slow motion so a projectile is mid-flight when the screenshot is taken.
+  await page.goto(`${BASE}?level=5&speed=0.25`);
+  await page.waitForSelector('#app[data-screen="game"]');
+  for (const c of [0, lanes - 1]) {
+    await page.tap(`.row-front .cell[data-col="${c}"]`);
+    await page.tap(`.slot[data-slot="${c}"]`);
+  }
+  await page.waitForFunction(() => Number(document.getElementById('app').dataset.projectiles) >= 2, null, { timeout: 20000 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/5-outer-lanes.png` });
+
   // Holding a slot and sliding sideways must not discard (no star lost).
   // Use a freshly placed, not activated cannon so it cannot run empty meanwhile.
   await page.goto(`${BASE}?level=9`);

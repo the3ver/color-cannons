@@ -53,7 +53,7 @@ Ein Level ist gültig, wenn alle drei Regeln gelten:
 Version steht synchron in `package.json`, `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName`); `tests/contracts.test.ts` prüft das. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
 
 ## Spielregeln (Kurzfassung, Details in src/core/game.ts)
-- 5 Plätze, darunter 2 Warte-Reihen. Tipp auf vordere Kanone: rückt auf den Platz darüber, wenn frei; hintere Reihe und Deck rücken nach.
+- 4 Lanes (`LANES` in src/core/game.ts), je ein Platz, darunter 2 Warte-Reihen. Die 2 mittleren Kanonen stehen vor der Form (x = ±0,2 × Formgröße, yaw 0), die äußeren sind um die Y-Achse zur Seite gedreht (yaw -0,75 und +0,75 rad) und beschießen die Flanken. Zielwahl, Projektil-Startpunkt (`laneOrigin`, zusätzlich um `SIDE_ORIGIN_PULL` zur Form gezogen, damit er im Bild bleibt) und Darstellung (äußere Spalten ±12° gekippt) nutzen dieselbe Drehung. Tipp auf vordere Kanone: rückt auf den Platz darüber, wenn frei; hintere Reihe und Deck rücken nach.
 - Tipp auf Kanone im Platz: aktiviert sie, 4 Schuss/s auf den nächsten sichtbaren, nicht reservierten Würfel ihrer Farbe, Flugzeit 0,3 s, Treffer sicher. Bei 0 Schuss verschwindet sie.
 - Wischen nach unten oder lang drücken auf einen Platz: Kanone verwerfen, kostet 1 Stern (min. 0).
 - Deck: je Farbe Würfelzahl + bufferPct Schüsse, gemischt per Level-Seed. Deck leer und Würfel übrig: Nachschub exakt für die nicht gedeckten Würfel.
@@ -64,6 +64,6 @@ Version steht synchron in `package.json`, `index.html` (`meta app-version`) und 
 - Spiel starten: `npm run dev`, Browser auf Handyformat (z. B. 412x915), Level antippen.
 - Ein Level spielen: vordere Kanone antippen (rückt hoch), Kanone im Platz antippen (feuert). Gewonnen, wenn alle Würfel weg sind.
 - URL-Parameter: `?level=3` startet direkt, `&autoplay=1` lässt den Bot spielen (`autoplay=discard` mit Verwerfen), `&speed=8` beschleunigt.
-- Screenshots: `npm run proof` schreibt `proof/1-level-list.png`, `2-game-projectiles.png`, `3-win.png`, `4-after-context-restore.png` und bricht bei Browser-Fehlern ab.
+- Screenshots: `npm run proof` schreibt `proof/1-level-list.png`, `2-game-projectiles.png`, `3-win.png`, `4-after-context-restore.png`, `5-outer-lanes.png` (nur äußere Lanes feuern) und bricht bei Browser-Fehlern ab.
 - Auf dem Handy: `npm run apk`, APK installieren (`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`).
 - APK aus GitHub: Workflow `.github/workflows/apk.yml` baut bei jedem PR (Artifact `color-cannons-apk`) und hängt bei einem Tag `v*` die Datei `color-cannons-<tag>.apk` an das Release. Auf dem Handy: Release-Seite öffnen, APK laden, Installation aus unbekannten Quellen erlauben. Tag-Version muss `package.json` entsprechen. Jeder CI-Build signiert mit einem neuen Debug-Schlüssel: vor einem Update die alte Version deinstallieren (Spielstand geht dabei verloren).

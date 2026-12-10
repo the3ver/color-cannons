@@ -239,6 +239,17 @@ button {
   touch-action: none;
 }
 
+/* Outer lanes shoot from the flanks: tilt their slot and both waiting cells outward. */
+.slot:first-child,
+.cell:first-child {
+  transform: rotate(-12deg);
+}
+
+.slot:last-child,
+.cell:last-child {
+  transform: rotate(12deg);
+}
+
 .row-back {
   opacity: 0.55;
   transform: scale(0.9);

@@ -11,6 +11,7 @@ import {
   type Cannon,
   type GameEvent,
   type GameState,
+  laneOrigin,
 } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
@@ -122,9 +123,9 @@ export class App {
   }
 
   private updateSlotOrigins(): void {
-    this.slotOrigins = this.slotEls.map((s) => {
+    this.slotOrigins = this.slotEls.map((s, i) => {
       const r = s.getBoundingClientRect();
-      return this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3);
+      return laneOrigin(this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3), i);
     });
   }
 

@@ -66,3 +66,4 @@ Version steht synchron in `package.json`, `index.html` (`meta app-version`) und 
 - URL-Parameter: `?level=3` startet direkt, `&autoplay=1` lässt den Bot spielen (`autoplay=discard` mit Verwerfen), `&speed=8` beschleunigt.
 - Screenshots: `npm run proof` schreibt `proof/1-level-list.png`, `2-game-projectiles.png`, `3-win.png`, `4-after-context-restore.png` und bricht bei Browser-Fehlern ab.
 - Auf dem Handy: `npm run apk`, APK installieren (`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`).
+- APK aus GitHub: Workflow `.github/workflows/apk.yml` baut bei jedem PR (Artifact `color-cannons-apk`) und hängt bei einem Tag `v*` die Datei `color-cannons-<tag>.apk` an das Release. Auf dem Handy: Release-Seite öffnen, APK laden, Installation aus unbekannten Quellen erlauben. Tag-Version muss `package.json` entsprechen. Jeder CI-Build signiert mit einem neuen Debug-Schlüssel: vor einem Update die alte Version deinstallieren (Spielstand geht dabei verloren).

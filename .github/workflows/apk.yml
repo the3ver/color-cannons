@@ -1,0 +1,76 @@
+name: APK
+
+# Every PR: tests + debug APK as workflow artifact.
+# Tag v*: additionally attaches the APK to the GitHub release of that tag.
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Fully qualified, so a missing tag or a same-named branch fails right here.
+          ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Install
+        run: npm ci
+
+      - name: Tests
+        run: npm run typecheck && npm test
+
+      - name: Version matches tag
+        if: env.TAG != ''
+        run: test "v$(node -p "require('./package.json').version")" = "$TAG"
+
+      - name: Build debug APK
+        run: npm run apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: color-cannons-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  release:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: color-cannons-apk
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-debug.apk "color-cannons-$TAG.apk"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "Color Cannons $TAG" --notes "Debug-APK zum Installieren auf Android (unbekannte Quellen erlauben)."
+          gh release upload "$TAG" "color-cannons-$TAG.apk" --clobber

@@ -223,8 +223,9 @@ export function createAudio(createContext: AudioContextFactory = defaultContextF
       ctx = created;
       masterGain = gain;
       return ctx;
-    } catch {
-      creationFailed = true;
+    } catch (err) {
+      // Transient (e.g. too many contexts): stay silent now, retry on the next unlock().
+      console.warn('AudioContext creation failed', err);
       ctx = null;
       masterGain = null;
       return null;

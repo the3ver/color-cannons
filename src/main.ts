@@ -1,5 +1,17 @@
-import { LEVELS } from './levels';
+import './style.css';
+import { App, type AppOptions } from './ui/app';
 
-const app = document.getElementById('app');
-if (!app) throw new Error('#app missing');
-app.textContent = `Color Cannons: ${LEVELS.length} Level`;
+const root = document.getElementById('app');
+if (!root) throw new Error('#app missing');
+
+// URL parameters for tests and proof screenshots: ?level=3&autoplay=1|discard&speed=4
+const params = new URLSearchParams(location.search);
+const opts: AppOptions = {};
+const level = Number(params.get('level'));
+if (level > 0) opts.level = level;
+const autoplay = params.get('autoplay');
+if (autoplay) opts.autoplay = { allowDiscard: autoplay === 'discard' };
+const speed = Number(params.get('speed'));
+if (speed > 0) opts.speed = Math.min(speed, 16);
+
+new App(root, opts);

@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { classifyGesture, LONG_PRESS_MS } from '../src/ui/gesture';
+import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin } from '../src/ui/progress';
+
+function memoryStorage(init: Record<string, string> = {}) {
+  const data = new Map(Object.entries(init));
+  return {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+  };
+}
+
+describe('progress', () => {
+  it('starts empty, level 1 unlocked only', () => {
+    const p = loadProgress(memoryStorage());
+    expect(isUnlocked(p, 1)).toBe(true);
+    expect(isUnlocked(p, 2)).toBe(false);
+  });
+
+  it('keeps best stars and unlocks the next level', () => {
+    const s = memoryStorage();
+    recordWin(s, 1, 2);
+    recordWin(s, 1, 1);
+    const p = loadProgress(s);
+    expect(p.stars[1]).toBe(2);
+    expect(isUnlocked(p, 2)).toBe(true);
+    expect(isUnlocked(p, 3)).toBe(false);
+  });
+
+  it('a level cleared with 0 stars still unlocks the next one', () => {
+    const s = memoryStorage();
+    recordWin(s, 1, 0);
+    expect(isUnlocked(loadProgress(s), 2)).toBe(true);
+  });
+
+  it('ignores corrupt data', () => {
+    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{oops' }))).toEqual({ stars: {} });
+    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{"stars":{"1":7,"2":3}}' }))).toEqual({ stars: { 2: 3 } });
+  });
+});
+
+describe('progress with a broken storage', () => {
+  it('loads empty and records without throwing when storage throws', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(loadProgress(broken)).toEqual({ stars: {} });
+    expect(() => recordWin(broken, 1, 3)).not.toThrow();
+  });
+});
+
+describe('slot gesture', () => {
+  it('short tap activates, swipe down or long press discards, sideways drag does nothing', () => {
+    expect(classifyGesture(2, 3, 120)).toBe('tap');
+    expect(classifyGesture(5, 60, 200)).toBe('discard');
+    expect(classifyGesture(0, 0, LONG_PRESS_MS)).toBe('discard');
+    expect(classifyGesture(60, 10, 200)).toBe('none');
+    expect(classifyGesture(0, -60, 200)).toBe('none');
+  });
+});

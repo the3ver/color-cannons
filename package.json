@@ -8,12 +8,17 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "proof": "echo proof folgt"
+    "proof": "vite build && node scripts/proof.mjs",
+    "apk": "vite build && cap sync android && cd android && ./gradlew assembleDebug --no-daemon -q"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^8.6.3",
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",

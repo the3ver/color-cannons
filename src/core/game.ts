@@ -1,0 +1,311 @@
+import { cameraInGrid, shapeCenter, worldToGridOffset } from './camera';
+import { VoxelGrid } from './grid';
+import { Rng } from './rng';
+import type { ColorId, Level, Vec3, Voxel } from './types';
+import { isVisible } from './visibility';
+
+export const TICK_HZ = 60;
+export const SLOT_COUNT = 5;
+export const FIRE_INTERVAL_TICKS = TICK_HZ / 4; // 4 shots per second
+export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
+export const START_STARS = 3;
+/** Full turn of the shape in ticks. */
+export const ROTATION_TICKS = 24 * TICK_HZ;
+
+/** Shape rotation in radians at a (possibly fractional) tick. */
+export function angleAtTick(tick: number): number {
+  return ((tick % ROTATION_TICKS) / ROTATION_TICKS) * Math.PI * 2;
+}
+
+export interface Cannon {
+  id: number;
+  color: ColorId;
+  /** Shots left to fire. */
+  shots: number;
+}
+
+export interface SlotCannon extends Cannon {
+  active: boolean;
+  /** Ticks until the next shot may leave. */
+  cooldown: number;
+}
+
+export interface Projectile {
+  id: number;
+  slot: number;
+  color: ColorId;
+  target: Voxel;
+  firedTick: number;
+  hitTick: number;
+}
+
+export type GameEvent =
+  | { type: 'place'; column: number; cannon: Cannon }
+  | { type: 'activate'; slot: number }
+  | { type: 'shot'; projectile: Projectile }
+  | { type: 'hit'; voxel: Voxel }
+  | { type: 'empty'; slot: number }
+  | { type: 'discard'; slot: number }
+  | { type: 'blocked' }
+  | { type: 'refill'; cannons: Cannon[] }
+  | { type: 'win' };
+
+export interface GameState {
+  readonly level: Level;
+  tick: number;
+  /** Shape rotation around Y in radians. */
+  angle: number;
+  grid: VoxelGrid;
+  /** Cubes left per color (index = ColorId). */
+  remaining: number[];
+  slots: (SlotCannon | null)[];
+  /** rows[0] = front (tappable), rows[1] = back, per column. */
+  rows: [(Cannon | null)[], (Cannon | null)[]];
+  deck: Cannon[];
+  projectiles: Projectile[];
+  /** Grid indices targeted by projectiles in flight. */
+  reserved: Set<number>;
+  stars: number;
+  status: 'playing' | 'won';
+  /** Events of the last step/input; consumer clears them. */
+  events: GameEvent[];
+  nextId: number;
+  rng: Rng;
+}
+
+/** Shots in the deck for a color: cube count plus buffer, rounded up. */
+export function deckShots(cubes: number, bufferPct: number): number {
+  // Round away float noise first: 100 * 1.1 = 110.00000000000001 must stay 110.
+  return cubes > 0 ? Math.ceil(Math.round(cubes * (1 + bufferPct) * 1e6) / 1e6) : 0;
+}
+
+/** Cannon shot sizes: multiples of 5, larger for colors with many cubes. */
+function cannonSizes(total: number, rng: Rng): number[] {
+  const maxUnits = Math.min(8, Math.max(2, Math.round(total / 6 / 5)));
+  const sizes: number[] = [];
+  let left = total;
+  while (left > 0) {
+    let s = 5 * rng.int(1, maxUnits);
+    if (s >= left || left - s < 5) s = left;
+    sizes.push(s);
+    left -= s;
+  }
+  return sizes;
+}
+
+function makeCannons(state: GameState, shotsPerColor: number[]): Cannon[] {
+  const cannons: Cannon[] = [];
+  shotsPerColor.forEach((total, color) => {
+    if (total <= 0) return;
+    for (const shots of cannonSizes(total, state.rng)) {
+      cannons.push({ id: state.nextId++, color: color as ColorId, shots });
+    }
+  });
+  return state.rng.shuffle(cannons);
+}
+
+export function createGame(level: Level): GameState {
+  const grid = VoxelGrid.fromLevel(level);
+  const remaining = [0, 0, 0, 0, 0, 0];
+  for (const v of level.voxels) remaining[v.color]!++;
+  const state: GameState = {
+    level,
+    tick: 0,
+    angle: 0,
+    grid,
+    remaining,
+    slots: Array<SlotCannon | null>(SLOT_COUNT).fill(null),
+    rows: [Array<Cannon | null>(SLOT_COUNT).fill(null), Array<Cannon | null>(SLOT_COUNT).fill(null)],
+    deck: [],
+    projectiles: [],
+    reserved: new Set(),
+    stars: START_STARS,
+    status: 'playing',
+    events: [],
+    nextId: 1,
+    rng: new Rng(level.seed),
+  };
+  state.deck = makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct)));
+  fillRows(state);
+  return state;
+}
+
+/** Approximate world position of a slot: below the shape, towards the camera. */
+export function slotWorldPosition(level: Level, slot: number): Vec3 {
+  const m = Math.max(level.size.x, level.size.y, level.size.z);
+  return { x: (slot - (SLOT_COUNT - 1) / 2) * m * 0.3, y: -m * 0.9, z: m * 0.8 };
+}
+
+/** Fill gaps from the deck: front row left to right first, then the back row. */
+function fillRows(state: GameState): void {
+  for (const row of state.rows) {
+    for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= state.deck.shift() ?? null;
+  }
+}
+
+function advanceColumn(state: GameState, column: number): void {
+  state.rows[0][column] = state.rows[1][column] ?? null;
+  state.rows[1][column] = state.deck.shift() ?? null;
+  // Front empty but back filled can only happen if the back was empty before: pull again.
+  if (!state.rows[0][column] && state.rows[1][column]) advanceColumn(state, column);
+}
+
+/** Tap on the front waiting row. */
+export function tapFront(state: GameState, column: number): boolean {
+  const cannon = state.rows[0][column];
+  if (state.status !== 'playing' || !cannon || state.slots[column]) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  state.slots[column] = { ...cannon, active: false, cooldown: 0 };
+  advanceColumn(state, column);
+  state.events.push({ type: 'place', column, cannon });
+  return true;
+}
+
+/** Tap on a slot: activates a placed cannon. */
+export function tapSlot(state: GameState, slot: number): boolean {
+  const cannon = state.slots[slot];
+  if (state.status !== 'playing' || !cannon || cannon.active) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  cannon.active = true;
+  cannon.cooldown = 0;
+  state.events.push({ type: 'activate', slot });
+  return true;
+}
+
+/** Throw away the cannon on a slot. Costs one star (not below 0). */
+export function discard(state: GameState, slot: number): boolean {
+  if (state.status !== 'playing' || !state.slots[slot]) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  state.slots[slot] = null;
+  state.stars = Math.max(0, state.stars - 1);
+  state.events.push({ type: 'discard', slot });
+  return true;
+}
+
+/**
+ * Nearest visible, unreserved cube of `color` as seen from the slot, or null.
+ * Distance is measured in grid space at the current rotation.
+ */
+export function findTarget(state: GameState, slot: number, color: ColorId): Voxel | null {
+  const { grid, level } = state;
+  const eye = cameraInGrid(level.size, state.angle);
+  const c = shapeCenter(level.size);
+  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
+  const from = { x: c.x + off.x, y: c.y + off.y, z: c.z + off.z };
+  const candidates: { x: number; y: number; z: number; d: number }[] = [];
+  const { size } = grid;
+  for (let y = 0; y < size.y; y++)
+    for (let z = 0; z < size.z; z++)
+      for (let x = 0; x < size.x; x++) {
+        if (grid.color(x, y, z) !== color || state.reserved.has(grid.index(x, y, z))) continue;
+        if (!grid.isSurface(x, y, z)) continue;
+        const dx = x + 0.5 - from.x;
+        const dy = y + 0.5 - from.y;
+        const dz = z + 0.5 - from.z;
+        candidates.push({ x, y, z, d: dx * dx + dy * dy + dz * dz });
+      }
+  // Stable tie-break on index order keeps the result deterministic.
+  candidates.sort((a, b) => a.d - b.d);
+  for (const k of candidates) {
+    if (isVisible(grid, k.x, k.y, k.z, eye)) return { x: k.x, y: k.y, z: k.z, color };
+  }
+  return null;
+}
+
+/** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */
+function shotsInPlay(state: GameState, color: ColorId): number {
+  let n = 0;
+  for (const s of state.slots) if (s?.color === color) n += s.shots;
+  for (const row of state.rows) for (const r of row) if (r?.color === color) n += r.shots;
+  for (const p of state.projectiles) if (p.color === color) n++;
+  return n;
+}
+
+/** Deck empty but cubes left: add cannons for exactly the cubes not covered by shots in play. */
+function refillIfNeeded(state: GameState): void {
+  if (state.deck.length > 0) return;
+  const need = state.remaining.map((n, color) => Math.max(0, n - shotsInPlay(state, color as ColorId)));
+  if (need.every((n) => n === 0)) return;
+  const cannons = makeCannons(state, need);
+  state.deck.push(...cannons);
+  state.events.push({ type: 'refill', cannons });
+  fillRows(state);
+}
+
+/** Cannons of a color without cubes left are useless: remove them everywhere. */
+function dropFinishedColor(state: GameState, color: ColorId): void {
+  state.slots.forEach((s, i) => {
+    if (s?.color === color) {
+      state.slots[i] = null;
+      state.events.push({ type: 'empty', slot: i });
+    }
+  });
+  state.deck = state.deck.filter((c) => c.color !== color);
+  for (let c = 0; c < SLOT_COUNT; c++) {
+    if (state.rows[1][c]?.color === color) state.rows[1][c] = state.deck.shift() ?? null;
+    while (state.rows[0][c]?.color === color) advanceColumn(state, c);
+  }
+}
+
+/** Advance the simulation by one tick. Input functions may be called between steps. */
+export function step(state: GameState): void {
+  if (state.status !== 'playing') return;
+  state.tick++;
+  state.angle = angleAtTick(state.tick);
+
+  // 1. Land projectiles. A hit always destroys its reserved target.
+  const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);
+  if (landed.length) {
+    state.projectiles = state.projectiles.filter((p) => p.hitTick > state.tick);
+    for (const p of landed) {
+      const { x, y, z, color } = p.target;
+      state.grid.remove(x, y, z);
+      state.reserved.delete(state.grid.index(x, y, z));
+      state.remaining[color]!--;
+      state.events.push({ type: 'hit', voxel: p.target });
+      if (state.remaining[color] === 0) dropFinishedColor(state, color);
+    }
+  }
+
+  // 2. Active cannons fire.
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const cannon = state.slots[i];
+    if (!cannon?.active) continue;
+    if (cannon.cooldown > 0) {
+      cannon.cooldown--;
+      continue;
+    }
+    const target = findTarget(state, i, cannon.color);
+    if (!target) continue; // nothing visible: hold fire
+    const projectile: Projectile = {
+      id: state.nextId++,
+      slot: i,
+      color: cannon.color,
+      target,
+      firedTick: state.tick,
+      hitTick: state.tick + PROJECTILE_TICKS,
+    };
+    state.projectiles.push(projectile);
+    state.reserved.add(state.grid.index(target.x, target.y, target.z));
+    state.events.push({ type: 'shot', projectile });
+    cannon.shots--;
+    cannon.cooldown = FIRE_INTERVAL_TICKS - 1;
+    if (cannon.shots === 0) {
+      state.slots[i] = null;
+      state.events.push({ type: 'empty', slot: i });
+    }
+  }
+
+  refillIfNeeded(state);
+
+  if (state.grid.count === 0) {
+    state.status = 'won';
+    state.events.push({ type: 'win' });
+  }
+}

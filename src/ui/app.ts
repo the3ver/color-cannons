@@ -1,0 +1,353 @@
+import { createAudio, type GameAudio } from '../audio';
+import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
+import {
+  createGame,
+  discard,
+  SLOT_COUNT,
+  step,
+  tapFront,
+  tapSlot,
+  TICK_HZ,
+  type Cannon,
+  type GameEvent,
+  type GameState,
+} from '../core/game';
+import { colorHex } from '../core/palette';
+import type { Level, Vec3 } from '../core/types';
+import { LEVELS } from '../levels';
+import { onBackButton, onLifecycle, vibrate } from '../platform';
+import { GameView } from '../render/view';
+import { classifyGesture, LONG_PRESS_MS } from './gesture';
+import { isUnlocked, loadProgress, recordWin } from './progress';
+
+const DT = 1 / TICK_HZ;
+const MAX_STEPS_PER_FRAME = 8;
+
+export interface AppOptions {
+  /** Start this level directly (1-based). */
+  level?: number;
+  /** Let the bot play. */
+  autoplay?: BotOptions;
+  /** Simulation speed factor. */
+  speed?: number;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function hexCss(hex: number): string {
+  return `#${hex.toString(16).padStart(6, '0')}`;
+}
+
+function starText(n: number): string {
+  return '★'.repeat(n) + '☆'.repeat(3 - n);
+}
+
+export class App {
+  private readonly root: HTMLElement;
+  private readonly canvas = el('canvas', 'stage');
+  private readonly view: GameView;
+  private readonly audio: GameAudio = createAudio();
+  private readonly listScreen = el('section', 'screen list');
+  private readonly gameScreen = el('section', 'screen game');
+  private readonly hudName = el('div', 'hud-name');
+  private readonly hudStars = el('div', 'hud-stars');
+  private readonly hudLeft = el('div', 'hud-left');
+  private readonly slotEls: HTMLElement[] = [];
+  private readonly rowEls: [HTMLElement[], HTMLElement[]] = [[], []];
+  private readonly winOverlay = el('div', 'overlay');
+  private state: GameState | null = null;
+  private acc = 0;
+  private last = 0;
+  private paused = false;
+  private bot: { opts: BotOptions; mem: BotMemory } | null = null;
+  private readonly speed: number;
+  private slotOrigins: Vec3[] = [];
+  private readonly renderCache = new WeakMap<HTMLElement, string>();
+
+  constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
+    this.root = root;
+    this.speed = opts.speed ?? 1;
+    root.append(this.canvas, this.listScreen, this.gameScreen);
+    this.view = new GameView(this.canvas);
+    this.buildGameScreen();
+    this.showList();
+
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+    // Audio may only start after a user gesture.
+    window.addEventListener('pointerdown', () => this.audio.unlock(), { once: true, capture: true });
+    onLifecycle(
+      () => this.setPaused(true),
+      () => this.setPaused(false),
+    );
+    onBackButton(() => {
+      if (this.root.dataset.screen === 'game') {
+        this.showList();
+        return true;
+      }
+      return false;
+    });
+    requestAnimationFrame((t) => this.frame(t));
+
+    if (opts.level !== undefined) {
+      const level = LEVELS[opts.level - 1];
+      if (level) this.startLevel(level);
+    }
+  }
+
+  private setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.root.dataset.paused = String(paused);
+    if (paused) this.audio.suspend();
+    else {
+      this.audio.resume();
+      this.last = performance.now();
+      this.acc = 0;
+    }
+  }
+
+  private resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.view.resize(w, h);
+    this.updateSlotOrigins();
+  }
+
+  private updateSlotOrigins(): void {
+    this.slotOrigins = this.slotEls.map((s) => {
+      const r = s.getBoundingClientRect();
+      return this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3);
+    });
+  }
+
+  // ---------- level list ----------
+
+  private showList(): void {
+    this.state = null;
+    this.root.dataset.screen = 'list';
+    this.root.dataset.status = '';
+    const progress = loadProgress(localStorage);
+    this.listScreen.replaceChildren();
+    this.listScreen.append(el('h1', 'title', 'Color Cannons'));
+    const grid = el('div', 'level-grid');
+    for (const level of LEVELS) {
+      const open = isUnlocked(progress, level.id);
+      const b = el('button', `level-btn${open ? '' : ' locked'}`);
+      b.dataset.level = String(level.id);
+      b.append(el('span', 'level-num', String(level.id)), el('span', 'level-name', level.name));
+      const stars = progress.stars[level.id];
+      b.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
+      b.disabled = !open;
+      b.addEventListener('click', () => {
+        this.audio.play('tap');
+        this.startLevel(level);
+      });
+      grid.append(b);
+    }
+    this.listScreen.append(grid);
+  }
+
+  // ---------- game screen ----------
+
+  private buildGameScreen(): void {
+    const hud = el('header', 'hud');
+    const back = el('button', 'hud-back', '‹');
+    back.setAttribute('aria-label', 'Zurück zur Level-Liste');
+    back.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.showList();
+    });
+    const mid = el('div', 'hud-mid');
+    mid.append(this.hudName, this.hudLeft);
+    hud.append(back, mid, this.hudStars);
+
+    const board = el('div', 'board');
+    const slots = el('div', 'slots');
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const s = el('div', 'slot');
+      s.dataset.slot = String(i);
+      this.bindSlotGesture(s, i);
+      slots.append(s);
+      this.slotEls.push(s);
+    }
+    board.append(slots);
+    for (const r of [0, 1] as const) {
+      const row = el('div', `row row-${r === 0 ? 'front' : 'back'}`);
+      for (let c = 0; c < SLOT_COUNT; c++) {
+        const cell = el('div', 'cell');
+        cell.dataset.col = String(c);
+        if (r === 0) cell.addEventListener('click', () => this.input((s) => tapFront(s, c)));
+        row.append(cell);
+        this.rowEls[r].push(cell);
+      }
+      board.append(row);
+    }
+    this.winOverlay.hidden = true;
+    this.gameScreen.append(hud, board, this.winOverlay);
+  }
+
+  private bindSlotGesture(slotEl: HTMLElement, slot: number): void {
+    let start: { x: number; y: number; t: number; id: number } | null = null;
+    let timer = 0;
+    const finish = (gesture: 'tap' | 'discard' | 'none') => {
+      start = null;
+      window.clearTimeout(timer);
+      slotEl.classList.remove('pressing');
+      if (gesture === 'tap') this.input((s) => tapSlot(s, slot));
+      if (gesture === 'discard') this.input((s) => discard(s, slot));
+    };
+    slotEl.addEventListener('pointerdown', (e) => {
+      start = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId };
+      slotEl.setPointerCapture(e.pointerId);
+      if (this.state?.slots[slot]) slotEl.classList.add('pressing');
+      timer = window.setTimeout(() => start && finish('discard'), LONG_PRESS_MS);
+    });
+    slotEl.addEventListener('pointerup', (e) => {
+      if (!start || e.pointerId !== start.id) return;
+      finish(classifyGesture(e.clientX - start.x, e.clientY - start.y, e.timeStamp - start.t));
+    });
+    slotEl.addEventListener('pointercancel', () => finish('none'));
+  }
+
+  /** Apply a player input between ticks, then react to its events. */
+  private input(action: (s: GameState) => boolean): void {
+    if (!this.state || this.bot || this.paused) return;
+    action(this.state);
+    this.consumeEvents();
+  }
+
+  private startLevel(level: Level): void {
+    this.state = createGame(level);
+    this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
+    this.view.setState(this.state);
+    this.root.dataset.screen = 'game';
+    this.root.dataset.level = String(level.id);
+    this.root.dataset.status = 'playing';
+    this.hudName.textContent = `${level.id}. ${level.name}`;
+    this.winOverlay.hidden = true;
+    this.acc = 0;
+    this.last = performance.now();
+    requestAnimationFrame(() => this.updateSlotOrigins());
+  }
+
+  private consumeEvents(): void {
+    const state = this.state;
+    if (!state) return;
+    for (const e of state.events) this.onEvent(state, e);
+    state.events.length = 0;
+  }
+
+  private onEvent(state: GameState, e: GameEvent): void {
+    switch (e.type) {
+      case 'shot':
+        this.audio.play('shot', e.projectile.color);
+        break;
+      case 'hit':
+        this.audio.play('hit', e.voxel.color);
+        this.view.burst(e.voxel, state.angle);
+        this.view.invalidateShape();
+        break;
+      case 'place':
+        this.audio.play('place', e.cannon.color);
+        vibrate(8);
+        break;
+      case 'activate':
+        this.audio.play('activate', state.slots[e.slot]?.color);
+        vibrate(15);
+        break;
+      case 'empty':
+        this.audio.play('empty');
+        break;
+      case 'discard':
+        this.audio.play('discard');
+        vibrate([30, 40, 30]);
+        break;
+      case 'blocked':
+        this.audio.play('blocked');
+        vibrate(5);
+        break;
+      case 'refill':
+        break;
+      case 'win':
+        this.onWin(state);
+        break;
+    }
+  }
+
+  private onWin(state: GameState): void {
+    this.audio.play('win');
+    vibrate([20, 60, 20, 60, 60]);
+    recordWin(localStorage, state.level.id, state.stars);
+    this.root.dataset.status = 'won';
+    const next = LEVELS[state.level.id];
+    this.winOverlay.replaceChildren();
+    const card = el('div', 'win-card');
+    card.append(el('h2', '', 'Geschafft!'), el('div', 'win-stars', starText(state.stars)));
+    const buttons = el('div', 'win-buttons');
+    const list = el('button', 'btn secondary', 'Level-Liste');
+    list.addEventListener('click', () => this.showList());
+    buttons.append(list);
+    if (next) {
+      const go = el('button', 'btn', 'Weiter');
+      go.addEventListener('click', () => this.startLevel(next));
+      buttons.append(go);
+    }
+    card.append(buttons);
+    this.winOverlay.append(card);
+    window.setTimeout(() => (this.winOverlay.hidden = false), 700);
+  }
+
+  // ---------- loop ----------
+
+  private frame(now: number): void {
+    requestAnimationFrame((t) => this.frame(t));
+    const dt = Math.min(0.25, Math.max(0, (now - this.last) / 1000));
+    this.last = now;
+    const state = this.state;
+    if (!state || this.paused) return;
+
+    if (state.status === 'playing') {
+      this.acc += dt * this.speed;
+      let steps = 0;
+      while (this.acc >= DT && steps < MAX_STEPS_PER_FRAME * this.speed) {
+        if (this.bot) botAct(state, this.bot.opts, this.bot.mem);
+        step(state);
+        this.consumeEvents();
+        this.acc -= DT;
+        steps++;
+        if (state.status !== 'playing') break;
+      }
+      if (this.acc > DT * MAX_STEPS_PER_FRAME) this.acc = 0; // drop backlog after stalls
+    }
+    this.renderDom(state);
+    this.view.render(Math.min(1, this.acc / DT), dt, this.slotOrigins);
+  }
+
+  private renderDom(state: GameState): void {
+    this.hudStars.textContent = starText(state.stars);
+    this.hudLeft.textContent = `${state.grid.count} Würfel`;
+    this.root.dataset.projectiles = String(state.projectiles.length);
+    state.slots.forEach((c, i) => this.renderCannon(this.slotEls[i]!, c, c ? (c.active ? 'active' : 'placed') : ''));
+    for (const r of [0, 1] as const) {
+      state.rows[r].forEach((c, i) => this.renderCannon(this.rowEls[r][i]!, c, ''));
+    }
+  }
+
+  private renderCannon(cell: HTMLElement, c: Cannon | null, mode: string): void {
+    const key = c ? `${c.id}:${c.shots}:${mode}` : '';
+    if (this.renderCache.get(cell) === key) return;
+    this.renderCache.set(cell, key);
+    cell.replaceChildren();
+    cell.dataset.mode = mode;
+    if (!c) return;
+    const cannon = el('div', 'cannon');
+    cannon.style.setProperty('--c', hexCss(colorHex(c.color)));
+    cannon.append(el('div', 'barrel'), el('span', 'shots', String(c.shots)));
+    cell.append(cannon);
+  }
+}

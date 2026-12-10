@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createGame,
   deckShots,
+  findTarget,
+  LANES,
   discard,
   FIRE_INTERVAL_TICKS,
   PROJECTILE_TICKS,
@@ -61,6 +63,30 @@ describe('deck', () => {
     const c = createGame({ ...LEVELS[4]!, seed: 999 });
     expect(b.deck).toEqual(a.deck);
     expect(c.deck.map((x) => x.color)).not.toEqual(a.deck.map((x) => x.color));
+  });
+});
+
+describe('lanes', () => {
+  it('has four lanes: two central facing the camera, the outer ones swung to the sides', () => {
+    expect(LANES).toHaveLength(4);
+    expect(SLOT_COUNT).toBe(4);
+    expect(LANES[1]!.yaw).toBe(0);
+    expect(LANES[2]!.yaw).toBe(0);
+    expect(LANES[0]!.yaw).toBeLessThan(-0.3);
+    expect(LANES[3]!.yaw).toBeGreaterThan(0.3);
+  });
+
+  it('outer lanes aim at the flanks, central lanes at the front', () => {
+    const v: Voxel[] = [];
+    for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) for (let z = 0; z < 8; z++) v.push({ x, y, z, color: 0 });
+    const s = createGame(level(v, { x: 8, y: 4, z: 8 }));
+    const left = findTarget(s, 0, 0)!;
+    const right = findTarget(s, 3, 0)!;
+    const mid = findTarget(s, 1, 0)!;
+    expect(left.x).toBeLessThan(mid.x);
+    expect(right.x).toBeGreaterThan(mid.x);
+    expect(left.x).toBeLessThanOrEqual(1);
+    expect(right.x).toBeGreaterThanOrEqual(6);
   });
 });
 

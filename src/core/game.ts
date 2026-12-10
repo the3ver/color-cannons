@@ -15,7 +15,13 @@ export interface Lane {
   x: number;
   yaw: number;
 }
-export const LANES: readonly Lane[] = [-0.6, -0.3, 0, 0.3, 0.6].map((x) => ({ x, yaw: 0 }));
+/** Two central lanes face the shape; the outer two are swung to the flanks (yaw in rad around Y). */
+export const LANES: readonly Lane[] = [
+  { x: 0, yaw: -0.75 },
+  { x: -0.2, yaw: 0 },
+  { x: 0.2, yaw: 0 },
+  { x: 0, yaw: 0.75 },
+];
 export const SLOT_COUNT = LANES.length;
 export const FIRE_INTERVAL_TICKS = TICK_HZ / 4; // 4 shots per second
 export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);

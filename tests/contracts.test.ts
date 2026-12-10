@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { validateLevelFormat } from '../src/core/level';
 import { Rng } from '../src/core/rng';
@@ -40,6 +40,26 @@ describe('level format', () => {
     expect(errors).toMatch(/bufferPct/);
     expect(errors).toMatch(/2 colors/);
   });
+
+  it('reports invalid colors without counting them, no false duplicates on oversized grids', () => {
+    const level: Level = {
+      format: 1,
+      id: 1,
+      name: 'bad',
+      size: { x: 2, y: 20, z: 20 },
+      voxels: [
+        { x: 0, y: 0, z: 16, color: 0 },
+        { x: 0, y: 1, z: 0, color: 1 },
+        { x: 1, y: 0, z: 0, color: 9 as never },
+      ],
+      seed: 1,
+      bufferPct: 0.15,
+    };
+    const errors = validateLevelFormat(level).join('\n');
+    expect(errors).toMatch(/invalid color 9/);
+    expect(errors).toMatch(/2 colors/);
+    expect(errors).not.toMatch(/duplicate/);
+  });
 });
 
 describe('Rng', () => {
@@ -50,6 +70,10 @@ describe('Rng', () => {
     expect(Array.from({ length: 5 }, () => b.next())).toEqual(seqA);
     expect(new Rng(43).next()).not.toBe(seqA[0]);
   });
+
+  it('int rejects an empty range', () => {
+    expect(() => new Rng(1).int(5, 3)).toThrow();
+  });
 });
 
 describe('version', () => {
@@ -57,12 +81,8 @@ describe('version', () => {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
     const html = readFileSync('index.html', 'utf8').match(/name="app-version" content="([^"]+)"/)?.[1];
     expect(html).toBe(pkg);
-    let gradle: string | undefined;
-    try {
-      gradle = readFileSync('android/app/build.gradle', 'utf8');
-    } catch {
-      return; // android project not generated yet
-    }
+    if (!existsSync('android/app/build.gradle')) return; // android project not generated yet
+    const gradle = readFileSync('android/app/build.gradle', 'utf8');
     expect(gradle.match(/versionName "([^"]+)"/)?.[1]).toBe(pkg);
   });
 });

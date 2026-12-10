@@ -17,6 +17,7 @@ export class Rng {
 
   /** Integer in [min, max] inclusive. */
   int(min: number, max: number): number {
+    if (!(min <= max)) throw new Error(`Rng.int: min ${min} > max ${max}`);
     return min + Math.floor(this.next() * (max - min + 1));
   }
 

@@ -61,6 +61,14 @@ describe('isVisible', () => {
   });
 });
 
+describe('isVisible input', () => {
+  it('throws on a non-finite eye', () => {
+    const g = new VoxelGrid(size);
+    g.set(0, 0, 0, 0);
+    expect(() => isVisible(g, 0, 0, 0, { x: NaN, y: 1, z: 1 })).toThrow(/not finite/);
+  });
+});
+
 describe('VoxelGrid', () => {
   it('counts and removes', () => {
     const g = solidCube();

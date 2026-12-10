@@ -37,11 +37,11 @@ export function validateLevelFormat(level: Level): string[] {
       errors.push(`voxel ${v.x},${v.y},${v.z} out of bounds`);
       continue;
     }
-    if (!isColorId(v.color)) errors.push(`voxel ${v.x},${v.y},${v.z} has invalid color ${v.color}`);
-    const key = (v.x * MAX_SIZE + v.y) * MAX_SIZE + v.z;
+    if (isColorId(v.color)) colors.add(v.color);
+    else errors.push(`voxel ${v.x},${v.y},${v.z} has invalid color ${v.color}`);
+    const key = (v.x * level.size.y + v.y) * level.size.z + v.z;
     if (seen.has(key)) errors.push(`duplicate voxel ${v.x},${v.y},${v.z}`);
     seen.add(key);
-    colors.add(v.color);
   }
   if (colors.size < MIN_COLORS || colors.size > MAX_COLORS) {
     errors.push(`${colors.size} colors, expected ${MIN_COLORS}..${MAX_COLORS}`);

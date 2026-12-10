@@ -4,7 +4,7 @@ const EMPTY = 0;
 
 /** Dense voxel occupancy grid. Cell value 0 = empty, color + 1 otherwise. */
 export class VoxelGrid {
-  readonly size: Size3;
+  readonly size: Readonly<Size3>;
   private readonly cells: Uint8Array;
   private filled = 0;
 

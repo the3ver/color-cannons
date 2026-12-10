@@ -5,8 +5,13 @@ import type { Vec3 } from './types';
  * True if the segment from the centre of cell (x,y,z) to `eye` leaves the
  * grid without passing through another filled cell.
  * 3D-DDA after Amanatides & Woo (1987). `eye` must lie outside the grid.
+ * Exact ties (ray through a cube edge) step x before y before z, so the
+ * result is deterministic but not mirror-symmetric on 45-degree rays.
  */
 export function isVisible(grid: VoxelGrid, x: number, y: number, z: number, eye: Vec3): boolean {
+  if (!Number.isFinite(eye.x) || !Number.isFinite(eye.y) || !Number.isFinite(eye.z)) {
+    throw new Error(`eye not finite: ${eye.x},${eye.y},${eye.z}`);
+  }
   if (!grid.isSurface(x, y, z)) return false;
   const ox = x + 0.5;
   const oy = y + 0.5;

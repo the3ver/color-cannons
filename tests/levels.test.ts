@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   LEVEL_COUNT,
@@ -16,6 +17,13 @@ import { LEVEL_SPECS, LEVELS } from '../src/levels/index';
 
 function distinctColors(level: Level): number {
   return new Set(level.voxels.map((v) => v.color)).size;
+}
+
+function hashLevel(level: Level): string {
+  const payload = `${level.id}:${level.size.x}x${level.size.y}x${level.size.z}:${level.voxels
+    .map((v) => `${v.x},${v.y},${v.z},${v.color}`)
+    .join(';')}`;
+  return createHash('sha256').update(payload).digest('hex').slice(0, 16);
 }
 
 describe('shipped LEVELS', () => {
@@ -66,6 +74,22 @@ describe('shipped LEVELS', () => {
     const patterns = new Set<PatternKind>(LEVEL_SPECS.map((s) => s.pattern));
     expect(shapes).toEqual(new Set<ShapeKind>(['box', 'sphere', 'pyramid', 'layers']));
     expect(patterns).toEqual(new Set<PatternKind>(['stripes', 'checker', 'rings', 'sectors']));
+  });
+
+  it('matches pinned voxel position+color hashes for all shipped levels', () => {
+    const hashes = LEVELS.map((level) => `${level.id}:${hashLevel(level)}`);
+    expect(hashes).toEqual([
+      '1:42aedb60dc7e7a84',
+      '2:e6e95f5ca0add481',
+      '3:5f27158a243b9871',
+      '4:cec7f31c9685daff',
+      '5:398f0e224025d40e',
+      '6:900b0d69b3f8b58c',
+      '7:c8698febce46c6f5',
+      '8:8fcc47c3cb6f7e38',
+      '9:c145c9ec45bb194d',
+      '10:9719fe104a6145e6',
+    ]);
   });
 });
 

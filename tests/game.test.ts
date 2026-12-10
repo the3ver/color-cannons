@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createGame,
+  discard,
+  FIRE_INTERVAL_TICKS,
+  PROJECTILE_TICKS,
+  SLOT_COUNT,
+  step,
+  tapFront,
+  tapSlot,
+  type GameState,
+} from '../src/core/game';
+import type { ColorId, Level, Voxel } from '../src/core/types';
+import { LEVELS } from '../src/levels';
+
+function level(voxels: Voxel[], size = { x: 4, y: 4, z: 4 }): Level {
+  return { format: 1, id: 1, name: 't', size, voxels, seed: 7, bufferPct: 0.15 };
+}
+
+/** 3x1x1 bar per color, side by side, colors 0..2. */
+function bars(): Level {
+  const v: Voxel[] = [];
+  for (let c = 0; c < 3; c++) for (let x = 0; x < 3; x++) v.push({ x, y: 0, z: c, color: c as ColorId });
+  return level(v);
+}
+
+function allShots(s: GameState, color: number): number {
+  const cannons = [...s.deck, ...s.rows[0], ...s.rows[1], ...s.slots];
+  return cannons.reduce((n, c) => n + (c && c.color === color ? c.shots : 0), 0);
+}
+
+function columnWith(s: GameState, color: number): number {
+  const col = s.rows[0].findIndex((c) => c?.color === color);
+  if (col < 0) throw new Error(`no front cannon of color ${color}`);
+  return col;
+}
+
+describe('deck', () => {
+  it('holds cube count + buffer shots per color, rows full', () => {
+    const l = LEVELS[4]!;
+    const s = createGame(l);
+    for (let c = 0; c < 6; c++) {
+      const n = l.voxels.filter((v) => v.color === c).length;
+      expect(allShots(s, c)).toBe(n === 0 ? 0 : Math.ceil(n * 1.15));
+    }
+    expect(s.rows[0].every(Boolean)).toBe(true);
+    expect(s.rows[1].every(Boolean)).toBe(true);
+  });
+
+  it('is deterministic per seed and differs for another seed', () => {
+    const a = createGame(LEVELS[4]!);
+    const b = createGame(LEVELS[4]!);
+    const c = createGame({ ...LEVELS[4]!, seed: 999 });
+    expect(b.deck).toEqual(a.deck);
+    expect(c.deck.map((x) => x.color)).not.toEqual(a.deck.map((x) => x.color));
+  });
+});
+
+describe('waiting rows and slots', () => {
+  it('front tap moves cannon up, back row and deck advance in the column', () => {
+    const s = createGame(LEVELS[4]!);
+    const front = s.rows[0][2];
+    const back = s.rows[1][2];
+    const next = s.deck[0];
+    expect(tapFront(s, 2)).toBe(true);
+    expect(s.slots[2]).toMatchObject({ id: front!.id, active: false });
+    expect(s.rows[0][2]).toBe(back);
+    expect(s.rows[1][2]).toBe(next);
+  });
+
+  it('front tap is blocked while the slot above is occupied', () => {
+    const s = createGame(LEVELS[4]!);
+    tapFront(s, 0);
+    const front = s.rows[0][0];
+    expect(tapFront(s, 0)).toBe(false);
+    expect(s.rows[0][0]).toBe(front);
+    expect(s.events.at(-1)).toEqual({ type: 'blocked' });
+  });
+
+  it('there is no way to tap the back row: tapping a column only moves the front cannon', () => {
+    const s = createGame(LEVELS[4]!);
+    const back = s.rows[1][1];
+    tapFront(s, 1);
+    expect(s.slots[1]!.id).not.toBe(back!.id);
+  });
+});
+
+describe('firing', () => {
+  it('fires 4 shots/s, hits after 0.3 s, counts down and frees the slot at 0', () => {
+    const s = createGame(bars());
+    const col = columnWith(s, 2);
+    tapFront(s, col);
+    const cannon = s.slots[col]!;
+    const startShots = cannon.shots;
+    tapSlot(s, col);
+    const shotTicks: number[] = [];
+    const hitTicks: number[] = [];
+    for (let t = 0; t < 120; t++) {
+      step(s);
+      for (const e of s.events) {
+        if (e.type === 'shot') shotTicks.push(s.tick);
+        if (e.type === 'hit' && e.voxel.color === 2) hitTicks.push(s.tick);
+      }
+      s.events.length = 0;
+    }
+    // 3 cubes of the front bar (z=2, visible at angle 0): exactly 3 shots, then nothing left to target
+    expect(shotTicks.slice(0, 3)).toEqual([1, 1 + FIRE_INTERVAL_TICKS, 1 + 2 * FIRE_INTERVAL_TICKS]);
+    expect(hitTicks).toEqual(shotTicks.slice(0, 3).map((t) => t + PROJECTILE_TICKS));
+    expect(s.remaining[2]).toBe(0);
+    // Color finished: remaining shots are useless, cannon removed and slot free.
+    expect(startShots).toBeGreaterThan(3);
+    expect(s.slots[col]).toBeNull();
+  });
+
+  it('never targets the same cube twice', () => {
+    const s = createGame(LEVELS[9]!);
+    const seen = new Set<string>();
+    for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) tapSlot(s, c);
+    for (let t = 0; t < 600; t++) {
+      step(s);
+      for (const e of s.events) {
+        if (e.type !== 'shot') continue;
+        const { x, y, z } = e.projectile.target;
+        const key = `${x},${y},${z}`;
+        expect(seen.has(key)).toBe(false);
+        seen.add(key);
+      }
+      s.events.length = 0;
+    }
+    expect(seen.size).toBeGreaterThan(10);
+  });
+
+  it('holds fire when no cube of its color is visible', () => {
+    // Blue cube enclosed in a red shell.
+    const v: Voxel[] = [];
+    for (let x = 0; x < 3; x++)
+      for (let y = 0; y < 3; y++)
+        for (let z = 0; z < 3; z++) v.push({ x, y, z, color: (x === 1 && y === 1 && z === 1 ? 1 : 0) as ColorId });
+    v.push({ x: 3, y: 0, z: 0, color: 2 });
+    const s = createGame(level(v));
+    const col = columnWith(s, 1);
+    tapFront(s, col);
+    tapSlot(s, col);
+    const shots = s.slots[col]!.shots;
+    for (let t = 0; t < 200; t++) step(s);
+    expect(s.events.some((e) => e.type === 'shot')).toBe(false);
+    expect(s.slots[col]!.shots).toBe(shots);
+  });
+});
+
+describe('discard and stars', () => {
+  it('costs one star, never below 0, and frees the slot', () => {
+    const s = createGame(LEVELS[4]!);
+    for (let i = 0; i < 4; i++) {
+      tapFront(s, 0);
+      expect(discard(s, 0)).toBe(true);
+      expect(s.slots[0]).toBeNull();
+    }
+    expect(s.stars).toBe(0);
+    expect(discard(s, 0)).toBe(false);
+  });
+});
+
+describe('refill', () => {
+  it('when the deck is empty, adds cannons for exactly the uncovered cubes', () => {
+    const s = createGame(bars());
+    // Throw away everything so that no shots are in play.
+    for (let guard = 0; guard < 100 && (s.deck.length || s.rows[0].some(Boolean)); guard++) {
+      for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) discard(s, c);
+    }
+    expect(s.deck).toHaveLength(0);
+    step(s);
+    for (let c = 0; c < 3; c++) expect(allShots(s, c)).toBe(3);
+    expect(s.events.some((e) => e.type === 'refill')).toBe(true);
+  });
+});
+
+describe('win', () => {
+  it('status becomes won when the last cube is destroyed', () => {
+    const s = createGame(bars());
+    for (let t = 0; t < 3000 && s.status === 'playing'; t++) {
+      for (let c = 0; c < SLOT_COUNT; c++) if (!s.slots[c] && tapFront(s, c)) tapSlot(s, c);
+      step(s);
+    }
+    expect(s.status).toBe('won');
+    expect(s.grid.count).toBe(0);
+    expect(s.events.some((e) => e.type === 'win')).toBe(true);
+  });
+});

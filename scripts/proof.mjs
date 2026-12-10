@@ -51,6 +51,31 @@ try {
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${OUT}/2-game-projectiles.png` });
 
+  // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
+  await page.evaluate(() => {
+    const gl = document.querySelector('canvas').getContext('webgl2');
+    window.__loseCtx = gl.getExtension('WEBGL_lose_context');
+    window.__loseCtx.loseContext();
+  });
+  await page.waitForSelector('#app[data-gl="lost"]');
+  await page.evaluate(() => window.__loseCtx.restoreContext());
+  await page.waitForSelector('#app[data-gl="ok"]');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${OUT}/4-after-context-restore.png` });
+
+  const setHidden = (hidden) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, 'hidden', { value: h, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await setHidden(true);
+  const tickPaused = await page.getAttribute('#app', 'data-tick');
+  await page.waitForTimeout(500);
+  if ((await page.getAttribute('#app', 'data-tick')) !== tickPaused) throw new Error('game kept running while hidden');
+  await setHidden(false);
+  await page.waitForFunction((t) => Number(document.getElementById('app').dataset.tick) > Number(t), tickPaused);
+  console.log('context loss + pause/resume ok');
+
   // 3. Win screen: bot plays level 1 at 8x speed.
   await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
   await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });

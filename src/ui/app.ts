@@ -332,6 +332,8 @@ export class App {
     this.hudStars.textContent = starText(state.stars);
     this.hudLeft.textContent = `${state.grid.count} Würfel`;
     this.root.dataset.projectiles = String(state.projectiles.length);
+    this.root.dataset.tick = String(state.tick);
+    this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
     state.slots.forEach((c, i) => this.renderCannon(this.slotEls[i]!, c, c ? (c.active ? 'active' : 'placed') : ''));
     for (const r of [0, 1] as const) {
       state.rows[r].forEach((c, i) => this.renderCannon(this.rowEls[r][i]!, c, ''));

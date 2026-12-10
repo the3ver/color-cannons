@@ -7,9 +7,9 @@ export interface Progress {
 }
 
 export function loadProgress(storage: Pick<Storage, 'getItem'>): Progress {
-  const raw = storage.getItem(PROGRESS_KEY);
-  if (!raw) return { stars: {} };
   try {
+    const raw = storage.getItem(PROGRESS_KEY);
+    if (!raw) return { stars: {} };
     const parsed = JSON.parse(raw) as Partial<Progress>;
     const stars: Record<number, number> = {};
     for (const [id, n] of Object.entries(parsed.stars ?? {})) {
@@ -26,7 +26,12 @@ export function loadProgress(storage: Pick<Storage, 'getItem'>): Progress {
 export function recordWin(storage: Pick<Storage, 'getItem' | 'setItem'>, levelId: number, stars: number): Progress {
   const p = loadProgress(storage);
   p.stars[levelId] = Math.max(p.stars[levelId] ?? 0, stars);
-  storage.setItem(PROGRESS_KEY, JSON.stringify(p));
+  try {
+    storage.setItem(PROGRESS_KEY, JSON.stringify(p));
+  } catch (err) {
+    // Full or blocked storage must not break the win screen; progress stays for this session only.
+    console.warn('progress not saved', err);
+  }
   return p;
 }
 

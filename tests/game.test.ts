@@ -183,6 +183,18 @@ describe('refill', () => {
   });
 });
 
+describe('refill layout', () => {
+  it('spreads new cannons over the front row first', () => {
+    const s = createGame(bars());
+    for (let guard = 0; guard < 100 && (s.deck.length || s.rows[0].some(Boolean)); guard++) {
+      for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) discard(s, c);
+    }
+    step(s); // refill: 3 colors x 3 cubes = 3 cannons
+    expect(s.rows[0].filter(Boolean)).toHaveLength(3);
+    expect(s.rows[1].filter(Boolean)).toHaveLength(0);
+  });
+});
+
 describe('win', () => {
   it('status becomes won when the last cube is destroyed', () => {
     const s = createGame(bars());

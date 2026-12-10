@@ -18,19 +18,20 @@ await new Promise((resolve, reject) => {
   server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
 });
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const context = await browser.newContext({
-  viewport: { width: 412, height: 915 },
-  deviceScaleFactor: 2,
-  isMobile: true,
-  hasTouch: true,
-});
-const page = await context.newPage();
-const errors = [];
-page.on('pageerror', (e) => errors.push(String(e)));
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-
+let browser;
 try {
+  browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const context = await browser.newContext({
+    viewport: { width: 412, height: 915 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
   // 1. Level list with some progress.
   await page.goto(BASE);
   await page.evaluate(() =>
@@ -50,6 +51,22 @@ try {
   await page.waitForFunction(() => Number(document.getElementById('app').dataset.projectiles) >= 3, null, { timeout: 20000 });
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${OUT}/2-game-projectiles.png` });
+
+  // Holding a slot and sliding sideways must not discard (no star lost).
+  // Use a freshly placed, not activated cannon so it cannot run empty meanwhile.
+  await page.goto(`${BASE}?level=9`);
+  await page.waitForSelector('#app[data-screen="game"]');
+  await page.tap('.row-front .cell[data-col="2"]');
+  const starsBefore = await page.textContent('.hud-stars');
+  const box = await (await page.$('.slot[data-slot="2"]')).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2, { steps: 5 });
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  if ((await page.textContent('.hud-stars')) !== starsBefore) throw new Error('slide + hold discarded a cannon');
+  if (!(await page.$('.slot[data-slot="2"] .cannon'))) throw new Error('cannon vanished after slide + hold');
+  console.log('slide + hold keeps the cannon');
 
   // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
   await page.evaluate(() => {
@@ -83,9 +100,19 @@ try {
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${OUT}/3-win.png` });
 
+  // Leaving right after a win must not show the old win overlay over the next level.
+  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+  await page.click('.hud-back');
+  await page.click('.level-btn[data-level="1"]');
+  await page.waitForTimeout(900);
+  const stale = await page.$('#app[data-status="playing"] .overlay:not([hidden])');
+  if (stale) throw new Error('old win overlay shown over a running level');
+  console.log('no stale win overlay');
+
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);
 } finally {
-  await browser.close();
+  await browser?.close();
   server.kill();
 }

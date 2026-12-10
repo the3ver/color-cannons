@@ -12,6 +12,11 @@ export const START_STARS = 3;
 /** Full turn of the shape in ticks. */
 export const ROTATION_TICKS = 24 * TICK_HZ;
 
+/** Shape rotation in radians at a (possibly fractional) tick. */
+export function angleAtTick(tick: number): number {
+  return ((tick % ROTATION_TICKS) / ROTATION_TICKS) * Math.PI * 2;
+}
+
 export interface Cannon {
   id: number;
   color: ColorId;
@@ -121,12 +126,7 @@ export function createGame(level: Level): GameState {
     rng: new Rng(level.seed),
   };
   state.deck = makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct)));
-  for (let c = 0; c < SLOT_COUNT; c++) {
-    state.rows[0][c] = state.deck.shift() ?? null;
-  }
-  for (let c = 0; c < SLOT_COUNT; c++) {
-    state.rows[1][c] = state.deck.shift() ?? null;
-  }
+  fillRows(state);
   return state;
 }
 
@@ -134,6 +134,13 @@ export function createGame(level: Level): GameState {
 export function slotWorldPosition(level: Level, slot: number): Vec3 {
   const m = Math.max(level.size.x, level.size.y, level.size.z);
   return { x: (slot - (SLOT_COUNT - 1) / 2) * m * 0.3, y: -m * 0.9, z: m * 0.8 };
+}
+
+/** Fill gaps from the deck: front row left to right first, then the back row. */
+function fillRows(state: GameState): void {
+  for (const row of state.rows) {
+    for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= state.deck.shift() ?? null;
+  }
 }
 
 function advanceColumn(state: GameState, column: number): void {
@@ -228,10 +235,7 @@ function refillIfNeeded(state: GameState): void {
   const cannons = makeCannons(state, need);
   state.deck.push(...cannons);
   state.events.push({ type: 'refill', cannons });
-  for (let c = 0; c < SLOT_COUNT; c++) {
-    if (!state.rows[1][c]) state.rows[1][c] = state.deck.shift() ?? null;
-    if (!state.rows[0][c]) advanceColumn(state, c);
-  }
+  fillRows(state);
 }
 
 /** Cannons of a color without cubes left are useless: remove them everywhere. */
@@ -253,7 +257,7 @@ function dropFinishedColor(state: GameState, color: ColorId): void {
 export function step(state: GameState): void {
   if (state.status !== 'playing') return;
   state.tick++;
-  state.angle = ((state.tick % ROTATION_TICKS) / ROTATION_TICKS) * Math.PI * 2;
+  state.angle = angleAtTick(state.tick);
 
   // 1. Land projectiles. A hit always destroys its reserved target.
   const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);

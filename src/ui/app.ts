@@ -17,7 +17,7 @@ import type { Level, Vec3 } from '../core/types';
 import { LEVELS } from '../levels';
 import { onBackButton, onLifecycle, vibrate } from '../platform';
 import { GameView } from '../render/view';
-import { classifyGesture, LONG_PRESS_MS } from './gesture';
+import { classifyGesture, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { isUnlocked, loadProgress, recordWin } from './progress';
 
 const DT = 1 / TICK_HZ;
@@ -68,6 +68,7 @@ export class App {
   private readonly speed: number;
   private slotOrigins: Vec3[] = [];
   private readonly renderCache = new WeakMap<HTMLElement, string>();
+  private winTimer = 0;
 
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
@@ -128,6 +129,7 @@ export class App {
   // ---------- level list ----------
 
   private showList(): void {
+    window.clearTimeout(this.winTimer);
     this.state = null;
     this.root.dataset.screen = 'list';
     this.root.dataset.status = '';
@@ -202,10 +204,17 @@ export class App {
       if (gesture === 'discard') this.input((s) => discard(s, slot));
     };
     slotEl.addEventListener('pointerdown', (e) => {
+      if (start) return; // ignore a second finger
       start = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId };
       slotEl.setPointerCapture(e.pointerId);
       if (this.state?.slots[slot]) slotEl.classList.add('pressing');
       timer = window.setTimeout(() => start && finish('discard'), LONG_PRESS_MS);
+    });
+    slotEl.addEventListener('pointermove', (e) => {
+      // Moving away turns a long press into a swipe: the long-press timer must not fire.
+      if (start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) {
+        window.clearTimeout(timer);
+      }
     });
     slotEl.addEventListener('pointerup', (e) => {
       if (!start || e.pointerId !== start.id) return;
@@ -222,6 +231,7 @@ export class App {
   }
 
   private startLevel(level: Level): void {
+    window.clearTimeout(this.winTimer);
     this.state = createGame(level);
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
@@ -299,7 +309,7 @@ export class App {
     }
     card.append(buttons);
     this.winOverlay.append(card);
-    window.setTimeout(() => (this.winOverlay.hidden = false), 700);
+    this.winTimer = window.setTimeout(() => (this.winOverlay.hidden = false), 700);
   }
 
   // ---------- loop ----------

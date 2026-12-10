@@ -39,6 +39,21 @@ describe('progress', () => {
   });
 });
 
+describe('progress with a broken storage', () => {
+  it('loads empty and records without throwing when storage throws', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(loadProgress(broken)).toEqual({ stars: {} });
+    expect(() => recordWin(broken, 1, 3)).not.toThrow();
+  });
+});
+
 describe('slot gesture', () => {
   it('short tap activates, swipe down or long press discards, sideways drag does nothing', () => {
     expect(classifyGesture(2, 3, 120)).toBe('tap');

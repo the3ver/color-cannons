@@ -13,17 +13,19 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG || github.sha }}
+          # Fully qualified, so a missing tag or a same-named branch fails right here.
+          ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.sha }}
 
       - uses: actions/setup-node@v7
         with:
@@ -39,7 +41,7 @@ jobs:
         run: npm ci
 
       - name: Tests
-        run: npx tsc --noEmit && npx vitest run
+        run: npm run typecheck && npm test
 
       - name: Version matches tag
         if: env.TAG != ''
@@ -53,11 +55,22 @@ jobs:
           name: color-cannons-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
+  release:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: color-cannons-apk
+
       - name: Attach to release
-        if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk "color-cannons-$TAG.apk"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Color Cannons $TAG" --notes "Debug-APK zum Installieren auf Android (unbekannte Quellen erlauben)."
+          mv app-debug.apk "color-cannons-$TAG.apk"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "Color Cannons $TAG" --notes "Debug-APK zum Installieren auf Android (unbekannte Quellen erlauben)."
           gh release upload "$TAG" "color-cannons-$TAG.apk" --clobber

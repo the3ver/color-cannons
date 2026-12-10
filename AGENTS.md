@@ -35,7 +35,10 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 Ein Würfel ist sichtbar, wenn die Strecke von seiner Mitte zur Kamera das Grid verlässt, ohne eine andere belegte Zelle zu treffen (`isVisible`, nur Oberflächenwürfel). Kamera: `cameraInGrid(size, angle)`, Form dreht um die Y-Achse, Kamera fest bei +z, 28° erhöht. Bei weniger als 45° Erhöhung ist die Mitte einer flachen Oberseite nicht sichtbar, nur Kanten: Formen tragen sich von außen ab.
 
 ## Level-Prüfer
-Ein Level ist gültig, wenn `validateLevelFormat` keine Fehler liefert und jeder Würfel erreichbar ist: Abtragen in Runden, je Runde alle Würfel entfernen, die bei mindestens einem von 32 gleichverteilten Drehwinkeln (`cameraInGrid(size, k*2π/32)`) sichtbar sind. Bleiben Würfel übrig, wenn eine Runde nichts entfernt, sind sie `unreachable` und das Level wird verworfen.
+Ein Level ist gültig, wenn alle drei Regeln gelten:
+1. `validateLevelFormat` liefert keine Fehler.
+2. Keine Hohlräume, die nur nach unten offen oder ganz geschlossen sind: Jede leere Zelle im Grid ist über leere Nachbarzellen (6er-Nachbarschaft) mit der Luft oberhalb oder seitlich des Grids verbunden. Die Unterseite (unter `y=0`) zählt nicht als Luft. Würfel, die an eine nicht verbundene leere Zelle grenzen, landen in `unreachable`.
+3. Jeder Würfel wird beim Abtragen erreicht: in Runden alle Würfel entfernen, die bei mindestens einem von 32 gleichverteilten Drehwinkeln (`cameraInGrid(size, k*2π/32)`) sichtbar sind (`visibleCells`). Bleiben Würfel übrig, wenn eine Runde nichts entfernt, landen sie in `unreachable`.
 
 ## Versionen
 Version steht synchron in `package.json`, `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName`); `tests/contracts.test.ts` prüft das. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.

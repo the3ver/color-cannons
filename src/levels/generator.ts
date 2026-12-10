@@ -1,0 +1,152 @@
+import { PALETTE } from '../core/palette';
+import { Rng } from '../core/rng';
+import type { ColorId, Level, Size3, Voxel } from '../core/types';
+import { checkLevel } from './check';
+
+export type ShapeKind = 'box' | 'sphere' | 'pyramid' | 'layers';
+export type PatternKind = 'stripes' | 'checker' | 'rings' | 'sectors';
+
+export interface LevelSpec {
+  id: number;
+  name: string;
+  shape: ShapeKind;
+  pattern: PatternKind;
+  size: Size3;
+  colors: number;
+  seed: number;
+  bufferPct: number;
+}
+
+const MAX_SEED_ATTEMPTS = 64;
+const ALL_COLORS: readonly ColorId[] = PALETTE.map((entry) => entry.id);
+
+function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3): boolean {
+  const { x: sx, y: sy, z: sz } = size;
+  const cx = sx / 2;
+  const cy = sy / 2;
+  const cz = sz / 2;
+
+  switch (shape) {
+    case 'box': {
+      // Bevel the four vertical corners on larger boxes for a cleaner silhouette.
+      if (sx >= 7 && sz >= 7 && (x === 0 || x === sx - 1) && (z === 0 || z === sz - 1)) {
+        return false;
+      }
+      return true;
+    }
+    case 'sphere': {
+      const dx = (x + 0.5 - cx) / cx;
+      const dy = (y + 0.5 - cy) / cy;
+      const dz = (z + 0.5 - cz) / cz;
+      return dx * dx + dy * dy + dz * dz <= 1;
+    }
+    case 'pyramid': {
+      const denom = Math.max(1, sy - 1);
+      const insetX = Math.floor((y * Math.floor((sx - 1) / 2)) / denom);
+      const insetZ = Math.floor((y * Math.floor((sz - 1) / 2)) / denom);
+      return x >= insetX && x < sx - insetX && z >= insetZ && z < sz - insetZ;
+    }
+    case 'layers': {
+      const tiers = sy >= 10 ? 4 : 3;
+      const tier = Math.min(tiers - 1, Math.floor((y * tiers) / sy));
+      const scale = 1 - (tier / tiers) * 0.65;
+      const dx = (x + 0.5 - cx) / (cx * scale);
+      const dz = (z + 0.5 - cz) / (cz * scale);
+      return dx * dx + dz * dz <= 1;
+    }
+  }
+}
+
+function makePatternColor(
+  pattern: PatternKind,
+  size: Size3,
+  palette: readonly ColorId[],
+  rng: Rng,
+): (x: number, y: number, z: number) => ColorId {
+  const n = palette.length;
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const cx = size.x / 2;
+  const cz = size.z / 2;
+
+  switch (pattern) {
+    case 'stripes': {
+      const mode = rng.int(0, 2);
+      const width = maxDim >= 10 ? 2 : 1;
+      const offset = rng.int(0, n - 1);
+      return (x, y, z) => {
+        const coord = mode === 0 ? x + z : mode === 1 ? x + y : z + y;
+        return palette[(Math.floor(coord / width) + offset) % n]!;
+      };
+    }
+    case 'checker': {
+      const cell = maxDim >= 10 ? 2 : 1;
+      const offset = rng.int(0, n - 1);
+      return (x, y, z) => {
+        const idx = Math.floor(x / cell) + Math.floor(y / cell) + Math.floor(z / cell) + offset;
+        return palette[idx % n]!;
+      };
+    }
+    case 'rings': {
+      const maxR = Math.min(cx, cz);
+      const ringWidth = Math.max(0.8, maxR / (n + 1));
+      const offset = rng.int(0, n - 1);
+      return (x, y, z) => {
+        const r = Math.hypot(x + 0.5 - cx, z + 0.5 - cz) - y * 0.5;
+        const idx = (((Math.floor(r / ringWidth) + offset) % n) + n) % n;
+        return palette[idx]!;
+      };
+    }
+    case 'sectors': {
+      const phase = rng.next() * 2 * Math.PI;
+      const twist = rng.int(0, 1) * 0.14;
+      const twoPi = 2 * Math.PI;
+      return (x, y, z) => {
+        const angle = Math.atan2(z + 0.5 - cz, x + 0.5 - cx) + Math.PI;
+        const norm = (((angle + y * twist + phase) % twoPi) + twoPi) % twoPi;
+        return palette[Math.floor((norm / twoPi) * n) % n]!;
+      };
+    }
+  }
+}
+
+function buildCandidate(spec: LevelSpec, seed: number): Level {
+  const rng = new Rng(seed);
+  const palette = rng.shuffle([...ALL_COLORS]).slice(0, spec.colors);
+  const colorAt = makePatternColor(spec.pattern, spec.size, palette, rng);
+  const voxels: Voxel[] = [];
+
+  for (let y = 0; y < spec.size.y; y++) {
+    for (let z = 0; z < spec.size.z; z++) {
+      for (let x = 0; x < spec.size.x; x++) {
+        if (inShape(spec.shape, x, y, z, spec.size)) {
+          voxels.push({ x, y, z, color: colorAt(x, y, z) });
+        }
+      }
+    }
+  }
+
+  return {
+    format: 1,
+    id: spec.id,
+    name: spec.name,
+    size: { ...spec.size },
+    voxels,
+    seed,
+    bufferPct: spec.bufferPct,
+  };
+}
+
+/**
+ * Generates a deterministic level for `spec`. Retries with consecutive seeds
+ * until the level uses all requested colors and passes `checkLevel`.
+ */
+export function generateLevel(spec: LevelSpec): Level {
+  for (let attempt = 0; attempt < MAX_SEED_ATTEMPTS; attempt++) {
+    const seed = (spec.seed + attempt) >>> 0;
+    const candidate = buildCandidate(spec, seed);
+    const usedColors = new Set(candidate.voxels.map((v) => v.color));
+    if (usedColors.size !== spec.colors) continue;
+    if (checkLevel(candidate).ok) return candidate;
+  }
+  throw new Error(`failed to generate valid level ${spec.id} (${spec.name}) after ${MAX_SEED_ATTEMPTS} seeds`);
+}

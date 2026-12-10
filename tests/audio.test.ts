@@ -113,6 +113,21 @@ class FakeAudioContext implements AudioContextLike {
 }
 
 describe('createAudio', () => {
+  it('retries context creation on the next unlock() after a failure', () => {
+    const ctx = new FakeAudioContext();
+    let calls = 0;
+    const audio = createAudio(() => {
+      calls++;
+      if (calls === 1) throw new Error('too many AudioContexts');
+      return ctx;
+    });
+    audio.unlock();
+    audio.unlock();
+    audio.play('tap');
+    expect(calls).toBe(2);
+    expect(ctx.oscillators.length).toBeGreaterThan(0);
+  });
+
   it('is a no-op before unlock()', () => {
     let factoryCalls = 0;
     const ctx = new FakeAudioContext();

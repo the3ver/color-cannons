@@ -79,8 +79,8 @@ export class App {
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
-    // Audio may only start after a user gesture.
-    window.addEventListener('pointerdown', () => this.audio.unlock(), { once: true, capture: true });
+    // Audio may only start after a user gesture; unlock() is idempotent and retries failed creation.
+    window.addEventListener('pointerdown', () => this.audio.unlock(), { capture: true });
     onLifecycle(
       () => this.setPaused(true),
       () => this.setPaused(false),

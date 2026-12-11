@@ -82,7 +82,8 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   for (let i = 0; i < SLOT_COUNT; i++) {
     const since = mem.idleSince[i] ?? null;
     const front = state.rows[0][i];
-    if (since !== null && state.tick - since >= STALL_TICKS && front && !isRocket(front) && findTarget(state, i, front.color)) {
+    const useful = front && findTarget(state, i, isRocket(front) ? null : front.color);
+    if (since !== null && state.tick - since >= STALL_TICKS && useful) {
       discard(state, i);
       mem.idleSince[i] = null;
       return;

@@ -4,7 +4,7 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 
 ## Befehle
 - `npm run dev`: Dev-Server
-- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 20 Level)
+- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 30 Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915)
@@ -13,7 +13,7 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 ## Aufbau
 ```
 src/core/    reine Logik ohne Three.js/DOM: Typen, Palette, Grid, Kamera-Geometrie, Sichtbarkeit (3D-DDA), Rng
-src/levels/  Level-Generator, Level-Prüfer, LEVELS (20 Level)
+src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS (30 Level)
 src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/tapSlot/discard, Ereignisse
@@ -36,7 +36,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/core/level.ts`: `validateLevelFormat` (strukturelle Invarianten).
 - `src/core/palette.ts`: 6 Farben, `ColorId` = Index.
 - `src/core/camera.ts`, `src/core/visibility.ts`: Kamera-Geometrie und Sichtbarkeit.
-- `src/levels/index.ts`: `LEVELS: readonly Level[]`, genau 20, `id` 1..20, steigende Schwierigkeit.
+- `src/levels/index.ts`: `LEVELS: readonly Level[]`, genau 30, `id` 1..30, steigende Schwierigkeit.
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.

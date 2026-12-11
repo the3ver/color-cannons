@@ -8,7 +8,7 @@ import { checkLevel } from '../src/levels/check';
 
 describe('level format', () => {
   it(`ships ${LEVEL_COUNT} levels with ids 1..${LEVEL_COUNT}`, () => {
-    expect(LEVEL_COUNT).toBe(20);
+    expect(LEVEL_COUNT).toBe(30);
     expect(MAX_SIZE).toBe(24);
     expect(LEVELS.map((l) => l.id)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1));
   });

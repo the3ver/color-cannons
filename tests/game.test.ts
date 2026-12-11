@@ -109,8 +109,8 @@ describe('deck', () => {
     expect(odd.slice(0, -1).every((s) => s % 5 === 0)).toBe(true);
   });
 
-  it('produces the exact same cannons as before for Levels 1..10 (existing games stay valid)', () => {
-    const hashes = LEVELS.slice(0, 10).map((lvl) => {
+  it('produces the exact same cannons as before for Levels 1..9 (existing games stay valid)', () => {
+    const hashes = LEVELS.slice(0, 9).map((lvl) => {
       const g = createGame(lvl);
       const all = [...g.rows[0], ...g.rows[1], ...g.deck].filter((c) => c?.kind === 'cannon');
       const payload = all.map((c) => `${c.color}:${c.shots}`).join(',');
@@ -126,7 +126,6 @@ describe('deck', () => {
       '7:0858655e725a71a0',
       '8:b2a8451dde83771d',
       '9:369e29d8706cd3aa',
-      '10:0ed284ad8bb5b802',
     ]);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind } from '../src/levels/generator';
+import { LEVELS } from '../src/levels/index';
 import { measureOcclusion } from '../src/levels/occlusion';
 
 describe('measureOcclusion', () => {
@@ -78,4 +79,26 @@ describe('layered generator patterns', () => {
       expect(occ.maxColor).toBeGreaterThanOrEqual(0.8);
     });
   }
+});
+
+describe('shipped LEVELS occlusion progression', () => {
+  const metrics = LEVELS.map((level) => ({ level, occ: measureOcclusion(level) }));
+
+  it('gives every level from 10 onward at least one color with >= 80% initial occlusion', () => {
+    for (const { level, occ } of metrics) {
+      if (level.id >= 10) {
+        expect(occ.maxColor, `L${level.id} ${level.name}`).toBeGreaterThanOrEqual(0.8);
+      }
+    }
+  });
+
+  it('increases overall occlusion roughly across level tiers (mean 21-30 > mean 11-20 > mean 1-9)', () => {
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const avg1to9 = mean(metrics.slice(0, 9).map((m) => m.occ.overall));
+    const avg11to20 = mean(metrics.slice(10, 20).map((m) => m.occ.overall));
+    const avg21to30 = mean(metrics.slice(20, 30).map((m) => m.occ.overall));
+
+    expect(avg11to20).toBeGreaterThan(avg1to9);
+    expect(avg21to30).toBeGreaterThan(avg11to20);
+  });
 });

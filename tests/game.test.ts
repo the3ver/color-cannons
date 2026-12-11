@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   angleAtTick,
+  cannonSizes,
   createGame,
   dragShape,
   releaseShape,
@@ -21,7 +23,8 @@ import {
   type GameState,
   type SlotCannon,
 } from '../src/core/game';
-import { cameraInGrid } from '../src/core/camera';
+import { cameraInGrid, shapeCenter, worldToGridOffset } from '../src/core/camera';
+import { Rng } from '../src/core/rng';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { isVisible } from '../src/core/visibility';
 import { LEVELS } from '../src/levels';
@@ -79,6 +82,52 @@ describe('deck', () => {
     const c = createGame({ ...LEVELS[4]!, seed: 999 });
     expect(b.deck).toEqual(a.deck);
     expect(c.deck.map((x) => x.color)).not.toEqual(a.deck.map((x) => x.color));
+  });
+
+  it('cannonSizes keeps small totals in 5..40, scales large totals up to 100 in steps of 5, and is deterministic', () => {
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+    const small = cannonSizes(240, new Rng(42));
+    expect(sum(small)).toBe(240);
+    expect(small).toEqual(cannonSizes(240, new Rng(42)));
+    expect(Math.max(...small)).toBeLessThanOrEqual(40);
+    expect(small.slice(0, -1).every((s) => s % 5 === 0)).toBe(true);
+
+    const large = cannonSizes(720, new Rng(42));
+    expect(sum(large)).toBe(720);
+    expect(large).toEqual(cannonSizes(720, new Rng(42)));
+    expect(Math.max(...large)).toBeGreaterThan(40);
+    expect(Math.max(...large)).toBeLessThanOrEqual(100);
+    expect(large.slice(0, -1).every((s) => s % 5 === 0)).toBe(true);
+    // Roughly the same cannon count per color as mid-sized levels (~8..16).
+    expect(large.length).toBeGreaterThanOrEqual(8);
+    expect(large.length).toBeLessThanOrEqual(16);
+
+    // Non-multiple-of-5 total preserves exact sum; remainder folds into the last cannon.
+    const odd = cannonSizes(503, new Rng(99));
+    expect(sum(odd)).toBe(503);
+    expect(odd.slice(0, -1).every((s) => s % 5 === 0)).toBe(true);
+  });
+
+  it('produces the exact same cannons as before for Levels 1..10 (existing games stay valid)', () => {
+    const hashes = LEVELS.slice(0, 10).map((lvl) => {
+      const g = createGame(lvl);
+      const all = [...g.rows[0], ...g.rows[1], ...g.deck].filter((c) => c?.kind === 'cannon');
+      const payload = all.map((c) => `${c.color}:${c.shots}`).join(',');
+      return `${lvl.id}:${createHash('sha256').update(payload).digest('hex').slice(0, 16)}`;
+    });
+    expect(hashes).toEqual([
+      '1:ae6805993d776d72',
+      '2:392c35c83bd8b290',
+      '3:32f4bfd9c2e04a48',
+      '4:337ef5aee1162f06',
+      '5:20f4aec4770d24b0',
+      '6:02efb6ca95df316a',
+      '7:0858655e725a71a0',
+      '8:b2a8451dde83771d',
+      '9:369e29d8706cd3aa',
+      '10:0ed284ad8bb5b802',
+    ]);
   });
 });
 
@@ -448,5 +497,61 @@ describe('rocket targeting', () => {
     const second = findTarget(s, 0, null)!;
     expect(second).not.toBeNull();
     expect(second).not.toEqual(first);
+  });
+
+  it('pruned cannon and single-pass rocket targeting match full-scan reference across levels, lanes, and rotations', () => {
+    function referenceTarget(s: GameState, slot: number, color: ColorId | null): Voxel | null {
+      const { grid, level } = s;
+      const eye = cameraInGrid(level.size, s.angle);
+      const center = shapeCenter(level.size);
+      const off = worldToGridOffset(slotWorldPosition(level, slot), s.angle);
+      const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
+      const dx = center.x - eye.x;
+      const dy = center.y - eye.y;
+      const dz = center.z - eye.z;
+      const len = Math.hypot(dx, dy, dz);
+      const dir = len > 0 ? { x: dx / len, y: dy / len, z: dz / len } : { x: 0, y: 0, z: -1 };
+      const distSq = (ax: number, ay: number, az: number, b: { x: number; y: number; z: number }) =>
+        (ax - b.x) ** 2 + (ay - b.y) ** 2 + (az - b.z) ** 2;
+      const lineSq = (px: number, py: number, pz: number) => {
+        const vx = px - center.x;
+        const vy = py - center.y;
+        const vz = pz - center.z;
+        const wx = vy * dir.z - vz * dir.y;
+        const wy = vz * dir.x - vx * dir.z;
+        const wz = vx * dir.y - vy * dir.x;
+        return wx * wx + wy * wy + wz * wz;
+      };
+      const all: { v: Voxel; primary: number; secondary: number; idx: number }[] = [];
+      for (const v of grid.voxels()) {
+        if (color !== null && v.color !== color) continue;
+        const idx = grid.index(v.x, v.y, v.z);
+        if (s.reserved.has(idx)) continue;
+        if (!isVisible(grid, v.x, v.y, v.z, eye)) continue;
+        const cx = v.x + 0.5;
+        const cy = v.y + 0.5;
+        const cz = v.z + 0.5;
+        const primary = color === null ? lineSq(cx, cy, cz) : distSq(cx, cy, cz, from);
+        const secondary = color === null ? distSq(cx, cy, cz, eye) : 0;
+        all.push({ v, primary, secondary, idx });
+      }
+      all.sort((a, b) => a.primary - b.primary || a.secondary - b.secondary || a.idx - b.idx);
+      return all[0]?.v ?? null;
+    }
+
+    for (const lvl of [LEVELS[0]!, LEVELS[4]!, LEVELS[9]!, LEVELS[14]!]) {
+      const s = createGame(lvl);
+      for (const angle of [0, 1.1, 3.7]) {
+        s.angle = angle;
+        const r = findTarget(s, 0, null);
+        expect(r).toEqual(referenceTarget(s, 0, null));
+        if (r) s.reserved.add(s.grid.index(r.x, r.y, r.z));
+        expect(findTarget(s, 0, null)).toEqual(referenceTarget(s, 0, null));
+        for (let slot = 0; slot < SLOT_COUNT; slot++) {
+          const c = ((slot + Math.round(angle)) % 6) as ColorId;
+          expect(findTarget(s, slot, c)).toEqual(referenceTarget(s, slot, c));
+        }
+      }
+    }
   });
 });

@@ -327,9 +327,10 @@ try {
   await page.goto(BASE);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.waitForSelector('.level-btn[data-level="10"].locked');
+  await page.waitForSelector('.level-btn[data-level="20"].locked');
+  await page.locator('.level-btn[data-level="20"]').scrollIntoViewIfNeeded();
   for (let i = 0; i < 11; i++) {
-    await page.tap('.level-btn[data-level="10"]', { force: true });
+    await page.tap('.level-btn[data-level="20"]', { force: true });
   }
   await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
   await page.screenshot({ path: `${OUT}/10-unlocked.png` });

@@ -1,6 +1,6 @@
 {
   "name": "color-cannons",
-  "version": "0.1.18",
+  "version": "0.1.20",
   "description": "Android-Handyspiel mit Voxel-Formen und Farbkanonen",
   "scripts": {
     "dev": "vite",

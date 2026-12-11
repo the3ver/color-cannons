@@ -24,6 +24,8 @@ export const LANES: readonly Lane[] = [
 ];
 export const SLOT_COUNT = LANES.length;
 export const FIRE_INTERVAL_TICKS = TICK_HZ / 4; // 4 shots per second
+/** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
+export const PLACE_TICKS = Math.round(TICK_HZ * 0.35);
 export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
 export const START_STARS = 3;
 /** Flight time of a rocket in ticks (0.6 s). */
@@ -68,6 +70,8 @@ function colorOf(item: QueueItem | null | undefined): ColorId | undefined {
 
 export interface SlotCannon extends Cannon {
   active: boolean;
+  /** Ticks left until the cannon finishes landing and activates automatically. */
+  landingTicks: number;
   /** Ticks until the next shot may leave. */
   cooldown: number;
 }
@@ -79,6 +83,11 @@ export type SlotItem = SlotCannon | Rocket;
 function slotCannon(state: GameState, slot: number): SlotCannon | null {
   const s = state.slots[slot];
   return s?.kind === 'cannon' ? s : null;
+}
+
+/** Index of the leftmost free slot, or -1 if all slots are occupied. */
+export function firstFreeSlot(state: GameState): number {
+  return state.slots.indexOf(null);
 }
 
 export interface Projectile {
@@ -94,7 +103,7 @@ export interface Projectile {
 }
 
 export type GameEvent =
-  | { type: 'place'; column: number; cannon: Cannon }
+  | { type: 'place'; column: number; slot: number; cannon: Cannon }
   | { type: 'activate'; slot: number }
   | { type: 'shot'; projectile: Projectile }
   | { type: 'hit'; voxel: Voxel }
@@ -103,7 +112,7 @@ export type GameEvent =
   | { type: 'blocked' }
   | { type: 'refill'; cannons: Cannon[] }
   | { type: 'rocketFound'; voxel: Voxel; column: number; rocket: Rocket }
-  | { type: 'rocketPlace'; slot: number; rocket: Rocket }
+  | { type: 'rocketPlace'; column: number; slot: number; rocket: Rocket }
   | { type: 'rocketLaunch'; slot: number; projectile: Projectile }
   | { type: 'explosion'; center: Voxel; removed: Voxel[] }
   /** A shot whose target an explosion already destroyed lands without effect. */
@@ -306,7 +315,7 @@ function settle(state: GameState, finished: Iterable<ColorId>, found: Voxel[]): 
   for (const v of found) placeRocket(state, v);
 }
 
-/** Rocket on a slot: fly to the nearest visible cube of any color, the slot becomes free. */
+/** Rocket on a slot: fly to the visible cube closest to the camera-to-center line, the slot becomes free. */
 function launchRocket(state: GameState, slot: number): boolean {
   const target = findTarget(state, slot, null);
   if (!target) {
@@ -329,37 +338,30 @@ function launchRocket(state: GameState, slot: number): boolean {
   return true;
 }
 
-/** Tap on the front waiting row: the cannon or rocket moves up to the free slot above. */
+/** Tap on the front waiting row: moves the cannon or rocket to the leftmost free slot. */
 export function tapFront(state: GameState, column: number): boolean {
   const item = state.rows[0][column];
-  if (state.status !== 'playing' || !item || state.slots[column]) {
+  const slot = firstFreeSlot(state);
+  if (state.status !== 'playing' || !item || slot < 0) {
     state.events.push({ type: 'blocked' });
     return false;
   }
   advanceColumn(state, column);
   if (item.kind === 'rocket') {
-    state.slots[column] = item;
-    state.events.push({ type: 'rocketPlace', slot: column, rocket: item });
+    state.slots[slot] = item;
+    state.events.push({ type: 'rocketPlace', column, slot, rocket: item });
   } else {
-    state.slots[column] = { ...item, active: false, cooldown: 0 };
-    state.events.push({ type: 'place', column, cannon: item });
+    state.slots[slot] = { ...item, active: false, landingTicks: PLACE_TICKS, cooldown: 0 };
+    state.events.push({ type: 'place', column, slot, cannon: item });
   }
   return true;
 }
 
-/** Tap on a slot: activates a placed cannon or launches a rocket. */
+/** Tap on a slot: launches a rocket. Tapping a cannon or empty slot has no effect. */
 export function tapSlot(state: GameState, slot: number): boolean {
   const item = state.slots[slot];
   if (state.status === 'playing' && item?.kind === 'rocket') return launchRocket(state, slot);
-  const cannon = slotCannon(state, slot);
-  if (state.status !== 'playing' || !cannon || cannon.active) {
-    state.events.push({ type: 'blocked' });
-    return false;
-  }
-  cannon.active = true;
-  cannon.cooldown = 0;
-  state.events.push({ type: 'activate', slot });
-  return true;
+  return false;
 }
 
 /** Throw away the cannon or rocket on a slot. Costs one star (not below 0). */
@@ -374,36 +376,78 @@ export function discard(state: GameState, slot: number): boolean {
   return true;
 }
 
+function distanceSq(ax: number, ay: number, az: number, b: Vec3): number {
+  const dx = ax - b.x;
+  const dy = ay - b.y;
+  const dz = az - b.z;
+  return dx * dx + dy * dy + dz * dz;
+}
+
 /**
- * Nearest visible, unreserved cube of `color` (null = any color) as seen from the slot, or null.
- * Distance is measured in grid space at the current rotation.
+ * Picks the first visible, unreserved surface cube matching `color` (null = any) in ascending
+ * order of `primary`, then `secondary`, then grid index order.
  */
-export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
-  const { grid, level } = state;
-  const eye = cameraInGrid(level.size, state.angle);
-  const c = shapeCenter(level.size);
-  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
-  const from = { x: c.x + off.x, y: c.y + off.y, z: c.z + off.z };
-  const candidates: { x: number; y: number; z: number; d: number }[] = [];
+function pickVisibleTarget(
+  grid: VoxelGrid,
+  reserved: ReadonlySet<number>,
+  eye: Vec3,
+  color: ColorId | null,
+  rank: (cx: number, cy: number, cz: number) => readonly [number, number],
+): Voxel | null {
+  const candidates: { x: number; y: number; z: number; primary: number; secondary: number }[] = [];
   const { size } = grid;
   for (let y = 0; y < size.y; y++)
     for (let z = 0; z < size.z; z++)
       for (let x = 0; x < size.x; x++) {
         const cubeColor = grid.color(x, y, z);
         if (cubeColor === undefined || (color !== null && cubeColor !== color)) continue;
-        if (state.reserved.has(grid.index(x, y, z))) continue;
+        if (reserved.has(grid.index(x, y, z))) continue;
         if (!grid.isSurface(x, y, z)) continue;
-        const dx = x + 0.5 - from.x;
-        const dy = y + 0.5 - from.y;
-        const dz = z + 0.5 - from.z;
-        candidates.push({ x, y, z, d: dx * dx + dy * dy + dz * dz });
+        const [primary, secondary] = rank(x + 0.5, y + 0.5, z + 0.5);
+        candidates.push({ x, y, z, primary, secondary });
       }
   // Stable tie-break on index order keeps the result deterministic.
-  candidates.sort((a, b) => a.d - b.d);
+  candidates.sort((a, b) => a.primary - b.primary || a.secondary - b.secondary);
   for (const k of candidates) {
     if (isVisible(grid, k.x, k.y, k.z, eye)) return { x: k.x, y: k.y, z: k.z, color: grid.color(k.x, k.y, k.z)! };
   }
   return null;
+}
+
+function lineDistanceSq(px: number, py: number, pz: number, center: Vec3, dir: Vec3): number {
+  const vx = px - center.x;
+  const vy = py - center.y;
+  const vz = pz - center.z;
+  const wx = vy * dir.z - vz * dir.y;
+  const wy = vz * dir.x - vx * dir.z;
+  const wz = vx * dir.y - vy * dir.x;
+  return wx * wx + wy * wy + wz * wz;
+}
+
+/**
+ * Visible, unreserved target cube at the current rotation, or null.
+ * Cannons (`color !== null`) pick the nearest cube of that color to the slot;
+ * rockets (`color === null`) pick the cube closest to the camera-to-shape-centre line
+ * (ties: closer to the camera, then grid index order).
+ */
+export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
+  const { grid, level } = state;
+  const eye = cameraInGrid(level.size, state.angle);
+  const center = shapeCenter(level.size);
+  if (color === null) {
+    const dx = center.x - eye.x;
+    const dy = center.y - eye.y;
+    const dz = center.z - eye.z;
+    const len = Math.hypot(dx, dy, dz);
+    const dir = len > 0 ? { x: dx / len, y: dy / len, z: dz / len } : { x: 0, y: 0, z: -1 };
+    return pickVisibleTarget(grid, state.reserved, eye, null, (cx, cy, cz) => [
+      lineDistanceSq(cx, cy, cz, center, dir),
+      distanceSq(cx, cy, cz, eye),
+    ]);
+  }
+  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
+  const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
+  return pickVisibleTarget(grid, state.reserved, eye, color, (cx, cy, cz) => [distanceSq(cx, cy, cz, from), 0]);
 }
 
 /** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */
@@ -527,10 +571,20 @@ export function step(state: GameState): void {
     }
   }
 
-  // 2. Active cannons fire.
+  // 2. Landing cannons activate automatically, then active cannons fire.
   for (let i = 0; i < SLOT_COUNT; i++) {
     const cannon = slotCannon(state, i);
-    if (!cannon?.active) continue;
+    if (!cannon) continue;
+    if (!cannon.active) {
+      if (cannon.landingTicks > 0) {
+        cannon.landingTicks--;
+        if (cannon.landingTicks === 0) {
+          cannon.active = true;
+          state.events.push({ type: 'activate', slot: i });
+        }
+      }
+      if (!cannon.active) continue;
+    }
     if (cannon.cooldown > 0) {
       cannon.cooldown--;
       continue;

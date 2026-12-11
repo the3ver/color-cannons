@@ -12,6 +12,7 @@ import {
   slotWorldPosition,
   discard,
   FIRE_INTERVAL_TICKS,
+  PLACE_TICKS,
   PROJECTILE_TICKS,
   SLOT_COUNT,
   step,
@@ -20,7 +21,9 @@ import {
   type GameState,
   type SlotCannon,
 } from '../src/core/game';
+import { cameraInGrid } from '../src/core/camera';
 import type { ColorId, Level, Voxel } from '../src/core/types';
+import { isVisible } from '../src/core/visibility';
 import { LEVELS } from '../src/levels';
 
 function level(voxels: Voxel[], size = { x: 4, y: 4, z: 4 }): Level {
@@ -126,20 +129,42 @@ describe('lanes', () => {
 });
 
 describe('waiting rows and slots', () => {
-  it('front tap moves cannon up, back row and deck advance in the column', () => {
+  it('front tap moves cannon to the leftmost free slot, back row and deck advance in the column', () => {
     const s = createGame(LEVELS[4]!);
     const front = s.rows[0][2];
     const back = s.rows[1][2];
     const next = s.deck[0];
     expect(tapFront(s, 2)).toBe(true);
-    expect(s.slots[2]).toMatchObject({ id: front!.id, active: false });
+    expect(s.slots[0]).toMatchObject({ id: front!.id, active: false, landingTicks: PLACE_TICKS });
+    expect(s.slots[2]).toBeNull();
+    expect(s.events).toContainEqual({ type: 'place', column: 2, slot: 0, cannon: front });
     expect(s.rows[0][2]).toBe(back);
     expect(s.rows[1][2]).toBe(next);
   });
 
-  it('front tap is blocked while the slot above is occupied', () => {
+  it('front taps fill free slots from left to right, reusing the leftmost freed slot', () => {
     const s = createGame(LEVELS[4]!);
-    tapFront(s, 0);
+    const first = s.rows[0][3]!;
+    const second = s.rows[0][1]!;
+    const third = s.rows[0][2]!;
+    expect(tapFront(s, 3)).toBe(true);
+    expect(tapFront(s, 1)).toBe(true);
+    expect(tapFront(s, 2)).toBe(true);
+    expect(s.slots[0]?.id).toBe(first.id);
+    expect(s.slots[1]?.id).toBe(second.id);
+    expect(s.slots[2]?.id).toBe(third.id);
+    expect(s.slots[3]).toBeNull();
+
+    discard(s, 1);
+    const fourth = s.rows[0][3]!;
+    expect(tapFront(s, 3)).toBe(true);
+    expect(s.slots[1]?.id).toBe(fourth.id);
+    expect(s.slots[3]).toBeNull();
+  });
+
+  it('front tap is blocked while all slots are occupied', () => {
+    const s = createGame(LEVELS[4]!);
+    for (let i = 0; i < SLOT_COUNT; i++) expect(tapFront(s, i)).toBe(true);
     const front = s.rows[0][0];
     expect(tapFront(s, 0)).toBe(false);
     expect(s.rows[0][0]).toBe(front);
@@ -150,18 +175,50 @@ describe('waiting rows and slots', () => {
     const s = createGame(LEVELS[4]!);
     const back = s.rows[1][1];
     tapFront(s, 1);
-    expect(s.slots[1]!.id).not.toBe(back!.id);
+    expect(s.slots[0]!.id).not.toBe(back!.id);
   });
 });
 
 describe('firing', () => {
-  it('fires 4 shots/s, hits after 0.3 s, counts down and frees the slot at 0', () => {
+  it('activates automatically after landing time (PLACE_TICKS)', () => {
     const s = createGame(bars());
     const col = columnWith(s, 2);
     tapFront(s, col);
-    const cannon = cannonAt(s, col);
+    s.events.length = 0;
+    for (let t = 0; t < PLACE_TICKS - 1; t++) {
+      step(s);
+      expect(cannonAt(s, 0).active).toBe(false);
+      expect(s.events.some((e) => e.type === 'activate' || e.type === 'shot')).toBe(false);
+    }
+    step(s);
+    expect(cannonAt(s, 0).active).toBe(true);
+    expect(s.events.some((e) => e.type === 'activate' && e.slot === 0)).toBe(true);
+    expect(s.events.some((e) => e.type === 'shot')).toBe(true);
+  });
+
+  it('tapping a cannon on a slot has no effect and does not emit blocked', () => {
+    const s = createGame(bars());
+    const col = columnWith(s, 2);
+    tapFront(s, col);
+    s.events.length = 0;
+    // While landing: no effect, no blocked event, does not activate early.
+    expect(tapSlot(s, 0)).toBe(false);
+    expect(s.events).toEqual([]);
+    expect(cannonAt(s, 0).active).toBe(false);
+    // Once active: still no effect, no blocked event.
+    for (let t = 0; t < PLACE_TICKS; t++) step(s);
+    s.events.length = 0;
+    expect(cannonAt(s, 0).active).toBe(true);
+    expect(tapSlot(s, 0)).toBe(false);
+    expect(s.events).toEqual([]);
+  });
+
+  it('fires 4 shots/s after landing, hits after 0.3 s, counts down and frees the slot at 0', () => {
+    const s = createGame(bars());
+    const col = columnWith(s, 2);
+    tapFront(s, col);
+    const cannon = cannonAt(s, 0);
     const startShots = cannon.shots;
-    tapSlot(s, col);
     const shotTicks: number[] = [];
     const hitTicks: number[] = [];
     for (let t = 0; t < 120; t++) {
@@ -173,18 +230,22 @@ describe('firing', () => {
       s.events.length = 0;
     }
     // 3 cubes of the front bar (z=2, visible at angle 0): exactly 3 shots, then nothing left to target
-    expect(shotTicks.slice(0, 3)).toEqual([1, 1 + FIRE_INTERVAL_TICKS, 1 + 2 * FIRE_INTERVAL_TICKS]);
+    expect(shotTicks.slice(0, 3)).toEqual([
+      PLACE_TICKS,
+      PLACE_TICKS + FIRE_INTERVAL_TICKS,
+      PLACE_TICKS + 2 * FIRE_INTERVAL_TICKS,
+    ]);
     expect(hitTicks).toEqual(shotTicks.slice(0, 3).map((t) => t + PROJECTILE_TICKS));
     expect(s.remaining[2]).toBe(0);
     // Color finished: remaining shots are useless, cannon removed and slot free.
     expect(startShots).toBeGreaterThan(3);
-    expect(s.slots[col]).toBeNull();
+    expect(s.slots[0]).toBeNull();
   });
 
   it('never targets the same cube twice', () => {
     const s = createGame(LEVELS[9]!);
     const seen = new Set<string>();
-    for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) tapSlot(s, c);
+    for (let c = 0; c < SLOT_COUNT; c++) tapFront(s, c);
     for (let t = 0; t < 600; t++) {
       step(s);
       for (const e of s.events) {
@@ -209,11 +270,10 @@ describe('firing', () => {
     const s = createGame(level(v));
     const col = columnWith(s, 1);
     tapFront(s, col);
-    tapSlot(s, col);
-    const shots = cannonAt(s, col).shots;
+    const shots = cannonAt(s, 0).shots;
     for (let t = 0; t < 200; t++) step(s);
     expect(s.events.some((e) => e.type === 'shot')).toBe(false);
-    expect(cannonAt(s, col).shots).toBe(shots);
+    expect(cannonAt(s, 0).shots).toBe(shots);
   });
 });
 
@@ -235,7 +295,7 @@ describe('refill', () => {
     const s = createGame(bars());
     // Throw away everything so that no shots are in play.
     for (let guard = 0; guard < 100 && (s.deck.length || s.rows[0].some(Boolean)); guard++) {
-      for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) discard(s, c);
+      for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) discard(s, 0);
     }
     expect(s.deck).toHaveLength(0);
     step(s);
@@ -248,7 +308,7 @@ describe('refill layout', () => {
   it('spreads new cannons over the front row first', () => {
     const s = createGame(bars());
     for (let guard = 0; guard < 100 && (s.deck.length || s.rows[0].some(Boolean)); guard++) {
-      for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) discard(s, c);
+      for (let c = 0; c < SLOT_COUNT; c++) if (tapFront(s, c)) discard(s, 0);
     }
     step(s); // refill: 3 colors x 3 cubes = 3 cannons
     expect(s.rows[0].filter(Boolean)).toHaveLength(3);
@@ -260,7 +320,7 @@ describe('win', () => {
   it('status becomes won when the last cube is destroyed', () => {
     const s = createGame(bars());
     for (let t = 0; t < 3000 && s.status === 'playing'; t++) {
-      for (let c = 0; c < SLOT_COUNT; c++) if (!s.slots[c] && tapFront(s, c)) tapSlot(s, c);
+      for (let c = 0; c < SLOT_COUNT; c++) if (s.slots.includes(null)) tapFront(s, c);
       step(s);
     }
     expect(s.status).toBe('won');
@@ -323,5 +383,70 @@ describe('turning the shape with a finger', () => {
     for (let i = 0; i < 120; i++) step(s);
     // Back at the start position (spin advanced 2 s, far from a half turn): the first target again.
     expect(findTarget(s, 1, 0)).toEqual(before);
+  });
+});
+
+describe('rocket targeting', () => {
+  function fullBlock(n = 5): Level {
+    const v: Voxel[] = [];
+    for (let x = 0; x < n; x++)
+      for (let y = 0; y < n; y++)
+        for (let z = 0; z < n; z++) v.push({ x, y, z, color: ((x + y + z) % 3) as ColorId });
+    return level(v, { x: n, y: n, z: n });
+  }
+
+  it('aims at the visible surface cube closest to the camera-to-center line, not the bottom edge', () => {
+    const s = createGame(fullBlock(5));
+    const eye = cameraInGrid(s.level.size, s.angle);
+    const target = findTarget(s, 1, null)!;
+    expect(target).not.toBeNull();
+    expect(target.x).toBe(2);
+    expect(target.y).toBeGreaterThan(0);
+    expect(target.y).toBeLessThan(4);
+    expect(target.z).toBe(4);
+    expect(isVisible(s.grid, target.x, target.y, target.z, eye)).toBe(true);
+    // Same center target from every lane, while cannons still aim near their slot at the bottom.
+    for (let slot = 0; slot < SLOT_COUNT; slot++) {
+      expect(findTarget(s, slot, null)).toEqual(target);
+    }
+    expect(findTarget(s, 1, 0)!.y).toBe(0);
+  });
+
+  it('moves outward to the next-best visible cube when the center is carved out', () => {
+    const s = createGame(fullBlock(5));
+    const first = findTarget(s, 0, null)!;
+    // Carve out the entire central column (x=2) so no cube lies on the center plane.
+    for (let y = 0; y < 5; y++)
+      for (let z = 0; z < 5; z++) s.grid.remove(2, y, z);
+    const next = findTarget(s, 0, null)!;
+    const eye = cameraInGrid(s.level.size, s.angle);
+    expect(next).not.toBeNull();
+    expect(next).not.toEqual(first);
+    expect(Math.abs(next.x - 2)).toBe(1);
+    expect(next.y).toBeGreaterThan(0);
+    expect(isVisible(s.grid, next.x, next.y, next.z, eye)).toBe(true);
+  });
+
+  it('breaks equal perpendicular distance ties in favour of the cube closer to the camera', () => {
+    // Symmetric pair across shapeCenter (2.5, 2.5, 2.5): both have identical distance to camera->center line.
+    const s = createGame(
+      level(
+        [
+          { x: 2, y: 1, z: 0, color: 0 }, // far from camera
+          { x: 2, y: 3, z: 4, color: 1 }, // near camera
+        ],
+        { x: 5, y: 5, z: 5 },
+      ),
+    );
+    expect(findTarget(s, 0, null)).toEqual({ x: 2, y: 3, z: 4, color: 1 });
+  });
+
+  it('skips reserved cubes', () => {
+    const s = createGame(fullBlock(5));
+    const first = findTarget(s, 0, null)!;
+    s.reserved.add(s.grid.index(first.x, first.y, first.z));
+    const second = findTarget(s, 0, null)!;
+    expect(second).not.toBeNull();
+    expect(second).not.toEqual(first);
   });
 });

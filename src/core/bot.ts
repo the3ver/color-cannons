@@ -82,16 +82,13 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     }
   }
   const stalled = state.tick - mem.lastInput >= ROTATION_TICKS;
-  // Wait a second full turn before digging blindly so partial-coverage front cannons
-  // get a chance to appear at any angle during the rotation.
-  const digStalled = opts.allowDiscard ? stalled : state.tick - mem.lastInput >= 2 * ROTATION_TICKS;
-  if (freeSlot >= 0 && digStalled) {
+  if (freeSlot >= 0 && stalled) {
     for (let c = 0; c < SLOT_COUNT; c++) {
       const back = state.rows[1][c];
       if (back && !isRocket(back)) colorMask |= 1 << back.color;
     }
   }
-  if (colorMask === 0 && !hasDiscardRocket && !(freeSlot >= 0 && digStalled)) return;
+  if (colorMask === 0 && !hasDiscardRocket && !(freeSlot >= 0 && stalled)) return;
 
   const counts = colorMask !== 0 ? visibleCounts(state, colorMask) : [0, 0, 0, 0, 0, 0];
 
@@ -127,7 +124,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     // Full rotation with no visible front cannon: pull one out of the way to expose a useful back item.
     // Prefer columns whose back item is a rocket or has visible targets, and break ties by smallest
     // front cannon (easiest to clear later) and colors not already clogging a slot.
-    if (best < 0 && digStalled) {
+    if (best < 0 && stalled) {
       let dig = -1;
       let digScore = -Infinity;
       for (let c = 0; c < SLOT_COUNT; c++) {

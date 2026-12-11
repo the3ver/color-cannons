@@ -129,6 +129,23 @@ describe('deck', () => {
       '9:369e29d8706cd3aa',
     ]);
   });
+
+  it('delays cannons of completely buried colors behind exposed outer-shell cannons', () => {
+    // 5x5x5 cube: color 0 outer shell, color 1 completely buried 3x3x3 core, color 2 corner accent.
+    const v: Voxel[] = [];
+    for (let y = 0; y < 5; y++)
+      for (let z = 0; z < 5; z++)
+        for (let x = 0; x < 5; x++) {
+          const buried = x >= 1 && x <= 3 && z >= 1 && z <= 3 && y <= 3;
+          const color: ColorId = buried ? 1 : x === 0 && y === 4 ? 2 : 0;
+          v.push({ x, y, z, color });
+        }
+    const s = createGame(level(v, { x: 5, y: 5, z: 5 }));
+    const queue = [...s.rows[0], ...s.rows[1], ...s.deck].filter((c) => c?.kind === 'cannon');
+    const firstHidden = queue.findIndex((c) => c.color === 1);
+    const outerCount = queue.filter((c) => c.color !== 1).length;
+    expect(firstHidden).toBeGreaterThanOrEqual(Math.ceil(outerCount * 0.65));
+  });
 });
 
 describe('lanes', () => {
@@ -344,8 +361,9 @@ describe('firing', () => {
         for (let z = 0; z < 3; z++) v.push({ x, y, z, color: (x === 1 && y === 1 && z === 1 ? 1 : 0) as ColorId });
     v.push({ x: 3, y: 0, z: 0, color: 2 });
     const s = createGame(level(v));
-    const col = columnWith(s, 1);
-    tapFront(s, col);
+    // Buried-color cannons are delayed behind exposed colors; place one at the front to test hold-fire.
+    s.rows[0][0] = { kind: 'cannon', id: 9001, color: 1, shots: 5 };
+    tapFront(s, 0);
     const shots = cannonAt(s, 0).shots;
     for (let t = 0; t < 200; t++) step(s);
     expect(s.events.some((e) => e.type === 'shot')).toBe(false);

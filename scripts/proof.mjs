@@ -111,6 +111,17 @@ try {
     }
     throw new Error(`timeout waiting for ${what}`);
   };
+  // A screenshot waits for a real compositor frame and sometimes stalls behind SwiftShader work. It only
+  // reads state (the fake clock is paused), so a retry after a short timeout is safe.
+  const shot = async (opts) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await gp.screenshot({ ...opts, timeout: 10000 });
+      } catch (e) {
+        if (attempt >= 4) throw e;
+      }
+    }
+  };
   const app = (key) => gp.evaluate((k) => document.getElementById('app').dataset[k], key);
   const swipeOn = async (selector, dy) => {
     const b = await (await gp.$(selector)).boundingBox();
@@ -130,7 +141,7 @@ try {
   }
   await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');
   await run(150);
-  await gp.screenshot({ path: `${OUT}/2-game-projectiles.png` });
+  await shot({ path: `${OUT}/2-game-projectiles.png` });
 
   // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
   // Slow motion so a projectile is mid-flight when the screenshot is taken.
@@ -141,7 +152,7 @@ try {
   for (let s = 1; s < lanes - 1; s++) await swipeOn(`.slot[data-slot="${s}"]`, 70);
   await until(() => Number(document.getElementById('app').dataset.projectiles) >= 2, '2 projectiles');
   await run(300);
-  await gp.screenshot({ path: `${OUT}/5-outer-lanes.png` });
+  await shot({ path: `${OUT}/5-outer-lanes.png` });
   // Projectiles must leave from their cannon: each start point lies inside its slot on screen.
   const origins = await gp.evaluate(() => {
     const starts = JSON.parse(document.getElementById('app').dataset.origins);
@@ -158,18 +169,18 @@ try {
   // 6. Turn the shape with a finger: held it stays turned, released it eases back and spins on.
   await load('?level=8');
   const drag = async () => Number(await app('drag'));
-  await gp.screenshot({ path: `${OUT}/6a-drag-before.png` });
+  await shot({ path: `${OUT}/6a-drag-before.png` });
   await gp.mouse.move(110, 380);
   await gp.mouse.down();
   for (let i = 1; i <= 10; i++) await gp.mouse.move(110 + i * 20, 385);
   await run(400);
   const held = await drag();
   if (held < 1) throw new Error(`shape drag: expected about 1.5 rad while held, got ${held}`);
-  await gp.screenshot({ path: `${OUT}/6b-drag-held.png` });
+  await shot({ path: `${OUT}/6b-drag-held.png` });
   await gp.mouse.up();
   await until(() => Number(document.getElementById('app').dataset.drag) === 0, 'drag back to 0', null, 3000);
   await run(100);
-  await gp.screenshot({ path: `${OUT}/6c-drag-released.png` });
+  await shot({ path: `${OUT}/6c-drag-released.png` });
   // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.
   await gp.mouse.move(110, 380);
   await gp.mouse.down();
@@ -239,11 +250,11 @@ try {
   const ds = app;
   const swipe = swipeOn;
   await run(600);
-  await gp.screenshot({ path: `${OUT}/7a-rocket-cubes.png` });
+  await shot({ path: `${OUT}/7a-rocket-cubes.png` });
   await gp.tap('.row-front .cell[data-col="1"]');
   await until(() => Number(document.getElementById('app').dataset.found) >= 1, 'a found rocket');
   await run(900);
-  await gp.screenshot({ path: `${OUT}/7b-rocket-found.png` });
+  await shot({ path: `${OUT}/7b-rocket-found.png` });
   // Stop the cannon (swipe down = discard) so only a few rockets come out, let everything land.
   if ((await ds('slots')).split(',')[0] === 'cannon') await swipe('.slot[data-slot="0"]', 70);
   await until(() => document.getElementById('app').dataset.projectiles === '0', 'no projectiles');
@@ -269,14 +280,14 @@ try {
     if (i === 7) throw new Error('could not bring the rocket to the front row');
   }
   await run(100);
-  await gp.screenshot({ path: `${OUT}/7c-rocket-card.png` });
+  await shot({ path: `${OUT}/7c-rocket-card.png` });
   // Swipe up on the rocket: it moves onto the leftmost free slot (0), it does not launch.
   await swipe(`.row-front .cell[data-col="${lane}"]`, -70);
   await run(300);
   const slotsAfterSwipe = await ds('slots');
   if (slotsAfterSwipe.split(',')[0] !== 'rocket') throw new Error(`swipe up: slot 0 holds ${slotsAfterSwipe}`);
   if ((await ds('projectiles')) !== '0') throw new Error('swipe up launched the rocket');
-  await gp.screenshot({ path: `${OUT}/7d-rocket-slot.png` });
+  await shot({ path: `${OUT}/7d-rocket-slot.png` });
   console.log(`rockets: ${found} found, swipe up moved the rocket onto slot 0 (slots ${slotsAfterSwipe})`);
 
   // Swipe up on the slot: launch (a tap does the same, covered by the unit tests). Film the flight and the explosion for the montage, 250 ms (game: 62 ms) per frame.
@@ -287,10 +298,10 @@ try {
   for (let i = 0; i < 24; i++) {
     await run(250);
     const f = `${OUT}/seq-${String(i).padStart(2, '0')}-${(i * 0.25).toFixed(2)}s.png`;
-    await gp.screenshot({ path: f, clip: { x: 0, y: 120, width: 412, height: 580 } });
+    await shot({ path: f, clip: { x: 0, y: 120, width: 412, height: 580 } });
     frames.push(f);
     if (i === 3) {
-      await gp.screenshot({ path: `${OUT}/7e-rocket-flight.png` });
+      await shot({ path: `${OUT}/7e-rocket-flight.png` });
       if ((await ds('slots')).split(',')[0] !== '-') throw new Error('rocket still on its slot after the launch swipe up');
     }
     if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
@@ -301,7 +312,7 @@ try {
   if (cubesBefore - cubesAfter < 10) throw new Error(`explosion removed only ${cubesBefore - cubesAfter} cubes`);
   // Crater once the debris settled, before the shape turned it away.
   await run(1500);
-  await gp.screenshot({ path: `${OUT}/7f-rocket-crater.png` });
+  await shot({ path: `${OUT}/7f-rocket-crater.png` });
   console.log(`rocket launched by swipe up on slot 0: slot empty, explosion at frame ${boomAt}`);
   console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
   const picked = frames.slice(-16);

@@ -379,6 +379,33 @@ describe('App (jsdom)', () => {
       }
       expect(finishedAnim.playCount).toBe(0);
     });
+
+    it('does not call getBoundingClientRect on frames where no card changes cell', () => {
+      const rectSpy = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(() => makeRect(0, 0, 40, 40));
+
+      new App(root, { level: 1 });
+      flushFrames(1000);
+      rectSpy.mockClear();
+
+      // Frames without any state/cell change must not force layout via getBoundingClientRect.
+      flushFrames(1016);
+      flushFrames(1032);
+      expect(rectSpy).toHaveBeenCalledTimes(0);
+
+      // A tap moves 2 cards (front -> slot, back -> front); only those moving cards and their
+      // target cells should be measured (2 * 2 = 4 calls, not all 8 cards on the board).
+      const frontCol1 = root.querySelector<HTMLElement>('.row-front .cell[data-col="1"]')!;
+      tapElement(frontCol1);
+      flushFrames(1048);
+      expect(rectSpy).toHaveBeenCalledTimes(4);
+
+      // Subsequent idle frame again triggers 0 layout reads.
+      rectSpy.mockClear();
+      flushFrames(1064);
+      expect(rectSpy).toHaveBeenCalledTimes(0);
+    });
   });
 
   describe('pause lifecycle and settings dialog', () => {

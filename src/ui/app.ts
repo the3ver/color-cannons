@@ -607,6 +607,47 @@ export class App {
   }
 
   private renderDom(state: GameState): void {
+    type CellSpec = {
+      cell: HTMLElement;
+      item: QueueItem | SlotItem | null;
+      mode: string;
+      pending: number;
+      lane: number;
+      kind: 'slot' | 'front' | 'back';
+    };
+    const specs: CellSpec[] = [];
+    for (let i = 0; i < state.slots.length; i++) {
+      const item = state.slots[i] ?? null;
+      const mode = item?.kind === 'cannon' ? (item.active ? 'active' : 'placed') : item ? 'rocket' : '';
+      specs.push({ cell: this.slotEls[i]!, item, mode, pending: 0, lane: i, kind: 'slot' });
+    }
+    for (const r of [0, 1] as const) {
+      for (let i = 0; i < state.rows[r].length; i++) {
+        specs.push({
+          cell: this.rowEls[r][i]!,
+          item: state.rows[r][i] ?? null,
+          mode: '',
+          pending: r === 1 ? state.pendingRockets[i]!.length : 0,
+          lane: i,
+          kind: r === 0 ? 'front' : 'back',
+        });
+      }
+    }
+
+    // Phase 1 (FLIP First): measure only items that actually change cells, before any DOM write.
+    const prevBoxes = new Map<number, Box>();
+    if (this.boardReady) {
+      for (const { cell, item } of specs) {
+        if (!item) continue;
+        const prev = this.itemLoc.get(item.id);
+        if (prev && prev.cell !== cell) {
+          const box = prev.card.getBoundingClientRect();
+          prevBoxes.set(item.id, box.width > 0 ? box : prev.cell.getBoundingClientRect());
+        }
+      }
+    }
+
+    // Phase 2 (DOM writes): HUD, proof hooks, and cell updates.
     this.hudStars.textContent = starText(state.stars);
     this.hudLeft.textContent = `${state.grid.count} Würfel`;
     this.root.dataset.projectiles = String(state.projectiles.length);
@@ -618,22 +659,19 @@ export class App {
     this.root.dataset.slots = state.slots.map((s) => s?.kind ?? '-').join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
-    // First: snapshot every card's current visual box (including any running WAAPI transform) before mutating DOM.
-    const prevBoxes = new Map<number, Box>();
-    for (const [id, loc] of this.itemLoc) {
-      const box = loc.card.getBoundingClientRect();
-      prevBoxes.set(id, box.width > 0 ? box : loc.cell.getBoundingClientRect());
-    }
+
     const nextLoc = new Map<number, { cell: HTMLElement; card: HTMLElement; pose: CellPose }>();
-    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const syncCell = (
-      cell: HTMLElement,
-      item: QueueItem | SlotItem | null,
-      mode: string,
-      pending: number,
-      lane: number,
-      kind: 'slot' | 'front' | 'back',
-    ) => {
+    const moves: Array<{
+      card: HTMLElement;
+      cell: HTMLElement;
+      fromBox: Box;
+      prevPose: CellPose;
+      pose: CellPose;
+      kind: CellSpec['kind'];
+    }> = [];
+    const enters: HTMLElement[] = [];
+
+    for (const { cell, item, mode, pending, lane, kind } of specs) {
       const pose: CellPose = {
         scale: laneArc(lane).scale * (kind === 'back' ? BACK_ROW_SCALE : 1),
         rotDeg: laneTiltDeg(lane),
@@ -641,35 +679,38 @@ export class App {
       const prev = item ? this.itemLoc.get(item.id) : undefined;
       const card = this.renderItem(cell, item, mode, pending, prev?.card ?? null);
       if (item && card) nextLoc.set(item.id, { cell, card, pose });
-      if (!card || !item || !this.boardReady) return;
+      if (!card || !item || !this.boardReady) continue;
       if (prev && prev.cell !== cell) {
-        const fromBox = prevBoxes.get(item.id) ?? prev.cell.getBoundingClientRect();
-        const start = flipStartTransform(fromBox, prev.pose, cell.getBoundingClientRect(), pose);
+        const fromBox = prevBoxes.get(item.id);
+        if (fromBox) moves.push({ card, cell, fromBox, prevPose: prev.pose, pose, kind });
+      } else if (!prev && kind === 'back') {
+        enters.push(card);
+      }
+    }
+
+    // Phase 3 (FLIP Last + Play): read target cell boxes after all writes and start WAAPI animations.
+    if (moves.length > 0 || enters.length > 0) {
+      const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      for (const m of moves) {
+        const start = flipStartTransform(m.fromBox, m.prevPose, m.cell.getBoundingClientRect(), m.pose);
         if (start) {
-          const baseMs = kind === 'slot' ? PLACE_ANIM_MS : ADVANCE_ANIM_MS;
-          this.startCardAnim(card, [{ transform: start }, { transform: 'none' }], {
+          const baseMs = m.kind === 'slot' ? PLACE_ANIM_MS : ADVANCE_ANIM_MS;
+          this.startCardAnim(m.card, [{ transform: start }, { transform: 'none' }], {
             duration: motionDurationMs(baseMs, this.speed, reduced),
             easing: 'ease-out',
           });
         } else {
-          this.cancelCardAnim(card);
+          this.cancelCardAnim(m.card);
         }
-      } else if (!prev && kind === 'back') {
+      }
+      for (const card of enters) {
         this.startCardAnim(card, [{ transform: 'translateY(32px) scale(0.75)', opacity: 0 }, { transform: 'none' }], {
           duration: motionDurationMs(ADVANCE_ANIM_MS, this.speed, reduced),
           easing: 'ease-out',
         });
       }
-    };
-    state.slots.forEach((item, i) => {
-      const mode = item?.kind === 'cannon' ? (item.active ? 'active' : 'placed') : item ? 'rocket' : '';
-      syncCell(this.slotEls[i]!, item, mode, 0, i, 'slot');
-    });
-    for (const r of [0, 1] as const) {
-      state.rows[r].forEach((item, i) =>
-        syncCell(this.rowEls[r][i]!, item, '', r === 1 ? state.pendingRockets[i]!.length : 0, i, r === 0 ? 'front' : 'back'),
-      );
     }
+
     for (const [id, loc] of this.itemLoc) {
       if (!nextLoc.has(id)) this.cancelCardAnim(loc.card);
     }

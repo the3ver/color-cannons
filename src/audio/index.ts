@@ -19,9 +19,27 @@ export interface GainNodeLike extends AudioNodeLike {
   readonly gain: AudioParamLike;
 }
 
+export interface AudioBufferLike {
+  getChannelData(channel: number): Float32Array;
+}
+
+export interface AudioBufferSourceNodeLike extends AudioNodeLike {
+  buffer: AudioBufferLike | null;
+  onended?: ((ev: never) => unknown) | null;
+  start(when?: number): void;
+  stop(when?: number): void;
+}
+
+export interface BiquadFilterNodeLike extends AudioNodeLike {
+  type: BiquadFilterType;
+  readonly frequency: AudioParamLike;
+  readonly Q: AudioParamLike;
+}
+
 export interface OscillatorNodeLike extends AudioNodeLike {
   type: OscillatorType;
   readonly frequency: AudioParamLike;
+  onended?: ((ev: never) => unknown) | null;
   start(when?: number): void;
   stop(when?: number): void;
 }
@@ -36,12 +54,16 @@ export interface DynamicsCompressorNodeLike extends AudioNodeLike {
 
 export interface AudioContextLike {
   readonly currentTime: number;
+  readonly sampleRate: number;
   readonly state: AudioContextState;
   readonly destination: AudioNodeLike;
   resume(): Promise<void> | void;
   suspend(): Promise<void> | void;
   createGain(): GainNodeLike;
   createOscillator(): OscillatorNodeLike;
+  createBuffer(numberOfChannels: number, length: number, sampleRate: number): AudioBufferLike;
+  createBufferSource(): AudioBufferSourceNodeLike;
+  createBiquadFilter(): BiquadFilterNodeLike;
   createDynamicsCompressor(): DynamicsCompressorNodeLike;
 }
 
@@ -88,6 +110,32 @@ function safeCall(fn: () => Promise<void> | void): void {
   }
 }
 
+function safeDisconnect(...nodes: AudioNodeLike[]): void {
+  for (const node of nodes) {
+    try {
+      node.disconnect?.();
+    } catch {
+      // Ignore disconnect errors during node cleanup.
+    }
+  }
+}
+
+function createNoiseBuffer(ctx: AudioContextLike, durationSec = 1): AudioBufferLike {
+  const sampleRate = Math.max(8000, Math.floor(ctx.sampleRate || 44100));
+  const length = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, length, sampleRate);
+  const data = buffer.getChannelData(0);
+  // Deterministic xorshift32 white noise in [-1, 1].
+  let state = 0x12345678;
+  for (let i = 0; i < length; i++) {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    data[i] = ((state >>> 0) / 0xffffffff) * 2 - 1;
+  }
+  return buffer;
+}
+
 function colorFreq(color?: ColorId): number {
   if (color === undefined) return COLOR_FREQS[0]!;
   return COLOR_FREQS[color] ?? COLOR_FREQS[0]!;
@@ -122,13 +170,62 @@ function playTone(
   osc.connect(gain);
   gain.connect(dest);
 
+  osc.onended = () => {
+    safeDisconnect(osc, gain);
+  };
+
   osc.start(startTime);
   osc.stop(endTime);
+}
+
+function playNoise(
+  ctx: AudioContextLike,
+  dest: AudioNodeLike,
+  buffer: AudioBufferLike,
+  filterType: BiquadFilterType,
+  startFreq: number,
+  endFreq: number,
+  q: number,
+  startTime: number,
+  duration: number,
+  peakGain: number,
+  attack = 0.01,
+): void {
+  const source = ctx.createBufferSource();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+  const endTime = startTime + duration;
+  const attackEnd = startTime + Math.min(attack, duration * 0.4);
+
+  source.buffer = buffer;
+
+  filter.type = filterType;
+  filter.Q.setValueAtTime(q, startTime);
+  filter.frequency.setValueAtTime(Math.max(20, startFreq), startTime);
+  if (endFreq !== startFreq) {
+    filter.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), endTime);
+  }
+
+  gain.gain.setValueAtTime(MIN_EXP_GAIN, startTime);
+  gain.gain.linearRampToValueAtTime(peakGain, attackEnd);
+  gain.gain.exponentialRampToValueAtTime(MIN_EXP_GAIN, endTime);
+
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(dest);
+
+  source.onended = () => {
+    safeDisconnect(source, filter, gain);
+  };
+
+  source.start(startTime);
+  source.stop(endTime);
 }
 
 function synthSound(
   ctx: AudioContextLike,
   dest: AudioNodeLike,
+  getNoiseBuffer: () => AudioBufferLike,
   sound: SoundId,
   now: number,
   color?: ColorId,
@@ -181,6 +278,25 @@ function synthSound(
       }
       return 0.48;
     }
+
+    case 'rocketFound':
+      // Short bright two-note chime when a rocket cube is destroyed.
+      playTone(ctx, dest, 'sine', 1046.5, 1046.5, now, 0.09, 0.16, 0.004);
+      playTone(ctx, dest, 'sine', 1567.98, 1567.98, now + 0.07, 0.15, 0.19, 0.004);
+      return 0.22;
+
+    case 'rocket':
+      // Rising filtered noise hiss + subtle upward whoosh (~0.5 s).
+      playNoise(ctx, dest, getNoiseBuffer(), 'bandpass', 500, 2600, 2.5, now, 0.5, 0.22, 0.06);
+      playTone(ctx, dest, 'triangle', 180, 520, now, 0.45, 0.08, 0.05);
+      return 0.5;
+
+    case 'explosion':
+      // Muffled boom: low-passed noise burst + deep downward sine sweep (~0.7 s),
+      // louder than 'hit' while staying below clipping before master gain & compressor.
+      playNoise(ctx, dest, getNoiseBuffer(), 'lowpass', 950, 120, 1.0, now, 0.7, 0.28, 0.006);
+      playTone(ctx, dest, 'sine', 130, 32, now, 0.65, 0.36, 0.008);
+      return 0.7;
   }
 }
 
@@ -191,10 +307,18 @@ function synthSound(
 export function createAudio(createContext: AudioContextFactory = defaultContextFactory): GameAudio {
   let ctx: AudioContextLike | null = null;
   let masterGain: GainNodeLike | null = null;
+  let noiseBuffer: AudioBufferLike | null = null;
   let unlocked = false;
   let creationFailed = false;
   let isMuted = false;
   const voices: ActiveVoice[] = [];
+
+  function getNoiseBuffer(): AudioBufferLike {
+    if (!noiseBuffer) {
+      noiseBuffer = createNoiseBuffer(ctx!, 1);
+    }
+    return noiseBuffer;
+  }
 
   function ensureContext(): AudioContextLike | null {
     if (ctx) return ctx;
@@ -293,7 +417,7 @@ export function createAudio(createContext: AudioContextFactory = defaultContextF
           return;
         }
 
-        const duration = synthSound(ctx, masterGain, sound, now, color);
+        const duration = synthSound(ctx, masterGain, getNoiseBuffer, sound, now, color);
         voices.push({ sound, endTime: now + duration });
       } catch {
         // play() must never throw.

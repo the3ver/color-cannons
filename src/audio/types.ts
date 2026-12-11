@@ -12,8 +12,23 @@ import type { ColorId } from '../core/types';
  * - discard: player throws a cannon away (costs a star)
  * - blocked: tap without effect (slot occupied, back row)
  * - win: level cleared
+ * - rocketFound: short bright signal when a rocket cube is destroyed
+ * - rocket: rocket launches from a lane (short rising whoosh/hiss, ~0.5 s)
+ * - explosion: rocket detonates on the shape (muffled boom, ~0.6-0.8 s, louder than hit)
  */
-export type SoundId = 'tap' | 'place' | 'activate' | 'shot' | 'hit' | 'empty' | 'discard' | 'blocked' | 'win';
+export type SoundId =
+  | 'tap'
+  | 'place'
+  | 'activate'
+  | 'shot'
+  | 'hit'
+  | 'empty'
+  | 'discard'
+  | 'blocked'
+  | 'win'
+  | 'rocketFound'
+  | 'rocket'
+  | 'explosion';
 
 export interface GameAudio {
   /** Create/resume the AudioContext. Call from the first user gesture. Idempotent. */

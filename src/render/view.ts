@@ -22,6 +22,8 @@ const FIRE_COLORS = [0xff9f1c, 0xffd60a, 0xff4d6d] as const;
 const FALLBACK_ORIGIN: Vec3 = { x: 0, y: -5, z: 5 };
 /** From this many cubes on, rounded edges use one segment (108 triangles per cube instead of 300). */
 export const LOW_DETAIL_CUBES = 1000;
+/** Layer seen only by the sun's shadow camera: holds the cheap shadow stand-in for the cubes. */
+export const SHADOW_LAYER = 1;
 
 /** Rounded-edge segments for a shape: small shapes get smoother edges, large ones fewer triangles. */
 export function cubeSegments(cubes: number): number {
@@ -54,6 +56,10 @@ export class GameView {
   private cubeGeometry: RoundedBoxGeometry | null = null;
   private readonly cubeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.02 });
   private cubes: THREE.InstancedMesh | null = null;
+  /** Plain boxes (12 triangles) with the cubes' instance matrices, drawn only into the shadow map. */
+  private readonly shadowGeometry = new THREE.BoxGeometry(0.94, 0.94, 0.94);
+  private readonly shadowMaterial = new THREE.MeshBasicMaterial();
+  private shadowCubes: THREE.InstancedMesh | null = null;
   private readonly markers = new RocketMarkers();
   private markerMesh: THREE.InstancedMesh | null = null;
   private readonly rockets = new RocketMeshes();
@@ -80,7 +86,7 @@ export class GameView {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x000000, 0);
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xd8c8ff, 1.6));
@@ -88,6 +94,7 @@ export class GameView {
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.radius = 6;
     this.sun.shadow.bias = -0.0015;
+    this.sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.pivot);
 
@@ -142,13 +149,23 @@ export class GameView {
       this.pivot.remove(this.cubes);
       this.cubes.dispose();
     }
+    if (this.shadowCubes) {
+      this.pivot.remove(this.shadowCubes);
+      this.shadowCubes.dispose();
+    }
     this.cubeGeometry?.dispose();
     this.cubeGeometry = new RoundedBoxGeometry(0.94, 0.94, 0.94, cubeSegments(state.level.voxels.length), 0.16);
     this.cubes = new THREE.InstancedMesh(this.cubeGeometry, this.cubeMaterial, Math.max(1, state.level.voxels.length));
-    this.cubes.castShadow = true;
+    this.cubes.castShadow = false;
     this.cubes.receiveShadow = true;
     this.cubes.position.set(-size.x / 2, -size.y / 2, -size.z / 2);
     this.pivot.add(this.cubes);
+    this.shadowCubes = new THREE.InstancedMesh(this.shadowGeometry, this.shadowMaterial, this.cubes.instanceMatrix.count);
+    this.shadowCubes.instanceMatrix = this.cubes.instanceMatrix;
+    this.shadowCubes.castShadow = true;
+    this.shadowCubes.layers.set(SHADOW_LAYER);
+    this.shadowCubes.position.copy(this.cubes.position);
+    this.pivot.add(this.shadowCubes);
     if (this.markerMesh) {
       this.pivot.remove(this.markerMesh);
       this.markerMesh.dispose();
@@ -259,6 +276,7 @@ export class GameView {
           }
         }
     cubes.count = n;
+    if (this.shadowCubes) this.shadowCubes.count = n;
     if (markers) {
       markers.count = m;
       markers.instanceMatrix.needsUpdate = true;

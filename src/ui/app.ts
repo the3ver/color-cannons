@@ -122,16 +122,15 @@ export class App {
   private boardReady = false;
   private winTimer = 0;
   private allOpen = false;
-  private readonly perf: PerfOverlay | null;
+  private perf: PerfOverlay | null = null;
 
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
     this.speed = opts.speed ?? 1;
     this.settings = loadSettings(localStorage);
-    this.applySettings();
     root.append(this.canvas, this.listScreen, this.gameScreen);
     this.view = new GameView(this.canvas);
-    this.perf = opts.perf ? new PerfOverlay(root) : null;
+    this.applySettings();
     this.buildGameScreen();
     this.showList();
 
@@ -168,6 +167,13 @@ export class App {
   private applySettings(): void {
     this.audio.muted = !this.settings.sound;
     setVibrationEnabled(this.settings.vibration);
+    const showPerf = Boolean(this.opts.perf || this.settings.perf);
+    if (showPerf && !this.perf) {
+      this.perf = new PerfOverlay(this.root);
+    } else if (!showPerf && this.perf) {
+      this.perf.dispose();
+      this.perf = null;
+    }
   }
 
   private syncPaused(): void {
@@ -819,6 +825,7 @@ export class App {
 
     addToggle('sound', 'Sound');
     addToggle('vibration', 'Vibration');
+    addToggle('perf', 'Leistungsanzeige');
 
     const close = el('button', 'btn settings-close', 'Schließen');
     close.type = 'button';

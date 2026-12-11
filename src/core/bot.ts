@@ -82,13 +82,16 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     }
   }
   const stalled = state.tick - mem.lastInput >= ROTATION_TICKS;
-  if (freeSlot >= 0 && stalled) {
+  // Wait a second full turn before digging blindly so partial-coverage front cannons
+  // get a chance to appear at any angle during the rotation.
+  const digStalled = opts.allowDiscard ? stalled : state.tick - mem.lastInput >= 2 * ROTATION_TICKS;
+  if (freeSlot >= 0 && digStalled) {
     for (let c = 0; c < SLOT_COUNT; c++) {
       const back = state.rows[1][c];
       if (back && !isRocket(back)) colorMask |= 1 << back.color;
     }
   }
-  if (colorMask === 0 && !hasDiscardRocket && !(freeSlot >= 0 && stalled)) return;
+  if (colorMask === 0 && !hasDiscardRocket && !(freeSlot >= 0 && digStalled)) return;
 
   const counts = colorMask !== 0 ? visibleCounts(state, colorMask) : [0, 0, 0, 0, 0, 0];
 
@@ -122,16 +125,32 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       return;
     }
     // Full rotation with no visible front cannon: pull one out of the way to expose a useful back item.
-    if (best < 0 && stalled) {
+    // Prefer columns whose back item is a rocket or has visible targets, and break ties by smallest
+    // front cannon (easiest to clear later) and colors not already clogging a slot.
+    if (best < 0 && digStalled) {
       let dig = -1;
+      let digScore = -Infinity;
       for (let c = 0; c < SLOT_COUNT; c++) {
-        if (!state.rows[0][c]) continue;
+        const front = state.rows[0][c];
+        if (!front) continue;
         const back = state.rows[1][c];
-        if (back && (isRocket(back) ? (anyVisible ??= hasAnyVisible(state)) : counts[back.color]! > 0)) {
-          dig = c;
-          break;
+        let score = 0;
+        if (back) {
+          if (isRocket(back)) {
+            if ((anyVisible ??= hasAnyVisible(state))) score += 1000;
+          } else if (counts[back.color]! > 0) {
+            const backFree = counts[back.color]! - slotShots(state, back.color);
+            score += backFree >= back.shots ? 800 : 400 + Math.min(300, backFree * 5);
+          }
         }
-        if (dig < 0) dig = c;
+        if (!isRocket(front)) {
+          score -= front.shots;
+          if (slotShots(state, front.color) > 0) score -= 200;
+        }
+        if (score > digScore) {
+          digScore = score;
+          dig = c;
+        }
       }
       if (dig >= 0) {
         tapFront(state, dig);

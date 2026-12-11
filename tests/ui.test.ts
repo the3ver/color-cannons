@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, SWIPE_UP_PX } from '../src/ui/gesture';
 import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin, setUnlockAll, UNLOCK_ALL_KEY } from '../src/ui/progress';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, SETTINGS_KEY } from '../src/ui/settings';
 import { createTapCounter, stepTapCounter, TAP_COUNT_TARGET, TAP_WINDOW_MS } from '../src/ui/tap-counter';
 import { laneGrid } from '../src/ui/lane-grid';
 import {
@@ -76,6 +77,46 @@ describe('progress with a broken storage', () => {
     expect(() => recordWin(broken, 1, 3)).not.toThrow();
     expect(isUnlocked(p, 10, broken)).toBe(false);
     expect(() => setUnlockAll(broken)).not.toThrow();
+  });
+});
+
+describe('settings', () => {
+  it('defaults to sound and vibration enabled when missing', () => {
+    expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS).toEqual({ sound: true, vibration: true });
+  });
+
+  it('saves and reloads sound and vibration flags', () => {
+    const s = memoryStorage();
+    saveSettings(s, { sound: false, vibration: true });
+    expect(s.getItem(SETTINGS_KEY)).toBe('{"sound":false,"vibration":true}');
+    expect(loadSettings(s)).toEqual({ sound: false, vibration: true });
+
+    saveSettings(s, { sound: true, vibration: false });
+    expect(loadSettings(s)).toEqual({ sound: true, vibration: false });
+  });
+
+  it('falls back to defaults for corrupt, non-object, or wrong-typed data', () => {
+    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{oops' }))).toEqual(DEFAULT_SETTINGS);
+    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: 'null' }))).toEqual(DEFAULT_SETTINGS);
+    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '[]' }))).toEqual(DEFAULT_SETTINGS);
+    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":"no","vibration":false}' }))).toEqual({
+      sound: true,
+      vibration: false,
+    });
+  });
+
+  it('returns defaults and does not throw when storage throws', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(loadSettings(broken)).toEqual(DEFAULT_SETTINGS);
+    expect(() => saveSettings(broken, { sound: false, vibration: false })).not.toThrow();
   });
 });
 

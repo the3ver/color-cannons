@@ -23,7 +23,7 @@ import {
 import { colorHex } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { LEVELS } from '../levels';
-import { onBackButton, onLifecycle, vibrate } from '../platform';
+import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
 import { laneGrid } from './lane-grid';
 import {
@@ -39,6 +39,7 @@ import { type Gesture, classifyGesture, classifyRowGesture, dragRadians, LONG_PR
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
+import { loadSettings, saveSettings, type Settings } from './settings';
 import { createTapCounter, stepTapCounter } from './tap-counter';
 
 const DT = 1 / TICK_HZ;
@@ -104,6 +105,9 @@ export class App {
   private acc = 0;
   private last = 0;
   private paused = false;
+  private lifecyclePaused = false;
+  private settings: Settings;
+  private settingsOverlay: HTMLElement | null = null;
   private bot: { opts: BotOptions; mem: BotMemory } | null = null;
   private readonly speed: number;
   private slotOrigins: Vec3[] = [];
@@ -116,6 +120,8 @@ export class App {
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
     this.speed = opts.speed ?? 1;
+    this.settings = loadSettings(localStorage);
+    this.applySettings();
     root.append(this.canvas, this.listScreen, this.gameScreen);
     this.view = new GameView(this.canvas);
     this.buildGameScreen();
@@ -126,10 +132,17 @@ export class App {
     // Audio may only start after a user gesture; unlock() is idempotent and retries failed creation.
     window.addEventListener('pointerdown', () => this.audio.unlock(), { capture: true });
     onLifecycle(
-      () => this.setPaused(true),
-      () => this.setPaused(false),
+      () => {
+        this.lifecyclePaused = true;
+        this.syncPaused();
+      },
+      () => {
+        this.lifecyclePaused = false;
+        this.syncPaused();
+      },
     );
     onBackButton(() => {
+      if (this.closeSettings()) return true;
       if (this.root.dataset.screen === 'game') {
         this.showList();
         return true;
@@ -142,6 +155,17 @@ export class App {
       const level = LEVELS[opts.level - 1];
       if (level) this.startLevel(level);
     }
+  }
+
+  private applySettings(): void {
+    this.audio.muted = !this.settings.sound;
+    setVibrationEnabled(this.settings.vibration);
+  }
+
+  private syncPaused(): void {
+    const shouldPause =
+      this.lifecyclePaused || (this.settingsOverlay !== null && this.root.dataset.screen === 'game');
+    if (shouldPause !== this.paused) this.setPaused(shouldPause);
   }
 
   private setPaused(paused: boolean): void {
@@ -181,6 +205,7 @@ export class App {
   // ---------- level list ----------
 
   private showList(): void {
+    this.closeSettings();
     window.clearTimeout(this.winTimer);
     this.state = null;
     this.itemLoc.clear();
@@ -191,7 +216,9 @@ export class App {
     const lastLevelId = LEVELS[LEVELS.length - 1]?.id;
     let tapCounter = createTapCounter();
     this.listScreen.replaceChildren();
-    this.listScreen.append(el('h1', 'title', 'Color Cannons'));
+    const listBar = el('div', 'list-bar');
+    listBar.append(this.makeSettingsButton());
+    this.listScreen.append(listBar, el('h1', 'title', 'Color Cannons'));
     const grid = el('div', 'level-grid');
     for (const level of LEVELS) {
       const open = this.allOpen || isUnlocked(progress, level.id, localStorage);
@@ -234,7 +261,7 @@ export class App {
     });
     const mid = el('div', 'hud-mid');
     mid.append(this.hudName, this.hudLeft);
-    hud.append(back, mid, this.hudStars);
+    hud.append(back, mid, this.hudStars, this.makeSettingsButton());
 
     const board = el('div', 'board');
     const grid = laneGrid(LANES.map((l) => l.yaw));
@@ -596,6 +623,99 @@ export class App {
     if (pending > 0) cell.append(el('span', 'pending-badge', `+${pending}`));
     return card;
   }
+
+  // ---------- settings ----------
+
+  private makeSettingsButton(): HTMLButtonElement {
+    const b = el('button', 'settings-btn');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Einstellungen');
+    b.innerHTML = gearSvg();
+    b.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.openSettings();
+    });
+    return b;
+  }
+
+  private openSettings(): void {
+    if (this.settingsOverlay) return;
+    const overlay = el('div', 'overlay settings-dialog');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', 'Einstellungen');
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) this.closeSettings();
+    });
+
+    const card = el('div', 'settings-card');
+    card.append(el('h2', '', 'Einstellungen'));
+
+    const rows = el('div', 'settings-rows');
+    const addToggle = (key: keyof Settings, label: string) => {
+      const row = el('div', 'settings-row');
+      const name = el('span', 'settings-label', label);
+      const toggle = el('button', 'settings-toggle');
+      toggle.type = 'button';
+      toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('aria-label', label);
+      toggle.dataset.setting = key;
+      const thumb = el('span', 'settings-thumb');
+      toggle.append(thumb);
+      const sync = () => {
+        toggle.setAttribute('aria-checked', String(this.settings[key]));
+      };
+      sync();
+      toggle.addEventListener('click', () => {
+        this.settings = { ...this.settings, [key]: !this.settings[key] };
+        saveSettings(localStorage, this.settings);
+        this.applySettings();
+        sync();
+        this.audio.play('tap');
+      });
+      row.append(name, toggle);
+      rows.append(row);
+    };
+
+    addToggle('sound', 'Sound');
+    addToggle('vibration', 'Vibration');
+
+    const close = el('button', 'btn settings-close', 'Schließen');
+    close.type = 'button';
+    close.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.closeSettings();
+    });
+
+    card.append(rows, close);
+    overlay.append(card);
+    this.settingsOverlay = overlay;
+    this.root.append(overlay);
+    this.syncPaused();
+  }
+
+  private closeSettings(): boolean {
+    if (!this.settingsOverlay) return false;
+    this.settingsOverlay.remove();
+    this.settingsOverlay = null;
+    this.syncPaused();
+    return true;
+  }
+}
+
+function gearSvg(): string {
+  return (
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="3"/>' +
+    '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 ' +
+    '1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 ' +
+    '1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 ' +
+    '1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 ' +
+    '0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 ' +
+    '2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>' +
+    '</svg>'
+  );
 }
 
 function rocketCardEl(): HTMLElement {

@@ -15,6 +15,17 @@ export function patternSteps(pattern: number | readonly number[]): number[] {
   return typeof pattern === 'number' ? [pattern] : [...pattern];
 }
 
+let vibrationEnabled = true;
+
+/** Enable or disable all vibrations triggered through vibrate(). */
+export function setVibrationEnabled(enabled: boolean): void {
+  vibrationEnabled = Boolean(enabled);
+}
+
+export function isVibrationEnabled(): boolean {
+  return vibrationEnabled;
+}
+
 /**
  * Vibration pattern in ms (navigator.vibrate format: on, off, on, ...).
  * Android: local GameVibrator plugin (whole pattern, USAGE_MEDIA / USAGE_GAME attributes).
@@ -22,6 +33,7 @@ export function patternSteps(pattern: number | readonly number[]): number[] {
  * Browser: Vibration API, skipped without it or before the first user gesture (browser blocks it).
  */
 export function vibrate(pattern: number | readonly number[]): void {
+  if (!vibrationEnabled) return;
   const steps = patternSteps(pattern);
   if (Capacitor.isNativePlatform()) {
     if (!Capacitor.isPluginAvailable('GameVibrator')) {

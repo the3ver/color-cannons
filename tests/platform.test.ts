@@ -13,7 +13,7 @@ vi.mock('@capacitor/core', () => ({
 }));
 vi.mock('@capacitor/app', () => ({ App: { addListener: vi.fn(), exitApp: vi.fn() } }));
 
-const { vibrate, patternSteps } = await import('../src/platform');
+const { vibrate, patternSteps, setVibrationEnabled, isVibrationEnabled } = await import('../src/platform');
 
 const flush = () => new Promise<void>((r) => queueMicrotask(r)).then(() => Promise.resolve());
 
@@ -22,9 +22,11 @@ describe('vibrate on Android', () => {
     gameVibrate.mockReset();
     gameVibrate.mockResolvedValue(undefined);
     available.GameVibrator = true;
+    setVibrationEnabled(true);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
   afterEach(() => {
+    setVibrationEnabled(true);
     vi.restoreAllMocks();
   });
 
@@ -50,6 +52,19 @@ describe('vibrate on Android', () => {
     vibrate([40, 50, 40]);
     expect(gameVibrate).not.toHaveBeenCalled();
     expect(console.warn).toHaveBeenCalledWith('GameVibrator unavailable');
+  });
+
+  it('suppresses vibration when disabled and resumes when re-enabled', () => {
+    setVibrationEnabled(false);
+    expect(isVibrationEnabled()).toBe(false);
+    vibrate(25);
+    vibrate([40, 50, 40]);
+    expect(gameVibrate).not.toHaveBeenCalled();
+
+    setVibrationEnabled(true);
+    expect(isVibrationEnabled()).toBe(true);
+    vibrate(25);
+    expect(gameVibrate).toHaveBeenCalledWith({ pattern: [25] });
   });
 });
 

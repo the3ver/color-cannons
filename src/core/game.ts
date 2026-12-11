@@ -177,12 +177,15 @@ export function laneOrigin(p: Vec3, slot: number): Vec3 {
   return { x: r.x * SIDE_ORIGIN_PULL, y: p.y, z: r.z * SIDE_ORIGIN_PULL };
 }
 
-/** UI tilt of a lane's column in degrees, derived from its yaw (±0.75 rad -> ±12°). */
+/**
+ * UI tilt of a lane's column in degrees (CSS rotate, clockwise positive), derived from its yaw.
+ * A lane swung left (yaw < 0) sits left of the shape, so its barrel turns clockwise towards it.
+ */
 export const LANE_TILT_DEG_PER_RAD = 16;
 export function laneTiltDeg(slot: number): number {
   const lane = LANES[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
-  return lane.yaw * LANE_TILT_DEG_PER_RAD;
+  return lane.yaw === 0 ? 0 : -lane.yaw * LANE_TILT_DEG_PER_RAD;
 }
 
 /** Rotate a point around the vertical axis through the shape centre (same sense as lane yaw). */

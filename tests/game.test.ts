@@ -98,11 +98,12 @@ describe('lanes', () => {
     expect(() => laneTiltDeg(-1)).toThrow(/no lane/);
   });
 
-  it('tilts the outer columns by ±12° from their yaw, central ones not at all', () => {
-    expect(laneTiltDeg(0)).toBeCloseTo(-12);
+  it('tilts the outer columns by 12° towards the shape (barrel on top points inward), central ones not at all', () => {
+    // CSS rotate(+deg) turns clockwise: the left column's barrel then points right, towards the centre.
+    expect(laneTiltDeg(0)).toBeCloseTo(12);
     expect(laneTiltDeg(1)).toBe(0);
     expect(laneTiltDeg(2)).toBe(0);
-    expect(laneTiltDeg(3)).toBeCloseTo(12);
+    expect(laneTiltDeg(3)).toBeCloseTo(-12);
   });
 
   it('projectile origins of the outer lanes come from the side of their cannon, central ones stay put', () => {

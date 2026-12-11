@@ -346,7 +346,6 @@ button {
 .rocket-card svg {
   width: 72%;
   height: 72%;
-  transform: rotate(var(--rocket-tilt, 0deg));
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
 }
 

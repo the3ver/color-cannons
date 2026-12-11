@@ -292,6 +292,8 @@ export class App {
       finish(classifyGesture(e.clientX - start.x, e.clientY - start.y, e.timeStamp - start.t));
     });
     slotEl.addEventListener('pointercancel', () => finish('none'));
+    // Capture lost without pointerup: end the gesture, or this slot ignores every later one.
+    slotEl.addEventListener('lostpointercapture', () => start && finish('none'));
   }
 
   /**
@@ -312,6 +314,8 @@ export class App {
       if (g === 'up' || (g === 'tap' && front)) this.input((s) => tapFront(s, column));
     });
     cell.addEventListener('pointercancel', () => (start = null));
+    // Capture lost without pointerup: let go, or this cell ignores every later gesture.
+    cell.addEventListener('lostpointercapture', () => (start = null));
   }
 
   /** Apply a player input between ticks, then react to its events. */

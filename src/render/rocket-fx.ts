@@ -70,6 +70,12 @@ export class RocketMarkers {
     const k = 0.5 + 0.5 * Math.sin(this.time * Math.PI * 3);
     this.material.color.setRGB(1, 1, 1).lerp(RocketMarkers.GLOW, k * 0.6);
   }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.map?.dispose();
+    this.material.dispose();
+  }
 }
 
 function rocketGeometries(): { body: THREE.BufferGeometry; red: THREE.BufferGeometry; flame: THREE.BufferGeometry } {
@@ -77,7 +83,9 @@ function rocketGeometries(): { body: THREE.BufferGeometry; red: THREE.BufferGeom
   const nose = new THREE.ConeGeometry(0.22, 0.45, 14).translate(0, 0.675, 0);
   const finA = new THREE.BoxGeometry(0.85, 0.36, 0.07).translate(0, -0.3, 0);
   const finB = new THREE.BoxGeometry(0.07, 0.36, 0.85).translate(0, -0.3, 0);
-  const red = mergeGeometries([nose, finA, finB]) ?? nose;
+  const merged = mergeGeometries([nose, finA, finB]);
+  const red = merged ?? nose;
+  if (merged) for (const part of [nose, finA, finB]) part.dispose(); // merged copy owns the data
   // Flame hangs below the origin (tip down) so it can be stretched from its base.
   const flame = new THREE.ConeGeometry(0.19, 0.7, 12).rotateX(Math.PI).translate(0, -0.35, 0);
   return { body, red, flame };
@@ -125,6 +133,15 @@ export class RocketMeshes {
       mesh.count = 0;
       mesh.frustumCulled = false;
       this.group.add(mesh);
+    }
+  }
+
+  /** Release geometries, materials and instance buffers on the GPU. */
+  dispose(): void {
+    for (const mesh of [this.body, this.red, this.flame, this.trail]) {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+      mesh.dispose();
     }
   }
 
@@ -187,9 +204,10 @@ export class Flashes {
   readonly group = new THREE.Group();
   private readonly items: { outer: THREE.Mesh; core: THREE.Mesh; age: number }[] = [];
   private next = 0;
+  private readonly geo = new THREE.SphereGeometry(1, 24, 16);
 
   constructor() {
-    const geo = new THREE.SphereGeometry(1, 24, 16);
+    const geo = this.geo;
     for (let i = 0; i < FLASH_POOL; i++) {
       const outer = new THREE.Mesh(
         geo,
@@ -230,6 +248,14 @@ export class Flashes {
       (f.core.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 1.6);
     }
     return any;
+  }
+
+  dispose(): void {
+    this.geo.dispose();
+    for (const f of this.items) {
+      (f.outer.material as THREE.Material).dispose();
+      (f.core.material as THREE.Material).dispose();
+    }
   }
 
   clear(): void {

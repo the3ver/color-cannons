@@ -330,6 +330,10 @@ export class GameView {
 
   dispose(): void {
     this.particles.dispose();
+    this.markers.dispose();
+    this.markerMesh?.dispose();
+    this.rockets.dispose();
+    this.flashes.dispose();
     this.renderer.dispose();
   }
 }

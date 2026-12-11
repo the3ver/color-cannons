@@ -124,6 +124,32 @@ try {
   if (!(await page.$('.slot[data-slot="2"] .cannon'))) throw new Error('cannon vanished after slide + hold');
   console.log('slide + hold keeps the cannon');
 
+  // Losing the pointer capture on a waiting cell or a slot (no pointerup) must not block later taps.
+  await page.goto(`${BASE}?level=9`);
+  await page.waitForSelector('#app[data-screen="game"]');
+  const lostCapture = async (selector) => {
+    const b = await (await page.$(selector)).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(150); // let gotpointercapture fire, or there is no lost event
+    await page.evaluate((sel) => document.querySelector(sel).releasePointerCapture(1), selector);
+    await page.mouse.move(b.x + b.width / 2, 40);
+    await page.mouse.up();
+  };
+  await lostCapture('.row-front .cell[data-col="2"]');
+  await page.tap('.row-front .cell[data-col="2"]');
+  await page.waitForTimeout(200);
+  if ((await page.getAttribute('#app', 'data-slots')).split(',')[2] !== 'cannon') {
+    throw new Error('row gesture blocked after lost pointer capture: tap did not place the cannon');
+  }
+  await lostCapture('.slot[data-slot="2"]');
+  await page.tap('.slot[data-slot="2"]');
+  await page.waitForTimeout(200);
+  if ((await page.getAttribute('.slot[data-slot="2"]', 'data-mode')) !== 'active') {
+    throw new Error('slot gesture blocked after lost pointer capture: tap did not activate the cannon');
+  }
+  console.log('lost pointer capture on row cell and slot does not block later taps');
+
   // 7. Rockets, the real chain on level 4 in slow motion. ?rocketdemo=1 puts rockets into every surface
   // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
   // Own context: the fake clock of the launch film stays installed for the whole context.

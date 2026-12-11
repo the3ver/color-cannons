@@ -148,14 +148,28 @@ export function deckShots(cubes: number, bufferPct: number): number {
   return cubes > 0 ? Math.ceil(Math.round(cubes * (1 + bufferPct) * 1e6) / 1e6) : 0;
 }
 
-/** Cannon shot sizes: multiples of 5, larger for colors with many cubes. */
-function cannonSizes(total: number, rng: Rng): number[] {
-  const maxUnits = Math.min(8, Math.max(2, Math.round(total / 6 / 5)));
+const SHOT_STEP = 5;
+/** Per-color shot totals up to this threshold keep the original 5..40 range (preserves Levels 1..10). */
+const SMALL_COLOR_SHOTS = 300;
+const SMALL_MAX_UNITS = 8; // 40 shots
+const LARGE_MAX_UNITS = 20; // 100 shots
+
+/**
+ * Splits a color's total shots into cannon sizes in 5-shot steps, deterministic via `rng`.
+ * Small totals (<= 300, covering Levels 1..10) stay in 5..40; larger totals scale up to 100
+ * so big shapes keep roughly the same number of cannons per color as mid-sized levels.
+ */
+export function cannonSizes(total: number, rng: Rng): number[] {
+  const small = total <= SMALL_COLOR_SHOTS;
+  const maxUnits = small
+    ? Math.min(SMALL_MAX_UNITS, Math.max(2, Math.round(total / 6 / SHOT_STEP)))
+    : Math.min(LARGE_MAX_UNITS, Math.max(SMALL_MAX_UNITS, Math.round((total - 60) / (6 * SHOT_STEP))));
+  const minUnits = small ? 1 : Math.min(5, Math.max(1, Math.floor((maxUnits - 6) / 2)));
   const sizes: number[] = [];
   let left = total;
   while (left > 0) {
-    let s = 5 * rng.int(1, maxUnits);
-    if (s >= left || left - s < 5) s = left;
+    let s = SHOT_STEP * rng.int(minUnits, maxUnits);
+    if (s >= left || left - s < SHOT_STEP) s = left;
     sizes.push(s);
     left -= s;
   }

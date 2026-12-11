@@ -20,6 +20,13 @@ const SHAKE_AMPLITUDE = 0.22;
 const FIZZLE_COLOR = 0xd8d2e8;
 const FIRE_COLORS = [0xff9f1c, 0xffd60a, 0xff4d6d] as const;
 const FALLBACK_ORIGIN: Vec3 = { x: 0, y: -5, z: 5 };
+/** From this many cubes on, rounded edges use one segment (108 triangles per cube instead of 300). */
+export const LOW_DETAIL_CUBES = 1000;
+
+/** Rounded-edge segments for a shape: small shapes get smoother edges, large ones fewer triangles. */
+export function cubeSegments(cubes: number): number {
+  return cubes >= LOW_DETAIL_CUBES ? 1 : 2;
+}
 
 /** Share of a projectile's flight done at (fractional) tick t, clamped to 0..1. */
 export function flightProgress(p: Projectile, t: number): number {
@@ -44,7 +51,7 @@ export class GameView {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
   private readonly pivot = new THREE.Group();
-  private readonly cubeGeometry = new RoundedBoxGeometry(0.94, 0.94, 0.94, 3, 0.16);
+  private cubeGeometry: RoundedBoxGeometry | null = null;
   private readonly cubeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.02 });
   private cubes: THREE.InstancedMesh | null = null;
   private readonly markers = new RocketMarkers();
@@ -135,6 +142,8 @@ export class GameView {
       this.pivot.remove(this.cubes);
       this.cubes.dispose();
     }
+    this.cubeGeometry?.dispose();
+    this.cubeGeometry = new RoundedBoxGeometry(0.94, 0.94, 0.94, cubeSegments(state.level.voxels.length), 0.16);
     this.cubes = new THREE.InstancedMesh(this.cubeGeometry, this.cubeMaterial, Math.max(1, state.level.voxels.length));
     this.cubes.castShadow = true;
     this.cubes.receiveShadow = true;

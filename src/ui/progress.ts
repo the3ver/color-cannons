@@ -1,5 +1,6 @@
 /** Saved stars per level. Format v1 in localStorage under PROGRESS_KEY. */
 export const PROGRESS_KEY = 'color-cannons.progress.v1';
+export const UNLOCK_ALL_KEY = 'color-cannons.unlock-all.v1';
 
 export interface Progress {
   /** Best stars (0..3) per cleared level id. Missing id = not cleared. */
@@ -35,7 +36,24 @@ export function recordWin(storage: Pick<Storage, 'getItem' | 'setItem'>, levelId
   return p;
 }
 
+export function hasUnlockAll(storage: Pick<Storage, 'getItem'>): boolean {
+  try {
+    return storage.getItem(UNLOCK_ALL_KEY) === '1';
+  } catch (err) {
+    console.warn('storage read failed', err);
+    return false;
+  }
+}
+
+export function setUnlockAll(storage: Pick<Storage, 'setItem'>): void {
+  try {
+    storage.setItem(UNLOCK_ALL_KEY, '1');
+  } catch (err) {
+    console.warn('storage write failed', err);
+  }
+}
+
 /** Level 1 is always open; level n opens once level n-1 is cleared. */
-export function isUnlocked(p: Progress, levelId: number): boolean {
-  return levelId === 1 || p.stars[levelId - 1] !== undefined;
+export function isUnlocked(p: Progress, levelId: number, storage?: Pick<Storage, 'getItem'>): boolean {
+  return levelId === 1 || p.stars[levelId - 1] !== undefined || (storage !== undefined && hasUnlockAll(storage));
 }

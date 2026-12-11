@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, SWIPE_UP_PX } from '../src/ui/gesture';
-import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin } from '../src/ui/progress';
+import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin, setUnlockAll, UNLOCK_ALL_KEY } from '../src/ui/progress';
+import { createTapCounter, stepTapCounter, TAP_COUNT_TARGET, TAP_WINDOW_MS } from '../src/ui/tap-counter';
 import { laneGrid } from '../src/ui/lane-grid';
 import { LANES } from '../src/core/game';
 import { HAPTICS } from '../src/ui/haptics';
@@ -40,6 +41,17 @@ describe('progress', () => {
     expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{oops' }))).toEqual({ stars: {} });
     expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{"stars":{"1":7,"2":3}}' }))).toEqual({ stars: { 2: 3 } });
   });
+
+  it('respects unlock key without modifying saved stars', () => {
+    const s = memoryStorage();
+    const p = loadProgress(s);
+    expect(isUnlocked(p, 10, s)).toBe(false);
+    setUnlockAll(s);
+    expect(s.getItem(UNLOCK_ALL_KEY)).toBe('1');
+    expect(s.getItem(PROGRESS_KEY)).toBeNull();
+    expect(isUnlocked(p, 10, s)).toBe(true);
+    expect(loadProgress(s)).toEqual({ stars: {} });
+  });
 });
 
 describe('progress with a broken storage', () => {
@@ -52,8 +64,63 @@ describe('progress with a broken storage', () => {
         throw new Error('QuotaExceededError');
       },
     };
-    expect(loadProgress(broken)).toEqual({ stars: {} });
+    const p = loadProgress(broken);
+    expect(p).toEqual({ stars: {} });
     expect(() => recordWin(broken, 1, 3)).not.toThrow();
+    expect(isUnlocked(p, 10, broken)).toBe(false);
+    expect(() => setUnlockAll(broken)).not.toThrow();
+  });
+});
+
+describe('level list tap counter', () => {
+  it('reaches target on 11 fast taps', () => {
+    let state = createTapCounter();
+    for (let i = 0; i < TAP_COUNT_TARGET - 1; i++) {
+      const res = stepTapCounter(state, true, i * 200);
+      expect(res.reached).toBe(false);
+      state = res.state;
+    }
+    const last = stepTapCounter(state, true, (TAP_COUNT_TARGET - 1) * 200);
+    expect(last.reached).toBe(true);
+    expect(last.state).toEqual(createTapCounter());
+  });
+
+  it('restarts when pause exceeds 1500 ms', () => {
+    let state = createTapCounter();
+    let t = 0;
+    for (let i = 0; i < 6; i++) {
+      state = stepTapCounter(state, true, t).state;
+      t += TAP_WINDOW_MS;
+    }
+    t += 1;
+    const afterPause = stepTapCounter(state, true, t);
+    expect(afterPause.reached).toBe(false);
+    expect(afterPause.state.count).toBe(1);
+    state = afterPause.state;
+    for (let i = 0; i < TAP_COUNT_TARGET - 2; i++) {
+      t += 100;
+      const res = stepTapCounter(state, true, t);
+      expect(res.reached).toBe(false);
+      state = res.state;
+    }
+    expect(stepTapCounter(state, true, t + 100).reached).toBe(true);
+  });
+
+  it('resets when another target is tapped in between', () => {
+    let state = createTapCounter();
+    for (let i = 0; i < 6; i++) {
+      state = stepTapCounter(state, true, i * 100).state;
+    }
+    const interrupted = stepTapCounter(state, false, 700);
+    expect(interrupted.reached).toBe(false);
+    expect(interrupted.state).toEqual(createTapCounter());
+    state = interrupted.state;
+    for (let i = 0; i < TAP_COUNT_TARGET - 1; i++) {
+      const res = stepTapCounter(state, true, 800 + i * 100);
+      expect(res.reached).toBe(false);
+      state = res.state;
+    }
+    expect(stepTapCounter(state, true, 800 + (TAP_COUNT_TARGET - 1) * 100).reached).toBe(true);
   });
 });
 

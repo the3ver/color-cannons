@@ -30,7 +30,8 @@ import { GameView } from '../render/view';
 import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
-import { isUnlocked, loadProgress, recordWin } from './progress';
+import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
+import { createTapCounter, stepTapCounter } from './tap-counter';
 
 const DT = 1 / TICK_HZ;
 const MAX_STEPS_PER_FRAME = 8;
@@ -100,6 +101,7 @@ export class App {
   private slotOrigins: Vec3[] = [];
   private readonly renderCache = new WeakMap<HTMLElement, string>();
   private winTimer = 0;
+  private allOpen = false;
 
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
@@ -174,20 +176,34 @@ export class App {
     this.root.dataset.screen = 'list';
     this.root.dataset.status = '';
     const progress = loadProgress(localStorage);
+    const lastLevelId = LEVELS[LEVELS.length - 1]?.id;
+    let tapCounter = createTapCounter();
     this.listScreen.replaceChildren();
     this.listScreen.append(el('h1', 'title', 'Color Cannons'));
     const grid = el('div', 'level-grid');
     for (const level of LEVELS) {
-      const open = isUnlocked(progress, level.id);
+      const open = this.allOpen || isUnlocked(progress, level.id, localStorage);
       const b = el('button', `level-btn${open ? '' : ' locked'}`);
       b.dataset.level = String(level.id);
       b.append(el('span', 'level-num', String(level.id)), el('span', 'level-name', level.name));
       const stars = progress.stars[level.id];
       b.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
-      b.disabled = !open;
+      if (!open) b.setAttribute('aria-disabled', 'true');
       b.addEventListener('click', () => {
-        this.audio.play('tap');
-        this.startLevel(level);
+        if (open) {
+          tapCounter = createTapCounter();
+          this.audio.play('tap');
+          this.startLevel(level);
+          return;
+        }
+        const res = stepTapCounter(tapCounter, level.id === lastLevelId, performance.now());
+        tapCounter = res.state;
+        if (res.reached) {
+          this.allOpen = true;
+          setUnlockAll(localStorage);
+          this.audio.play('win');
+          this.showList();
+        }
       });
       grid.append(b);
     }

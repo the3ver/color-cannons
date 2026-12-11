@@ -32,6 +32,7 @@ import {
   flipStartTransform,
   motionDurationMs,
   PLACE_ANIM_MS,
+  type Box,
   type CellPose,
 } from './card-motion';
 import { GameView } from '../render/view';
@@ -111,8 +112,10 @@ export class App {
   private bot: { opts: BotOptions; mem: BotMemory } | null = null;
   private readonly speed: number;
   private slotOrigins: Vec3[] = [];
-  private readonly renderCache = new WeakMap<HTMLElement, string>();
-  private itemLoc = new Map<number, { cell: HTMLElement; pose: CellPose }>();
+  private renderCache = new WeakMap<HTMLElement, string>();
+  private itemLoc = new Map<number, { cell: HTMLElement; card: HTMLElement; pose: CellPose }>();
+  private readonly cardAnims = new Map<HTMLElement, Animation>();
+  private readonly activeAnims = new Set<Animation>();
   private boardReady = false;
   private winTimer = 0;
   private allOpen = false;
@@ -173,12 +176,46 @@ export class App {
     this.root.dataset.paused = String(paused);
     // A finger lift during the pause is dropped by input(): let go of the shape now.
     if (paused && this.state) releaseShape(this.state);
+    for (const anim of this.activeAnims) {
+      if (paused) anim.pause?.();
+      else anim.play?.();
+    }
     if (paused) this.audio.suspend();
     else {
       this.audio.resume();
       this.last = performance.now();
       this.acc = 0;
     }
+  }
+
+  private cancelCardAnim(card: HTMLElement): void {
+    const prev = this.cardAnims.get(card);
+    if (!prev) return;
+    this.cardAnims.delete(card);
+    this.activeAnims.delete(prev);
+    prev.cancel();
+  }
+
+  private cancelAllAnims(): void {
+    for (const anim of [...this.activeAnims]) anim.cancel();
+    this.activeAnims.clear();
+    this.cardAnims.clear();
+  }
+
+  private startCardAnim(card: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions): void {
+    this.cancelCardAnim(card);
+    if (typeof card.animate !== 'function') return;
+    const anim = card.animate(keyframes, options);
+    if (!anim) return;
+    this.cardAnims.set(card, anim);
+    this.activeAnims.add(anim);
+    const cleanup = () => {
+      if (this.cardAnims.get(card) === anim) this.cardAnims.delete(card);
+      this.activeAnims.delete(anim);
+    };
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+    if (this.paused) anim.pause?.();
   }
 
   private resize(): void {
@@ -208,7 +245,9 @@ export class App {
     this.closeSettings();
     window.clearTimeout(this.winTimer);
     this.state = null;
+    this.cancelAllAnims();
     this.itemLoc.clear();
+    this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'list';
     this.root.dataset.status = '';
@@ -387,7 +426,9 @@ export class App {
     if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
     this.found = 0;
     this.explosions = 0;
+    this.cancelAllAnims();
     this.itemLoc.clear();
+    this.renderCache = new WeakMap();
     this.boardReady = false;
     this.fxLayer.replaceChildren();
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
@@ -488,6 +529,10 @@ export class App {
     const at = (x: number, y: number, scale: number, rot: number) =>
       `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale}) rotate(${rot}deg)`;
     const rise = { x: from.x, y: from.y - 70 };
+    if (typeof icon.animate !== 'function') {
+      icon.remove();
+      return;
+    }
     const anim = icon.animate(
       [
         { transform: at(from.x, from.y, 0.4, 0), opacity: 0.6, offset: 0 },
@@ -497,7 +542,18 @@ export class App {
       ],
       { duration: FOUND_ICON_MS / this.speed, easing: 'ease-in-out', fill: 'forwards' },
     );
-    anim.onfinish = () => icon.remove();
+    if (anim) {
+      this.activeAnims.add(anim);
+      const cleanup = () => {
+        this.activeAnims.delete(anim);
+        icon.remove();
+      };
+      anim.onfinish = cleanup;
+      anim.oncancel = cleanup;
+      if (this.paused) anim.pause?.();
+    } else {
+      icon.remove();
+    }
   }
 
   private onWin(state: GameState): void {
@@ -562,7 +618,13 @@ export class App {
     this.root.dataset.slots = state.slots.map((s) => s?.kind ?? '-').join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
-    const nextLoc = new Map<number, { cell: HTMLElement; pose: CellPose }>();
+    // First: snapshot every card's current visual box (including any running WAAPI transform) before mutating DOM.
+    const prevBoxes = new Map<number, Box>();
+    for (const [id, loc] of this.itemLoc) {
+      const box = loc.card.getBoundingClientRect();
+      prevBoxes.set(id, box.width > 0 ? box : loc.cell.getBoundingClientRect());
+    }
+    const nextLoc = new Map<number, { cell: HTMLElement; card: HTMLElement; pose: CellPose }>();
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const syncCell = (
       cell: HTMLElement,
@@ -576,21 +638,24 @@ export class App {
         scale: laneArc(lane).scale * (kind === 'back' ? BACK_ROW_SCALE : 1),
         rotDeg: laneTiltDeg(lane),
       };
-      if (item) nextLoc.set(item.id, { cell, pose });
-      const card = this.renderItem(cell, item, mode, pending);
+      const prev = item ? this.itemLoc.get(item.id) : undefined;
+      const card = this.renderItem(cell, item, mode, pending, prev?.card ?? null);
+      if (item && card) nextLoc.set(item.id, { cell, card, pose });
       if (!card || !item || !this.boardReady) return;
-      const prev = this.itemLoc.get(item.id);
       if (prev && prev.cell !== cell) {
-        const start = flipStartTransform(prev.cell.getBoundingClientRect(), prev.pose, cell.getBoundingClientRect(), pose);
+        const fromBox = prevBoxes.get(item.id) ?? prev.cell.getBoundingClientRect();
+        const start = flipStartTransform(fromBox, prev.pose, cell.getBoundingClientRect(), pose);
         if (start) {
           const baseMs = kind === 'slot' ? PLACE_ANIM_MS : ADVANCE_ANIM_MS;
-          card.animate([{ transform: start }, { transform: 'none' }], {
+          this.startCardAnim(card, [{ transform: start }, { transform: 'none' }], {
             duration: motionDurationMs(baseMs, this.speed, reduced),
             easing: 'ease-out',
           });
+        } else {
+          this.cancelCardAnim(card);
         }
       } else if (!prev && kind === 'back') {
-        card.animate([{ transform: 'translateY(32px) scale(0.75)', opacity: 0 }, { transform: 'none' }], {
+        this.startCardAnim(card, [{ transform: 'translateY(32px) scale(0.75)', opacity: 0 }, { transform: 'none' }], {
           duration: motionDurationMs(ADVANCE_ANIM_MS, this.speed, reduced),
           easing: 'ease-out',
         });
@@ -605,22 +670,47 @@ export class App {
         syncCell(this.rowEls[r][i]!, item, '', r === 1 ? state.pendingRockets[i]!.length : 0, i, r === 0 ? 'front' : 'back'),
       );
     }
+    for (const [id, loc] of this.itemLoc) {
+      if (!nextLoc.has(id)) this.cancelCardAnim(loc.card);
+    }
     this.itemLoc = nextLoc;
     this.boardReady = true;
   }
 
-  /** Redraw a slot or waiting cell when its item changed (cached by key). `pending`: "+n" rockets badge. */
-  private renderItem(cell: HTMLElement, item: QueueItem | SlotItem | null, mode: string, pending: number): HTMLElement | null {
+  /** Redraw a slot or waiting cell when its item changed (cached by key), reusing `existingCard` to keep FLIP smooth. */
+  private renderItem(
+    cell: HTMLElement,
+    item: QueueItem | SlotItem | null,
+    mode: string,
+    pending: number,
+    existingCard: HTMLElement | null,
+  ): HTMLElement | null {
     const key = (item ? `${item.kind}${item.id}:${item.kind === 'cannon' ? item.shots : ''}:${mode}` : '') + `+${pending}`;
-    if (this.renderCache.get(cell) === key) return null;
+    if (this.renderCache.get(cell) === key) return existingCard;
     this.renderCache.set(cell, key);
-    cell.replaceChildren();
     cell.dataset.mode = mode;
+
     let card: HTMLElement | null = null;
-    if (item?.kind === 'cannon') card = cannonEl(item);
-    else if (item) card = rocketCardEl();
-    if (card) cell.append(card);
-    if (pending > 0) cell.append(el('span', 'pending-badge', `+${pending}`));
+    if (item) {
+      card = existingCard ?? (item.kind === 'cannon' ? cannonEl(item) : rocketCardEl());
+      if (item.kind === 'cannon') {
+        const shotsEl = card.querySelector('.shots');
+        if (shotsEl) shotsEl.textContent = String(item.shots);
+      }
+    }
+
+    for (const child of [...cell.children]) {
+      if (child !== card && !child.classList.contains('pending-badge')) child.remove();
+    }
+    if (card && card.parentElement !== cell) cell.prepend(card);
+
+    const badge = cell.querySelector<HTMLElement>('.pending-badge');
+    if (pending > 0) {
+      if (badge) badge.textContent = `+${pending}`;
+      else cell.append(el('span', 'pending-badge', `+${pending}`));
+    } else {
+      badge?.remove();
+    }
     return card;
   }
 

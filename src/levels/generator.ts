@@ -17,7 +17,14 @@ export type ShapeKind =
   | 'octagon'
   | 'castle'
   | 'obelisk';
-export type PatternKind = 'stripes' | 'checker' | 'rings' | 'sectors';
+export type PatternKind =
+  | 'stripes'
+  | 'checker'
+  | 'rings'
+  | 'sectors'
+  | 'shells'
+  | 'cap-shells'
+  | 'band-shells';
 
 export interface LevelSpec {
   id: number;
@@ -135,8 +142,139 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
   }
 }
 
+const TOP_SIDE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
+const ALL_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  ...TOP_SIDE_NEIGHBORS,
+  [0, -1, 0],
+];
+
+/**
+ * Computes BFS depth from the top/side surface of `shape` (bottom y=0 is not exposed air).
+ * Depth 0 = exposed surface cube; depth >= 1 = completely covered from top and sides.
+ */
+function computeSurfaceDepth(
+  shape: ShapeKind,
+  size: Size3,
+): { depth: Int16Array; maxDepth: number } {
+  const { x: sx, y: sy, z: sz } = size;
+  const total = sx * sy * sz;
+  const occupied = new Uint8Array(total);
+  const depth = new Int16Array(total).fill(-1);
+  const index = (x: number, y: number, z: number) => (y * sz + z) * sx + x;
+
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (inShape(shape, x, y, z, size)) occupied[index(x, y, z)] = 1;
+      }
+    }
+  }
+
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        const idx = index(x, y, z);
+        if (!occupied[idx]) continue;
+        let exposed = false;
+        for (const [dx, dy, dz] of TOP_SIDE_NEIGHBORS) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const nz = z + dz;
+          if (nx < 0 || ny < 0 || nz < 0 || nx >= sx || ny >= sy || nz >= sz || !occupied[index(nx, ny, nz)]) {
+            exposed = true;
+            break;
+          }
+        }
+        if (exposed) {
+          depth[idx] = 0;
+          queue[tail++] = idx;
+        }
+      }
+    }
+  }
+
+  let maxDepth = 0;
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const x = cur % sx;
+    const rem = (cur - x) / sx;
+    const z = rem % sz;
+    const y = (rem - z) / sz;
+    const nextD = depth[cur]! + 1;
+    for (const [dx, dy, dz] of ALL_NEIGHBORS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      const nz = z + dz;
+      if (nx < 0 || ny < 0 || nz < 0 || nx >= sx || ny >= sy || nz >= sz) continue;
+      const nIdx = index(nx, ny, nz);
+      if (!occupied[nIdx] || depth[nIdx] !== -1) continue;
+      depth[nIdx] = nextD;
+      if (nextD > maxDepth) maxDepth = nextD;
+      queue[tail++] = nIdx;
+    }
+  }
+
+  return { depth, maxDepth };
+}
+
+/** Returns the inclusive [minY, maxY] span of cells with depth >= minDepth. */
+function innerYRange(depth: Int16Array, minDepth: number, size: Size3): readonly [number, number] {
+  const { x: sx, y: sy, z: sz } = size;
+  let minY = sy;
+  let maxY = -1;
+  for (let y = 0; y < sy; y++) {
+    const yOff = y * sz * sx;
+    for (let i = 0; i < sz * sx; i++) {
+      if (depth[yOff + i]! >= minDepth) {
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        break;
+      }
+    }
+  }
+  return maxY >= minY ? [minY, maxY] : [0, sy - 1];
+}
+
+/**
+ * Maps an interior depth `rem` (0..remRange-1) across `innerN` palette entries starting at `offset`.
+ * When `remRange < innerN`, splits shared depth layers vertically by `y` so every color is used.
+ */
+function pickInnerLayerColor(
+  rem: number,
+  remRange: number,
+  y: number,
+  minY: number,
+  spanY: number,
+  palette: readonly ColorId[],
+  offset: number,
+): ColorId {
+  const innerN = palette.length - offset;
+  if (innerN <= 1 || remRange <= 0) return palette[offset]!;
+  if (remRange >= innerN) {
+    const layer = Math.min(innerN - 1, Math.floor((rem * innerN) / remRange));
+    return palette[offset + layer]!;
+  }
+  const start = Math.floor((rem * innerN) / remRange);
+  const end = Math.max(start + 1, Math.floor(((rem + 1) * innerN) / remRange));
+  const count = end - start;
+  const sub = count > 1 ? Math.min(count - 1, Math.max(0, Math.floor(((y - minY) * count) / spanY))) : 0;
+  return palette[offset + Math.min(innerN - 1, start + sub)]!;
+}
+
 function makePatternColor(
   pattern: PatternKind,
+  shape: ShapeKind,
   size: Size3,
   palette: readonly ColorId[],
   rng: Rng,
@@ -184,13 +322,62 @@ function makePatternColor(
         return palette[Math.floor((norm / twoPi) * n) % n]!;
       };
     }
+    case 'shells': {
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const desiredThick = rng.int(1, 2);
+      const outerThick = maxDepth >= 3 ? desiredThick : 1;
+      const remRange = Math.max(1, maxDepth - outerThick + 1);
+      const [minY, maxY] = innerYRange(depth, outerThick, size);
+      const spanY = Math.max(1, maxY - minY + 1);
+      const { x: sx, z: sz } = size;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d < outerThick) return palette[0]!;
+        return pickInnerLayerColor(d - outerThick, remRange, y, minY, spanY, palette, 1);
+      };
+    }
+    case 'cap-shells': {
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const capH = Math.max(2, Math.round(size.y * (0.22 + rng.next() * 0.14)));
+      const capY = size.y - capH;
+      const desiredThick = rng.int(1, 2);
+      const outerThick = maxDepth >= 3 ? desiredThick : 1;
+      const remRange = Math.max(1, maxDepth - outerThick + 1);
+      const [minY, maxY] = innerYRange(depth, outerThick, size);
+      const spanY = Math.max(1, maxY - minY + 1);
+      const { x: sx, z: sz } = size;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d < outerThick) return y >= capY ? palette[0]! : palette[1]!;
+        return pickInnerLayerColor(d - outerThick, remRange, y, minY, spanY, palette, 2);
+      };
+    }
+    case 'band-shells': {
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const desiredThick = rng.int(1, 2);
+      const outerThick = maxDepth >= 3 ? desiredThick : 1;
+      const outerColors = n >= 4 ? rng.int(1, 2) : 1;
+      const bandH = Math.max(2, Math.round(size.y / 4));
+      const innerN = n - outerColors;
+      const [minY, maxY] = innerYRange(depth, outerThick, size);
+      const spanY = Math.max(1, maxY - minY + 1);
+      const { x: sx, z: sz } = size;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d < outerThick) {
+          return outerColors === 2 ? palette[Math.floor(y / bandH) % 2]! : palette[0]!;
+        }
+        const band = Math.min(innerN - 1, Math.max(0, Math.floor(((y - minY) * innerN) / spanY)));
+        return palette[outerColors + band]!;
+      };
+    }
   }
 }
 
 function buildCandidate(spec: LevelSpec, seed: number): Level {
   const rng = new Rng(seed);
   const palette = rng.shuffle([...ALL_COLORS]).slice(0, spec.colors);
-  const colorAt = makePatternColor(spec.pattern, spec.size, palette, rng);
+  const colorAt = makePatternColor(spec.pattern, spec.shape, spec.size, palette, rng);
   const voxels: Voxel[] = [];
 
   for (let y = 0; y < spec.size.y; y++) {

@@ -42,6 +42,7 @@ import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { createTapCounter, stepTapCounter } from './tap-counter';
+import { PerfOverlay } from './perf';
 
 const DT = 1 / TICK_HZ;
 const MAX_STEPS_PER_FRAME = 8;
@@ -55,6 +56,8 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
+  /** Show the frame-time overlay (`?perf=1`). */
+  perf?: boolean;
 }
 
 /** Flight time of the rising rocket icon after a rocket cube was destroyed (game seconds). */
@@ -119,6 +122,7 @@ export class App {
   private boardReady = false;
   private winTimer = 0;
   private allOpen = false;
+  private readonly perf: PerfOverlay | null;
 
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
@@ -127,6 +131,7 @@ export class App {
     this.applySettings();
     root.append(this.canvas, this.listScreen, this.gameScreen);
     this.view = new GameView(this.canvas);
+    this.perf = opts.perf ? new PerfOverlay(root) : null;
     this.buildGameScreen();
     this.showList();
 
@@ -583,7 +588,8 @@ export class App {
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
-    const dt = Math.min(0.25, Math.max(0, (now - this.last) / 1000));
+    const frameMs = now - this.last;
+    const dt = Math.min(0.25, Math.max(0, frameMs / 1000));
     this.last = now;
     const state = this.state;
     if (!state || this.paused) return;
@@ -604,6 +610,7 @@ export class App {
     this.renderDom(state);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
     this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
+    this.perf?.frame(now, frameMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
 
   private renderDom(state: GameState): void {

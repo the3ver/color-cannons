@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyGesture, LONG_PRESS_MS } from '../src/ui/gesture';
+import { classifyGesture, dragRadians, LONG_PRESS_MS } from '../src/ui/gesture';
 import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin } from '../src/ui/progress';
 import { laneGrid } from '../src/ui/lane-grid';
 import { LANES } from '../src/core/game';
@@ -88,5 +88,13 @@ describe('lane grid', () => {
 
   it('needs no gap when all lanes face the same way', () => {
     expect(laneGrid([0, 0, 0])).toEqual({ template: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', columns: [1, 2, 3] });
+  });
+});
+
+describe('shape drag', () => {
+  it('turns half a revolution for a swipe across the whole screen, proportionally less for shorter ones', () => {
+    expect(dragRadians(400, 400)).toBeCloseTo(Math.PI);
+    expect(dragRadians(-100, 400)).toBeCloseTo(-Math.PI / 4);
+    expect(dragRadians(50, 0)).toBe(0);
   });
 });

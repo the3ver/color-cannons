@@ -10,3 +10,8 @@ export function classifyGesture(dx: number, dy: number, durationMs: number): Ges
   if (Math.hypot(dx, dy) <= TAP_SLOP_PX) return durationMs >= LONG_PRESS_MS ? 'discard' : 'tap';
   return 'none';
 }
+
+/** Turning the shape: a swipe across the full screen width turns it by half a revolution. */
+export function dragRadians(dxPx: number, widthPx: number): number {
+  return widthPx > 0 ? (dxPx / widthPx) * Math.PI : 0;
+}

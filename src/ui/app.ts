@@ -12,7 +12,9 @@ import {
   type Cannon,
   type GameEvent,
   type GameState,
+  dragShape,
   laneOrigin,
+  releaseShape,
   laneTiltDeg,
 } from '../core/game';
 import { colorHex } from '../core/palette';
@@ -22,7 +24,7 @@ import { onBackButton, onLifecycle, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
 import { laneGrid } from './lane-grid';
 import { GameView } from '../render/view';
-import { classifyGesture, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { classifyGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { isUnlocked, loadProgress, recordWin } from './progress';
 
 const DT = 1 / TICK_HZ;
@@ -109,6 +111,8 @@ export class App {
   private setPaused(paused: boolean): void {
     this.paused = paused;
     this.root.dataset.paused = String(paused);
+    // A finger lift during the pause is dropped by input(): let go of the shape now.
+    if (paused && this.state) releaseShape(this.state);
     if (paused) this.audio.suspend();
     else {
       this.audio.resume();
@@ -203,6 +207,30 @@ export class App {
     }
     this.winOverlay.hidden = true;
     this.gameScreen.append(hud, board, this.winOverlay);
+    this.bindShapeDrag();
+  }
+
+  /** Finger on the free area around the shape turns it; on release it eases back (game.ts releaseShape). */
+  private bindShapeDrag(): void {
+    let drag: { id: number; x: number } | null = null;
+    const end = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
+      this.input((s) => (releaseShape(s), true));
+    };
+    this.gameScreen.addEventListener('pointerdown', (e) => {
+      if (drag || (e.target as Element).closest('.board, .hud, .overlay, button')) return;
+      drag = { id: e.pointerId, x: e.clientX };
+      this.gameScreen.setPointerCapture(e.pointerId);
+    });
+    this.gameScreen.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      drag.x = e.clientX;
+      this.input((s) => (dragShape(s, dragRadians(dx, window.innerWidth)), true));
+    });
+    this.gameScreen.addEventListener('pointerup', end);
+    this.gameScreen.addEventListener('pointercancel', end);
   }
 
   private bindSlotGesture(slotEl: HTMLElement, slot: number): void {
@@ -355,6 +383,7 @@ export class App {
     this.hudLeft.textContent = `${state.grid.count} Würfel`;
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
+    this.root.dataset.drag = state.dragAngle.toFixed(3);
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
     state.slots.forEach((c, i) => this.renderCannon(this.slotEls[i]!, c, c ? (c.active ? 'active' : 'placed') : ''));
     for (const r of [0, 1] as const) {

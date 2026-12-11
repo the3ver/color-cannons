@@ -65,6 +65,24 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/5-outer-lanes.png` });
 
+  // 6. Turn the shape with a finger: held it stays turned, released it eases back and spins on.
+  await page.goto(`${BASE}?level=8`);
+  await page.waitForSelector('#app[data-screen="game"]');
+  const drag = () => page.evaluate(() => Number(document.getElementById('app').dataset.drag));
+  await page.screenshot({ path: `${OUT}/6a-drag-before.png` });
+  await page.mouse.move(110, 380);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(110 + i * 20, 385);
+  await page.waitForTimeout(400);
+  const held = await drag();
+  if (held < 1) throw new Error(`shape drag: expected about 1.5 rad while held, got ${held}`);
+  await page.screenshot({ path: `${OUT}/6b-drag-held.png` });
+  await page.mouse.up();
+  await page.waitForFunction(() => Number(document.getElementById('app').dataset.drag) === 0, null, { timeout: 3000 });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: `${OUT}/6c-drag-released.png` });
+  console.log(`shape drag ok (held ${held} rad, back to 0 after release)`);
+
   // Holding a slot and sliding sideways must not discard (no star lost).
   // Use a freshly placed, not activated cannon so it cannot run empty meanwhile.
   await page.goto(`${BASE}?level=9`);

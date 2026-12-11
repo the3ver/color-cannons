@@ -72,8 +72,11 @@ export interface GameState {
   tick: number;
   /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
-  /** Rotation clock in ticks; drives the automatic spin. */
+  /** Rotation clock in ticks; drives the automatic spin. Paused while the player holds the shape. */
   spinTick: number;
+  /** Extra rotation from the player's finger in radians; eases back to 0 after release. */
+  dragAngle: number;
+  dragging: boolean;
   grid: VoxelGrid;
   /** Cubes left per color (index = ColorId). */
   remaining: number[];
@@ -132,6 +135,8 @@ export function createGame(level: Level): GameState {
     tick: 0,
     angle: 0,
     spinTick: 0,
+    dragAngle: 0,
+    dragging: false,
     grid,
     remaining,
     slots: Array<SlotCannon | null>(SLOT_COUNT).fill(null),
@@ -314,14 +319,38 @@ function dropFinishedColor(state: GameState, color: ColorId): void {
 
 /** Shape angle for rendering, `alpha` = fraction of the next tick (0..1). */
 export function shapeAngle(state: GameState, alpha: number): number {
-  return angleAtTick(state.spinTick + alpha);
+  return angleAtTick(state.spinTick + (state.dragging ? 0 : alpha)) + state.dragAngle;
+}
+
+/** Per tick after release the finger offset shrinks by this factor: about 0.5 s back to the start position. */
+export const DRAG_RETURN_FACTOR = 0.86;
+const DRAG_SNAP_RAD = 1e-3;
+
+/** Finger on the shape: the automatic spin pauses, `deltaRad` turns the shape around Y. */
+export function dragShape(state: GameState, deltaRad: number): void {
+  if (state.status !== 'playing') return;
+  state.dragging = true;
+  state.dragAngle += deltaRad;
+  state.angle = shapeAngle(state, 0);
+}
+
+/** Finger lifted: the shape eases back the short way to where it was grabbed, then spins on. */
+export function releaseShape(state: GameState): void {
+  if (!state.dragging) return;
+  state.dragging = false;
+  const a = state.dragAngle % (Math.PI * 2);
+  state.dragAngle = a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a;
+  state.angle = shapeAngle(state, 0);
 }
 
 /** Advance the simulation by one tick. Input functions may be called between steps. */
 export function step(state: GameState): void {
   if (state.status !== 'playing') return;
   state.tick++;
-  state.spinTick++;
+  if (!state.dragging) {
+    state.spinTick++;
+    state.dragAngle = Math.abs(state.dragAngle) < DRAG_SNAP_RAD ? 0 : state.dragAngle * DRAG_RETURN_FACTOR;
+  }
   state.angle = shapeAngle(state, 0);
 
   // 1. Land projectiles. A hit always destroys its reserved target.

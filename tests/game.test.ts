@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  angleAtTick,
   createGame,
+  dragShape,
+  releaseShape,
   deckShots,
   findTarget,
   LANES,
@@ -263,5 +266,55 @@ describe('win', () => {
     expect(s.status).toBe('won');
     expect(s.grid.count).toBe(0);
     expect(s.events.some((e) => e.type === 'win')).toBe(true);
+  });
+});
+
+describe('turning the shape with a finger', () => {
+  const steps = (s: GameState, n: number) => {
+    for (let i = 0; i < n; i++) step(s);
+  };
+  const cube = () => createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 1, y: 0, z: 0, color: 0 }], { x: 4, y: 4, z: 4 }));
+
+  it('turns the shape while held and pauses the automatic spin', () => {
+    const s = cube();
+    steps(s, 10);
+    const grabbed = s.angle;
+    dragShape(s, 0.4);
+    dragShape(s, 0.6);
+    expect(s.angle).toBeCloseTo(grabbed + 1);
+    steps(s, 60);
+    expect(s.angle).toBeCloseTo(grabbed + 1);
+  });
+
+  it('returns to the start position within 0.5 s after release, then spins as before', () => {
+    const s = cube();
+    steps(s, 10);
+    dragShape(s, 1.2);
+    steps(s, 20);
+    releaseShape(s);
+    expect(s.dragging).toBe(false);
+    steps(s, 30);
+    expect(Math.abs(s.dragAngle)).toBeLessThan(0.02);
+    steps(s, 30);
+    expect(s.dragAngle).toBe(0);
+    // Spin paused while held: 90 ticks played, 20 of them held.
+    expect(s.spinTick).toBe(70);
+    expect(s.angle).toBeCloseTo(angleAtTick(70));
+  });
+
+  it('takes the short way back after several turns', () => {
+    const s = cube();
+    dragShape(s, Math.PI * 4 + 0.3);
+    releaseShape(s);
+    expect(s.dragAngle).toBeCloseTo(0.3);
+    dragShape(s, -0.3 - Math.PI * 2 - 0.5);
+    releaseShape(s);
+    expect(s.dragAngle).toBeCloseTo(-0.5);
+  });
+
+  it('the logic angle follows the finger, so cannons aim at what the player sees (findTarget reads state.angle)', () => {
+    const s = cube();
+    dragShape(s, Math.PI / 2);
+    expect(s.angle).toBeCloseTo(Math.PI / 2);
   });
 });

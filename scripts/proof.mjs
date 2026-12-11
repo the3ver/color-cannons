@@ -40,41 +40,51 @@ try {
   await page.waitForSelector('.level-btn');
   await page.screenshot({ path: `${OUT}/1-level-list.png` });
 
-  // 9. Vibration diagnostics from the level list: in the browser "nicht nativ", the navigator path answers ok.
-  await page.tap('.vib-open');
-  await page.waitForSelector('.vib-diag[data-info="done"]');
-  const facts = await page.textContent('.vib-facts');
-  if (!facts.includes('nicht nativ')) throw new Error(`diagnostics facts: ${facts}`);
-  const navIdx = await page.$$eval('.vib-test', (bs) => bs.findIndex((b) => b.textContent === 'navigator.vibrate'));
-  await page.tap(`.vib-test[data-path="${navIdx}"]`);
-  await page.waitForFunction((i) => document.querySelectorAll('.vib-result')[i].textContent.startsWith('ok'), navIdx);
-  await page.screenshot({ path: `${OUT}/9-vibration-diagnose.png` });
-  await page.tap('.vib-close');
-  if (await page.$('.vib-diag')) throw new Error('diagnostics panel did not close');
-  // Small phone viewport: after scrolling the level list down, the diagnostics card stays inside the viewport.
-  await page.setViewportSize({ width: 375, height: 667 });
-  const scrolled = await page.evaluate(() => {
-    const list = document.querySelector('.list');
-    list.scrollTop = list.scrollHeight;
-    return list.scrollTop;
-  });
-  if (scrolled <= 0) throw new Error(`expected level list to scroll at 375x667, got scrollTop=${scrolled}`);
-  await page.tap('.vib-open');
-  await page.waitForSelector('.vib-diag[data-info="done"]');
-  const cardRect = await page.evaluate(() => {
-    const r = document.querySelector('.vib-card').getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: window.innerWidth, h: window.innerHeight };
-  });
-  if (cardRect.top < 0 || cardRect.bottom > cardRect.h || cardRect.left < 0 || cardRect.right > cardRect.w) {
-    throw new Error(`diagnostics card outside viewport after scroll: ${JSON.stringify(cardRect)}`);
+  // 11. Settings dialog from the level list: screenshot, toggle Vibration off, reload, stays off.
+  await page.tap('.list .settings-btn');
+  await page.waitForSelector('.settings-dialog');
+  const soundInitial = await page.getAttribute('.settings-toggle[data-setting="sound"]', 'aria-checked');
+  const vibInitial = await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked');
+  if (soundInitial !== 'true' || vibInitial !== 'true') {
+    throw new Error(`expected settings defaults true/true, got sound=${soundInitial} vibration=${vibInitial}`);
   }
-  await page.tap('.vib-close');
-  await page.setViewportSize(phone.viewport);
-  console.log('vibration diagnostics: nicht nativ, navigator.vibrate ok, card in viewport after scroll');
+  await page.screenshot({ path: `${OUT}/11-settings.png` });
+  await page.tap('.settings-toggle[data-setting="vibration"]');
+  if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
+    throw new Error('vibration toggle did not switch off');
+  }
+  await page.reload();
+  await page.waitForSelector('.level-btn');
+  await page.tap('.list .settings-btn');
+  await page.waitForSelector('.settings-dialog');
+  if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
+    throw new Error('vibration setting did not persist across reload');
+  }
+  await page.tap('.settings-close');
+  if (await page.$('.settings-dialog')) throw new Error('settings dialog did not close');
+  console.log('settings dialog: defaults on, vibration off persists across reload');
 
   // 2. Running game: real taps on the first front cannons, then the bot keeps going.
   await page.goto(`${BASE}?level=5`);
   await page.waitForSelector('#app[data-screen="game"]');
+  // Check 360 px HUD layout (stars left of gear, no overlap) and pause/resume via settings dialog.
+  await page.setViewportSize({ width: 360, height: 800 });
+  const hudLayout = await page.evaluate(() => {
+    const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+    const stars = document.querySelector('.hud-stars').getBoundingClientRect();
+    const gear = document.querySelector('.hud .settings-btn').getBoundingClientRect();
+    return { midRight: mid.right, starsLeft: stars.left, starsRight: stars.right, gearLeft: gear.left, gearRight: gear.right, w: window.innerWidth };
+  });
+  if (hudLayout.midRight > hudLayout.starsLeft + 1 || hudLayout.starsRight > hudLayout.gearLeft + 1 || hudLayout.gearRight > hudLayout.w) {
+    throw new Error(`HUD overlap at 360px: ${JSON.stringify(hudLayout)}`);
+  }
+  await page.tap('.hud .settings-btn');
+  await page.waitForSelector('.settings-dialog');
+  if ((await page.getAttribute('#app', 'data-paused')) !== 'true') throw new Error('opening settings in-game did not pause');
+  await page.tap('.settings-close');
+  if ((await page.getAttribute('#app', 'data-paused')) !== 'false') throw new Error('closing settings in-game did not resume');
+  await page.setViewportSize(phone.viewport);
+  console.log('in-game settings: 360px HUD non-overlapping, open pauses and close resumes');
   const lanes = await page.locator('.row-front .cell').count();
   for (let c = 0; c < lanes; c++) {
     await page.tap(`.row-front .cell[data-col="${c}"]`);

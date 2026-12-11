@@ -1,6 +1,5 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Haptics } from '@capacitor/haptics';
 import { GameVibrator } from './vibrator';
 
 /** Pause/resume hooks: Capacitor app lifecycle on Android, page visibility in the browser. */
@@ -16,35 +15,33 @@ export function patternSteps(pattern: number | readonly number[]): number[] {
   return typeof pattern === 'number' ? [pattern] : [...pattern];
 }
 
-/** Fallback: one Haptics.vibrate per "on" step, spaced by setTimeout (Haptics sends no usage attributes). */
-function hapticsPattern(steps: readonly number[]): void {
-  let at = 0;
-  steps.forEach((ms, i) => {
-    if (i % 2 === 0 && ms > 0) {
-      const pulse = () => void Haptics.vibrate({ duration: ms }).catch((e: unknown) => console.warn('haptics', e));
-      if (at === 0) pulse();
-      else setTimeout(pulse, at);
-    }
-    at += ms;
-  });
+let vibrationEnabled = true;
+
+/** Enable or disable all vibrations triggered through vibrate(). */
+export function setVibrationEnabled(enabled: boolean): void {
+  vibrationEnabled = Boolean(enabled);
+}
+
+export function isVibrationEnabled(): boolean {
+  return vibrationEnabled;
 }
 
 /**
  * Vibration pattern in ms (navigator.vibrate format: on, off, on, ...).
- * Android: local GameVibrator plugin (whole pattern, explicit usage attributes), Haptics if that is missing or fails.
+ * Android: local GameVibrator plugin (whole pattern, USAGE_MEDIA / USAGE_GAME attributes).
  * The WebView ignores navigator.vibrate.
  * Browser: Vibration API, skipped without it or before the first user gesture (browser blocks it).
  */
 export function vibrate(pattern: number | readonly number[]): void {
+  if (!vibrationEnabled) return;
   const steps = patternSteps(pattern);
   if (Capacitor.isNativePlatform()) {
     if (!Capacitor.isPluginAvailable('GameVibrator')) {
-      hapticsPattern(steps);
+      console.warn('GameVibrator unavailable');
       return;
     }
     GameVibrator.vibrate({ pattern: steps }).catch((e: unknown) => {
       console.warn('GameVibrator', e);
-      hapticsPattern(steps);
     });
     return;
   }

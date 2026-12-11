@@ -11,6 +11,23 @@ const MAX_PROJECTILES = 128;
 /** Share of the screen height the shape centre is moved up from the middle. */
 const SHAPE_SHIFT_UP = 0.13;
 
+const SHOT_ARC = 1.2;
+const FALLBACK_ORIGIN: Vec3 = { x: 0, y: -5, z: 5 };
+
+/** Share of a projectile's flight done at (fractional) tick t, clamped to 0..1. */
+export function flightProgress(p: Projectile, t: number): number {
+  return Math.min(1, Math.max(0, (t - p.firedTick) / (p.hitTick - p.firedTick)));
+}
+
+/** Point on the flight path from `from` to `to` at progress k, lifted by a sine arc. Writes into `out`. */
+export function flightPoint(from: Vec3, to: Vec3, k: number, arc: number, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(
+    from.x + (to.x - from.x) * k,
+    from.y + (to.y - from.y) * k + Math.sin(Math.PI * k) * arc,
+    from.z + (to.z - from.z) * k,
+  );
+}
+
 /**
  * Three.js view of a GameState. Reads the state, never changes it.
  * World space: shape centre at the origin, 1 unit = 1 cube.
@@ -211,15 +228,11 @@ export class GameView {
   }
 
   private placeProjectile(i: number, p: Projectile, t: number, angle: number, origins: readonly Vec3[]): void {
-    const from = origins[p.slot] ?? { x: 0, y: -5, z: 5 };
+    const from = origins[p.slot] ?? FALLBACK_ORIGIN;
     const to = this.cubeWorld(p.target, angle, this.tmpVec);
-    const k = Math.min(1, Math.max(0, (t - p.firedTick) / (p.hitTick - p.firedTick)));
-    const arc = Math.sin(Math.PI * k) * 1.2;
-    this.tmpMatrix.makeTranslation(
-      from.x + (to.x - from.x) * k,
-      from.y + (to.y - from.y) * k + arc,
-      from.z + (to.z - from.z) * k,
-    );
+    const k = flightProgress(p, t);
+    flightPoint(from, to, k, SHOT_ARC, this.tmpVec);
+    this.tmpMatrix.makeTranslation(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z);
     this.projectiles.setMatrixAt(i, this.tmpMatrix);
     this.projectiles.setColorAt(i, this.tmpColor.setHex(colorHex(p.color)));
   }

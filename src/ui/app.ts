@@ -12,6 +12,8 @@ import {
   type Cannon,
   type GameEvent,
   type GameState,
+  type QueueItem,
+  type SlotItem,
   dragShape,
   releaseShape,
   laneArc,
@@ -402,26 +404,31 @@ export class App {
     this.root.dataset.drag = state.dragAngle.toFixed(3);
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
     state.slots.forEach((item, i) => {
-      const c = cannonOnly(item);
-      this.renderCannon(this.slotEls[i]!, c, c ? (c.active ? 'active' : 'placed') : '');
+      const mode = item?.kind === 'cannon' ? (item.active ? 'active' : 'placed') : '';
+      this.renderItem(this.slotEls[i]!, item, mode);
     });
     for (const r of [0, 1] as const) {
-      state.rows[r].forEach((c, i) => this.renderCannon(this.rowEls[r][i]!, cannonOnly(c), ''));
+      state.rows[r].forEach((item, i) => this.renderItem(this.rowEls[r][i]!, item, ''));
     }
   }
 
-  private renderCannon(cell: HTMLElement, c: Cannon | null, mode: string): void {
+  /** Redraw a slot or waiting cell when its item changed (cached by key). */
+  private renderItem(cell: HTMLElement, item: QueueItem | SlotItem | null, mode: string): void {
+    const c = cannonOnly(item);
     const key = c ? `${c.id}:${c.shots}:${mode}` : '';
     if (this.renderCache.get(cell) === key) return;
     this.renderCache.set(cell, key);
     cell.replaceChildren();
     cell.dataset.mode = mode;
-    if (!c) return;
-    const cannon = el('div', 'cannon');
-    cannon.style.setProperty('--c', hexCss(colorHex(c.color)));
-    cannon.append(el('div', 'barrel'), el('span', 'shots', String(c.shots)));
-    cell.append(cannon);
+    if (c) cell.append(cannonEl(c));
   }
+}
+
+function cannonEl(c: Cannon): HTMLElement {
+  const cannon = el('div', 'cannon');
+  cannon.style.setProperty('--c', hexCss(colorHex(c.color)));
+  cannon.append(el('div', 'barrel'), el('span', 'shots', String(c.shots)));
+  return cannon;
 }
 
 /** Rockets are not drawn yet: render their cells as empty. */

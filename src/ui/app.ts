@@ -27,7 +27,7 @@ import { onBackButton, onLifecycle, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
 import { laneGrid } from './lane-grid';
 import { GameView } from '../render/view';
-import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { type Gesture, classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin } from './progress';
@@ -267,11 +267,11 @@ export class App {
   private bindSlotGesture(slotEl: HTMLElement, slot: number): void {
     let start: { x: number; y: number; t: number; id: number } | null = null;
     let timer = 0;
-    const finish = (gesture: 'tap' | 'discard' | 'none') => {
+    const finish = (gesture: Gesture) => {
       start = null;
       window.clearTimeout(timer);
       slotEl.classList.remove('pressing');
-      if (gesture === 'tap') this.input((s) => tapSlot(s, slot));
+      if (gesture === 'tap' || gesture === 'up') this.input((s) => tapSlot(s, slot));
       if (gesture === 'discard') this.input((s) => discard(s, slot));
     };
     slotEl.addEventListener('pointerdown', (e) => {
@@ -279,7 +279,8 @@ export class App {
       start = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId };
       slotEl.setPointerCapture(e.pointerId);
       if (this.state?.slots[slot]) slotEl.classList.add('pressing');
-      timer = window.setTimeout(() => start && finish('discard'), LONG_PRESS_MS);
+      // No capture left (lost event still pending): the gesture is over, not a long press.
+      timer = window.setTimeout(() => start && finish(slotEl.hasPointerCapture(start.id) ? 'discard' : 'none'), LONG_PRESS_MS);
     });
     slotEl.addEventListener('pointermove', (e) => {
       // Moving away turns a long press into a swipe: the long-press timer must not fire.

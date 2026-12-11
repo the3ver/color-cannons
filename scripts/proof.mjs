@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
-const PORT = 4179;
+const PORT = Number(process.env.PROOF_PORT ?? 4179);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const OUT = 'proof';
 mkdirSync(OUT, { recursive: true });
@@ -208,11 +208,11 @@ try {
   await rp.screenshot({ path: `${OUT}/7d-rocket-slot.png` });
   console.log(`rockets: ${found} found, swipe up moved the rocket onto slot ${lane} (slots ${slotsAfterSwipe})`);
 
-  // Tap the slot: launch. Film the flight and the explosion for the montage, 250 ms (game: 62 ms) per frame.
+  // Swipe up on the slot: launch (a tap does the same, covered by the unit tests). Film the flight and the explosion for the montage, 250 ms (game: 62 ms) per frame.
   // Screenshots take seconds in SwiftShader: a fake clock pauses the game and advances it frame by frame.
   const cubesBefore = Number(await ds('cubes'));
   await rp.clock.install();
-  await rp.tap(`.slot[data-slot="${lane}"]`);
+  await swipe(`.slot[data-slot="${lane}"]`, -70);
   await rp.clock.pauseAt((await rp.evaluate(() => Date.now())) + 20);
   const frames = [];
   let boomAt = -1;
@@ -223,7 +223,7 @@ try {
     frames.push(f);
     if (i === 3) {
       await rp.screenshot({ path: `${OUT}/7e-rocket-flight.png` });
-      if ((await ds('slots')).split(',')[lane] !== '-') throw new Error('rocket still on its slot after the launch tap');
+      if ((await ds('slots')).split(',')[lane] !== '-') throw new Error('rocket still on its slot after the launch swipe up');
     }
     if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
     if (boomAt >= 0 && i - boomAt >= 5) break;
@@ -235,6 +235,7 @@ try {
   await rp.clock.runFor(1500);
   await rp.screenshot({ path: `${OUT}/7f-rocket-crater.png` });
   await rp.clock.resume();
+  console.log(`rocket launched by swipe up on slot ${lane}: slot empty, explosion at frame ${boomAt}`);
   console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
   const picked = frames.slice(-16);
   const montage = spawnSync('python3', ['scripts/montage.py', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });

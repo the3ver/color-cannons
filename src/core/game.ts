@@ -81,6 +81,11 @@ function slotCannon(state: GameState, slot: number): SlotCannon | null {
   return s?.kind === 'cannon' ? s : null;
 }
 
+/** Index of the leftmost free slot, or -1 if all slots are occupied. */
+export function firstFreeSlot(state: GameState): number {
+  return state.slots.indexOf(null);
+}
+
 export interface Projectile {
   /** 'shot' from a slot cannon, 'rocket' launched from the slot of lane `slot`. */
   kind: 'shot' | 'rocket';

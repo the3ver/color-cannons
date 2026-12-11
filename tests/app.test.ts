@@ -1,0 +1,517 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GameAudio } from '../src/audio';
+
+// --- Capacitor mocks ---
+let nativePlatform = true;
+const appListeners = new Map<string, Array<(payload: unknown) => void>>();
+const exitApp = vi.fn();
+const nativeVibrate = vi.fn(async (_opts: { pattern: number[] }) => {});
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: {
+    isNativePlatform: () => nativePlatform,
+    isPluginAvailable: (name: string) => name === 'GameVibrator',
+  },
+  registerPlugin: () => ({ vibrate: nativeVibrate }),
+}));
+
+vi.mock('@capacitor/app', () => ({
+  App: {
+    addListener: vi.fn((event: string, cb: (payload: unknown) => void) => {
+      const list = appListeners.get(event) ?? [];
+      list.push(cb);
+      appListeners.set(event, list);
+      return Promise.resolve({ remove: () => {} });
+    }),
+    exitApp,
+  },
+}));
+
+// --- GameView mock (no WebGL in jsdom) ---
+vi.mock('../src/render/view', () => ({
+  GameView: class {
+    contextLost = false;
+    resize() {}
+    setState() {}
+    render() {}
+    screenToWorld() {
+      return { x: 0, y: 0, z: 0 };
+    }
+    worldToScreen() {
+      return { x: 0, y: 0 };
+    }
+    cubeScreen() {
+      return { x: 100, y: 100 };
+    }
+    burst() {}
+    explosion() {}
+    fizzle() {}
+    invalidateShape() {}
+  },
+}));
+
+// --- Audio wrapper around real createAudio ---
+let lastAudio: GameAudio | null = null;
+let audioSuspendSpy: ReturnType<typeof vi.spyOn> | null = null;
+let audioResumeSpy: ReturnType<typeof vi.spyOn> | null = null;
+
+vi.mock('../src/audio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/audio')>();
+  return {
+    ...actual,
+    createAudio: (...args: Parameters<typeof actual.createAudio>) => {
+      const inst = actual.createAudio(...args);
+      audioSuspendSpy = vi.spyOn(inst, 'suspend');
+      audioResumeSpy = vi.spyOn(inst, 'resume');
+      lastAudio = inst;
+      return inst;
+    },
+  };
+});
+
+const { App } = await import('../src/ui/app');
+const { setVibrationEnabled, vibrate } = await import('../src/platform');
+
+// --- Helpers ---
+
+interface StubAnim {
+  el: Element;
+  keyframes: Keyframe[];
+  options: KeyframeAnimationOptions;
+  state: 'running' | 'paused' | 'finished' | 'cancelled';
+  pauseCount: number;
+  playCount: number;
+  cancelCount: number;
+  onfinish: ((this: Animation, ev: AnimationPlaybackEvent) => unknown) | null;
+  oncancel: ((this: Animation, ev: AnimationPlaybackEvent) => unknown) | null;
+  pause(): void;
+  play(): void;
+  cancel(): void;
+  finish(): void;
+}
+
+function makeRect(left: number, top: number, width = 40, height = 40): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  };
+}
+
+function tapElement(target: HTMLElement, pointerId = 1): void {
+  const down = new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true });
+  Object.defineProperty(down, 'pointerId', { value: pointerId });
+  target.dispatchEvent(down);
+  const up = new MouseEvent('pointerup', { clientX: 10, clientY: 10, bubbles: true });
+  Object.defineProperty(up, 'pointerId', { value: pointerId });
+  target.dispatchEvent(up);
+}
+
+function parseTranslateY(transform: string): number {
+  const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(transform);
+  if (!m) throw new Error(`No translate() in transform: ${transform}`);
+  return Number(m[2]);
+}
+
+function makeFakeAudioContext() {
+  let oscCount = 0;
+  const param = () => ({
+    value: 0,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+  });
+  const node = () => ({ connect() {}, disconnect() {} });
+  return {
+    get oscCount() {
+      return oscCount;
+    },
+    ctx: {
+      currentTime: 0,
+      sampleRate: 44100,
+      state: 'running' as AudioContextState,
+      destination: node(),
+      resume: vi.fn(),
+      suspend: vi.fn(),
+      createGain: () => ({ ...node(), gain: param() }),
+      createOscillator: () => {
+        oscCount++;
+        return { ...node(), type: 'sine' as OscillatorType, frequency: param(), start() {}, stop() {} };
+      },
+      createBuffer: (_c: number, len: number) => ({ getChannelData: () => new Float32Array(len) }),
+      createBufferSource: () => ({ ...node(), buffer: null, start() {}, stop() {} }),
+      createBiquadFilter: () => ({ ...node(), type: 'lowpass' as BiquadFilterType, frequency: param(), Q: param() }),
+      createDynamicsCompressor: () => ({
+        ...node(),
+        threshold: param(),
+        knee: param(),
+        ratio: param(),
+        attack: param(),
+        release: param(),
+      }),
+    },
+  };
+}
+
+describe('App (jsdom)', () => {
+  let root: HTMLElement;
+  let rafQueue: FrameRequestCallback[];
+  let anims: StubAnim[];
+  let origAnimate: unknown;
+  let origSetPointerCapture: unknown;
+  let origHasPointerCapture: unknown;
+  let origAudioContext: unknown;
+
+  function flushFrames(now: number): void {
+    const batch = rafQueue.splice(0, rafQueue.length);
+    for (const cb of batch) cb(now);
+  }
+
+  function stubBoardRects(r: HTMLElement): void {
+    // Assign distinct vertical positions: slots at y=0, front row at y=100, back row at y=200.
+    // Center columns (1, 2) have rotDeg=0, scale=0.92; we use col 1 for clean vertical deltas.
+    r.querySelectorAll<HTMLElement>('.slot').forEach((el, i) => {
+      el.getBoundingClientRect = () => makeRect(i * 60, 0);
+    });
+    r.querySelectorAll<HTMLElement>('.row-front .cell').forEach((el, i) => {
+      el.getBoundingClientRect = () => makeRect(i * 60, 100);
+    });
+    r.querySelectorAll<HTMLElement>('.row-back .cell').forEach((el, i) => {
+      el.getBoundingClientRect = () => makeRect(i * 60, 200);
+    });
+  }
+
+  beforeEach(() => {
+    nativePlatform = true;
+    appListeners.clear();
+    exitApp.mockReset();
+    nativeVibrate.mockReset();
+    localStorage.clear();
+    setVibrationEnabled(true);
+    lastAudio = null;
+    audioSuspendSpy = null;
+    audioResumeSpy = null;
+
+    root = document.createElement('div');
+    document.body.replaceChildren(root);
+
+    rafQueue = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+
+    anims = [];
+    origAnimate = HTMLElement.prototype.animate;
+    HTMLElement.prototype.animate = function (
+      this: HTMLElement,
+      keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+      options?: number | KeyframeAnimationOptions,
+    ) {
+      const a: StubAnim = {
+        el: this,
+        keyframes: Array.isArray(keyframes) ? keyframes : [],
+        options: typeof options === 'object' && options ? options : {},
+        state: 'running',
+        pauseCount: 0,
+        playCount: 0,
+        cancelCount: 0,
+        onfinish: null,
+        oncancel: null,
+        pause() {
+          if (this.state === 'running') this.state = 'paused';
+          this.pauseCount++;
+        },
+        play() {
+          if (this.state === 'paused') this.state = 'running';
+          this.playCount++;
+        },
+        cancel() {
+          this.state = 'cancelled';
+          this.cancelCount++;
+          this.oncancel?.call(this as unknown as Animation, {} as AnimationPlaybackEvent);
+        },
+        finish() {
+          this.state = 'finished';
+          this.onfinish?.call(this as unknown as Animation, {} as AnimationPlaybackEvent);
+        },
+      };
+      anims.push(a);
+      return a as unknown as Animation;
+    };
+
+    origSetPointerCapture = HTMLElement.prototype.setPointerCapture;
+    origHasPointerCapture = HTMLElement.prototype.hasPointerCapture;
+    HTMLElement.prototype.setPointerCapture = () => {};
+    HTMLElement.prototype.hasPointerCapture = () => true;
+
+    origAudioContext = (globalThis as Record<string, unknown>).AudioContext;
+  });
+
+  afterEach(() => {
+    HTMLElement.prototype.animate = origAnimate as typeof HTMLElement.prototype.animate;
+    HTMLElement.prototype.setPointerCapture = origSetPointerCapture as typeof HTMLElement.prototype.setPointerCapture;
+    HTMLElement.prototype.hasPointerCapture = origHasPointerCapture as typeof HTMLElement.prototype.hasPointerCapture;
+    (globalThis as Record<string, unknown>).AudioContext = origAudioContext;
+    setVibrationEnabled(true);
+    vi.restoreAllMocks();
+  });
+
+  describe('FLIP card animations', () => {
+    it('cancels previous animation and starts from current visual rect on rapid consecutive taps', () => {
+      new App(root, { level: 1 });
+      stubBoardRects(root);
+
+      // Initial render populates the board (boardReady becomes true).
+      flushFrames(1000);
+      anims.length = 0;
+
+      const frontCol1 = root.querySelector<HTMLElement>('.row-front .cell[data-col="1"]')!;
+      const backCol1 = root.querySelector<HTMLElement>('.row-back .cell[data-col="1"]')!;
+      const cardFromBack = backCol1.querySelector<HTMLElement>('.cannon, .rocket-card')!;
+      expect(cardFromBack).not.toBeNull();
+      // Before moving, the card is at backCol1 (y=200).
+      cardFromBack.getBoundingClientRect = () => makeRect(60, 200);
+
+      // 1st tap on col 1: frontCol1 -> slot 0, backCol1 (cardFromBack) -> frontCol1.
+      tapElement(frontCol1);
+      flushFrames(1016);
+
+      const anim1 = anims.find((a) => a.el === cardFromBack);
+      expect(anim1).toBeDefined();
+      expect(anim1!.state).toBe('running');
+
+      // While anim1 is mid-flight, cardFromBack's visible rect is halfway (y=160),
+      // NOT frontCol1's resting rect (y=100).
+      cardFromBack.getBoundingClientRect = () => makeRect(60, 160);
+
+      // 2nd rapid tap on col 1: cardFromBack moves frontCol1 -> slot 1 (x=60, y=0).
+      tapElement(frontCol1);
+      flushFrames(1032);
+
+      // Same card element reused, old animation cancelled, at most 1 active animation for it.
+      const slot1Card = root.querySelector<HTMLElement>('.slot[data-slot="1"] .cannon, .slot[data-slot="1"] .rocket-card');
+      expect(slot1Card).toBe(cardFromBack);
+      const cardAnims = anims.filter((a) => a.el === cardFromBack);
+      const activeForCard = cardAnims.filter((a) => a.state === 'running');
+      expect(activeForCard).toHaveLength(1);
+      expect(anim1!.cancelCount).toBe(1);
+
+      // Start transform must reflect mid-flight y=160 (dy=160 / scale 0.92 ≈ 173.91px),
+      // NOT frontCol1's y=100 (dy=100 / scale 0.92 ≈ 108.70px).
+      const anim2 = activeForCard[0]!;
+      const startTransform = String(anim2.keyframes[0]?.transform ?? '');
+      const ly = parseTranslateY(startTransform);
+      expect(ly).toBeCloseTo(160 / 0.92, 1);
+    });
+
+    it('reuses card DOM element and keeps animation running on in-place key change (placed -> active)', () => {
+      new App(root, { level: 1 });
+      stubBoardRects(root);
+      flushFrames(1000);
+      anims.length = 0;
+
+      const frontCol1 = root.querySelector<HTMLElement>('.row-front .cell[data-col="1"]')!;
+      const frontCard = frontCol1.querySelector<HTMLElement>('.cannon')!;
+      frontCard.getBoundingClientRect = () => makeRect(60, 100);
+
+      tapElement(frontCol1);
+      flushFrames(1016);
+
+      const slot0 = root.querySelector<HTMLElement>('.slot[data-slot="0"]')!;
+      expect(slot0.dataset.mode).toBe('placed');
+      const cardInSlot = slot0.querySelector<HTMLElement>('.cannon')!;
+      expect(cardInSlot).toBe(frontCard);
+      const slotAnim = anims.find((a) => a.el === cardInSlot)!;
+      expect(slotAnim.state).toBe('running');
+
+      // Advance simulation past PLACE_TICKS (21 ticks = 350ms) while animation stub stays running.
+      let t = 1016;
+      for (let i = 0; i < 10; i++) {
+        t += 50;
+        flushFrames(t);
+      }
+      expect(slot0.dataset.mode).toBe('active');
+      // Card element must still be the same DOM node and its animation untouched.
+      expect(slot0.querySelector<HTMLElement>('.cannon')).toBe(cardInSlot);
+      expect(slotAnim.cancelCount).toBe(0);
+      expect(anims.filter((a) => a.el === cardInSlot)).toHaveLength(1);
+    });
+
+    it('pauses and resumes active WAAPI card animations with setPaused', () => {
+      new App(root, { level: 1 });
+      stubBoardRects(root);
+      flushFrames(1000);
+      anims.length = 0;
+
+      const frontCol1 = root.querySelector<HTMLElement>('.row-front .cell[data-col="1"]')!;
+      tapElement(frontCol1);
+      flushFrames(1016);
+
+      const running = anims.filter((a) => a.state === 'running');
+      expect(running.length).toBeGreaterThan(1);
+      // Finish one animation before pausing: finished animations must not be paused or replayed.
+      const finishedAnim = running.pop()!;
+      finishedAnim.finish();
+
+      // Open settings dialog in game -> pauses game and active animations.
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      expect(root.dataset.paused).toBe('true');
+      for (const a of running) {
+        expect(a.state).toBe('paused');
+        expect(a.pauseCount).toBe(1);
+      }
+      expect(finishedAnim.pauseCount).toBe(0);
+
+      // Close settings dialog -> resumes game and active animations.
+      root.querySelector<HTMLButtonElement>('.settings-close')!.click();
+      expect(root.dataset.paused).toBe('false');
+      for (const a of running) {
+        expect(a.state).toBe('running');
+        expect(a.playCount).toBe(1);
+      }
+      expect(finishedAnim.playCount).toBe(0);
+    });
+
+    it('does not call getBoundingClientRect on frames where no card changes cell', () => {
+      const rectSpy = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(() => makeRect(0, 0, 40, 40));
+
+      new App(root, { level: 1 });
+      flushFrames(1000);
+      rectSpy.mockClear();
+
+      // Frames without any state/cell change must not force layout via getBoundingClientRect.
+      flushFrames(1016);
+      flushFrames(1032);
+      expect(rectSpy).toHaveBeenCalledTimes(0);
+
+      // A tap moves 2 cards (front -> slot, back -> front); only those moving cards and their
+      // target cells should be measured (2 * 2 = 4 calls, not all 8 cards on the board).
+      const frontCol1 = root.querySelector<HTMLElement>('.row-front .cell[data-col="1"]')!;
+      tapElement(frontCol1);
+      flushFrames(1048);
+      expect(rectSpy).toHaveBeenCalledTimes(4);
+
+      // Subsequent idle frame again triggers 0 layout reads.
+      rectSpy.mockClear();
+      flushFrames(1064);
+      expect(rectSpy).toHaveBeenCalledTimes(0);
+    });
+  });
+
+  describe('pause lifecycle and settings dialog', () => {
+    it('syncPaused keeps game paused on lifecycle resume while settings dialog is open, then unpauses on close', () => {
+      new App(root, { level: 1 });
+      const appStateCb = appListeners.get('appStateChange')?.[0];
+      expect(appStateCb).toBeDefined();
+
+      // Open settings dialog -> paused.
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      expect(root.dataset.paused).toBe('true');
+      expect(audioSuspendSpy).toHaveBeenCalledTimes(1);
+
+      // Lifecycle pause + resume while dialog is open -> remains paused.
+      appStateCb!({ isActive: false });
+      expect(root.dataset.paused).toBe('true');
+      appStateCb!({ isActive: true });
+      expect(root.dataset.paused).toBe('true');
+      expect(audioResumeSpy).not.toHaveBeenCalled();
+
+      // Close dialog -> unpaused.
+      root.querySelector<HTMLButtonElement>('.settings-close')!.click();
+      expect(root.dataset.paused).toBe('false');
+      expect(audioResumeSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('back button closes settings dialog first, then returns to level list, then exits', () => {
+      new App(root, { level: 1 });
+      const backCb = appListeners.get('backButton')?.[0];
+      expect(backCb).toBeDefined();
+
+      // Open settings dialog in game.
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      expect(root.querySelector('.settings-dialog')).not.toBeNull();
+      expect(root.dataset.screen).toBe('game');
+
+      // 1st back: closes settings dialog, stays in game.
+      backCb!({});
+      expect(root.querySelector('.settings-dialog')).toBeNull();
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.paused).toBe('false');
+      expect(exitApp).not.toHaveBeenCalled();
+
+      // 2nd back: leaves game to level list.
+      backCb!({});
+      expect(root.dataset.screen).toBe('list');
+      expect(exitApp).not.toHaveBeenCalled();
+
+      // 3rd back on level list: delegates to exitApp.
+      backCb!({});
+      expect(exitApp).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('settings: mute and vibration', () => {
+    it('toggling Sound in settings mutes and unmutes audio output', () => {
+      const fake = makeFakeAudioContext();
+      (globalThis as Record<string, unknown>).AudioContext = class {
+        constructor() {
+          return fake.ctx;
+        }
+      };
+
+      new App(root, { level: 1 });
+      expect(lastAudio).not.toBeNull();
+      // Simulate user gesture to unlock Web Audio.
+      window.dispatchEvent(new Event('pointerdown'));
+
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      const soundToggle = root.querySelector<HTMLButtonElement>('[data-setting="sound"]')!;
+      expect(soundToggle.getAttribute('aria-checked')).toBe('true');
+      expect(lastAudio!.muted).toBe(false);
+
+      // Mute sound.
+      soundToggle.click();
+      expect(soundToggle.getAttribute('aria-checked')).toBe('false');
+      expect(lastAudio!.muted).toBe(true);
+      const countAfterMute = fake.oscCount;
+      lastAudio!.play('tap');
+      expect(fake.oscCount).toBe(countAfterMute);
+
+      // Unmute sound.
+      soundToggle.click();
+      expect(soundToggle.getAttribute('aria-checked')).toBe('true');
+      expect(lastAudio!.muted).toBe(false);
+      lastAudio!.play('tap');
+      expect(fake.oscCount).toBeGreaterThan(countAfterMute);
+    });
+
+    it('vibrate() does not call navigator.vibrate when setVibrationEnabled(false)', () => {
+      nativePlatform = false;
+      const navVibrate = vi.fn(() => true);
+      Object.defineProperty(navigator, 'vibrate', { value: navVibrate, configurable: true });
+      Object.defineProperty(navigator, 'userActivation', {
+        value: { hasBeenActive: true },
+        configurable: true,
+      });
+
+      setVibrationEnabled(false);
+      vibrate(25);
+      vibrate([40, 50, 40]);
+      expect(navVibrate).not.toHaveBeenCalled();
+
+      setVibrationEnabled(true);
+      vibrate(25);
+      expect(navVibrate).toHaveBeenCalledWith([25]);
+    });
+  });
+});

@@ -83,4 +83,37 @@ describe('bot stall fallback', () => {
     // Slot 0 was actively destroying cubes the whole time; slot 1 must not be clogged with the low-score cannon.
     expect(s.slots[1]).toBeNull();
   });
+
+  it('discards a stalled slot to dig when all slots and front-row cannons are hidden colors', () => {
+    // 5x5x5 cube: color 0 outer shell, color 1 & 2 completely buried core.
+    const voxels: Voxel[] = [];
+    for (let y = 0; y < 5; y++) {
+      for (let z = 0; z < 5; z++) {
+        for (let x = 0; x < 5; x++) {
+          const buried = x >= 1 && x <= 3 && z >= 1 && z <= 3 && y <= 3;
+          const color: ColorId = buried ? (y < 2 ? 1 : 2) : 0;
+          voxels.push({ x, y, z, color });
+        }
+      }
+    }
+    const lvl: Level = { format: 1, id: 1, name: 'buried', size: { x: 5, y: 5, z: 5 }, voxels, seed: 9, bufferPct: 0.1 };
+    const s = createGame(lvl);
+    // Clog all slots and front row with buried color 1; put surface color 0 in back row.
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      s.slots[i] = { kind: 'cannon', id: 9500 + i, color: 1, shots: 20, active: true, landingTicks: 0, cooldown: 0 };
+      s.rows[0][i] = { kind: 'cannon', id: 9600 + i, color: 1, shots: 20 };
+      s.rows[1][i] = { kind: 'cannon', id: 9700 + i, color: 0, shots: 15 };
+    }
+    const mem = newBotMemory();
+    const startCount = s.grid.count;
+    let discarded = false;
+    for (let t = 0; t < ROTATION_TICKS * 2 && s.grid.count === startCount; t++) {
+      botAct(s, { allowDiscard: true }, mem);
+      step(s);
+      if (s.events.some((e) => e.type === 'discard')) discarded = true;
+      s.events.length = 0;
+    }
+    expect(discarded).toBe(true);
+    expect(s.grid.count).toBeLessThan(startCount);
+  });
 });

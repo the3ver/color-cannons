@@ -143,9 +143,15 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
 
   if (!opts.allowDiscard) return;
   let usefulFront: boolean | null = null;
+  let longestIdleSlot = -1;
+  let longestIdleSince = Infinity;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const since = mem.idleSince[i] ?? null;
     if (since === null || state.tick - since < STALL_TICKS) continue;
+    if (since < longestIdleSince) {
+      longestIdleSince = since;
+      longestIdleSlot = i;
+    }
     usefulFront ??= state.rows[0].some(
       (front) => front !== null && (isRocket(front) ? (anyVisible ??= hasAnyVisible(state)) : counts[front.color]! > 0),
     );
@@ -154,6 +160,12 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       mem.idleSince[i] = null;
       return;
     }
+  }
+  // All slots full and no front cannon can fire after a full turn: discard the longest-idle slot
+  // so the next decision can dig through the waiting rows for a surface color or rocket.
+  if (freeSlot < 0 && stalled && longestIdleSlot >= 0 && state.rows[0].some((front) => front !== null)) {
+    discard(state, longestIdleSlot);
+    mem.idleSince[longestIdleSlot] = null;
   }
 }
 

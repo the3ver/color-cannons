@@ -3,7 +3,20 @@ import { Rng } from '../core/rng';
 import type { ColorId, Level, Size3, Voxel } from '../core/types';
 import { checkLevel } from './check';
 
-export type ShapeKind = 'box' | 'sphere' | 'pyramid' | 'layers';
+export type ShapeKind =
+  | 'box'
+  | 'sphere'
+  | 'pyramid'
+  | 'layers'
+  | 'cross'
+  | 'dome'
+  | 'ziggurat'
+  | 'diamond'
+  | 'cone'
+  | 'star'
+  | 'octagon'
+  | 'castle'
+  | 'obelisk';
 export type PatternKind = 'stripes' | 'checker' | 'rings' | 'sectors';
 
 export interface LevelSpec {
@@ -53,6 +66,71 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const dx = (x + 0.5 - cx) / (cx * scale);
       const dz = (z + 0.5 - cz) / (cz * scale);
       return dx * dx + dz * dz <= 1;
+    }
+    case 'cross': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      const taper = y >= sy * 0.72 ? 0.78 : 1;
+      const arm = 0.42 * taper;
+      return (dx <= arm && dz <= taper) || (dz <= arm && dx <= taper);
+    }
+    case 'dome': {
+      const baseH = Math.floor(sy * 0.35);
+      const dx = (x + 0.5 - cx) / cx;
+      const dz = (z + 0.5 - cz) / cz;
+      if (y < baseH) return dx * dx + dz * dz <= 1;
+      const dy = (y + 0.5 - baseH) / (sy - baseH);
+      return dx * dx + dy * dy + dz * dz <= 1;
+    }
+    case 'ziggurat': {
+      const steps = 4;
+      const step = Math.min(steps - 1, Math.floor((y * steps) / sy));
+      const scale = 1 - (step / steps) * 0.68;
+      const dx = Math.abs(x + 0.5 - cx) / (cx * scale);
+      const dz = Math.abs(z + 0.5 - cz) / (cz * scale);
+      return dx <= 1 && dz <= 1;
+    }
+    case 'diamond': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dy = Math.abs(y + 0.5 - cy) / cy;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      return dx + dy + dz <= 1.2;
+    }
+    case 'cone': {
+      const scale = 1 - 0.82 * ((y + 0.5) / sy);
+      const dx = (x + 0.5 - cx) / (cx * scale);
+      const dz = (z + 0.5 - cz) / (cz * scale);
+      return dx * dx + dz * dz <= 1;
+    }
+    case 'star': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      return Math.pow(dx, 0.75) + Math.pow(dz, 0.75) <= 1;
+    }
+    case 'octagon': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      return dx <= 1 && dz <= 1 && dx + dz <= 1.42;
+    }
+    case 'castle': {
+      const keepH = Math.floor(sy * 0.65);
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      if (y < keepH) return dx <= 0.9 && dz <= 0.9;
+      // Four corner towers rising above the central keep.
+      const inCornerX = dx >= 0.48 && dx <= 1;
+      const inCornerZ = dz >= 0.48 && dz <= 1;
+      return inCornerX && inCornerZ;
+    }
+    case 'obelisk': {
+      const shaftH = Math.floor(sy * 0.72);
+      const scale =
+        y < shaftH
+          ? 1 - 0.25 * (y / Math.max(1, shaftH))
+          : 0.75 * (1 - (y - shaftH + 0.5) / Math.max(1, sy - shaftH));
+      const dx = Math.abs(x + 0.5 - cx) / (cx * scale);
+      const dz = Math.abs(z + 0.5 - cz) / (cz * scale);
+      return dx <= 1 && dz <= 1;
     }
   }
 }

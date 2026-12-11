@@ -2,12 +2,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { validateLevelFormat } from '../src/core/level';
 import { Rng } from '../src/core/rng';
-import { LEVEL_COUNT, type Level } from '../src/core/types';
+import { LEVEL_COUNT, MAX_SIZE, type Level } from '../src/core/types';
 import { LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
 
 describe('level format', () => {
   it(`ships ${LEVEL_COUNT} levels with ids 1..${LEVEL_COUNT}`, () => {
+    expect(LEVEL_COUNT).toBe(20);
+    expect(MAX_SIZE).toBe(24);
     expect(LEVELS.map((l) => l.id)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1));
   });
 
@@ -24,7 +26,7 @@ describe('level format', () => {
       format: 1,
       id: 1,
       name: 'bad',
-      size: { x: 17, y: 2, z: 2 },
+      size: { x: MAX_SIZE + 1, y: 2, z: 2 },
       voxels: [
         { x: 0, y: 0, z: 0, color: 0 },
         { x: 0, y: 0, z: 0, color: 1 },
@@ -34,7 +36,7 @@ describe('level format', () => {
       bufferPct: 0.5,
     };
     const errors = validateLevelFormat(bad).join('\n');
-    expect(errors).toMatch(/size.x=17/);
+    expect(errors).toMatch(new RegExp(`size\\.x=${MAX_SIZE + 1}`));
     expect(errors).toMatch(/duplicate/);
     expect(errors).toMatch(/out of bounds/);
     expect(errors).toMatch(/bufferPct/);
@@ -46,9 +48,9 @@ describe('level format', () => {
       format: 1,
       id: 1,
       name: 'bad',
-      size: { x: 2, y: 20, z: 20 },
+      size: { x: 2, y: MAX_SIZE + 4, z: MAX_SIZE + 4 },
       voxels: [
-        { x: 0, y: 0, z: 16, color: 0 },
+        { x: 0, y: 0, z: MAX_SIZE, color: 0 },
         { x: 0, y: 1, z: 0, color: 1 },
         { x: 1, y: 0, z: 0, color: 9 as never },
       ],

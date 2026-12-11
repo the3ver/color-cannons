@@ -231,6 +231,8 @@ export class App {
     });
     this.gameScreen.addEventListener('pointerup', end);
     this.gameScreen.addEventListener('pointercancel', end);
+    // Capture lost without pointerup (screen hidden, system gesture): let go, or later drags stay blocked.
+    this.gameScreen.addEventListener('lostpointercapture', end);
   }
 
   private bindSlotGesture(slotEl: HTMLElement, slot: number): void {

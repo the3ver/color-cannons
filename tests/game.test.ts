@@ -312,9 +312,16 @@ describe('turning the shape with a finger', () => {
     expect(s.dragAngle).toBeCloseTo(-0.5);
   });
 
-  it('the logic angle follows the finger, so cannons aim at what the player sees (findTarget reads state.angle)', () => {
-    const s = cube();
-    dragShape(s, Math.PI / 2);
-    expect(s.angle).toBeCloseTo(Math.PI / 2);
+  it('cannons aim at what the player sees: a half turn by finger swaps the nearest target', () => {
+    // Two cubes at opposite corners: the front lane targets the one facing the camera.
+    const s = createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 3, y: 0, z: 3, color: 0 }], { x: 4, y: 4, z: 4 }));
+    const before = findTarget(s, 1, 0)!;
+    dragShape(s, Math.PI);
+    const after = findTarget(s, 1, 0)!;
+    expect(after).not.toEqual(before);
+    releaseShape(s);
+    for (let i = 0; i < 120; i++) step(s);
+    // Back at the start position (spin advanced 2 s, far from a half turn): the first target again.
+    expect(findTarget(s, 1, 0)).toEqual(before);
   });
 });

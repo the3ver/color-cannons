@@ -81,7 +81,21 @@ try {
   await page.waitForFunction(() => Number(document.getElementById('app').dataset.drag) === 0, null, { timeout: 3000 });
   await page.waitForTimeout(100);
   await page.screenshot({ path: `${OUT}/6c-drag-released.png` });
-  console.log(`shape drag ok (held ${held} rad, back to 0 after release)`);
+  // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.
+  await page.mouse.move(110, 380);
+  await page.mouse.down();
+  await page.mouse.move(200, 385);
+  await page.evaluate(() => document.querySelector('.game').releasePointerCapture(1));
+  await page.waitForFunction(() => Number(document.getElementById('app').dataset.drag) === 0, null, { timeout: 3000 });
+  await page.mouse.up();
+  await page.mouse.move(110, 380);
+  await page.mouse.down();
+  await page.mouse.move(200, 385);
+  await page.waitForTimeout(200);
+  const again = await drag();
+  await page.mouse.up();
+  if (again < 0.3) throw new Error(`shape drag after lost capture: expected a new turn, got ${again}`);
+  console.log(`shape drag ok (held ${held} rad, back to 0 after release, lost capture releases, new drag ${again} rad)`);
 
   // Holding a slot and sliding sideways must not discard (no star lost).
   // Use a freshly placed, not activated cannon so it cannot run empty meanwhile.

@@ -23,7 +23,9 @@ export const LANES: readonly Lane[] = [
   { x: 0, yaw: 0.75 },
 ];
 export const SLOT_COUNT = LANES.length;
-export const FIRE_INTERVAL_TICKS = TICK_HZ / 4; // 4 shots per second
+/** Fire rate: 4.4 shots/s = 11 shots per 150 ticks (at 60 Hz), exact integer ratio. */
+export const FIRE_SHOTS = 11;
+export const FIRE_PERIOD_TICKS = (TICK_HZ * 5) / 2; // 150 ticks (2.5 s)
 /** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
 export const PLACE_TICKS = Math.round(TICK_HZ * 0.35);
 export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
@@ -72,7 +74,7 @@ export interface SlotCannon extends Cannon {
   active: boolean;
   /** Ticks left until the cannon finishes landing and activates automatically. */
   landingTicks: number;
-  /** Ticks until the next shot may leave. */
+  /** Fractional-tick cooldown accumulator in units of 1/FIRE_SHOTS ticks; fires when <= 0. */
   cooldown: number;
 }
 
@@ -640,11 +642,14 @@ export function step(state: GameState): void {
       if (!cannon.active) continue;
     }
     if (cannon.cooldown > 0) {
-      cannon.cooldown--;
-      continue;
+      cannon.cooldown -= FIRE_SHOTS;
+      if (cannon.cooldown > 0) continue;
     }
     const target = findTarget(state, i, cannon.color);
-    if (!target) continue; // nothing visible: hold fire
+    if (!target) {
+      cannon.cooldown = 0;
+      continue; // nothing visible: hold fire
+    }
     const projectile: Projectile = {
       kind: 'shot',
       id: state.nextId++,
@@ -658,7 +663,7 @@ export function step(state: GameState): void {
     state.reserved.add(state.grid.index(target.x, target.y, target.z));
     state.events.push({ type: 'shot', projectile });
     cannon.shots--;
-    cannon.cooldown = FIRE_INTERVAL_TICKS - 1;
+    cannon.cooldown += FIRE_PERIOD_TICKS;
     if (cannon.shots === 0) {
       state.slots[i] = null;
       state.events.push({ type: 'empty', slot: i });

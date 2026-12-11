@@ -13,7 +13,8 @@ import {
   laneTiltDeg,
   slotWorldPosition,
   discard,
-  FIRE_INTERVAL_TICKS,
+  FIRE_PERIOD_TICKS,
+  FIRE_SHOTS,
   PLACE_TICKS,
   PROJECTILE_TICKS,
   SLOT_COUNT,
@@ -261,7 +262,7 @@ describe('firing', () => {
     expect(s.events).toEqual([]);
   });
 
-  it('fires 4 shots/s after landing, hits after 0.3 s, counts down and frees the slot at 0', () => {
+  it('fires 4.4 shots/s after landing, hits after 0.3 s, counts down and frees the slot at 0', () => {
     const s = createGame(bars());
     const col = columnWith(s, 2);
     tapFront(s, col);
@@ -280,14 +281,41 @@ describe('firing', () => {
     // 3 cubes of the front bar (z=2, visible at angle 0): exactly 3 shots, then nothing left to target
     expect(shotTicks.slice(0, 3)).toEqual([
       PLACE_TICKS,
-      PLACE_TICKS + FIRE_INTERVAL_TICKS,
-      PLACE_TICKS + 2 * FIRE_INTERVAL_TICKS,
+      PLACE_TICKS + Math.ceil(FIRE_PERIOD_TICKS / FIRE_SHOTS),
+      PLACE_TICKS + Math.ceil((2 * FIRE_PERIOD_TICKS) / FIRE_SHOTS),
     ]);
     expect(hitTicks).toEqual(shotTicks.slice(0, 3).map((t) => t + PROJECTILE_TICKS));
     expect(s.remaining[2]).toBe(0);
     // Color finished: remaining shots are useless, cannon removed and slot free.
     expect(startShots).toBeGreaterThan(3);
     expect(s.slots[0]).toBeNull();
+  });
+
+  it('fires exactly 11 shots per 150 ticks (4.4 shots/s) without drift', () => {
+    const v: Voxel[] = [];
+    for (let x = 0; x < 4; x++)
+      for (let y = 0; y < 4; y++)
+        for (let z = 0; z < 4; z++) v.push({ x, y, z, color: 0 });
+    const s = createGame(level(v));
+    s.slots = [
+      { kind: 'cannon', id: 999, color: 0, shots: 50, active: true, landingTicks: 0, cooldown: 0 },
+      null,
+      null,
+      null,
+    ];
+    const window1: number[] = [];
+    const window2: number[] = [];
+    for (let t = 0; t < FIRE_PERIOD_TICKS * 2; t++) {
+      step(s);
+      for (const e of s.events) {
+        if (e.type === 'shot') (t < FIRE_PERIOD_TICKS ? window1 : window2).push(s.tick);
+      }
+      s.events.length = 0;
+    }
+    expect(window1).toHaveLength(FIRE_SHOTS);
+    expect(window2).toHaveLength(FIRE_SHOTS);
+    expect(window1).toEqual([1, 15, 29, 42, 56, 70, 83, 97, 111, 124, 138]);
+    expect(window2).toEqual(window1.map((t) => t + FIRE_PERIOD_TICKS));
   });
 
   it('never targets the same cube twice', () => {

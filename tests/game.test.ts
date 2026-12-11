@@ -20,7 +20,9 @@ import {
   type GameState,
   type SlotCannon,
 } from '../src/core/game';
+import { cameraInGrid } from '../src/core/camera';
 import type { ColorId, Level, Voxel } from '../src/core/types';
+import { isVisible } from '../src/core/visibility';
 import { LEVELS } from '../src/levels';
 
 function level(voxels: Voxel[], size = { x: 4, y: 4, z: 4 }): Level {
@@ -323,5 +325,70 @@ describe('turning the shape with a finger', () => {
     for (let i = 0; i < 120; i++) step(s);
     // Back at the start position (spin advanced 2 s, far from a half turn): the first target again.
     expect(findTarget(s, 1, 0)).toEqual(before);
+  });
+});
+
+describe('rocket targeting', () => {
+  function fullBlock(n = 5): Level {
+    const v: Voxel[] = [];
+    for (let x = 0; x < n; x++)
+      for (let y = 0; y < n; y++)
+        for (let z = 0; z < n; z++) v.push({ x, y, z, color: ((x + y + z) % 3) as ColorId });
+    return level(v, { x: n, y: n, z: n });
+  }
+
+  it('aims at the visible surface cube closest to the camera-to-center line, not the bottom edge', () => {
+    const s = createGame(fullBlock(5));
+    const eye = cameraInGrid(s.level.size, s.angle);
+    const target = findTarget(s, 1, null)!;
+    expect(target).not.toBeNull();
+    expect(target.x).toBe(2);
+    expect(target.y).toBeGreaterThan(0);
+    expect(target.y).toBeLessThan(4);
+    expect(target.z).toBe(4);
+    expect(isVisible(s.grid, target.x, target.y, target.z, eye)).toBe(true);
+    // Same center target from every lane, while cannons still aim near their slot at the bottom.
+    for (let slot = 0; slot < SLOT_COUNT; slot++) {
+      expect(findTarget(s, slot, null)).toEqual(target);
+    }
+    expect(findTarget(s, 1, 0)!.y).toBe(0);
+  });
+
+  it('moves outward to the next-best visible cube when the center is carved out', () => {
+    const s = createGame(fullBlock(5));
+    const first = findTarget(s, 0, null)!;
+    // Carve out the entire central column (x=2) so no cube lies on the center plane.
+    for (let y = 0; y < 5; y++)
+      for (let z = 0; z < 5; z++) s.grid.remove(2, y, z);
+    const next = findTarget(s, 0, null)!;
+    const eye = cameraInGrid(s.level.size, s.angle);
+    expect(next).not.toBeNull();
+    expect(next).not.toEqual(first);
+    expect(Math.abs(next.x - 2)).toBe(1);
+    expect(next.y).toBeGreaterThan(0);
+    expect(isVisible(s.grid, next.x, next.y, next.z, eye)).toBe(true);
+  });
+
+  it('breaks equal perpendicular distance ties in favour of the cube closer to the camera', () => {
+    // Symmetric pair across shapeCenter (2.5, 2.5, 2.5): both have identical distance to camera->center line.
+    const s = createGame(
+      level(
+        [
+          { x: 2, y: 1, z: 0, color: 0 }, // far from camera
+          { x: 2, y: 3, z: 4, color: 1 }, // near camera
+        ],
+        { x: 5, y: 5, z: 5 },
+      ),
+    );
+    expect(findTarget(s, 0, null)).toEqual({ x: 2, y: 3, z: 4, color: 1 });
+  });
+
+  it('skips reserved cubes', () => {
+    const s = createGame(fullBlock(5));
+    const first = findTarget(s, 0, null)!;
+    s.reserved.add(s.grid.index(first.x, first.y, first.z));
+    const second = findTarget(s, 0, null)!;
+    expect(second).not.toBeNull();
+    expect(second).not.toEqual(first);
   });
 });

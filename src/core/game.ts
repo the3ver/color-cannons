@@ -306,7 +306,7 @@ function settle(state: GameState, finished: Iterable<ColorId>, found: Voxel[]): 
   for (const v of found) placeRocket(state, v);
 }
 
-/** Rocket on a slot: fly to the nearest visible cube of any color, the slot becomes free. */
+/** Rocket on a slot: fly to the visible cube closest to the camera-to-center line, the slot becomes free. */
 function launchRocket(state: GameState, slot: number): boolean {
   const target = findTarget(state, slot, null);
   if (!target) {
@@ -374,36 +374,78 @@ export function discard(state: GameState, slot: number): boolean {
   return true;
 }
 
+function distanceSq(ax: number, ay: number, az: number, b: Vec3): number {
+  const dx = ax - b.x;
+  const dy = ay - b.y;
+  const dz = az - b.z;
+  return dx * dx + dy * dy + dz * dz;
+}
+
 /**
- * Nearest visible, unreserved cube of `color` (null = any color) as seen from the slot, or null.
- * Distance is measured in grid space at the current rotation.
+ * Picks the first visible, unreserved surface cube matching `color` (null = any) in ascending
+ * order of `primary`, then `secondary`, then grid index order.
  */
-export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
-  const { grid, level } = state;
-  const eye = cameraInGrid(level.size, state.angle);
-  const c = shapeCenter(level.size);
-  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
-  const from = { x: c.x + off.x, y: c.y + off.y, z: c.z + off.z };
-  const candidates: { x: number; y: number; z: number; d: number }[] = [];
+function pickVisibleTarget(
+  grid: VoxelGrid,
+  reserved: ReadonlySet<number>,
+  eye: Vec3,
+  color: ColorId | null,
+  rank: (cx: number, cy: number, cz: number) => readonly [number, number],
+): Voxel | null {
+  const candidates: { x: number; y: number; z: number; primary: number; secondary: number }[] = [];
   const { size } = grid;
   for (let y = 0; y < size.y; y++)
     for (let z = 0; z < size.z; z++)
       for (let x = 0; x < size.x; x++) {
         const cubeColor = grid.color(x, y, z);
         if (cubeColor === undefined || (color !== null && cubeColor !== color)) continue;
-        if (state.reserved.has(grid.index(x, y, z))) continue;
+        if (reserved.has(grid.index(x, y, z))) continue;
         if (!grid.isSurface(x, y, z)) continue;
-        const dx = x + 0.5 - from.x;
-        const dy = y + 0.5 - from.y;
-        const dz = z + 0.5 - from.z;
-        candidates.push({ x, y, z, d: dx * dx + dy * dy + dz * dz });
+        const [primary, secondary] = rank(x + 0.5, y + 0.5, z + 0.5);
+        candidates.push({ x, y, z, primary, secondary });
       }
   // Stable tie-break on index order keeps the result deterministic.
-  candidates.sort((a, b) => a.d - b.d);
+  candidates.sort((a, b) => a.primary - b.primary || a.secondary - b.secondary);
   for (const k of candidates) {
     if (isVisible(grid, k.x, k.y, k.z, eye)) return { x: k.x, y: k.y, z: k.z, color: grid.color(k.x, k.y, k.z)! };
   }
   return null;
+}
+
+function lineDistanceSq(px: number, py: number, pz: number, center: Vec3, dir: Vec3): number {
+  const vx = px - center.x;
+  const vy = py - center.y;
+  const vz = pz - center.z;
+  const wx = vy * dir.z - vz * dir.y;
+  const wy = vz * dir.x - vx * dir.z;
+  const wz = vx * dir.y - vy * dir.x;
+  return wx * wx + wy * wy + wz * wz;
+}
+
+/**
+ * Visible, unreserved target cube at the current rotation, or null.
+ * Cannons (`color !== null`) pick the nearest cube of that color to the slot;
+ * rockets (`color === null`) pick the cube closest to the camera-to-shape-centre line
+ * (ties: closer to the camera, then grid index order).
+ */
+export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
+  const { grid, level } = state;
+  const eye = cameraInGrid(level.size, state.angle);
+  const center = shapeCenter(level.size);
+  if (color === null) {
+    const dx = center.x - eye.x;
+    const dy = center.y - eye.y;
+    const dz = center.z - eye.z;
+    const len = Math.hypot(dx, dy, dz);
+    const dir = len > 0 ? { x: dx / len, y: dy / len, z: dz / len } : { x: 0, y: 0, z: -1 };
+    return pickVisibleTarget(grid, state.reserved, eye, null, (cx, cy, cz) => [
+      lineDistanceSq(cx, cy, cz, center, dir),
+      distanceSq(cx, cy, cz, eye),
+    ]);
+  }
+  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
+  const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
+  return pickVisibleTarget(grid, state.reserved, eye, color, (cx, cy, cz) => [distanceSq(cx, cy, cz, from), 0]);
 }
 
 /** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */

@@ -397,27 +397,35 @@ export function findTarget(state: GameState, slot: number, color: ColorId | null
   const eye = cameraInGrid(level.size, state.angle);
   const c = shapeCenter(level.size);
   const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
-  const from = { x: c.x + off.x, y: c.y + off.y, z: c.z + off.z };
-  const candidates: { x: number; y: number; z: number; d: number }[] = [];
+  const fromX = c.x + off.x;
+  const fromY = c.y + off.y;
+  const fromZ = c.z + off.z;
   const { size } = grid;
-  for (let y = 0; y < size.y; y++)
-    for (let z = 0; z < size.z; z++)
+  let bestD = Infinity;
+  let best: Voxel | null = null;
+  // Ascending index order with strict `<` keeps ties deterministic.
+  for (let y = 0; y < size.y; y++) {
+    const dy = y + 0.5 - fromY;
+    const dy2 = dy * dy;
+    if (dy2 >= bestD) continue;
+    for (let z = 0; z < size.z; z++) {
+      const dz = z + 0.5 - fromZ;
+      const dyz2 = dy2 + dz * dz;
+      if (dyz2 >= bestD) continue;
       for (let x = 0; x < size.x; x++) {
         const cubeColor = grid.color(x, y, z);
         if (cubeColor === undefined || (color !== null && cubeColor !== color)) continue;
+        const dx = x + 0.5 - fromX;
+        const d = dyz2 + dx * dx;
+        if (d >= bestD) continue;
         if (state.reserved.has(grid.index(x, y, z))) continue;
-        if (!grid.isSurface(x, y, z)) continue;
-        const dx = x + 0.5 - from.x;
-        const dy = y + 0.5 - from.y;
-        const dz = z + 0.5 - from.z;
-        candidates.push({ x, y, z, d: dx * dx + dy * dy + dz * dz });
+        if (!isVisible(grid, x, y, z, eye)) continue;
+        bestD = d;
+        best = { x, y, z, color: cubeColor };
       }
-  // Stable tie-break on index order keeps the result deterministic.
-  candidates.sort((a, b) => a.d - b.d);
-  for (const k of candidates) {
-    if (isVisible(grid, k.x, k.y, k.z, eye)) return { x: k.x, y: k.y, z: k.z, color: grid.color(k.x, k.y, k.z)! };
+    }
   }
-  return null;
+  return best;
 }
 
 /** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */

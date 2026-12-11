@@ -157,14 +157,28 @@ export function deckShots(cubes: number, bufferPct: number): number {
   return cubes > 0 ? Math.ceil(Math.round(cubes * (1 + bufferPct) * 1e6) / 1e6) : 0;
 }
 
-/** Cannon shot sizes: multiples of 5, larger for colors with many cubes. */
-function cannonSizes(total: number, rng: Rng): number[] {
-  const maxUnits = Math.min(8, Math.max(2, Math.round(total / 6 / 5)));
+const SHOT_STEP = 5;
+/** Per-color shot totals up to this threshold keep the original 5..40 range (preserves Levels 1..10). */
+const SMALL_COLOR_SHOTS = 300;
+const SMALL_MAX_UNITS = 8; // 40 shots
+const LARGE_MAX_UNITS = 20; // 100 shots
+
+/**
+ * Splits a color's total shots into cannon sizes in 5-shot steps, deterministic via `rng`.
+ * Small totals (<= 300, covering Levels 1..10) stay in 5..40; larger totals scale up to 100
+ * so big shapes keep roughly the same number of cannons per color as mid-sized levels.
+ */
+export function cannonSizes(total: number, rng: Rng): number[] {
+  const small = total <= SMALL_COLOR_SHOTS;
+  const maxUnits = small
+    ? Math.min(SMALL_MAX_UNITS, Math.max(2, Math.round(total / 6 / SHOT_STEP)))
+    : Math.min(LARGE_MAX_UNITS, Math.max(SMALL_MAX_UNITS, Math.round((total - 60) / (6 * SHOT_STEP))));
+  const minUnits = small ? 1 : Math.min(5, Math.max(1, Math.floor((maxUnits - 6) / 2)));
   const sizes: number[] = [];
   let left = total;
   while (left > 0) {
-    let s = 5 * rng.int(1, maxUnits);
-    if (s >= left || left - s < 5) s = left;
+    let s = SHOT_STEP * rng.int(minUnits, maxUnits);
+    if (s >= left || left - s < SHOT_STEP) s = left;
     sizes.push(s);
     left -= s;
   }
@@ -394,24 +408,64 @@ function pickVisibleTarget(
   color: ColorId | null,
   rank: (cx: number, cy: number, cz: number) => readonly [number, number],
 ): Voxel | null {
-  const candidates: { x: number; y: number; z: number; primary: number; secondary: number }[] = [];
   const { size } = grid;
-  for (let y = 0; y < size.y; y++)
-    for (let z = 0; z < size.z; z++)
+  let bestPrimary = Infinity;
+  let bestSecondary = Infinity;
+  let best: Voxel | null = null;
+  // Ascending index order with strict `<` keeps ties deterministic without sorting.
+  for (let y = 0; y < size.y; y++) {
+    for (let z = 0; z < size.z; z++) {
       for (let x = 0; x < size.x; x++) {
         const cubeColor = grid.color(x, y, z);
         if (cubeColor === undefined || (color !== null && cubeColor !== color)) continue;
-        if (reserved.has(grid.index(x, y, z))) continue;
-        if (!grid.isSurface(x, y, z)) continue;
         const [primary, secondary] = rank(x + 0.5, y + 0.5, z + 0.5);
-        candidates.push({ x, y, z, primary, secondary });
+        if (primary > bestPrimary || (primary === bestPrimary && secondary >= bestSecondary)) continue;
+        if (reserved.has(grid.index(x, y, z))) continue;
+        if (!isVisible(grid, x, y, z, eye)) continue;
+        bestPrimary = primary;
+        bestSecondary = secondary;
+        best = { x, y, z, color: cubeColor };
       }
-  // Stable tie-break on index order keeps the result deterministic.
-  candidates.sort((a, b) => a.primary - b.primary || a.secondary - b.secondary);
-  for (const k of candidates) {
-    if (isVisible(grid, k.x, k.y, k.z, eye)) return { x: k.x, y: k.y, z: k.z, color: grid.color(k.x, k.y, k.z)! };
+    }
   }
-  return null;
+  return best;
+}
+
+/**
+ * Nearest visible, unreserved cube of `color` to `from`, using axis-wise distance pruning.
+ * Produces the exact same result as `pickVisibleTarget` with `rank = [distanceSq, 0]`.
+ */
+function pickNearestColorTarget(
+  grid: VoxelGrid,
+  reserved: ReadonlySet<number>,
+  eye: Vec3,
+  color: ColorId,
+  from: Vec3,
+): Voxel | null {
+  const { size } = grid;
+  let bestD = Infinity;
+  let best: Voxel | null = null;
+  for (let y = 0; y < size.y; y++) {
+    const dy = y + 0.5 - from.y;
+    const dy2 = dy * dy;
+    if (dy2 >= bestD) continue;
+    for (let z = 0; z < size.z; z++) {
+      const dz = z + 0.5 - from.z;
+      const dyz2 = dy2 + dz * dz;
+      if (dyz2 >= bestD) continue;
+      for (let x = 0; x < size.x; x++) {
+        if (grid.color(x, y, z) !== color) continue;
+        const dx = x + 0.5 - from.x;
+        const d = dyz2 + dx * dx;
+        if (d >= bestD) continue;
+        if (reserved.has(grid.index(x, y, z))) continue;
+        if (!isVisible(grid, x, y, z, eye)) continue;
+        bestD = d;
+        best = { x, y, z, color };
+      }
+    }
+  }
+  return best;
 }
 
 function lineDistanceSq(px: number, py: number, pz: number, center: Vec3, dir: Vec3): number {
@@ -447,7 +501,7 @@ export function findTarget(state: GameState, slot: number, color: ColorId | null
   }
   const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
-  return pickVisibleTarget(grid, state.reserved, eye, color, (cx, cy, cz) => [distanceSq(cx, cy, cz, from), 0]);
+  return pickNearestColorTarget(grid, state.reserved, eye, color, from);
 }
 
 /** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */

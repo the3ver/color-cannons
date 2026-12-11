@@ -307,6 +307,22 @@ describe('createAudio', () => {
     expect(ctx.oscillators).toHaveLength(1);
   });
 
+  it('keeps master gain silent when muted before unlock()', () => {
+    const ctx = new FakeAudioContext();
+    const audio = createAudio(() => ctx);
+    audio.muted = true;
+    audio.unlock();
+
+    expect(ctx.gains[0]!.gain.value).toBe(0);
+    audio.play('tap');
+    expect(ctx.oscillators).toHaveLength(0);
+
+    audio.muted = false;
+    expect(ctx.gains[0]!.gain.value).toBeGreaterThan(0);
+    audio.play('tap');
+    expect(ctx.oscillators).toHaveLength(1);
+  });
+
   it('forwards suspend() and resume() after unlock()', () => {
     const ctx = new FakeAudioContext();
     const audio = createAudio(() => ctx);

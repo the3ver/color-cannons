@@ -46,7 +46,7 @@ describe('shipped LEVELS', () => {
     expect(distinctColors(first)).toBe(3);
 
     expect(Math.max(last.size.x, last.size.y, last.size.z)).toBe(MAX_SIZE);
-    expect(last.voxels.length).toBeLessThanOrEqual(1600);
+    expect(last.voxels.length).toBeLessThanOrEqual(4200);
     expect(distinctColors(last)).toBeGreaterThanOrEqual(4);
     expect(distinctColors(last)).toBeLessThanOrEqual(MAX_COLORS);
 
@@ -72,7 +72,23 @@ describe('shipped LEVELS', () => {
   it('covers all shape types and color patterns', () => {
     const shapes = new Set<ShapeKind>(LEVEL_SPECS.map((s) => s.shape));
     const patterns = new Set<PatternKind>(LEVEL_SPECS.map((s) => s.pattern));
-    expect(shapes).toEqual(new Set<ShapeKind>(['box', 'sphere', 'pyramid', 'layers']));
+    expect(shapes).toEqual(
+      new Set<ShapeKind>([
+        'box',
+        'sphere',
+        'pyramid',
+        'layers',
+        'cross',
+        'dome',
+        'ziggurat',
+        'diamond',
+        'cone',
+        'star',
+        'octagon',
+        'castle',
+        'obelisk',
+      ]),
+    );
     expect(patterns).toEqual(new Set<PatternKind>(['stripes', 'checker', 'rings', 'sectors']));
   });
 
@@ -89,6 +105,16 @@ describe('shipped LEVELS', () => {
       '8:8fcc47c3cb6f7e38',
       '9:c145c9ec45bb194d',
       '10:9719fe104a6145e6',
+      '11:c34d03fc2bc4cba2',
+      '12:e3e96971b1ddd2a3',
+      '13:0a79e6fc73932faa',
+      '14:ca5e485722085f41',
+      '15:d8dc3b4067fab8e8',
+      '16:3678ccd6d0e30e77',
+      '17:a4571b8b6262f88f',
+      '18:5198135167fd2444',
+      '19:5d23733130141873',
+      '20:f93101466eccd4f8',
     ]);
   });
 });
@@ -185,7 +211,7 @@ describe('checkLevel', () => {
       format: 1,
       id: 0,
       name: 'Kaputt',
-      size: { x: 20, y: 2, z: 2 },
+      size: { x: MAX_SIZE + 1, y: 2, z: 2 },
       voxels: [
         { x: 0, y: 0, z: 0, color: 0 },
         { x: 1, y: 0, z: 0, color: 1 },

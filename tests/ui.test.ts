@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { classifyGesture, LONG_PRESS_MS } from '../src/ui/gesture';
 import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin } from '../src/ui/progress';
+import { laneGrid } from '../src/ui/lane-grid';
+import { LANES } from '../src/core/game';
 import { HAPTICS } from '../src/ui/haptics';
 
 function memoryStorage(init: Record<string, string> = {}) {
@@ -74,5 +76,17 @@ describe('haptics', () => {
       discard: [40, 50, 40],
       win: [30, 70, 30, 70, 90],
     });
+  });
+});
+
+describe('lane grid', () => {
+  it('puts a side gap between the swung outer lanes and the central ones', () => {
+    const g = laneGrid(LANES.map((l) => l.yaw));
+    expect(g.template).toBe('minmax(0, 1fr) var(--side-gap) minmax(0, 1fr) minmax(0, 1fr) var(--side-gap) minmax(0, 1fr)');
+    expect(g.columns).toEqual([1, 3, 4, 6]);
+  });
+
+  it('needs no gap when all lanes face the same way', () => {
+    expect(laneGrid([0, 0, 0])).toEqual({ template: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', columns: [1, 2, 3] });
   });
 });

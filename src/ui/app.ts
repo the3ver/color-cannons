@@ -3,6 +3,7 @@ import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/b
 import {
   createGame,
   discard,
+  LANES,
   SLOT_COUNT,
   step,
   tapFront,
@@ -19,6 +20,7 @@ import type { Level, Vec3 } from '../core/types';
 import { LEVELS } from '../levels';
 import { onBackButton, onLifecycle, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
+import { laneGrid } from './lane-grid';
 import { GameView } from '../render/view';
 import { classifyGesture, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { isUnlocked, loadProgress, recordWin } from './progress';
@@ -77,7 +79,6 @@ export class App {
     this.root = root;
     this.speed = opts.speed ?? 1;
     root.append(this.canvas, this.listScreen, this.gameScreen);
-    root.style.setProperty('--lanes', String(SLOT_COUNT));
     this.view = new GameView(this.canvas);
     this.buildGameScreen();
     this.showList();
@@ -173,22 +174,27 @@ export class App {
     hud.append(back, mid, this.hudStars);
 
     const board = el('div', 'board');
+    const grid = laneGrid(LANES.map((l) => l.yaw));
     const slots = el('div', 'slots');
+    slots.style.gridTemplateColumns = grid.template;
     for (let i = 0; i < SLOT_COUNT; i++) {
       const s = el('div', 'slot');
       s.dataset.slot = String(i);
       this.bindSlotGesture(s, i);
       slots.append(s);
       s.style.setProperty('--tilt', `${laneTiltDeg(i)}deg`);
+      s.style.gridColumn = String(grid.columns[i]);
       this.slotEls.push(s);
     }
     board.append(slots);
     for (const r of [0, 1] as const) {
       const row = el('div', `row row-${r === 0 ? 'front' : 'back'}`);
+      row.style.gridTemplateColumns = grid.template;
       for (let c = 0; c < SLOT_COUNT; c++) {
         const cell = el('div', 'cell');
         cell.dataset.col = String(c);
         cell.style.setProperty('--tilt', `${laneTiltDeg(c)}deg`);
+        cell.style.gridColumn = String(grid.columns[c]);
         if (r === 0) cell.addEventListener('click', () => this.input((s) => tapFront(s, c)));
         row.append(cell);
         this.rowEls[r].push(cell);

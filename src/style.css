@@ -4,6 +4,8 @@
   --ink: #3b3355;
   --card: rgba(255, 255, 255, 0.72);
   --slot: rgba(255, 255, 255, 0.55);
+  /* Extra space between the swung outer lanes and the central ones (see laneGrid). */
+  --side-gap: 22px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink);
 }
@@ -213,7 +215,6 @@ button {
 .slots,
 .row {
   display: grid;
-  grid-template-columns: repeat(var(--lanes, 4), 1fr);
   gap: 8px;
 }
 

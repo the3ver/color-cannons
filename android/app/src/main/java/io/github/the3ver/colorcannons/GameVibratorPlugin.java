@@ -9,6 +9,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.provider.Settings;
+import androidx.annotation.RequiresApi;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -31,7 +32,7 @@ public class GameVibratorPlugin extends Plugin {
     public void load() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             VibratorManager manager = (VibratorManager) getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-            vibrator = manager.getDefaultVibrator();
+            vibrator = manager != null ? manager.getDefaultVibrator() : null;
         } else {
             vibrator = legacyVibrator(getContext());
         }
@@ -42,7 +43,7 @@ public class GameVibratorPlugin extends Plugin {
         return (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
     }
 
-    /** pattern: ms on, off, on, ... (navigator.vibrate format). usage: media (default), alarm, notification, none. */
+    /** pattern: ms on, off, on, ... (navigator.vibrate format). usage: media (default), alarm, none. */
     @PluginMethod
     public void vibrate(PluginCall call) {
         if (vibrator == null || !vibrator.hasVibrator()) {
@@ -83,19 +84,22 @@ public class GameVibratorPlugin extends Plugin {
             return "api" + Build.VERSION.SDK_INT + " no attributes";
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            int u = "alarm".equals(usage)
-                ? VibrationAttributes.USAGE_ALARM
-                : "notification".equals(usage)
-                    ? VibrationAttributes.USAGE_NOTIFICATION
-                    : VibrationAttributes.USAGE_MEDIA;
+            int u = "alarm".equals(usage) ? VibrationAttributes.USAGE_ALARM : VibrationAttributes.USAGE_MEDIA;
             vibrator.vibrate(effect, VibrationAttributes.createForUsage(u));
             return "api" + Build.VERSION.SDK_INT + " VibrationAttributes " + usage;
         }
-        vibrator.vibrate(effect, audioAttributes(usage));
+        vibrateWithAudioAttributes(effect, audioAttributes(usage));
         return "api" + Build.VERSION.SDK_INT + " AudioAttributes " + audioUsageName(usage);
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
+    @SuppressWarnings("deprecation")
+    private void vibrateWithAudioAttributes(VibrationEffect effect, AudioAttributes attrs) {
+        vibrator.vibrate(effect, attrs);
+    }
+
     /** One shot for a single duration, otherwise a waveform with off segments at amplitude 0. */
+    @RequiresApi(Build.VERSION_CODES.O)
     private VibrationEffect effect(long[] pattern) {
         int on = vibrator.hasAmplitudeControl() ? 255 : VibrationEffect.DEFAULT_AMPLITUDE;
         if (pattern.length == 1) return VibrationEffect.createOneShot(Math.max(1, pattern[0]), on);
@@ -109,21 +113,21 @@ public class GameVibratorPlugin extends Plugin {
     private String playLegacy(long[] pattern, String usage) {
         long[] timings = new long[pattern.length + 1];
         System.arraycopy(pattern, 0, timings, 1, pattern.length);
+        if ("none".equals(usage)) {
+            vibrator.vibrate(timings, -1);
+            return "api" + Build.VERSION.SDK_INT + " legacy no attributes";
+        }
         vibrator.vibrate(timings, -1, audioAttributes(usage));
         return "api" + Build.VERSION.SDK_INT + " legacy AudioAttributes " + audioUsageName(usage);
     }
 
     private static AudioAttributes audioAttributes(String usage) {
-        int u = "alarm".equals(usage)
-            ? AudioAttributes.USAGE_ALARM
-            : "notification".equals(usage)
-                ? AudioAttributes.USAGE_NOTIFICATION
-                : AudioAttributes.USAGE_GAME;
+        int u = "alarm".equals(usage) ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_GAME;
         return new AudioAttributes.Builder().setUsage(u).build();
     }
 
     private static String audioUsageName(String usage) {
-        return "alarm".equals(usage) ? "USAGE_ALARM" : "notification".equals(usage) ? "USAGE_NOTIFICATION" : "USAGE_GAME";
+        return "alarm".equals(usage) ? "USAGE_ALARM" : "USAGE_GAME";
     }
 
     /** Device facts for the diagnostics panel. Reads only what needs no extra permission. */
@@ -143,11 +147,13 @@ public class GameVibratorPlugin extends Plugin {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             VibratorManager manager = (VibratorManager) getContext().getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-            ret.put("vibratorIds", manager.getVibratorIds().length);
+            if (manager != null) {
+                ret.put("vibratorIds", manager.getVibratorIds().length);
+            }
         }
         // System vibration switches; hidden keys may be unreadable (null) depending on OEM and Android version.
         for (String key : new String[] {
-            Settings.System.HAPTIC_FEEDBACK_ENABLED,
+            "haptic_feedback_enabled",
             "haptic_feedback_intensity",
             "media_vibration_intensity",
             "notification_vibration_intensity",

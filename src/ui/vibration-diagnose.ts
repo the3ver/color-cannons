@@ -70,16 +70,16 @@ export function openVibrationDiagnose(parent: HTMLElement): void {
   const native = Capacitor.isNativePlatform();
   const version = document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? '?';
   const facts = el('pre', 'vib-facts');
-  facts.textContent = [
+  const baseLines = [
     `Version: ${version}`,
     `Plattform: ${native ? 'nativ' : 'nicht nativ'} (${Capacitor.getPlatform()})`,
     `GameVibrator: ${Capacitor.isPluginAvailable('GameVibrator') ? 'verfügbar' : 'fehlt'}`,
     `Haptics: ${Capacitor.isPluginAvailable('Haptics') ? 'verfügbar' : 'fehlt'}`,
-    'info: …',
-  ].join('\n');
+  ];
+  facts.textContent = [...baseLines, 'info: …'].join('\n');
   const hints = el('ul', 'vib-hints');
   const showInfo = (lines: string[], info?: Record<string, unknown>) => {
-    facts.textContent = facts.textContent!.replace(/info: …$/, lines.join('\n'));
+    facts.textContent = [...baseLines, ...lines].join('\n');
     hints.replaceChildren(...vibrationHints(info).map((h) => el('li', '', h)));
     overlay.dataset.info = 'done';
   };

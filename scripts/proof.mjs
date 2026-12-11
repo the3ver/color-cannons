@@ -51,7 +51,26 @@ try {
   await page.screenshot({ path: `${OUT}/9-vibration-diagnose.png` });
   await page.tap('.vib-close');
   if (await page.$('.vib-diag')) throw new Error('diagnostics panel did not close');
-  console.log('vibration diagnostics: nicht nativ, navigator.vibrate ok');
+  // Small phone viewport: after scrolling the level list down, the diagnostics card stays inside the viewport.
+  await page.setViewportSize({ width: 375, height: 667 });
+  const scrolled = await page.evaluate(() => {
+    const list = document.querySelector('.list');
+    list.scrollTop = list.scrollHeight;
+    return list.scrollTop;
+  });
+  if (scrolled <= 0) throw new Error(`expected level list to scroll at 375x667, got scrollTop=${scrolled}`);
+  await page.tap('.vib-open');
+  await page.waitForSelector('.vib-diag[data-info="done"]');
+  const cardRect = await page.evaluate(() => {
+    const r = document.querySelector('.vib-card').getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: window.innerWidth, h: window.innerHeight };
+  });
+  if (cardRect.top < 0 || cardRect.bottom > cardRect.h || cardRect.left < 0 || cardRect.right > cardRect.w) {
+    throw new Error(`diagnostics card outside viewport after scroll: ${JSON.stringify(cardRect)}`);
+  }
+  await page.tap('.vib-close');
+  await page.setViewportSize(phone.viewport);
+  console.log('vibration diagnostics: nicht nativ, navigator.vibrate ok, card in viewport after scroll');
 
   // 2. Running game: real taps on the first front cannons, then the bot keeps going.
   await page.goto(`${BASE}?level=5`);

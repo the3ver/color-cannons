@@ -194,7 +194,7 @@ export class App {
     }
     this.listScreen.append(grid);
     const diag = el('button', 'vib-open', 'Vibration testen');
-    diag.addEventListener('click', () => openVibrationDiagnose(this.listScreen));
+    diag.addEventListener('click', () => openVibrationDiagnose(this.root));
     this.listScreen.append(diag);
   }
 

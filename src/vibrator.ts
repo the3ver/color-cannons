@@ -1,7 +1,7 @@
 import { registerPlugin } from '@capacitor/core';
 
 /** Usage attribute the native side tags the vibration with (see GameVibratorPlugin.java). */
-export type VibrationUsage = 'media' | 'alarm' | 'notification' | 'none';
+export type VibrationUsage = 'media' | 'alarm' | 'none';
 
 export interface VibratorInfo {
   hasVibrator: boolean;

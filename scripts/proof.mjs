@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
-const PORT = 4179;
+const PORT = Number(process.env.PROOF_PORT ?? 4179);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const OUT = 'proof';
 mkdirSync(OUT, { recursive: true });
@@ -39,6 +39,19 @@ try {
   await page.reload();
   await page.waitForSelector('.level-btn');
   await page.screenshot({ path: `${OUT}/1-level-list.png` });
+
+  // 9. Vibration diagnostics from the level list: in the browser "nicht nativ", the navigator path answers ok.
+  await page.tap('.vib-open');
+  await page.waitForSelector('.vib-diag[data-info="done"]');
+  const facts = await page.textContent('.vib-facts');
+  if (!facts.includes('nicht nativ')) throw new Error(`diagnostics facts: ${facts}`);
+  const navIdx = await page.$$eval('.vib-test', (bs) => bs.findIndex((b) => b.textContent === 'navigator.vibrate'));
+  await page.tap(`.vib-test[data-path="${navIdx}"]`);
+  await page.waitForFunction((i) => document.querySelectorAll('.vib-result')[i].textContent.startsWith('ok'), navIdx);
+  await page.screenshot({ path: `${OUT}/9-vibration-diagnose.png` });
+  await page.tap('.vib-close');
+  if (await page.$('.vib-diag')) throw new Error('diagnostics panel did not close');
+  console.log('vibration diagnostics: nicht nativ, navigator.vibrate ok');
 
   // 2. Running game: real taps on the first front cannons, then the bot keeps going.
   await page.goto(`${BASE}?level=5`);

@@ -326,11 +326,18 @@ describe('explosion', () => {
 });
 
 describe('findTarget for any color', () => {
-  it('null picks the nearest visible cube regardless of color', () => {
+  it('null aims at the center visible cube regardless of color or slot', () => {
     const s = game(block());
-    for (let slot = 0; slot < SLOT_COUNT; slot++) {
-      const any = findTarget(s, slot, null)!;
-      expect(findTarget(s, slot, any.color)).toEqual(any);
+    const target = findTarget(s, 0, null)!;
+    expect(target).not.toBeNull();
+    for (let slot = 1; slot < SLOT_COUNT; slot++) {
+      expect(findTarget(s, slot, null)).toEqual(target);
     }
+    const recolored = level(
+      block().voxels.map((v) =>
+        v.x === target.x && v.y === target.y && v.z === target.z ? { ...v, color: ((v.color + 1) % 3) as ColorId } : v,
+      ),
+    );
+    expect(findTarget(game(recolored), 0, null)).toEqual({ ...target, color: ((target.color + 1) % 3) as ColorId });
   });
 });

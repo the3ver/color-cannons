@@ -1,7 +1,7 @@
 // Builds nothing itself: run via `npm run proof` (vite build first).
 // Serves dist/ with `vite preview`, drives the game in Chromium at phone size
 // and writes screenshots to proof/.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
@@ -21,16 +21,15 @@ await new Promise((resolve, reject) => {
 let browser;
 try {
   browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const context = await browser.newContext({
-    viewport: { width: 412, height: 915 },
-    deviceScaleFactor: 2,
-    isMobile: true,
-    hasTouch: true,
-  });
-  const page = await context.newPage();
+  const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
   const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const watch = (p) => {
+    p.on('pageerror', (e) => errors.push(String(e)));
+    p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    return p;
+  };
+  const context = await browser.newContext(phone);
+  const page = watch(await context.newPage());
 
   // 1. Level list with some progress.
   await page.goto(BASE);
@@ -124,6 +123,97 @@ try {
   if ((await page.textContent('.hud-stars')) !== starsBefore) throw new Error('slide + hold discarded a cannon');
   if (!(await page.$('.slot[data-slot="2"] .cannon'))) throw new Error('cannon vanished after slide + hold');
   console.log('slide + hold keeps the cannon');
+
+  // 7. Rockets, the real chain on level 4 in slow motion. ?rocketdemo=1 puts rockets into every surface
+  // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
+  // Own context: the fake clock of the launch film stays installed for the whole context.
+  const rocketContext = await browser.newContext(phone);
+  const rp = watch(await rocketContext.newPage());
+  await rp.goto(`${BASE}?level=4&rocketdemo=1&speed=0.25`);
+  await rp.waitForSelector('#app[data-screen="game"]');
+  const ds = (key) => rp.evaluate((k) => document.getElementById('app').dataset[k], key);
+  const swipe = async (selector, dy) => {
+    const b = await (await rp.$(selector)).boundingBox();
+    const x = b.x + b.width / 2;
+    const y = b.y + b.height / 2;
+    await rp.mouse.move(x, y);
+    await rp.mouse.down();
+    await rp.mouse.move(x, y + dy, { steps: 6 });
+    await rp.mouse.up();
+  };
+  await rp.waitForTimeout(600);
+  await rp.screenshot({ path: `${OUT}/7a-rocket-cubes.png` });
+  await rp.tap('.row-front .cell[data-col="1"]');
+  await rp.tap('.slot[data-slot="1"]');
+  await rp.waitForFunction(() => Number(document.getElementById('app').dataset.found) >= 1, null, { timeout: 20000 });
+  await rp.waitForTimeout(900);
+  await rp.screenshot({ path: `${OUT}/7b-rocket-found.png` });
+  // Stop the cannon (swipe down = discard) so only a few rockets come out, let everything land.
+  if ((await ds('slots')).split(',')[1] === 'cannon') await swipe('.slot[data-slot="1"]', 70);
+  await rp.waitForFunction(() => document.getElementById('app').dataset.projectiles === '0', null, { timeout: 20000 });
+  await rp.waitForFunction(() => !document.querySelector('.found-icon'), null, { timeout: 20000 });
+  const found = Number(await ds('found'));
+  // The lane holding the first rocket (front row, back row, or pending "+n" badge).
+  const lane = await rp.evaluate(() => {
+    for (const sel of ['.row-front', '.row-back']) {
+      const cell = document.querySelector(`${sel} .cell:has(.rocket-card), ${sel} .cell:has(.pending-badge)`);
+      if (cell) return Number(cell.dataset.col);
+    }
+    return -1;
+  });
+  if (lane < 0) throw new Error('rocket found but no rocket in any lane');
+  // Bring the rocket to the front: clear the slot (swipe down) and pull cannons up with swipes on the back row.
+  for (let i = 0; i < 8; i++) {
+    const front = await rp.$(`.row-front .cell[data-col="${lane}"] .rocket-card`);
+    const slotFull = (await ds('slots')).split(',')[lane] !== '-';
+    if (front && !slotFull) break;
+    if (slotFull) await swipe(`.slot[data-slot="${lane}"]`, 70);
+    else await swipe(`.row-back .cell[data-col="${lane}"]`, -70);
+    await rp.waitForTimeout(150);
+    if (i === 7) throw new Error('could not bring the rocket to the front row');
+  }
+  await rp.screenshot({ path: `${OUT}/7c-rocket-card.png` });
+  // Swipe up on the rocket: it moves onto the slot, it does not launch.
+  await swipe(`.row-front .cell[data-col="${lane}"]`, -70);
+  await rp.waitForTimeout(300);
+  const slotsAfterSwipe = await ds('slots');
+  if (slotsAfterSwipe.split(',')[lane] !== 'rocket') throw new Error(`swipe up: slot ${lane} holds ${slotsAfterSwipe}`);
+  if ((await ds('projectiles')) !== '0') throw new Error('swipe up launched the rocket');
+  await rp.screenshot({ path: `${OUT}/7d-rocket-slot.png` });
+  console.log(`rockets: ${found} found, swipe up moved the rocket onto slot ${lane} (slots ${slotsAfterSwipe})`);
+
+  // Tap the slot: launch. Film the flight and the explosion for the montage, 250 ms (game: 62 ms) per frame.
+  // Screenshots take seconds in SwiftShader: a fake clock pauses the game and advances it frame by frame.
+  const cubesBefore = Number(await ds('cubes'));
+  await rp.clock.install();
+  await rp.tap(`.slot[data-slot="${lane}"]`);
+  await rp.clock.pauseAt((await rp.evaluate(() => Date.now())) + 20);
+  const frames = [];
+  let boomAt = -1;
+  for (let i = 0; i < 24; i++) {
+    await rp.clock.runFor(250);
+    const f = `${OUT}/seq-${String(i).padStart(2, '0')}-${(i * 0.25).toFixed(2)}s.png`;
+    await rp.screenshot({ path: f, clip: { x: 0, y: 120, width: 412, height: 580 } });
+    frames.push(f);
+    if (i === 3) {
+      await rp.screenshot({ path: `${OUT}/7e-rocket-flight.png` });
+      if ((await ds('slots')).split(',')[lane] !== '-') throw new Error('rocket still on its slot after the launch tap');
+    }
+    if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
+    if (boomAt >= 0 && i - boomAt >= 5) break;
+  }
+  if (boomAt < 0) throw new Error('rocket did not explode');
+  const cubesAfter = Number(await ds('cubes'));
+  if (cubesBefore - cubesAfter < 10) throw new Error(`explosion removed only ${cubesBefore - cubesAfter} cubes`);
+  // Crater once the debris settled, before the shape turned it away.
+  await rp.clock.runFor(1500);
+  await rp.screenshot({ path: `${OUT}/7f-rocket-crater.png` });
+  await rp.clock.resume();
+  console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
+  const picked = frames.slice(-16);
+  const montage = spawnSync('python3', ['scripts/montage.py', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });
+  if (montage.status !== 0) throw new Error('montage failed');
+  await rocketContext.close();
 
   // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
   await page.evaluate(() => {

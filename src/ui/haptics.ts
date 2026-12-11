@@ -5,4 +5,7 @@ export const HAPTICS = {
   blocked: 15,
   discard: [40, 50, 40],
   win: [30, 70, 30, 70, 90],
+  rocketFound: 20,
+  rocketLaunch: [30, 30, 30],
+  explosion: [80, 40, 160],
 } as const satisfies Record<string, number | readonly number[]>;

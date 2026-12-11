@@ -11,6 +11,17 @@ export function classifyGesture(dx: number, dy: number, durationMs: number): Ges
   return 'none';
 }
 
+/** Pointer gesture on a waiting cell: a swipe up moves the column's front item onto its slot. */
+export const SWIPE_UP_PX = 40;
+
+export type RowGesture = 'tap' | 'up' | 'none';
+
+export function classifyRowGesture(dx: number, dy: number): RowGesture {
+  if (-dy >= SWIPE_UP_PX && -dy > Math.abs(dx)) return 'up';
+  if (Math.hypot(dx, dy) <= TAP_SLOP_PX) return 'tap';
+  return 'none';
+}
+
 /** Turning the shape: a swipe across the full screen width turns it by half a revolution. */
 export function dragRadians(dxPx: number, widthPx: number): number {
   return widthPx > 0 ? (dxPx / widthPx) * Math.PI : 0;

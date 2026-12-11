@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyGesture, dragRadians, LONG_PRESS_MS } from '../src/ui/gesture';
+import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, SWIPE_UP_PX } from '../src/ui/gesture';
 import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin } from '../src/ui/progress';
 import { laneGrid } from '../src/ui/lane-grid';
 import { LANES } from '../src/core/game';
@@ -67,6 +67,17 @@ describe('slot gesture', () => {
   });
 });
 
+describe('waiting row gesture', () => {
+  it('swipe up moves the item up, a short touch is a tap, anything else does nothing', () => {
+    expect(classifyRowGesture(0, -SWIPE_UP_PX)).toBe('up');
+    expect(classifyRowGesture(20, -60)).toBe('up');
+    expect(classifyRowGesture(3, -4)).toBe('tap');
+    expect(classifyRowGesture(0, -(SWIPE_UP_PX - 1))).toBe('none');
+    expect(classifyRowGesture(70, -50)).toBe('none'); // mostly sideways
+    expect(classifyRowGesture(0, 60)).toBe('none'); // down is not up
+  });
+});
+
 describe('haptics', () => {
   it('vibrates noticeably on phones (ms values agreed with Frank)', () => {
     expect(HAPTICS).toEqual({
@@ -75,6 +86,9 @@ describe('haptics', () => {
       blocked: 15,
       discard: [40, 50, 40],
       win: [30, 70, 30, 70, 90],
+      rocketFound: 20,
+      rocketLaunch: [30, 30, 30],
+      explosion: [80, 40, 160],
     });
   });
 });

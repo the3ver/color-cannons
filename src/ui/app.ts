@@ -2,6 +2,7 @@ import { createAudio, type GameAudio } from '../audio';
 import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
 import {
   createGame,
+  EXPLOSION_RADIUS,
   discard,
   LANES,
   SLOT_COUNT,
@@ -26,7 +27,9 @@ import { onBackButton, onLifecycle, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
 import { laneGrid } from './lane-grid';
 import { GameView } from '../render/view';
-import { classifyGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { rocketSvg } from '../render/rocket-icon';
+import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin } from './progress';
 
 const DT = 1 / TICK_HZ;
@@ -39,7 +42,12 @@ export interface AppOptions {
   autoplay?: BotOptions;
   /** Simulation speed factor. */
   speed?: number;
+  /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
+  rocketDemo?: boolean;
 }
+
+/** Flight time of the rising rocket icon after a rocket cube was destroyed (game seconds). */
+const FOUND_ICON_MS = 800;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -78,6 +86,11 @@ export class App {
   private readonly slotEls: HTMLElement[] = [];
   private readonly rowEls: [HTMLElement[], HTMLElement[]] = [[], []];
   private readonly winOverlay = el('div', 'overlay');
+  /** Flying DOM effects (rising rocket icons) above the board, never takes input. */
+  private readonly fxLayer = el('div', 'fx-layer');
+  /** Event counters for the proof (root dataset). */
+  private found = 0;
+  private explosions = 0;
   private state: GameState | null = null;
   private acc = 0;
   private last = 0;
@@ -215,14 +228,14 @@ export class App {
         const cell = el('div', 'cell');
         cell.dataset.col = String(c);
         styleLane(cell, c, grid.columns[c]!);
-        if (r === 0) cell.addEventListener('click', () => this.input((s) => tapFront(s, c)));
+        this.bindRowGesture(cell, c, r === 0);
         row.append(cell);
         this.rowEls[r].push(cell);
       }
       board.append(row);
     }
     this.winOverlay.hidden = true;
-    this.gameScreen.append(hud, board, this.winOverlay);
+    this.gameScreen.append(hud, board, this.fxLayer, this.winOverlay);
     this.bindShapeDrag();
   }
 
@@ -281,6 +294,26 @@ export class App {
     slotEl.addEventListener('pointercancel', () => finish('none'));
   }
 
+  /**
+   * Waiting cells: a swipe up on either row moves the column's front item onto its slot (same as
+   * tapping the front cell); a tap does so only on the front row.
+   */
+  private bindRowGesture(cell: HTMLElement, column: number, front: boolean): void {
+    let start: { x: number; y: number; id: number } | null = null;
+    cell.addEventListener('pointerdown', (e) => {
+      if (start) return; // ignore a second finger
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      cell.setPointerCapture(e.pointerId);
+    });
+    cell.addEventListener('pointerup', (e) => {
+      if (!start || e.pointerId !== start.id) return;
+      const g = classifyRowGesture(e.clientX - start.x, e.clientY - start.y);
+      start = null;
+      if (g === 'up' || (g === 'tap' && front)) this.input((s) => tapFront(s, column));
+    });
+    cell.addEventListener('pointercancel', () => (start = null));
+  }
+
   /** Apply a player input between ticks, then react to its events. */
   private input(action: (s: GameState) => boolean): void {
     if (!this.state || this.bot || this.paused) return;
@@ -291,6 +324,10 @@ export class App {
   private startLevel(level: Level): void {
     window.clearTimeout(this.winTimer);
     this.state = createGame(level);
+    if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
+    this.found = 0;
+    this.explosions = 0;
+    this.fxLayer.replaceChildren();
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
     this.root.dataset.screen = 'game';
@@ -325,7 +362,7 @@ export class App {
         vibrate(HAPTICS.place);
         break;
       case 'activate':
-        this.audio.play('activate', cannonOnly(state.slots[e.slot])?.color);
+        this.audio.play('activate', cannonColor(state.slots[e.slot]));
         vibrate(HAPTICS.activate);
         break;
       case 'empty':
@@ -341,10 +378,64 @@ export class App {
         break;
       case 'refill':
         break;
+      case 'rocketFound':
+        this.found++;
+        this.audio.play('rocketFound');
+        vibrate(HAPTICS.rocketFound);
+        this.flyFoundIcon(state, e.voxel, e.column);
+        break;
+      case 'rocketPlace':
+        this.audio.play('place');
+        vibrate(HAPTICS.place);
+        break;
+      case 'rocketLaunch':
+        this.audio.play('rocket');
+        vibrate(HAPTICS.rocketLaunch);
+        break;
+      case 'explosion':
+        this.explosions++;
+        this.audio.play('explosion');
+        vibrate(HAPTICS.explosion);
+        this.view.explosion(e.center, e.removed, state.angle, EXPLOSION_RADIUS);
+        this.view.invalidateShape();
+        break;
+      case 'fizzle':
+        this.view.fizzle(e.projectile.target, state.angle);
+        break;
       case 'win':
         this.onWin(state);
         break;
+      default: {
+        // Every GameEvent needs a handler: a new variant without a case fails the typecheck here.
+        const unhandled: never = e;
+        void unhandled;
+      }
     }
+  }
+
+  /** A rocket cube was destroyed: a rocket icon pops up from the cube and flies to its lane. */
+  private flyFoundIcon(state: GameState, voxel: Vec3, column: number): void {
+    const from = this.view.cubeScreen(voxel, state.angle);
+    const target = this.rowEls[1][column] ?? this.rowEls[0][column];
+    if (!target) return;
+    const r = target.getBoundingClientRect();
+    const to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const icon = el('div', 'found-icon');
+    icon.innerHTML = rocketSvg();
+    this.fxLayer.append(icon);
+    const at = (x: number, y: number, scale: number, rot: number) =>
+      `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale}) rotate(${rot}deg)`;
+    const rise = { x: from.x, y: from.y - 70 };
+    const anim = icon.animate(
+      [
+        { transform: at(from.x, from.y, 0.4, 0), opacity: 0.6, offset: 0 },
+        { transform: at(rise.x, rise.y, 1.25, 0), opacity: 1, offset: 0.35 },
+        { transform: at(rise.x, rise.y, 1.25, 180), opacity: 1, offset: 0.5 },
+        { transform: at(to.x, to.y, 0.8, 180), opacity: 0.9, offset: 1 },
+      ],
+      { duration: FOUND_ICON_MS / this.speed, easing: 'ease-in-out', fill: 'forwards' },
+    );
+    anim.onfinish = () => icon.remove();
   }
 
   private onWin(state: GameState): void {
@@ -393,7 +484,8 @@ export class App {
       if (this.acc > DT * MAX_STEPS_PER_FRAME) this.acc = 0; // drop backlog after stalls
     }
     this.renderDom(state);
-    this.view.render(Math.min(1, this.acc / DT), dt, this.slotOrigins);
+    // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
+    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
   }
 
   private renderDom(state: GameState): void {
@@ -403,25 +495,39 @@ export class App {
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
+    // Proof hooks: cubes left, what each slot holds, rockets found, explosions.
+    this.root.dataset.cubes = String(state.grid.count);
+    this.root.dataset.slots = state.slots.map((s) => s?.kind ?? '-').join(',');
+    this.root.dataset.found = String(this.found);
+    this.root.dataset.explosions = String(this.explosions);
     state.slots.forEach((item, i) => {
-      const mode = item?.kind === 'cannon' ? (item.active ? 'active' : 'placed') : '';
-      this.renderItem(this.slotEls[i]!, item, mode);
+      const mode = item?.kind === 'cannon' ? (item.active ? 'active' : 'placed') : item ? 'rocket' : '';
+      this.renderItem(this.slotEls[i]!, item, mode, 0);
     });
     for (const r of [0, 1] as const) {
-      state.rows[r].forEach((item, i) => this.renderItem(this.rowEls[r][i]!, item, ''));
+      state.rows[r].forEach((item, i) =>
+        this.renderItem(this.rowEls[r][i]!, item, '', r === 1 ? state.pendingRockets[i]!.length : 0),
+      );
     }
   }
 
-  /** Redraw a slot or waiting cell when its item changed (cached by key). */
-  private renderItem(cell: HTMLElement, item: QueueItem | SlotItem | null, mode: string): void {
-    const c = cannonOnly(item);
-    const key = c ? `${c.id}:${c.shots}:${mode}` : '';
+  /** Redraw a slot or waiting cell when its item changed (cached by key). `pending`: "+n" rockets badge. */
+  private renderItem(cell: HTMLElement, item: QueueItem | SlotItem | null, mode: string, pending: number): void {
+    const key = (item ? `${item.kind}${item.id}:${item.kind === 'cannon' ? item.shots : ''}:${mode}` : '') + `+${pending}`;
     if (this.renderCache.get(cell) === key) return;
     this.renderCache.set(cell, key);
     cell.replaceChildren();
     cell.dataset.mode = mode;
-    if (c) cell.append(cannonEl(c));
+    if (item?.kind === 'cannon') cell.append(cannonEl(item));
+    else if (item) cell.append(rocketCardEl());
+    if (pending > 0) cell.append(el('span', 'pending-badge', `+${pending}`));
   }
+}
+
+function rocketCardEl(): HTMLElement {
+  const card = el('div', 'rocket-card');
+  card.innerHTML = rocketSvg();
+  return card;
 }
 
 function cannonEl(c: Cannon): HTMLElement {
@@ -431,7 +537,6 @@ function cannonEl(c: Cannon): HTMLElement {
   return cannon;
 }
 
-/** Rockets are not drawn yet: render their cells as empty. */
-function cannonOnly<T extends { kind: string }>(item: T | null | undefined): Extract<T, { kind: 'cannon' }> | null {
-  return item?.kind === 'cannon' ? (item as Extract<T, { kind: 'cannon' }>) : null;
+function cannonColor(item: SlotItem | null | undefined): Cannon['color'] | undefined {
+  return item?.kind === 'cannon' ? item.color : undefined;
 }

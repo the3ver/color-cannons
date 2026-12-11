@@ -6,12 +6,19 @@ import { shapeAngle } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
+import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
 
 const MAX_PROJECTILES = 128;
 /** Share of the screen height the shape centre is moved up from the middle. */
 const SHAPE_SHIFT_UP = 0.13;
 
 const SHOT_ARC = 1.2;
+/** Rockets climb a little higher than shots. */
+const ROCKET_ARC = 2.2;
+const SHAKE_SECONDS = 0.35;
+const SHAKE_AMPLITUDE = 0.22;
+const FIZZLE_COLOR = 0xd8d2e8;
+const FIRE_COLORS = [0xff9f1c, 0xffd60a, 0xff4d6d] as const;
 const FALLBACK_ORIGIN: Vec3 = { x: 0, y: -5, z: 5 };
 
 /** Share of a projectile's flight done at (fractional) tick t, clamped to 0..1. */
@@ -40,6 +47,15 @@ export class GameView {
   private readonly cubeGeometry = new RoundedBoxGeometry(0.94, 0.94, 0.94, 3, 0.16);
   private readonly cubeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.02 });
   private cubes: THREE.InstancedMesh | null = null;
+  private readonly markers = new RocketMarkers();
+  private markerMesh: THREE.InstancedMesh | null = null;
+  private readonly rockets = new RocketMeshes();
+  private readonly flashes = new Flashes();
+  private shake = 0;
+  private readonly cameraHome = new THREE.Vector3();
+  private readonly tmpFrom = new THREE.Vector3();
+  private readonly tmpTo = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
   private readonly projectiles: THREE.InstancedMesh;
   private readonly ground: THREE.Mesh;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -84,7 +100,7 @@ export class GameView {
     this.scene.add(this.projectiles);
 
     this.particles = createHitParticles();
-    this.scene.add(this.particles.object);
+    this.scene.add(this.particles.object, this.rockets.group, this.flashes.group);
 
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault(); // allow restore
@@ -102,6 +118,8 @@ export class GameView {
     const d = cameraDistance(size);
     this.camera.position.set(0, d * Math.sin(CAMERA_ELEVATION), d * Math.cos(CAMERA_ELEVATION));
     this.camera.lookAt(0, 0, 0);
+    this.cameraHome.copy(this.camera.position);
+    this.shake = 0;
     const r = 0.5 * Math.hypot(size.x, size.y, size.z);
     this.ground.position.y = -size.y / 2 - 0.02;
     this.ground.scale.setScalar(r * 1.15);
@@ -122,6 +140,14 @@ export class GameView {
     this.cubes.receiveShadow = true;
     this.cubes.position.set(-size.x / 2, -size.y / 2, -size.z / 2);
     this.pivot.add(this.cubes);
+    if (this.markerMesh) {
+      this.pivot.remove(this.markerMesh);
+      this.markerMesh.dispose();
+    }
+    this.markerMesh = this.markers.create(state.rocketCells.size);
+    this.markerMesh.position.copy(this.cubes.position);
+    this.pivot.add(this.markerMesh);
+    this.flashes.clear();
     this.particles.clear();
     this.shapeDirty = true;
     this.resize(this.width, this.height);
@@ -181,12 +207,34 @@ export class GameView {
     this.particles.burst(p.x, p.y, p.z, colorHex(v.color));
   }
 
+  /** Screen position (CSS px) of a cube centre at the given shape rotation. */
+  cubeScreen(v: Vec3, angle: number): { x: number; y: number } {
+    return this.worldToScreen(this.cubeWorld(v, angle, this.tmpVec));
+  }
+
+  /** Rocket impact: fireball, shake, and debris in the colours of the removed cubes. */
+  explosion(center: Voxel, removed: readonly Voxel[], angle: number, radius: number): void {
+    const p = this.cubeWorld(center, angle, this.tmpVec);
+    this.flashes.spawn(p, radius + 0.6);
+    for (const c of FIRE_COLORS) this.particles.burst(p.x, p.y, p.z, c);
+    for (const v of removed) this.burst(v, angle);
+    this.shake = SHAKE_SECONDS;
+  }
+
+  /** A shot whose cube was already blown away: small grey puff. */
+  fizzle(v: Voxel, angle: number): void {
+    const p = this.cubeWorld(v, angle, this.tmpVec);
+    this.particles.burst(p.x, p.y, p.z, FIZZLE_COLOR);
+  }
+
   private rebuildShape(): void {
     const state = this.state;
     const cubes = this.cubes;
     if (!state || !cubes) return;
     const { grid } = state;
     let n = 0;
+    let m = 0;
+    const markers = this.markerMesh;
     const { size } = grid;
     for (let y = 0; y < size.y; y++)
       for (let z = 0; z < size.z; z++)
@@ -197,8 +245,15 @@ export class GameView {
           cubes.setMatrixAt(n, this.tmpMatrix);
           cubes.setColorAt(n, this.tmpColor.setHex(colorHex(c)));
           n++;
+          if (markers && m < markers.instanceMatrix.count && state.rocketCells.has(grid.index(x, y, z))) {
+            markers.setMatrixAt(m++, this.tmpMatrix);
+          }
         }
     cubes.count = n;
+    if (markers) {
+      markers.count = m;
+      markers.instanceMatrix.needsUpdate = true;
+    }
     cubes.instanceMatrix.needsUpdate = true;
     if (cubes.instanceColor) cubes.instanceColor.needsUpdate = true;
     this.shapeDirty = false;
@@ -215,15 +270,24 @@ export class GameView {
     this.pivot.rotation.y = angle;
 
     let n = 0;
+    this.rockets.begin(dt);
     for (const p of state.projectiles) {
-      if (n >= MAX_PROJECTILES) break;
+      if (p.kind === 'rocket') {
+        this.placeRocket(p, t, angle, slotOrigins);
+        continue;
+      }
+      if (n >= MAX_PROJECTILES) continue;
       this.placeProjectile(n++, p, t, angle, slotOrigins);
     }
+    this.rockets.end();
     this.projectiles.count = n;
     this.projectiles.instanceMatrix.needsUpdate = true;
     if (this.projectiles.instanceColor) this.projectiles.instanceColor.needsUpdate = true;
 
     this.particles.update(dt);
+    this.markers.update(dt);
+    this.flashes.update(dt);
+    this.updateShake(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -235,6 +299,33 @@ export class GameView {
     this.tmpMatrix.makeTranslation(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z);
     this.projectiles.setMatrixAt(i, this.tmpMatrix);
     this.projectiles.setColorAt(i, this.tmpColor.setHex(colorHex(p.color)));
+  }
+
+  private placeRocket(p: Projectile, t: number, angle: number, origins: readonly Vec3[]): void {
+    if (this.rockets.full) return;
+    const from = origins[p.slot] ?? FALLBACK_ORIGIN;
+    const to = this.cubeWorld(p.target, angle, this.tmpTo);
+    const k = flightProgress(p, t);
+    const at = (kk: number, out: THREE.Vector3) => flightPoint(from, to, kk, ROCKET_ARC, out);
+    const pos = at(k, this.tmpFrom);
+    // Nose along the path: direction to a point slightly ahead (or behind at the very end).
+    const ahead = at(Math.min(1, k + 0.02), this.tmpDir);
+    if (k >= 0.98) ahead.copy(pos).sub(at(k - 0.02, this.tmpVec)).add(pos);
+    const dir = ahead.sub(pos).normalize();
+    if (dir.lengthSq() === 0) dir.set(0, 1, 0);
+    this.rockets.add(pos, dir, k, at);
+  }
+
+  private updateShake(dt: number): void {
+    if (this.shake <= 0 && this.camera.position.equals(this.cameraHome)) return;
+    this.shake = Math.max(0, this.shake - dt);
+    const a = SHAKE_AMPLITUDE * (this.shake / SHAKE_SECONDS);
+    const w = this.shake * 90;
+    this.camera.position.set(
+      this.cameraHome.x + Math.sin(w) * a,
+      this.cameraHome.y + Math.cos(w * 1.3) * a,
+      this.cameraHome.z,
+    );
   }
 
   dispose(): void {

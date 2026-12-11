@@ -25,6 +25,7 @@ import type { Level, Vec3 } from '../core/types';
 import { LEVELS } from '../levels';
 import { onBackButton, onLifecycle, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
+import { openVibrationDiagnose } from './vibration-diagnose';
 import { laneGrid } from './lane-grid';
 import { GameView } from '../render/view';
 import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
@@ -208,6 +209,9 @@ export class App {
       grid.append(b);
     }
     this.listScreen.append(grid);
+    const diag = el('button', 'vib-open', 'Vibration testen');
+    diag.addEventListener('click', () => openVibrationDiagnose(this.root));
+    this.listScreen.append(diag);
   }
 
   // ---------- game screen ----------

@@ -15,6 +15,7 @@ import {
   dragShape,
   laneOrigin,
   releaseShape,
+  laneArc,
   laneTiltDeg,
 } from '../core/game';
 import { colorHex } from '../core/palette';
@@ -58,6 +59,9 @@ function starText(n: number): string {
 function styleLane(e: HTMLElement, lane: number, column: number): void {
   e.style.gridColumn = String(column);
   e.style.setProperty('--tilt', `${laneTiltDeg(lane)}deg`);
+  const arc = laneArc(lane);
+  e.style.setProperty('--lift', `${-arc.liftPx}px`);
+  e.style.setProperty('--depth', String(arc.scale));
 }
 
 export class App {

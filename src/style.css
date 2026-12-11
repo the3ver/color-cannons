@@ -245,10 +245,11 @@ button {
   touch-action: none;
 }
 
-/* Swung lanes: --tilt per column comes from LANES[i].yaw (laneTiltDeg). */
+/* Lane pose from LANES (styleLane): outer columns lifted and tilted inward, central ones set back
+   and smaller, so the cannons ring the shape in a half circle. */
 .slot,
 .cell {
-  transform: rotate(var(--tilt, 0deg));
+  transform: translateY(var(--lift, 0px)) scale(var(--depth, 1)) rotate(var(--tilt, 0deg));
 }
 
 .row-back {

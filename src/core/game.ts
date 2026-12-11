@@ -193,6 +193,20 @@ export function laneTiltDeg(slot: number): number {
   return lane.yaw === 0 ? 0 : -lane.yaw * LANE_TILT_DEG_PER_RAD;
 }
 
+/**
+ * UI pose of a lane's column for the half-circle look: swung lanes stand forward (lifted towards
+ * the shape), central lanes stand back (lower, slightly smaller). Scales with |yaw| / max |yaw|.
+ */
+export const LANE_ARC_LIFT_PX = 26;
+export const LANE_ARC_BACK_SCALE = 0.92;
+export function laneArc(slot: number): { liftPx: number; scale: number } {
+  const lane = LANES[slot];
+  if (!lane) throw new Error(`no lane ${slot}`);
+  const maxYaw = Math.max(...LANES.map((l) => Math.abs(l.yaw)));
+  const t = maxYaw > 0 ? Math.abs(lane.yaw) / maxYaw : 0;
+  return { liftPx: LANE_ARC_LIFT_PX * t, scale: LANE_ARC_BACK_SCALE + (1 - LANE_ARC_BACK_SCALE) * t };
+}
+
 /** Rotate a point around the vertical axis through the shape centre (same sense as lane yaw). */
 export function rotateY(v: Vec3, yaw: number): Vec3 {
   const c = Math.cos(yaw);

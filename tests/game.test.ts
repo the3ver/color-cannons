@@ -8,6 +8,7 @@ import {
   findTarget,
   LANES,
   laneOrigin,
+  laneArc,
   laneTiltDeg,
   SIDE_ORIGIN_PULL,
   slotWorldPosition,
@@ -94,6 +95,14 @@ describe('lanes', () => {
     expect(right.x).toBeGreaterThan(mid.x);
     expect(left.x).toBeLessThanOrEqual(1);
     expect(right.x).toBeGreaterThanOrEqual(6);
+  });
+
+  it('stands the cannons in a half circle: outer lanes forward, central lanes back and smaller', () => {
+    expect(laneArc(0)).toEqual({ liftPx: 26, scale: 1 });
+    expect(laneArc(3)).toEqual({ liftPx: 26, scale: 1 });
+    expect(laneArc(1)).toEqual({ liftPx: 0, scale: 0.92 });
+    expect(laneArc(2)).toEqual({ liftPx: 0, scale: 0.92 });
+    expect(() => laneArc(SLOT_COUNT)).toThrow(/no lane/);
   });
 
   it('rejects unknown lanes instead of silently using the centre', () => {

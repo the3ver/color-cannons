@@ -1,6 +1,6 @@
 import { cameraInGrid } from './camera';
 import { isVisible } from './visibility';
-import { createGame, discard, findTarget, isRocket, ROTATION_TICKS, SLOT_COUNT, step, tapFront, tapSlot, TICK_HZ, type GameState } from './game';
+import { createGame, discard, findTarget, firstFreeSlot, isRocket, ROTATION_TICKS, SLOT_COUNT, step, tapFront, tapSlot, TICK_HZ, type GameState } from './game';
 import type { ColorId, Level } from './types';
 
 export interface BotOptions {
@@ -33,12 +33,13 @@ export function newBotMemory(): BotMemory {
 export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void {
   if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
 
+  const freeSlot = firstFreeSlot(state);
   for (let i = 0; i < SLOT_COUNT; i++) {
     if (isRocket(state.slots[i]) && findTarget(state, i, null)) {
       tapSlot(state, i);
       return;
     }
-    if (isRocket(state.rows[0][i]) && !state.slots[i] && findTarget(state, i, null)) {
+    if (freeSlot >= 0 && isRocket(state.rows[0][i]) && findTarget(state, freeSlot, null)) {
       tapFront(state, i);
       return;
     }
@@ -46,43 +47,60 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
 
   for (let i = 0; i < SLOT_COUNT; i++) {
     const s = state.slots[i];
-    if (!s || isRocket(s)) {
+    if (!s || isRocket(s) || !s.active) {
       mem.idleSince[i] = null;
       continue;
     }
     const hasTarget = findTarget(state, i, s.color) !== null;
     if (hasTarget) mem.idleSince[i] = null;
     else mem.idleSince[i] ??= state.tick;
-    if (!s.active && hasTarget) {
-      tapSlot(state, i);
-      return;
-    }
   }
 
-  let best = -1;
-  let bestScore = -Infinity;
-  for (let c = 0; c < SLOT_COUNT; c++) {
-    const front = state.rows[0][c];
-    if (!front || isRocket(front) || state.slots[c] || !findTarget(state, c, front.color)) continue;
-    // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
-    const free = visibleCount(state, front.color) - slotShots(state, front.color);
-    const score = free / Math.min(front.shots, state.remaining[front.color]!);
-    if (score > bestScore) {
-      bestScore = score;
-      best = c;
+  if (freeSlot >= 0) {
+    let best = -1;
+    let bestScore = -Infinity;
+    for (let c = 0; c < SLOT_COUNT; c++) {
+      const front = state.rows[0][c];
+      if (!front || isRocket(front) || !findTarget(state, freeSlot, front.color)) continue;
+      // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
+      const free = visibleCount(state, front.color) - slotShots(state, front.color);
+      if (free <= 0) continue;
+      const score = free / Math.min(front.shots, state.remaining[front.color]!);
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
     }
-  }
-  if (best >= 0 && (bestScore >= 1 || state.tick - mem.lastInput >= ROTATION_TICKS)) {
-    tapFront(state, best);
-    mem.lastInput = state.tick;
-    return;
+    if (best >= 0 && (bestScore >= 1 || state.tick - mem.lastInput >= ROTATION_TICKS)) {
+      tapFront(state, best);
+      mem.lastInput = state.tick;
+      return;
+    }
+    // Full rotation with no visible front cannon: pull one out of the way to expose a useful back item.
+    if (best < 0 && state.tick - mem.lastInput >= ROTATION_TICKS) {
+      let dig = -1;
+      for (let c = 0; c < SLOT_COUNT; c++) {
+        if (!state.rows[0][c]) continue;
+        const back = state.rows[1][c];
+        if (back && findTarget(state, freeSlot, isRocket(back) ? null : back.color)) {
+          dig = c;
+          break;
+        }
+        if (dig < 0) dig = c;
+      }
+      if (dig >= 0) {
+        tapFront(state, dig);
+        mem.lastInput = state.tick;
+        return;
+      }
+    }
   }
 
   if (!opts.allowDiscard) return;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const since = mem.idleSince[i] ?? null;
-    const front = state.rows[0][i];
-    const useful = front && findTarget(state, i, isRocket(front) ? null : front.color);
+    const targetSlot = freeSlot >= 0 && freeSlot < i ? freeSlot : i;
+    const useful = state.rows[0].some((front) => front && findTarget(state, targetSlot, isRocket(front) ? null : front.color));
     if (since !== null && state.tick - since >= STALL_TICKS && useful) {
       discard(state, i);
       mem.idleSince[i] = null;

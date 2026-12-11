@@ -6,6 +6,7 @@ import {
   EXPLOSION_RADIUS,
   findTarget,
   isRocket,
+  PLACE_TICKS,
   ROCKET_TICKS,
   SLOT_COUNT,
   step,
@@ -155,20 +156,30 @@ describe('rocket found with the last cube of its color', () => {
 });
 
 describe('placing and launching a rocket', () => {
-  it('front tap moves the rocket onto the free slot, the column advances', () => {
+  it('front tap moves the rocket onto the leftmost free slot, the column advances, and it stays until launched', () => {
     const s = game(block());
     const r = rocket();
-    s.rows[0][1] = r;
-    const back = s.rows[1][1];
-    expect(tapFront(s, 1)).toBe(true);
-    expect(s.slots[1]).toBe(r);
-    expect(s.rows[0][1]).toBe(back);
-    expect(s.events).toContainEqual({ type: 'rocketPlace', slot: 1, rocket: r });
+    s.rows[0][2] = r;
+    const back = s.rows[1][2];
+    expect(tapFront(s, 2)).toBe(true);
+    expect(s.slots[0]).toBe(r);
+    expect(s.slots[2]).toBeNull();
+    expect(s.rows[0][2]).toBe(back);
+    expect(s.events).toContainEqual({ type: 'rocketPlace', column: 2, slot: 0, rocket: r });
+    // Unlike cannons, a rocket does not auto-launch after landing time.
+    const events = run(s, PLACE_TICKS + 20);
+    expect(events.some((e) => e.type === 'rocketLaunch')).toBe(false);
+    expect(s.slots[0]).toBe(r);
+    // Next rocket from another column lands on the next free slot from the left (slot 1).
+    const r2 = rocket(9001);
+    s.rows[0][3] = r2;
+    expect(tapFront(s, 3)).toBe(true);
+    expect(s.slots[1]).toBe(r2);
   });
 
-  it('front tap is blocked while the slot is occupied', () => {
+  it('front tap is blocked while all slots are occupied', () => {
     const s = game(block());
-    tapFront(s, 1);
+    for (let i = 0; i < SLOT_COUNT; i++) expect(tapFront(s, i)).toBe(true);
     s.rows[0][1] = rocket();
     s.events.length = 0;
     expect(tapFront(s, 1)).toBe(false);

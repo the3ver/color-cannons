@@ -35,6 +35,7 @@ export function angleAtTick(tick: number): number {
 }
 
 export interface Cannon {
+  kind: 'cannon';
   id: number;
   color: ColorId;
   /** Shots left to fire. */
@@ -48,6 +49,7 @@ export interface SlotCannon extends Cannon {
 }
 
 export interface Projectile {
+  kind: 'shot';
   id: number;
   slot: number;
   color: ColorId;
@@ -120,7 +122,7 @@ function makeCannons(state: GameState, shotsPerColor: number[]): Cannon[] {
   shotsPerColor.forEach((total, color) => {
     if (total <= 0) return;
     for (const shots of cannonSizes(total, state.rng)) {
-      cannons.push({ id: state.nextId++, color: color as ColorId, shots });
+      cannons.push({ kind: 'cannon', id: state.nextId++, color: color as ColorId, shots });
     }
   });
   return state.rng.shuffle(cannons);
@@ -198,16 +200,21 @@ export function rotateY(v: Vec3, yaw: number): Vec3 {
   return { x: c * v.x + s * v.z, y: v.y, z: -s * v.x + c * v.z };
 }
 
+/** Next item entering a column at the back. */
+function nextForColumn(state: GameState, _column: number): Cannon | null {
+  return state.deck.shift() ?? null;
+}
+
 /** Fill gaps from the deck: front row left to right first, then the back row. */
 function fillRows(state: GameState): void {
   for (const row of state.rows) {
-    for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= state.deck.shift() ?? null;
+    for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= nextForColumn(state, c);
   }
 }
 
 function advanceColumn(state: GameState, column: number): void {
   state.rows[0][column] = state.rows[1][column] ?? null;
-  state.rows[1][column] = state.deck.shift() ?? null;
+  state.rows[1][column] = nextForColumn(state, column);
   // Front empty but back filled can only happen if the back was empty before: pull again.
   if (!state.rows[0][column] && state.rows[1][column]) advanceColumn(state, column);
 }
@@ -251,10 +258,10 @@ export function discard(state: GameState, slot: number): boolean {
 }
 
 /**
- * Nearest visible, unreserved cube of `color` as seen from the slot, or null.
+ * Nearest visible, unreserved cube of `color` (null = any color) as seen from the slot, or null.
  * Distance is measured in grid space at the current rotation.
  */
-export function findTarget(state: GameState, slot: number, color: ColorId): Voxel | null {
+export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const { grid, level } = state;
   const eye = cameraInGrid(level.size, state.angle);
   const c = shapeCenter(level.size);
@@ -265,7 +272,9 @@ export function findTarget(state: GameState, slot: number, color: ColorId): Voxe
   for (let y = 0; y < size.y; y++)
     for (let z = 0; z < size.z; z++)
       for (let x = 0; x < size.x; x++) {
-        if (grid.color(x, y, z) !== color || state.reserved.has(grid.index(x, y, z))) continue;
+        const cubeColor = grid.color(x, y, z);
+        if (cubeColor === undefined || (color !== null && cubeColor !== color)) continue;
+        if (state.reserved.has(grid.index(x, y, z))) continue;
         if (!grid.isSurface(x, y, z)) continue;
         const dx = x + 0.5 - from.x;
         const dy = y + 0.5 - from.y;
@@ -275,7 +284,7 @@ export function findTarget(state: GameState, slot: number, color: ColorId): Voxe
   // Stable tie-break on index order keeps the result deterministic.
   candidates.sort((a, b) => a.d - b.d);
   for (const k of candidates) {
-    if (isVisible(grid, k.x, k.y, k.z, eye)) return { x: k.x, y: k.y, z: k.z, color };
+    if (isVisible(grid, k.x, k.y, k.z, eye)) return { x: k.x, y: k.y, z: k.z, color: grid.color(k.x, k.y, k.z)! };
   }
   return null;
 }
@@ -310,7 +319,7 @@ function dropFinishedColor(state: GameState, color: ColorId): void {
   });
   state.deck = state.deck.filter((c) => c.color !== color);
   for (let c = 0; c < SLOT_COUNT; c++) {
-    if (state.rows[1][c]?.color === color) state.rows[1][c] = state.deck.shift() ?? null;
+    if (state.rows[1][c]?.color === color) state.rows[1][c] = nextForColumn(state, c);
     while (state.rows[0][c]?.color === color) advanceColumn(state, c);
   }
 }
@@ -376,6 +385,7 @@ export function step(state: GameState): void {
     const target = findTarget(state, i, cannon.color);
     if (!target) continue; // nothing visible: hold fire
     const projectile: Projectile = {
+      kind: 'shot',
       id: state.nextId++,
       slot: i,
       color: cannon.color,

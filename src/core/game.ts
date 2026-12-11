@@ -70,8 +70,10 @@ export type GameEvent =
 export interface GameState {
   readonly level: Level;
   tick: number;
-  /** Shape rotation around Y in radians. */
+  /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
+  /** Rotation clock in ticks; drives the automatic spin. */
+  spinTick: number;
   grid: VoxelGrid;
   /** Cubes left per color (index = ColorId). */
   remaining: number[];
@@ -129,6 +131,7 @@ export function createGame(level: Level): GameState {
     level,
     tick: 0,
     angle: 0,
+    spinTick: 0,
     grid,
     remaining,
     slots: Array<SlotCannon | null>(SLOT_COUNT).fill(null),
@@ -306,11 +309,17 @@ function dropFinishedColor(state: GameState, color: ColorId): void {
   }
 }
 
+/** Shape angle for rendering, `alpha` = fraction of the next tick (0..1). */
+export function shapeAngle(state: GameState, alpha: number): number {
+  return angleAtTick(state.spinTick + alpha);
+}
+
 /** Advance the simulation by one tick. Input functions may be called between steps. */
 export function step(state: GameState): void {
   if (state.status !== 'playing') return;
   state.tick++;
-  state.angle = angleAtTick(state.tick);
+  state.spinTick++;
+  state.angle = shapeAngle(state, 0);
 
   // 1. Land projectiles. A hit always destroys its reserved target.
   const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);

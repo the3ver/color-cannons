@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
-import { angleAtTick } from '../core/game';
+import { shapeAngle } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
@@ -188,7 +188,7 @@ export class GameView {
     if (this.shapeDirty) this.rebuildShape();
     const playing = state.status === 'playing';
     const t = state.tick + (playing ? alpha : 0);
-    const angle = angleAtTick(t);
+    const angle = shapeAngle(state, playing ? alpha : 0);
     this.pivot.rotation.y = angle;
 
     let n = 0;

@@ -133,6 +133,27 @@ describe('rocket joins a lane', () => {
   });
 });
 
+describe('rocket found with the last cube of its color', () => {
+  it('picks the lane after the finished color is dropped, so it lands in the freed lane', () => {
+    const v: Voxel[] = [];
+    for (let x = 0; x < 5; x++)
+      for (let y = 0; y < 5; y++)
+        for (let z = 0; z < 5; z++) v.push({ x, y, z, color: x === 2 && y === 2 && z === 4 ? 0 : ((1 + ((x + y + z) % 2)) as ColorId) });
+    const s = game(level(v), [{ x: 2, y: 2, z: 4, color: 0 }]);
+    s.deck = [];
+    // Lane 1 holds only cannons of color 0 (about to finish); every other lane is full.
+    s.rows[0][1] = { kind: 'cannon', id: 9001, color: 0, shots: 3 };
+    s.rows[1][1] = { kind: 'cannon', id: 9002, color: 0, shots: 3 };
+    expect(s.remaining[0]).toBe(1);
+    fly(s, 'shot', cube(s, 2, 2, 4));
+    const events = run(s, 1);
+    const found = events.find((e) => e.type === 'rocketFound');
+    expect(found).toMatchObject({ column: 1 });
+    expect(isRocket(s.rows[0][1])).toBe(true);
+    expect(s.pendingRockets.every((q) => q.length === 0)).toBe(true);
+  });
+});
+
 describe('placing and launching a rocket', () => {
   it('front tap moves the rocket onto the free slot, the column advances', () => {
     const s = game(block());

@@ -45,6 +45,9 @@ export interface PerfSnapshot {
   fps: number;
   p50: number;
   p95: number;
+  /** JS time inside the frame callback (simulation, DOM, render submit), ms. */
+  cpuP50: number;
+  cpuP95: number;
   calls: number;
   triangles: number;
   pixelRatio: number;
@@ -54,17 +57,29 @@ export interface PerfSnapshot {
 export class PerfOverlay {
   readonly el: HTMLElement;
   private readonly frames = new FrameWindow();
+  private readonly cpu = new FrameWindow();
+  /** Every CPU sample since start, read by scripts/bench.mjs via `window.__perf`. */
+  readonly cpuLog: number[] = [];
   private lastPaint = 0;
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
     this.el.className = 'perf-overlay';
     parent.append(this.el);
+    (window as unknown as { __perf?: PerfOverlay }).__perf = this;
   }
 
   /** Call once per animation frame after rendering. */
-  frame(now: number, frameMs: number, info: { calls: number; triangles: number }, pixelRatio: number): void {
+  frame(
+    now: number,
+    frameMs: number,
+    cpuMs: number,
+    info: { calls: number; triangles: number },
+    pixelRatio: number,
+  ): void {
     if (frameMs > 0) this.frames.add(now, frameMs);
+    this.cpu.add(now, cpuMs);
+    this.cpuLog.push(cpuMs);
     if (now - this.lastPaint < 250) return;
     this.lastPaint = now;
     const s = this.frames.samples;
@@ -72,13 +87,15 @@ export class PerfOverlay {
       fps: this.frames.fps(),
       p50: percentile(s, 0.5),
       p95: percentile(s, 0.95),
+      cpuP50: percentile(this.cpu.samples, 0.5),
+      cpuP95: percentile(this.cpu.samples, 0.95),
       calls: info.calls,
       triangles: info.triangles,
       pixelRatio,
     };
     this.el.dataset.perf = JSON.stringify(snap);
     this.el.textContent =
-      `${snap.fps.toFixed(0)} fps  ${snap.p50.toFixed(1)}/${snap.p95.toFixed(1)} ms\n` +
+      `${snap.fps.toFixed(0)} fps  ${snap.p50.toFixed(1)}/${snap.p95.toFixed(1)} ms  cpu ${snap.cpuP50.toFixed(1)}/${snap.cpuP95.toFixed(1)}\n` +
       `${snap.calls} calls  ${(snap.triangles / 1000).toFixed(0)}k tris  px ${pixelRatio.toFixed(2)}`;
   }
 }

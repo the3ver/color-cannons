@@ -6,6 +6,7 @@ import { shapeAngle } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
+import { initialPixelRatio, nextPixelRatio, type PixelRatioState } from './pixel-ratio';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
 
 const MAX_PROJECTILES = 128;
@@ -81,10 +82,12 @@ export class GameView {
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpColor = new THREE.Color();
   contextLost = false;
+  private readonly maxPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  private pixelRatio: PixelRatioState = initialPixelRatio(this.maxPixelRatio);
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.pixelRatio.ratio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x000000, 0);
@@ -284,6 +287,15 @@ export class GameView {
     cubes.instanceMatrix.needsUpdate = true;
     if (cubes.instanceColor) cubes.instanceColor.needsUpdate = true;
     this.shapeDirty = false;
+  }
+
+  /** Feed the last frame time (ms); lowers or raises the render resolution when frames stay slow or fast. */
+  adaptPixelRatio(frameMs: number): void {
+    const prev = this.pixelRatio.ratio;
+    this.pixelRatio = nextPixelRatio(this.pixelRatio, frameMs, this.maxPixelRatio);
+    if (this.pixelRatio.ratio === prev) return;
+    this.renderer.setPixelRatio(this.pixelRatio.ratio);
+    this.renderer.setSize(this.width, this.height, false);
   }
 
   /** Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds. */

@@ -44,6 +44,7 @@ try {
           let tris = 0;
           let calls = 0;
           let px = 0;
+          const cpuStart = window.__perf.cpuLog.length;
           let prev = performance.now();
           const start = prev;
           const tick = (now) => {
@@ -57,7 +58,7 @@ try {
               px = p.pixelRatio;
             }
             if (now - start < ms) requestAnimationFrame(tick);
-            else resolve({ frames, tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
+            else resolve({ frames, cpu: window.__perf.cpuLog.slice(cpuStart), tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
           };
           requestAnimationFrame(tick);
         }),
@@ -70,6 +71,8 @@ try {
       mean: (SECONDS * 1000) / result.frames.length,
       p50: pct(result.frames, 0.5),
       p95: pct(result.frames, 0.95),
+      cpu50: pct(result.cpu, 0.5),
+      cpu95: pct(result.cpu, 0.95),
       tris: result.tris,
       calls: result.calls,
       px: result.px,
@@ -82,10 +85,10 @@ try {
   server.kill();
 }
 
-console.log('| Level | Frames | Ø ms | p50 ms | p95 ms | Dreiecke max | Draw calls max | Pixelratio | Würfel übrig |');
-console.log('|---|---|---|---|---|---|---|---|---|');
+console.log('| Level | Frames | Ø ms | p50 ms | p95 ms | CPU p50 | CPU p95 | Dreiecke max | Draw calls max | Pixelratio | Würfel übrig |');
+console.log('|---|---|---|---|---|---|---|---|---|---|---|');
 for (const r of rows) {
   console.log(
-    `| ${r.level} | ${r.frames} | ${r.mean.toFixed(1)} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.tris} | ${r.calls} | ${r.px.toFixed(2)} | ${r.cubesLeft} |`,
+    `| ${r.level} | ${r.frames} | ${r.mean.toFixed(1)} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.cpu50.toFixed(2)} | ${r.cpu95.toFixed(2)} | ${r.tris} | ${r.calls} | ${r.px.toFixed(2)} | ${r.cubesLeft} |`,
   );
 }

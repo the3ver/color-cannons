@@ -588,6 +588,7 @@ export class App {
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
+    const t0 = performance.now();
     const frameMs = now - this.last;
     const dt = Math.min(0.25, Math.max(0, frameMs / 1000));
     this.last = now;
@@ -610,7 +611,8 @@ export class App {
     this.renderDom(state);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
     this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
-    this.perf?.frame(now, frameMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
+    this.view.adaptPixelRatio(frameMs);
+    this.perf?.frame(now, frameMs, performance.now() - t0, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
 
   private renderDom(state: GameState): void {

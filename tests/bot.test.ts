@@ -1,47 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { botAct, newBotMemory, playLevel, type BotResult } from '../src/core/bot';
+import { botAct, newBotMemory } from '../src/core/bot';
 import { createGame, isRocket, ROTATION_TICKS, SLOT_COUNT, step, type Cannon, type Rocket } from '../src/core/game';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { LEVELS } from '../src/levels';
+import { defineBotLevelSuite } from './bot-suite';
 
-const BOT_TIMEOUT_MS = 180000;
-const cache = new Map<string, BotResult>();
-
-function cachedPlay(level: Level, allowDiscard: boolean): BotResult {
-  const key = `${level.id}:${allowDiscard}`;
-  let res = cache.get(key);
-  if (!res) {
-    res = playLevel(level, { allowDiscard });
-    cache.set(key, res);
-  }
-  return res;
-}
-
-describe('autoplay bot', () => {
-  for (const level of LEVELS) {
-    it(`wins level ${level.id} (${level.name}) without discarding`, () => {
-      const r = cachedPlay(level, false);
-      expect(r).toMatchObject({ won: true, discards: 0, stars: 3 });
-    }, BOT_TIMEOUT_MS);
-
-    it(`wins level ${level.id} (${level.name}) with discarding allowed`, () => {
-      const r = cachedPlay(level, true);
-      expect(r.won).toBe(true);
-      expect(r.stars).toBe(Math.max(0, 3 - r.discards));
-    }, BOT_TIMEOUT_MS);
-  }
-
-  it('actually discards somewhere when allowed (the discard path is exercised)', () => {
-    const total = LEVELS.reduce((n, l) => n + cachedPlay(l, true).discards, 0);
-    expect(total).toBeGreaterThan(0);
-  }, BOT_TIMEOUT_MS);
-
-  it('is deterministic across small, medium, and large levels', () => {
-    for (const level of [LEVELS[0]!, LEVELS[9]!, LEVELS[19]!]) {
-      expect(playLevel(level, { allowDiscard: false })).toEqual(cachedPlay(level, false));
-      expect(playLevel(level, { allowDiscard: true })).toEqual(cachedPlay(level, true));
-    }
-  }, BOT_TIMEOUT_MS);
+defineBotLevelSuite('autoplay bot (levels 1..10)', LEVELS.slice(0, 10), {
+  checkDiscard: true,
+  determinism: [LEVELS[0]!, LEVELS[9]!],
 });
 
 describe('bot and rockets', () => {
@@ -59,12 +25,6 @@ describe('bot and rockets', () => {
     expect(s.slots[2]).toBeNull();
     expect(s.events.map((e) => e.type)).toEqual(['rocketLaunch']);
   });
-
-  it('launches rockets in every level', () => {
-    for (const level of LEVELS) {
-      expect(cachedPlay(level, false).rockets, `level ${level.id}`).toBeGreaterThan(0);
-    }
-  }, BOT_TIMEOUT_MS);
 });
 
 describe('bot discards for a front-row rocket', () => {

@@ -5,7 +5,24 @@ import type { ColorId, Level, Vec3, Voxel } from './types';
 import { isVisible } from './visibility';
 
 export const TICK_HZ = 60;
-export const SLOT_COUNT = 5;
+/**
+ * Lanes from left to right. Each lane is a slot plus its two waiting rows.
+ * x: sideways offset of the cannon in multiples of the largest shape axis.
+ * yaw: rotation of the cannon position around the shape's vertical axis in radians
+ * (positive = swung to the right), so outer lanes can fire at the flanks.
+ */
+export interface Lane {
+  x: number;
+  yaw: number;
+}
+/** Two central lanes face the shape; the outer two are swung to the flanks (yaw in rad around Y). */
+export const LANES: readonly Lane[] = [
+  { x: 0, yaw: -0.75 },
+  { x: -0.2, yaw: 0 },
+  { x: 0.2, yaw: 0 },
+  { x: 0, yaw: 0.75 },
+];
+export const SLOT_COUNT = LANES.length;
 export const FIRE_INTERVAL_TICKS = TICK_HZ / 4; // 4 shots per second
 export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
 export const START_STARS = 3;
@@ -53,8 +70,13 @@ export type GameEvent =
 export interface GameState {
   readonly level: Level;
   tick: number;
-  /** Shape rotation around Y in radians. */
+  /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
+  /** Rotation clock in ticks; drives the automatic spin. Paused while the player holds the shape. */
+  spinTick: number;
+  /** Extra rotation from the player's finger in radians; eases back to 0 after release. */
+  dragAngle: number;
+  dragging: boolean;
   grid: VoxelGrid;
   /** Cubes left per color (index = ColorId). */
   remaining: number[];
@@ -112,6 +134,9 @@ export function createGame(level: Level): GameState {
     level,
     tick: 0,
     angle: 0,
+    spinTick: 0,
+    dragAngle: 0,
+    dragging: false,
     grid,
     remaining,
     slots: Array<SlotCannon | null>(SLOT_COUNT).fill(null),
@@ -130,10 +155,47 @@ export function createGame(level: Level): GameState {
   return state;
 }
 
-/** Approximate world position of a slot: below the shape, towards the camera. */
+/**
+ * World position of a lane's cannon relative to the shape centre: below the shape,
+ * towards the camera, swung around the vertical axis by the lane's yaw.
+ */
 export function slotWorldPosition(level: Level, slot: number): Vec3 {
+  const lane = LANES[slot];
+  if (!lane) throw new Error(`no lane ${slot}`);
   const m = Math.max(level.size.x, level.size.y, level.size.z);
-  return { x: (slot - (SLOT_COUNT - 1) / 2) * m * 0.3, y: -m * 0.9, z: m * 0.8 };
+  return rotateY({ x: lane.x * m, y: -m * 0.9, z: m * 0.8 }, lane.yaw);
+}
+
+/**
+ * UI tilt of a lane's column in degrees (CSS rotate, clockwise positive), derived from its yaw.
+ * A lane swung left (yaw < 0) sits left of the shape, so its barrel turns clockwise towards it.
+ */
+export const LANE_TILT_DEG_PER_RAD = 16;
+export function laneTiltDeg(slot: number): number {
+  const lane = LANES[slot];
+  if (!lane) throw new Error(`no lane ${slot}`);
+  return lane.yaw === 0 ? 0 : -lane.yaw * LANE_TILT_DEG_PER_RAD;
+}
+
+/**
+ * UI pose of a lane's column for the half-circle look: swung lanes stand forward (lifted towards
+ * the shape), central lanes stand back (lower, slightly smaller). Scales with |yaw| / max |yaw|.
+ */
+export const LANE_ARC_LIFT_PX = 26;
+export const LANE_ARC_BACK_SCALE = 0.92;
+export function laneArc(slot: number): { liftPx: number; scale: number } {
+  const lane = LANES[slot];
+  if (!lane) throw new Error(`no lane ${slot}`);
+  const maxYaw = Math.max(...LANES.map((l) => Math.abs(l.yaw)));
+  const t = maxYaw > 0 ? Math.abs(lane.yaw) / maxYaw : 0;
+  return { liftPx: LANE_ARC_LIFT_PX * t, scale: LANE_ARC_BACK_SCALE + (1 - LANE_ARC_BACK_SCALE) * t };
+}
+
+/** Rotate a point around the vertical axis through the shape centre (same sense as lane yaw). */
+export function rotateY(v: Vec3, yaw: number): Vec3 {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return { x: c * v.x + s * v.z, y: v.y, z: -s * v.x + c * v.z };
 }
 
 /** Fill gaps from the deck: front row left to right first, then the back row. */
@@ -253,11 +315,41 @@ function dropFinishedColor(state: GameState, color: ColorId): void {
   }
 }
 
+/** Shape angle for rendering, `alpha` = fraction of the next tick (0..1). */
+export function shapeAngle(state: GameState, alpha: number): number {
+  return angleAtTick(state.spinTick + (state.dragging ? 0 : alpha)) + state.dragAngle;
+}
+
+/** Per tick after release the finger offset shrinks by this factor: about 0.5 s back to the start position. */
+export const DRAG_RETURN_FACTOR = 0.86;
+const DRAG_SNAP_RAD = 1e-3;
+
+/** Finger on the shape: the automatic spin pauses, `deltaRad` turns the shape around Y. */
+export function dragShape(state: GameState, deltaRad: number): void {
+  if (state.status !== 'playing') return;
+  state.dragging = true;
+  state.dragAngle += deltaRad;
+  state.angle = shapeAngle(state, 0);
+}
+
+/** Finger lifted: the shape eases back the short way to where it was grabbed, then spins on. */
+export function releaseShape(state: GameState): void {
+  if (!state.dragging) return;
+  state.dragging = false;
+  const a = state.dragAngle % (Math.PI * 2);
+  state.dragAngle = a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a;
+  state.angle = shapeAngle(state, 0);
+}
+
 /** Advance the simulation by one tick. Input functions may be called between steps. */
 export function step(state: GameState): void {
   if (state.status !== 'playing') return;
   state.tick++;
-  state.angle = angleAtTick(state.tick);
+  if (!state.dragging) {
+    state.spinTick++;
+    state.dragAngle = Math.abs(state.dragAngle) < DRAG_SNAP_RAD ? 0 : state.dragAngle * DRAG_RETURN_FACTOR;
+  }
+  state.angle = shapeAngle(state, 0);
 
   // 1. Land projectiles. A hit always destroys its reserved target.
   const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);

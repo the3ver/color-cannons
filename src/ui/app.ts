@@ -3,6 +3,7 @@ import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/b
 import {
   createGame,
   discard,
+  LANES,
   SLOT_COUNT,
   step,
   tapFront,
@@ -11,13 +12,19 @@ import {
   type Cannon,
   type GameEvent,
   type GameState,
+  dragShape,
+  releaseShape,
+  laneArc,
+  laneTiltDeg,
 } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { LEVELS } from '../levels';
 import { onBackButton, onLifecycle, vibrate } from '../platform';
+import { HAPTICS } from './haptics';
+import { laneGrid } from './lane-grid';
 import { GameView } from '../render/view';
-import { classifyGesture, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { classifyGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { isUnlocked, loadProgress, recordWin } from './progress';
 
 const DT = 1 / TICK_HZ;
@@ -45,6 +52,15 @@ function hexCss(hex: number): string {
 
 function starText(n: number): string {
   return '★'.repeat(n) + '☆'.repeat(3 - n);
+}
+
+/** Place a slot or waiting cell in its lane column and apply the lane's pose. */
+function styleLane(e: HTMLElement, lane: number, column: number): void {
+  e.style.gridColumn = String(column);
+  e.style.setProperty('--tilt', `${laneTiltDeg(lane)}deg`);
+  const arc = laneArc(lane);
+  e.style.setProperty('--lift', `${-arc.liftPx}px`);
+  e.style.setProperty('--depth', String(arc.scale));
 }
 
 export class App {
@@ -104,6 +120,8 @@ export class App {
   private setPaused(paused: boolean): void {
     this.paused = paused;
     this.root.dataset.paused = String(paused);
+    // A finger lift during the pause is dropped by input(): let go of the shape now.
+    if (paused && this.state) releaseShape(this.state);
     if (paused) this.audio.suspend();
     else {
       this.audio.resume();
@@ -124,6 +142,13 @@ export class App {
       const r = s.getBoundingClientRect();
       return this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3);
     });
+    // Screen position of each projectile start, checked by the proof against the cannon's slot.
+    this.root.dataset.origins = JSON.stringify(
+      this.slotOrigins.map((o) => {
+        const p = this.view.worldToScreen(o);
+        return [Math.round(p.x), Math.round(p.y)];
+      }),
+    );
   }
 
   // ---------- level list ----------
@@ -169,20 +194,25 @@ export class App {
     hud.append(back, mid, this.hudStars);
 
     const board = el('div', 'board');
+    const grid = laneGrid(LANES.map((l) => l.yaw));
     const slots = el('div', 'slots');
+    slots.style.gridTemplateColumns = grid.template;
     for (let i = 0; i < SLOT_COUNT; i++) {
       const s = el('div', 'slot');
       s.dataset.slot = String(i);
       this.bindSlotGesture(s, i);
       slots.append(s);
+      styleLane(s, i, grid.columns[i]!);
       this.slotEls.push(s);
     }
     board.append(slots);
     for (const r of [0, 1] as const) {
       const row = el('div', `row row-${r === 0 ? 'front' : 'back'}`);
+      row.style.gridTemplateColumns = grid.template;
       for (let c = 0; c < SLOT_COUNT; c++) {
         const cell = el('div', 'cell');
         cell.dataset.col = String(c);
+        styleLane(cell, c, grid.columns[c]!);
         if (r === 0) cell.addEventListener('click', () => this.input((s) => tapFront(s, c)));
         row.append(cell);
         this.rowEls[r].push(cell);
@@ -191,6 +221,32 @@ export class App {
     }
     this.winOverlay.hidden = true;
     this.gameScreen.append(hud, board, this.winOverlay);
+    this.bindShapeDrag();
+  }
+
+  /** Finger on the free area around the shape turns it; on release it eases back (game.ts releaseShape). */
+  private bindShapeDrag(): void {
+    let drag: { id: number; x: number } | null = null;
+    const end = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
+      this.input((s) => (releaseShape(s), true));
+    };
+    this.gameScreen.addEventListener('pointerdown', (e) => {
+      if (drag || (e.target as Element).closest('.board, .hud, .overlay, button')) return;
+      drag = { id: e.pointerId, x: e.clientX };
+      this.gameScreen.setPointerCapture(e.pointerId);
+    });
+    this.gameScreen.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      drag.x = e.clientX;
+      this.input((s) => (dragShape(s, dragRadians(dx, window.innerWidth)), true));
+    });
+    this.gameScreen.addEventListener('pointerup', end);
+    this.gameScreen.addEventListener('pointercancel', end);
+    // Capture lost without pointerup (screen hidden, system gesture): let go, or later drags stay blocked.
+    this.gameScreen.addEventListener('lostpointercapture', end);
   }
 
   private bindSlotGesture(slotEl: HTMLElement, slot: number): void {
@@ -264,22 +320,22 @@ export class App {
         break;
       case 'place':
         this.audio.play('place', e.cannon.color);
-        vibrate(8);
+        vibrate(HAPTICS.place);
         break;
       case 'activate':
         this.audio.play('activate', state.slots[e.slot]?.color);
-        vibrate(15);
+        vibrate(HAPTICS.activate);
         break;
       case 'empty':
         this.audio.play('empty');
         break;
       case 'discard':
         this.audio.play('discard');
-        vibrate([30, 40, 30]);
+        vibrate(HAPTICS.discard);
         break;
       case 'blocked':
         this.audio.play('blocked');
-        vibrate(5);
+        vibrate(HAPTICS.blocked);
         break;
       case 'refill':
         break;
@@ -291,7 +347,7 @@ export class App {
 
   private onWin(state: GameState): void {
     this.audio.play('win');
-    vibrate([20, 60, 20, 60, 60]);
+    vibrate(HAPTICS.win);
     recordWin(localStorage, state.level.id, state.stars);
     this.root.dataset.status = 'won';
     const next = LEVELS[state.level.id];
@@ -343,6 +399,7 @@ export class App {
     this.hudLeft.textContent = `${state.grid.count} Würfel`;
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
+    this.root.dataset.drag = state.dragAngle.toFixed(3);
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
     state.slots.forEach((c, i) => this.renderCannon(this.slotEls[i]!, c, c ? (c.active ? 'active' : 'placed') : ''));
     for (const r of [0, 1] as const) {

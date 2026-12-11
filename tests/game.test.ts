@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  angleAtTick,
   createGame,
+  dragShape,
+  releaseShape,
   deckShots,
+  findTarget,
+  LANES,
+  laneArc,
+  laneTiltDeg,
+  slotWorldPosition,
   discard,
   FIRE_INTERVAL_TICKS,
   PROJECTILE_TICKS,
@@ -62,6 +70,52 @@ describe('deck', () => {
     expect(b.deck).toEqual(a.deck);
     expect(c.deck.map((x) => x.color)).not.toEqual(a.deck.map((x) => x.color));
   });
+});
+
+describe('lanes', () => {
+  it('has four lanes: two central facing the camera, the outer ones swung to the sides', () => {
+    expect(LANES).toHaveLength(4);
+    expect(SLOT_COUNT).toBe(4);
+    expect(LANES[1]!.yaw).toBe(0);
+    expect(LANES[2]!.yaw).toBe(0);
+    expect(LANES[0]!.yaw).toBeLessThan(-0.3);
+    expect(LANES[3]!.yaw).toBeGreaterThan(0.3);
+  });
+
+  it('outer lanes aim at the flanks, central lanes at the front', () => {
+    const v: Voxel[] = [];
+    for (let x = 0; x < 8; x++) for (let y = 0; y < 4; y++) for (let z = 0; z < 8; z++) v.push({ x, y, z, color: 0 });
+    const s = createGame(level(v, { x: 8, y: 4, z: 8 }));
+    const left = findTarget(s, 0, 0)!;
+    const right = findTarget(s, 3, 0)!;
+    const mid = findTarget(s, 1, 0)!;
+    expect(left.x).toBeLessThan(mid.x);
+    expect(right.x).toBeGreaterThan(mid.x);
+    expect(left.x).toBeLessThanOrEqual(1);
+    expect(right.x).toBeGreaterThanOrEqual(6);
+  });
+
+  it('stands the cannons in a half circle: outer lanes forward, central lanes back and smaller', () => {
+    expect(laneArc(0)).toEqual({ liftPx: 26, scale: 1 });
+    expect(laneArc(3)).toEqual({ liftPx: 26, scale: 1 });
+    expect(laneArc(1)).toEqual({ liftPx: 0, scale: 0.92 });
+    expect(laneArc(2)).toEqual({ liftPx: 0, scale: 0.92 });
+    expect(() => laneArc(SLOT_COUNT)).toThrow(/no lane/);
+  });
+
+  it('rejects unknown lanes instead of silently using the centre', () => {
+    expect(() => slotWorldPosition(level([{ x: 0, y: 0, z: 0, color: 0 }], { x: 4, y: 4, z: 4 }), SLOT_COUNT)).toThrow(/no lane/);
+    expect(() => laneTiltDeg(-1)).toThrow(/no lane/);
+  });
+
+  it('tilts the outer columns by 12° towards the shape (barrel on top points inward), central ones not at all', () => {
+    // CSS rotate(+deg) turns clockwise: the left column's barrel then points right, towards the centre.
+    expect(laneTiltDeg(0)).toBeCloseTo(12);
+    expect(laneTiltDeg(1)).toBe(0);
+    expect(laneTiltDeg(2)).toBe(0);
+    expect(laneTiltDeg(3)).toBeCloseTo(-12);
+  });
+
 });
 
 describe('waiting rows and slots', () => {
@@ -205,5 +259,62 @@ describe('win', () => {
     expect(s.status).toBe('won');
     expect(s.grid.count).toBe(0);
     expect(s.events.some((e) => e.type === 'win')).toBe(true);
+  });
+});
+
+describe('turning the shape with a finger', () => {
+  const steps = (s: GameState, n: number) => {
+    for (let i = 0; i < n; i++) step(s);
+  };
+  const cube = () => createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 1, y: 0, z: 0, color: 0 }], { x: 4, y: 4, z: 4 }));
+
+  it('turns the shape while held and pauses the automatic spin', () => {
+    const s = cube();
+    steps(s, 10);
+    const grabbed = s.angle;
+    dragShape(s, 0.4);
+    dragShape(s, 0.6);
+    expect(s.angle).toBeCloseTo(grabbed + 1);
+    steps(s, 60);
+    expect(s.angle).toBeCloseTo(grabbed + 1);
+  });
+
+  it('returns to the start position within 0.5 s after release, then spins as before', () => {
+    const s = cube();
+    steps(s, 10);
+    dragShape(s, 1.2);
+    steps(s, 20);
+    releaseShape(s);
+    expect(s.dragging).toBe(false);
+    steps(s, 30);
+    expect(Math.abs(s.dragAngle)).toBeLessThan(0.02);
+    steps(s, 30);
+    expect(s.dragAngle).toBe(0);
+    // Spin paused while held: 90 ticks played, 20 of them held.
+    expect(s.spinTick).toBe(70);
+    expect(s.angle).toBeCloseTo(angleAtTick(70));
+  });
+
+  it('takes the short way back after several turns', () => {
+    const s = cube();
+    dragShape(s, Math.PI * 4 + 0.3);
+    releaseShape(s);
+    expect(s.dragAngle).toBeCloseTo(0.3);
+    dragShape(s, -0.3 - Math.PI * 2 - 0.5);
+    releaseShape(s);
+    expect(s.dragAngle).toBeCloseTo(-0.5);
+  });
+
+  it('cannons aim at what the player sees: a half turn by finger swaps the nearest target', () => {
+    // Two cubes at opposite corners: the front lane targets the one facing the camera.
+    const s = createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 3, y: 0, z: 3, color: 0 }], { x: 4, y: 4, z: 4 }));
+    const before = findTarget(s, 1, 0)!;
+    dragShape(s, Math.PI);
+    const after = findTarget(s, 1, 0)!;
+    expect(after).not.toEqual(before);
+    releaseShape(s);
+    for (let i = 0; i < 120; i++) step(s);
+    // Back at the start position (spin advanced 2 s, far from a half turn): the first target again.
+    expect(findTarget(s, 1, 0)).toEqual(before);
   });
 });

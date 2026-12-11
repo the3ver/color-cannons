@@ -4,6 +4,8 @@
   --ink: #3b3355;
   --card: rgba(255, 255, 255, 0.72);
   --slot: rgba(255, 255, 255, 0.55);
+  /* Extra space between the swung outer lanes and the central ones (see laneGrid). */
+  --side-gap: 22px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink);
 }
@@ -49,6 +51,11 @@ body {
 #app[data-screen='game'] .game {
   display: flex;
   flex-direction: column;
+}
+
+/* The free area around the shape takes horizontal drags (turn the shape), no browser panning. */
+.game {
+  touch-action: none;
 }
 
 #app[data-screen='list'] .stage {
@@ -213,7 +220,6 @@ button {
 .slots,
 .row {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
 }
 
@@ -237,6 +243,13 @@ button {
   background: var(--slot);
   border: 2px dashed rgba(120, 100, 180, 0.25);
   touch-action: none;
+}
+
+/* Lane pose from LANES (styleLane): outer columns lifted and tilted inward, central ones set back
+   and smaller, so the cannons ring the shape in a half circle. */
+.slot,
+.cell {
+  transform: translateY(var(--lift, 0px)) scale(var(--depth, 1)) rotate(var(--tilt, 0deg));
 }
 
 .row-back {

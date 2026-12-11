@@ -1,6 +1,6 @@
 {
   "name": "color-cannons",
-  "version": "0.1.0",
+  "version": "0.1.10",
   "description": "Android-Handyspiel mit Voxel-Formen und Farbkanonen",
   "scripts": {
     "dev": "vite",
@@ -14,6 +14,7 @@
   "dependencies": {
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.1.1",
+    "@capacitor/haptics": "^9.0.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

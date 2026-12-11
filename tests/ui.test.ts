@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { classifyGesture, LONG_PRESS_MS } from '../src/ui/gesture';
+import { classifyGesture, dragRadians, LONG_PRESS_MS } from '../src/ui/gesture';
 import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin } from '../src/ui/progress';
+import { laneGrid } from '../src/ui/lane-grid';
+import { LANES } from '../src/core/game';
+import { HAPTICS } from '../src/ui/haptics';
 
 function memoryStorage(init: Record<string, string> = {}) {
   const data = new Map(Object.entries(init));
@@ -61,5 +64,37 @@ describe('slot gesture', () => {
     expect(classifyGesture(0, 0, LONG_PRESS_MS)).toBe('discard');
     expect(classifyGesture(60, 10, 200)).toBe('none');
     expect(classifyGesture(0, -60, 200)).toBe('none');
+  });
+});
+
+describe('haptics', () => {
+  it('vibrates noticeably on phones (ms values agreed with Frank)', () => {
+    expect(HAPTICS).toEqual({
+      place: 25,
+      activate: 30,
+      blocked: 15,
+      discard: [40, 50, 40],
+      win: [30, 70, 30, 70, 90],
+    });
+  });
+});
+
+describe('lane grid', () => {
+  it('puts a side gap between the swung outer lanes and the central ones', () => {
+    const g = laneGrid(LANES.map((l) => l.yaw));
+    expect(g.template).toBe('minmax(0, 1fr) var(--side-gap) minmax(0, 1fr) minmax(0, 1fr) var(--side-gap) minmax(0, 1fr)');
+    expect(g.columns).toEqual([1, 3, 4, 6]);
+  });
+
+  it('needs no gap when all lanes face the same way', () => {
+    expect(laneGrid([0, 0, 0])).toEqual({ template: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)', columns: [1, 2, 3] });
+  });
+});
+
+describe('shape drag', () => {
+  it('turns half a revolution for a swipe across the whole screen, proportionally less for shorter ones', () => {
+    expect(dragRadians(400, 400)).toBeCloseTo(Math.PI);
+    expect(dragRadians(-100, 400)).toBeCloseTo(-Math.PI / 4);
+    expect(dragRadians(50, 0)).toBe(0);
   });
 });

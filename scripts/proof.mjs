@@ -44,13 +44,70 @@ try {
   // 2. Running game: real taps on the first front cannons, then the bot keeps going.
   await page.goto(`${BASE}?level=5`);
   await page.waitForSelector('#app[data-screen="game"]');
-  for (let c = 0; c < 5; c++) {
+  const lanes = await page.locator('.row-front .cell').count();
+  for (let c = 0; c < lanes; c++) {
     await page.tap(`.row-front .cell[data-col="${c}"]`);
     await page.tap(`.slot[data-slot="${c}"]`);
   }
   await page.waitForFunction(() => Number(document.getElementById('app').dataset.projectiles) >= 3, null, { timeout: 20000 });
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${OUT}/2-game-projectiles.png` });
+
+  // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
+  // Slow motion so a projectile is mid-flight when the screenshot is taken.
+  await page.goto(`${BASE}?level=5&speed=0.25`);
+  await page.waitForSelector('#app[data-screen="game"]');
+  for (const c of [0, lanes - 1]) {
+    await page.tap(`.row-front .cell[data-col="${c}"]`);
+    await page.tap(`.slot[data-slot="${c}"]`);
+  }
+  await page.waitForFunction(() => Number(document.getElementById('app').dataset.projectiles) >= 2, null, { timeout: 20000 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/5-outer-lanes.png` });
+  // Projectiles must leave from their cannon: each start point lies inside its slot on screen.
+  const origins = await page.evaluate(() => {
+    const starts = JSON.parse(document.getElementById('app').dataset.origins);
+    return [...document.querySelectorAll('.slot')].map((s, i) => {
+      const r = s.getBoundingClientRect();
+      const [x, y] = starts[i];
+      return { i, x, y, inside: x >= r.left && x <= r.right && y >= r.top && y <= r.bottom };
+    });
+  });
+  const outside = origins.filter((o) => !o.inside);
+  if (outside.length) throw new Error(`projectile starts outside their cannon: ${JSON.stringify(outside)}`);
+  console.log('projectile starts inside their cannons');
+
+  // 6. Turn the shape with a finger: held it stays turned, released it eases back and spins on.
+  await page.goto(`${BASE}?level=8`);
+  await page.waitForSelector('#app[data-screen="game"]');
+  const drag = () => page.evaluate(() => Number(document.getElementById('app').dataset.drag));
+  await page.screenshot({ path: `${OUT}/6a-drag-before.png` });
+  await page.mouse.move(110, 380);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(110 + i * 20, 385);
+  await page.waitForTimeout(400);
+  const held = await drag();
+  if (held < 1) throw new Error(`shape drag: expected about 1.5 rad while held, got ${held}`);
+  await page.screenshot({ path: `${OUT}/6b-drag-held.png` });
+  await page.mouse.up();
+  await page.waitForFunction(() => Number(document.getElementById('app').dataset.drag) === 0, null, { timeout: 3000 });
+  await page.waitForTimeout(100);
+  await page.screenshot({ path: `${OUT}/6c-drag-released.png` });
+  // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.
+  await page.mouse.move(110, 380);
+  await page.mouse.down();
+  await page.mouse.move(200, 385);
+  await page.evaluate(() => document.querySelector('.game').releasePointerCapture(1));
+  await page.waitForFunction(() => Number(document.getElementById('app').dataset.drag) === 0, null, { timeout: 3000 });
+  await page.mouse.up();
+  await page.mouse.move(110, 380);
+  await page.mouse.down();
+  await page.mouse.move(200, 385);
+  await page.waitForTimeout(200);
+  const again = await drag();
+  await page.mouse.up();
+  if (again < 0.3) throw new Error(`shape drag after lost capture: expected a new turn, got ${again}`);
+  console.log(`shape drag ok (held ${held} rad, back to 0 after release, lost capture releases, new drag ${again} rad)`);
 
   // Holding a slot and sliding sideways must not discard (no star lost).
   // Use a freshly placed, not activated cannon so it cannot run empty meanwhile.

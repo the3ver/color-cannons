@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
-import { angleAtTick } from '../core/game';
+import { shapeAngle } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
@@ -144,6 +144,12 @@ export class GameView {
     return { x: p.x, y: p.y, z: p.z };
   }
 
+  /** Screen position (CSS px) of a world point; inverse of screenToWorld. */
+  worldToScreen(v: Vec3): { x: number; y: number } {
+    const p = new THREE.Vector3(v.x, v.y, v.z).project(this.camera);
+    return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
+  }
+
   /** World position of a cube centre at the given shape rotation. */
   cubeWorld(v: Vec3, angle: number, out: THREE.Vector3): THREE.Vector3 {
     if (!this.state) return out.set(0, 0, 0);
@@ -188,7 +194,7 @@ export class GameView {
     if (this.shapeDirty) this.rebuildShape();
     const playing = state.status === 'playing';
     const t = state.tick + (playing ? alpha : 0);
-    const angle = angleAtTick(t);
+    const angle = shapeAngle(state, playing ? alpha : 0);
     this.pivot.rotation.y = angle;
 
     let n = 0;

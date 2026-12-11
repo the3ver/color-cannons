@@ -82,7 +82,7 @@ function slotCannon(state: GameState, slot: number): SlotCannon | null {
 }
 
 export interface Projectile {
-  /** 'shot' from a slot cannon, 'rocket' launched from the front row of lane `slot`. */
+  /** 'shot' from a slot cannon, 'rocket' launched from the slot of lane `slot`. */
   kind: 'shot' | 'rocket';
   id: number;
   slot: number;
@@ -280,10 +280,13 @@ function laneLoad(state: GameState, column: number): number {
   return (state.rows[0][column] ? 1 : 0) + (state.rows[1][column] ? 1 : 0) + state.pendingRockets[column]!.length;
 }
 
-/** A rocket cube was destroyed: its rocket joins the back of the shortest lane (ties: leftmost). */
-function releaseRocket(state: GameState, voxel: Voxel): void {
-  const i = state.grid.index(voxel.x, voxel.y, voxel.z);
-  if (!state.rocketCells.delete(i)) return;
+/** Claims the rocket hidden in a destroyed cube (true if there was one). Placement: `placeRocket`. */
+function claimRocket(state: GameState, voxel: Voxel): boolean {
+  return state.rocketCells.delete(state.grid.index(voxel.x, voxel.y, voxel.z));
+}
+
+/** A claimed rocket joins the back of the shortest lane (ties: leftmost). */
+function placeRocket(state: GameState, voxel: Voxel): void {
   let column = 0;
   for (let c = 1; c < SLOT_COUNT; c++) if (laneLoad(state, c) < laneLoad(state, column)) column = c;
   const rocket: Rocket = { kind: 'rocket', id: state.nextId++ };
@@ -291,6 +294,16 @@ function releaseRocket(state: GameState, voxel: Voxel): void {
   else if (state.rows[0][column]) state.rows[1][column] = rocket;
   else state.rows[0][column] = rocket;
   state.events.push({ type: 'rocketFound', voxel, column, rocket });
+}
+
+/**
+ * Drops finished colors, then places the rockets found in the same tick, so the lane choice sees
+ * the lanes after the finished colors' cannons are gone. Event order: `empty` (dropped cannons)
+ * before `rocketFound`.
+ */
+function settle(state: GameState, finished: Iterable<ColorId>, found: Voxel[]): void {
+  for (const color of finished) dropFinishedColor(state, color);
+  for (const v of found) placeRocket(state, v);
 }
 
 /** Rocket on a slot: fly to the nearest visible cube of any color, the slot becomes free. */
@@ -448,13 +461,14 @@ function explode(state: GameState, center: Voxel): void {
         removed.push({ x, y, z, color });
       }
   state.events.push({ type: 'explosion', center, removed });
+  const found: Voxel[] = [];
   for (const v of removed) {
     grid.remove(v.x, v.y, v.z);
     state.remaining[v.color]!--;
-    releaseRocket(state, v);
+    if (claimRocket(state, v)) found.push(v);
   }
   const finished = new Set(removed.map((v) => v.color).filter((c) => state.remaining[c] === 0));
-  for (const color of finished) dropFinishedColor(state, color);
+  settle(state, finished, found);
 }
 
 /** Shape angle for rendering, `alpha` = fraction of the next tick (0..1). */
@@ -508,8 +522,7 @@ export function step(state: GameState): void {
         state.grid.remove(x, y, z);
         state.remaining[color]!--;
         state.events.push({ type: 'hit', voxel: p.target });
-        releaseRocket(state, p.target);
-        if (state.remaining[color] === 0) dropFinishedColor(state, color);
+        settle(state, state.remaining[color] === 0 ? [color] : [], claimRocket(state, p.target) ? [p.target] : []);
       }
     }
   }

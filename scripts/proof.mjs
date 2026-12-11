@@ -283,6 +283,16 @@ try {
   if (stale) throw new Error('old win overlay shown over a running level');
   console.log('no stale win overlay');
 
+  await page.goto(BASE);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.level-btn[data-level="10"].locked');
+  for (let i = 0; i < 11; i++) {
+    await page.tap('.level-btn[data-level="10"]');
+  }
+  await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
+  await page.screenshot({ path: `${OUT}/10-unlocked.png` });
+
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);
 } finally {

@@ -109,12 +109,13 @@ button {
   text-align: left;
 }
 
-.level-btn:active {
+.level-btn:not(.locked):active {
   transform: scale(0.97);
 }
 
 .level-btn.locked {
   opacity: 0.45;
+  cursor: default;
 }
 
 .level-num {

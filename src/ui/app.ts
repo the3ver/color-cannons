@@ -13,7 +13,6 @@ import {
   type GameEvent,
   type GameState,
   dragShape,
-  laneOrigin,
   releaseShape,
   laneArc,
   laneTiltDeg,
@@ -139,10 +138,17 @@ export class App {
   }
 
   private updateSlotOrigins(): void {
-    this.slotOrigins = this.slotEls.map((s, i) => {
+    this.slotOrigins = this.slotEls.map((s) => {
       const r = s.getBoundingClientRect();
-      return laneOrigin(this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3), i);
+      return this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3);
     });
+    // Screen position of each projectile start, checked by the proof against the cannon's slot.
+    this.root.dataset.origins = JSON.stringify(
+      this.slotOrigins.map((o) => {
+        const p = this.view.worldToScreen(o);
+        return [Math.round(p.x), Math.round(p.y)];
+      }),
+    );
   }
 
   // ---------- level list ----------

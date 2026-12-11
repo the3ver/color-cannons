@@ -167,22 +167,6 @@ export function slotWorldPosition(level: Level, slot: number): Vec3 {
 }
 
 /**
- * Horizontal distance factor for projectile starts of swung lanes. The screen point sits close to
- * the camera; swung at full distance it would leave the view, so it is pulled towards the shape.
- */
-export const SIDE_ORIGIN_PULL = 0.55;
-
-/** Projectile start for a lane: a point in front of the central view, swung by the lane's yaw like slotWorldPosition. */
-export function laneOrigin(p: Vec3, slot: number): Vec3 {
-  const lane = LANES[slot];
-  if (!lane) throw new Error(`no lane ${slot}`);
-  const yaw = lane.yaw;
-  if (yaw === 0) return p;
-  const r = rotateY(p, yaw);
-  return { x: r.x * SIDE_ORIGIN_PULL, y: p.y, z: r.z * SIDE_ORIGIN_PULL };
-}
-
-/**
  * UI tilt of a lane's column in degrees (CSS rotate, clockwise positive), derived from its yaw.
  * A lane swung left (yaw < 0) sits left of the shape, so its barrel turns clockwise towards it.
  */

@@ -144,6 +144,12 @@ export class GameView {
     return { x: p.x, y: p.y, z: p.z };
   }
 
+  /** Screen position (CSS px) of a world point; inverse of screenToWorld. */
+  worldToScreen(v: Vec3): { x: number; y: number } {
+    const p = new THREE.Vector3(v.x, v.y, v.z).project(this.camera);
+    return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
+  }
+
   /** World position of a cube centre at the given shape rotation. */
   cubeWorld(v: Vec3, angle: number, out: THREE.Vector3): THREE.Vector3 {
     if (!this.state) return out.set(0, 0, 0);

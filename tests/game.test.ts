@@ -7,10 +7,8 @@ import {
   deckShots,
   findTarget,
   LANES,
-  laneOrigin,
   laneArc,
   laneTiltDeg,
-  SIDE_ORIGIN_PULL,
   slotWorldPosition,
   discard,
   FIRE_INTERVAL_TICKS,
@@ -106,7 +104,7 @@ describe('lanes', () => {
   });
 
   it('rejects unknown lanes instead of silently using the centre', () => {
-    expect(() => laneOrigin({ x: 0, y: 0, z: 1 }, SLOT_COUNT)).toThrow(/no lane/);
+    expect(() => slotWorldPosition(level([{ x: 0, y: 0, z: 0, color: 0 }], { x: 4, y: 4, z: 4 }), SLOT_COUNT)).toThrow(/no lane/);
     expect(() => laneTiltDeg(-1)).toThrow(/no lane/);
   });
 
@@ -118,20 +116,6 @@ describe('lanes', () => {
     expect(laneTiltDeg(3)).toBeCloseTo(-12);
   });
 
-  it('projectile origins of the outer lanes come from the side of their cannon, central ones stay put', () => {
-    const front = { x: 0, y: -3, z: 6 };
-    const lvl = level([{ x: 0, y: 0, z: 0, color: 0 }], { x: 4, y: 4, z: 4 });
-    for (const slot of [1, 2]) expect(laneOrigin(front, slot)).toEqual(front);
-    for (const slot of [0, 3]) {
-      const o = laneOrigin(front, slot);
-      expect(Math.sign(o.x)).toBe(Math.sign(slotWorldPosition(lvl, slot).x));
-      expect(Math.abs(o.x)).toBeGreaterThan(1.5);
-      expect(o.y).toBe(front.y);
-      // Pulled towards the shape so the start stays in view; direction is the lane's yaw.
-      expect(Math.hypot(o.x, o.z)).toBeCloseTo(Math.hypot(front.x, front.z) * SIDE_ORIGIN_PULL);
-      expect(Math.atan2(o.x, o.z)).toBeCloseTo(LANES[slot]!.yaw);
-    }
-  });
 });
 
 describe('waiting rows and slots', () => {

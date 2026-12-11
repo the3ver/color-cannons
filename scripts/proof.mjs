@@ -64,6 +64,18 @@ try {
   await page.waitForFunction(() => Number(document.getElementById('app').dataset.projectiles) >= 2, null, { timeout: 20000 });
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/5-outer-lanes.png` });
+  // Projectiles must leave from their cannon: each start point lies inside its slot on screen.
+  const origins = await page.evaluate(() => {
+    const starts = JSON.parse(document.getElementById('app').dataset.origins);
+    return [...document.querySelectorAll('.slot')].map((s, i) => {
+      const r = s.getBoundingClientRect();
+      const [x, y] = starts[i];
+      return { i, x, y, inside: x >= r.left && x <= r.right && y >= r.top && y <= r.bottom };
+    });
+  });
+  const outside = origins.filter((o) => !o.inside);
+  if (outside.length) throw new Error(`projectile starts outside their cannon: ${JSON.stringify(outside)}`);
+  console.log('projectile starts inside their cannons');
 
   // 6. Turn the shape with a finger: held it stays turned, released it eases back and spins on.
   await page.goto(`${BASE}?level=8`);

@@ -125,12 +125,15 @@ describe('level list tap counter', () => {
 });
 
 describe('slot gesture', () => {
-  it('short tap activates, swipe down or long press discards, sideways drag does nothing', () => {
+  it('short tap or swipe up activates/launches, swipe down or long press discards, sideways drag does nothing', () => {
     expect(classifyGesture(2, 3, 120)).toBe('tap');
     expect(classifyGesture(5, 60, 200)).toBe('discard');
     expect(classifyGesture(0, 0, LONG_PRESS_MS)).toBe('discard');
     expect(classifyGesture(60, 10, 200)).toBe('none');
-    expect(classifyGesture(0, -60, 200)).toBe('none');
+    expect(classifyGesture(0, -60, 200)).toBe('up');
+    expect(classifyGesture(20, -SWIPE_UP_PX, 200)).toBe('up');
+    expect(classifyGesture(0, -(SWIPE_UP_PX - 1), 200)).toBe('none');
+    expect(classifyGesture(70, -50, 200)).toBe('none'); // mostly sideways
   });
 });
 

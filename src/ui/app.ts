@@ -323,7 +323,7 @@ export class App {
         vibrate(HAPTICS.place);
         break;
       case 'activate':
-        this.audio.play('activate', state.slots[e.slot]?.color);
+        this.audio.play('activate', cannonOnly(state.slots[e.slot])?.color);
         vibrate(HAPTICS.activate);
         break;
       case 'empty':
@@ -401,9 +401,12 @@ export class App {
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
-    state.slots.forEach((c, i) => this.renderCannon(this.slotEls[i]!, c, c ? (c.active ? 'active' : 'placed') : ''));
+    state.slots.forEach((item, i) => {
+      const c = cannonOnly(item);
+      this.renderCannon(this.slotEls[i]!, c, c ? (c.active ? 'active' : 'placed') : '');
+    });
     for (const r of [0, 1] as const) {
-      state.rows[r].forEach((c, i) => this.renderCannon(this.rowEls[r][i]!, c, ''));
+      state.rows[r].forEach((c, i) => this.renderCannon(this.rowEls[r][i]!, cannonOnly(c), ''));
     }
   }
 
@@ -419,4 +422,9 @@ export class App {
     cannon.append(el('div', 'barrel'), el('span', 'shots', String(c.shots)));
     cell.append(cannon);
   }
+}
+
+/** Rockets are not drawn yet: render their cells as empty. */
+function cannonOnly<T extends { kind: string }>(item: T | null | undefined): Extract<T, { kind: 'cannon' }> | null {
+  return item?.kind === 'cannon' ? (item as Extract<T, { kind: 'cannon' }>) : null;
 }

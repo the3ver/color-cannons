@@ -18,6 +18,7 @@ import {
   tapFront,
   tapSlot,
   type GameState,
+  type SlotCannon,
 } from '../src/core/game';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { LEVELS } from '../src/levels';
@@ -35,11 +36,17 @@ function bars(): Level {
 
 function allShots(s: GameState, color: number): number {
   const cannons = [...s.deck, ...s.rows[0], ...s.rows[1], ...s.slots];
-  return cannons.reduce((n, c) => n + (c && c.color === color ? c.shots : 0), 0);
+  return cannons.reduce((n, c) => n + (c?.kind === 'cannon' && c.color === color ? c.shots : 0), 0);
+}
+
+function cannonAt(s: GameState, slot: number): SlotCannon {
+  const c = s.slots[slot];
+  if (c?.kind !== 'cannon') throw new Error(`no cannon on slot ${slot}`);
+  return c;
 }
 
 function columnWith(s: GameState, color: number): number {
-  const col = s.rows[0].findIndex((c) => c?.color === color);
+  const col = s.rows[0].findIndex((c) => c?.kind === 'cannon' && c.color === color);
   if (col < 0) throw new Error(`no front cannon of color ${color}`);
   return col;
 }
@@ -152,7 +159,7 @@ describe('firing', () => {
     const s = createGame(bars());
     const col = columnWith(s, 2);
     tapFront(s, col);
-    const cannon = s.slots[col]!;
+    const cannon = cannonAt(s, col);
     const startShots = cannon.shots;
     tapSlot(s, col);
     const shotTicks: number[] = [];
@@ -203,10 +210,10 @@ describe('firing', () => {
     const col = columnWith(s, 1);
     tapFront(s, col);
     tapSlot(s, col);
-    const shots = s.slots[col]!.shots;
+    const shots = cannonAt(s, col).shots;
     for (let t = 0; t < 200; t++) step(s);
     expect(s.events.some((e) => e.type === 'shot')).toBe(false);
-    expect(s.slots[col]!.shots).toBe(shots);
+    expect(cannonAt(s, col).shots).toBe(shots);
   });
 });
 

@@ -1,5 +1,7 @@
-import { createGame, discard, findTarget, SLOT_COUNT, step, tapFront, tapSlot, TICK_HZ, type GameState } from './game';
-import type { Level } from './types';
+import { cameraInGrid } from './camera';
+import { isVisible } from './visibility';
+import { createGame, discard, findTarget, isRocket, ROTATION_TICKS, SLOT_COUNT, step, tapFront, tapSlot, TICK_HZ, type GameState } from './game';
+import type { ColorId, Level } from './types';
 
 export interface BotOptions {
   /** May the bot throw away cannons that cannot shoot? */
@@ -14,22 +16,37 @@ const STALL_TICKS = 2 * TICK_HZ;
 export interface BotMemory {
   /** Per slot: tick since which the cannon there had no target. */
   idleSince: (number | null)[];
+  /** Tick of the last cannon the bot placed. */
+  lastInput: number;
 }
 
 export function newBotMemory(): BotMemory {
-  return { idleSince: Array<number | null>(SLOT_COUNT).fill(null) };
+  return { idleSince: Array<number | null>(SLOT_COUNT).fill(null), lastInput: 0 };
 }
 
 /**
  * One bot decision; performs at most one input. Call once per tick.
- * Strategy: only commit cannons whose color has a visible target right now.
+ * Strategy: rockets first (place, then launch as soon as anything is visible).
+ * Then place the cannon whose shots the visible cubes of its color cover best, but only if they
+ * cover all of them (so it rarely stalls on a slot), or after a full turn without placing anything.
  */
 export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void {
   if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
 
   for (let i = 0; i < SLOT_COUNT; i++) {
+    if (isRocket(state.slots[i]) && findTarget(state, i, null)) {
+      tapSlot(state, i);
+      return;
+    }
+    if (isRocket(state.rows[0][i]) && !state.slots[i] && findTarget(state, i, null)) {
+      tapFront(state, i);
+      return;
+    }
+  }
+
+  for (let i = 0; i < SLOT_COUNT; i++) {
     const s = state.slots[i];
-    if (!s) {
+    if (!s || isRocket(s)) {
       mem.idleSince[i] = null;
       continue;
     }
@@ -42,24 +59,54 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     }
   }
 
+  let best = -1;
+  let bestScore = -Infinity;
   for (let c = 0; c < SLOT_COUNT; c++) {
     const front = state.rows[0][c];
-    if (front && !state.slots[c] && findTarget(state, c, front.color)) {
-      tapFront(state, c);
-      return;
+    if (!front || isRocket(front) || state.slots[c] || !findTarget(state, c, front.color)) continue;
+    // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
+    const free = visibleCount(state, front.color) - slotShots(state, front.color);
+    const score = free / Math.min(front.shots, state.remaining[front.color]!);
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
     }
+  }
+  if (best >= 0 && (bestScore >= 1 || state.tick - mem.lastInput >= ROTATION_TICKS)) {
+    tapFront(state, best);
+    mem.lastInput = state.tick;
+    return;
   }
 
   if (!opts.allowDiscard) return;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const since = mem.idleSince[i] ?? null;
     const front = state.rows[0][i];
-    if (since !== null && state.tick - since >= STALL_TICKS && front && findTarget(state, i, front.color)) {
+    if (since !== null && state.tick - since >= STALL_TICKS && front && !isRocket(front) && findTarget(state, i, front.color)) {
       discard(state, i);
       mem.idleSince[i] = null;
       return;
     }
   }
+}
+
+/** Shots of this color already sitting on slots. */
+function slotShots(state: GameState, color: ColorId): number {
+  let shots = 0;
+  for (const s of state.slots) if (s?.kind === 'cannon' && s.color === color) shots += s.shots;
+  return shots;
+}
+
+/** Visible, unreserved cubes of a color at the current rotation. */
+function visibleCount(state: GameState, color: ColorId): number {
+  const eye = cameraInGrid(state.level.size, state.angle);
+  const { grid } = state;
+  let n = 0;
+  for (let y = 0; y < grid.size.y; y++)
+    for (let z = 0; z < grid.size.z; z++)
+      for (let x = 0; x < grid.size.x; x++)
+        if (grid.color(x, y, z) === color && !state.reserved.has(grid.index(x, y, z)) && isVisible(grid, x, y, z, eye)) n++;
+  return n;
 }
 
 export interface BotResult {

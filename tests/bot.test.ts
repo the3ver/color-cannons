@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { playLevel } from '../src/core/bot';
+import { botAct, newBotMemory, playLevel } from '../src/core/bot';
+import { createGame, step, type Rocket } from '../src/core/game';
 import { LEVELS } from '../src/levels';
 
 describe('autoplay bot', () => {
@@ -22,4 +23,36 @@ describe('autoplay bot', () => {
       expect(playLevel(level, { allowDiscard: true })).toEqual(r);
     });
   }
+});
+
+describe('bot and rockets', () => {
+  it('places a front-row rocket on its free slot, then launches it on the next decision', () => {
+    const s = createGame(LEVELS[4]!);
+    const mem = newBotMemory();
+    const r: Rocket = { kind: 'rocket', id: 9000 };
+    s.rows[0][2] = r;
+    botAct(s, { allowDiscard: false }, mem);
+    expect(s.slots[2]).toBe(r);
+    s.events.length = 0;
+    for (let i = 0; i < 6; i++) step(s);
+    s.events.length = 0;
+    botAct(s, { allowDiscard: false }, mem);
+    expect(s.slots[2]).toBeNull();
+    expect(s.events.map((e) => e.type)).toEqual(['rocketLaunch']);
+  });
+
+  it('launches rockets in every level', () => {
+    for (const level of LEVELS) {
+      const s = createGame(level);
+      const mem = newBotMemory();
+      let launches = 0;
+      while (s.status === 'playing' && s.tick < 60 * 60 * 60) {
+        botAct(s, { allowDiscard: false }, mem);
+        step(s);
+        launches += s.events.filter((e) => e.type === 'rocketLaunch').length;
+        s.events.length = 0;
+      }
+      expect(launches, `level ${level.id}`).toBeGreaterThan(0);
+    }
+  }, 120000);
 });

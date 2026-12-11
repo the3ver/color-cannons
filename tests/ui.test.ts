@@ -3,6 +3,13 @@ import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, SWIPE_
 import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin, setUnlockAll, UNLOCK_ALL_KEY } from '../src/ui/progress';
 import { createTapCounter, stepTapCounter, TAP_COUNT_TARGET, TAP_WINDOW_MS } from '../src/ui/tap-counter';
 import { laneGrid } from '../src/ui/lane-grid';
+import {
+  ADVANCE_ANIM_MS,
+  BACK_ROW_SCALE,
+  flipStartTransform,
+  motionDurationMs,
+  PLACE_ANIM_MS,
+} from '../src/ui/card-motion';
 import { LANES } from '../src/core/game';
 import { HAPTICS } from '../src/ui/haptics';
 
@@ -180,5 +187,47 @@ describe('shape drag', () => {
     expect(dragRadians(400, 400)).toBeCloseTo(Math.PI);
     expect(dragRadians(-100, 400)).toBeCloseTo(-Math.PI / 4);
     expect(dragRadians(50, 0)).toBe(0);
+  });
+});
+
+describe('card motion (FLIP)', () => {
+  it('computes local transform accounting for target rotation and scale', () => {
+    // From (100, 200) to (100, 100) with target rotated 90deg clockwise (scale 1):
+    // screen delta is (0, +100), which in a +90deg-rotated local frame is (+100, 0).
+    const t = flipStartTransform(
+      { left: 80, top: 180, width: 40, height: 40 },
+      { scale: 0.92, rotDeg: 0 },
+      { left: 80, top: 80, width: 40, height: 40 },
+      { scale: 1, rotDeg: 90 },
+    );
+    expect(t).toBe('translate(100.00px, 0.00px) rotate(-90.00deg) scale(0.9200)');
+  });
+
+  it('scales back-to-front advance by BACK_ROW_SCALE', () => {
+    const t = flipStartTransform(
+      { left: 0, top: 100, width: 40, height: 40 },
+      { scale: BACK_ROW_SCALE, rotDeg: 12 },
+      { left: 0, top: 0, width: 40, height: 40 },
+      { scale: 1, rotDeg: 12 },
+    );
+    expect(t).toContain(`rotate(0.00deg) scale(${BACK_ROW_SCALE.toFixed(4)})`);
+  });
+
+  it('returns null for hidden or zero-width boxes', () => {
+    expect(
+      flipStartTransform(
+        { left: 0, top: 0, width: 0, height: 0 },
+        { scale: 1, rotDeg: 0 },
+        { left: 0, top: 0, width: 40, height: 40 },
+        { scale: 1, rotDeg: 0 },
+      ),
+    ).toBeNull();
+  });
+
+  it('shortens durations under prefers-reduced-motion and scales with game speed', () => {
+    expect(PLACE_ANIM_MS).toBe(350);
+    expect(motionDurationMs(PLACE_ANIM_MS, 1, false)).toBe(350);
+    expect(motionDurationMs(PLACE_ANIM_MS, 1, true)).toBeLessThan(PLACE_ANIM_MS / 2);
+    expect(motionDurationMs(ADVANCE_ANIM_MS, 2, false)).toBe(125);
   });
 });

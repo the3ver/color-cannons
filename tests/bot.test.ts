@@ -11,18 +11,18 @@ defineBotLevelSuite('autoplay bot (levels 1..10)', LEVELS.slice(0, 10), {
 });
 
 describe('bot and rockets', () => {
-  it('places a front-row rocket on its free slot, then launches it on the next decision', () => {
+  it('places a front-row rocket on the leftmost free slot, then launches it on the next decision', () => {
     const s = createGame(LEVELS[4]!);
     const mem = newBotMemory();
     const r: Rocket = { kind: 'rocket', id: 9000 };
     s.rows[0][2] = r;
     botAct(s, { allowDiscard: false }, mem);
-    expect(s.slots[2]).toBe(r);
+    expect(s.slots[0]).toBe(r);
     s.events.length = 0;
     for (let i = 0; i < 6; i++) step(s);
     s.events.length = 0;
     botAct(s, { allowDiscard: false }, mem);
-    expect(s.slots[2]).toBeNull();
+    expect(s.slots[0]).toBeNull();
     expect(s.events.map((e) => e.type)).toEqual(['rocketLaunch']);
   });
 });
@@ -34,7 +34,7 @@ describe('bot discards for a front-row rocket', () => {
     // Color 0 has no cubes in this level, so these cannons never find a target.
     for (let i = 0; i < SLOT_COUNT; i++) {
       const c: Cannon = { kind: 'cannon', id: 9100 + i, color: 0, shots: 5 };
-      s.slots[i] = { ...c, active: false, cooldown: 0 };
+      s.slots[i] = { ...c, active: true, landingTicks: 0, cooldown: 0 };
       s.rows[0][i] = { ...c, id: 9200 + i };
       s.rows[1][i] = { ...c, id: 9300 + i };
     }
@@ -68,7 +68,7 @@ describe('bot stall fallback', () => {
     voxels.push({ x: 5, y: 5, z: 3, color: 1 as ColorId });
     const lvl: Level = { format: 1, id: 1, name: 'progress', size: { x: 10, y: 10, z: 4 }, voxels, seed: 7, bufferPct: 0.1 };
     const s = createGame(lvl);
-    s.slots = [{ kind: 'cannon', id: 9001, color: 0, shots: 300, active: true, cooldown: 0 }, null, null, null];
+    s.slots = [{ kind: 'cannon', id: 9001, color: 0, shots: 300, active: true, landingTicks: 0, cooldown: 0 }, null, null, null];
     s.rows[0] = [null, { kind: 'cannon', id: 9002, color: 1, shots: 50 }, null, null];
     s.rows[1] = [null, null, null, null];
     s.deck = [];

@@ -24,6 +24,8 @@ export const LANES: readonly Lane[] = [
 ];
 export const SLOT_COUNT = LANES.length;
 export const FIRE_INTERVAL_TICKS = TICK_HZ / 4; // 4 shots per second
+/** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
+export const PLACE_TICKS = Math.round(TICK_HZ * 0.35);
 export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
 export const START_STARS = 3;
 /** Flight time of a rocket in ticks (0.6 s). */
@@ -68,6 +70,8 @@ function colorOf(item: QueueItem | null | undefined): ColorId | undefined {
 
 export interface SlotCannon extends Cannon {
   active: boolean;
+  /** Ticks left until the cannon finishes landing and activates automatically. */
+  landingTicks: number;
   /** Ticks until the next shot may leave. */
   cooldown: number;
 }
@@ -79,6 +83,11 @@ export type SlotItem = SlotCannon | Rocket;
 function slotCannon(state: GameState, slot: number): SlotCannon | null {
   const s = state.slots[slot];
   return s?.kind === 'cannon' ? s : null;
+}
+
+/** Index of the leftmost free slot, or -1 if all slots are occupied. */
+export function firstFreeSlot(state: GameState): number {
+  return state.slots.indexOf(null);
 }
 
 export interface Projectile {
@@ -94,7 +103,7 @@ export interface Projectile {
 }
 
 export type GameEvent =
-  | { type: 'place'; column: number; cannon: Cannon }
+  | { type: 'place'; column: number; slot: number; cannon: Cannon }
   | { type: 'activate'; slot: number }
   | { type: 'shot'; projectile: Projectile }
   | { type: 'hit'; voxel: Voxel }
@@ -103,7 +112,7 @@ export type GameEvent =
   | { type: 'blocked' }
   | { type: 'refill'; cannons: Cannon[] }
   | { type: 'rocketFound'; voxel: Voxel; column: number; rocket: Rocket }
-  | { type: 'rocketPlace'; slot: number; rocket: Rocket }
+  | { type: 'rocketPlace'; column: number; slot: number; rocket: Rocket }
   | { type: 'rocketLaunch'; slot: number; projectile: Projectile }
   | { type: 'explosion'; center: Voxel; removed: Voxel[] }
   /** A shot whose target an explosion already destroyed lands without effect. */
@@ -343,37 +352,30 @@ function launchRocket(state: GameState, slot: number): boolean {
   return true;
 }
 
-/** Tap on the front waiting row: the cannon or rocket moves up to the free slot above. */
+/** Tap on the front waiting row: moves the cannon or rocket to the leftmost free slot. */
 export function tapFront(state: GameState, column: number): boolean {
   const item = state.rows[0][column];
-  if (state.status !== 'playing' || !item || state.slots[column]) {
+  const slot = firstFreeSlot(state);
+  if (state.status !== 'playing' || !item || slot < 0) {
     state.events.push({ type: 'blocked' });
     return false;
   }
   advanceColumn(state, column);
   if (item.kind === 'rocket') {
-    state.slots[column] = item;
-    state.events.push({ type: 'rocketPlace', slot: column, rocket: item });
+    state.slots[slot] = item;
+    state.events.push({ type: 'rocketPlace', column, slot, rocket: item });
   } else {
-    state.slots[column] = { ...item, active: false, cooldown: 0 };
-    state.events.push({ type: 'place', column, cannon: item });
+    state.slots[slot] = { ...item, active: false, landingTicks: PLACE_TICKS, cooldown: 0 };
+    state.events.push({ type: 'place', column, slot, cannon: item });
   }
   return true;
 }
 
-/** Tap on a slot: activates a placed cannon or launches a rocket. */
+/** Tap on a slot: launches a rocket. Tapping a cannon or empty slot has no effect. */
 export function tapSlot(state: GameState, slot: number): boolean {
   const item = state.slots[slot];
   if (state.status === 'playing' && item?.kind === 'rocket') return launchRocket(state, slot);
-  const cannon = slotCannon(state, slot);
-  if (state.status !== 'playing' || !cannon || cannon.active) {
-    state.events.push({ type: 'blocked' });
-    return false;
-  }
-  cannon.active = true;
-  cannon.cooldown = 0;
-  state.events.push({ type: 'activate', slot });
-  return true;
+  return false;
 }
 
 /** Throw away the cannon or rocket on a slot. Costs one star (not below 0). */
@@ -623,10 +625,20 @@ export function step(state: GameState): void {
     }
   }
 
-  // 2. Active cannons fire.
+  // 2. Landing cannons activate automatically, then active cannons fire.
   for (let i = 0; i < SLOT_COUNT; i++) {
     const cannon = slotCannon(state, i);
-    if (!cannon?.active) continue;
+    if (!cannon) continue;
+    if (!cannon.active) {
+      if (cannon.landingTicks > 0) {
+        cannon.landingTicks--;
+        if (cannon.landingTicks === 0) {
+          cannon.active = true;
+          state.events.push({ type: 'activate', slot: i });
+        }
+      }
+      if (!cannon.active) continue;
+    }
     if (cannon.cooldown > 0) {
       cannon.cooldown--;
       continue;

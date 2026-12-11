@@ -78,7 +78,6 @@ try {
   const lanes = await page.locator('.row-front .cell').count();
   for (let c = 0; c < lanes; c++) {
     await page.tap(`.row-front .cell[data-col="${c}"]`);
-    await page.tap(`.slot[data-slot="${c}"]`);
   }
   await page.waitForFunction(() => Number(document.getElementById('app').dataset.projectiles) >= 3, null, { timeout: 20000 });
   await page.waitForTimeout(150);
@@ -88,9 +87,15 @@ try {
   // Slow motion so a projectile is mid-flight when the screenshot is taken.
   await page.goto(`${BASE}?level=5&speed=0.25`);
   await page.waitForSelector('#app[data-screen="game"]');
-  for (const c of [0, lanes - 1]) {
+  for (let c = 0; c < lanes; c++) {
     await page.tap(`.row-front .cell[data-col="${c}"]`);
-    await page.tap(`.slot[data-slot="${c}"]`);
+  }
+  for (let s = 1; s < lanes - 1; s++) {
+    const b = await (await page.$(`.slot[data-slot="${s}"]`)).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + 70, { steps: 6 });
+    await page.mouse.up();
   }
   await page.waitForFunction(() => Number(document.getElementById('app').dataset.projectiles) >= 2, null, { timeout: 20000 });
   await page.waitForTimeout(300);
@@ -141,23 +146,23 @@ try {
   console.log(`shape drag ok (held ${held} rad, back to 0 after release, lost capture releases, new drag ${again} rad)`);
 
   // Holding a slot and sliding sideways must not discard (no star lost).
-  // Use a freshly placed, not activated cannon so it cannot run empty meanwhile.
-  await page.goto(`${BASE}?level=9`);
+  // Slow motion so the auto-firing cannon cannot run empty meanwhile.
+  await page.goto(`${BASE}?level=9&speed=0.25`);
   await page.waitForSelector('#app[data-screen="game"]');
   await page.tap('.row-front .cell[data-col="2"]');
   const starsBefore = await page.textContent('.hud-stars');
-  const box = await (await page.$('.slot[data-slot="2"]')).boundingBox();
+  const box = await (await page.$('.slot[data-slot="0"]')).boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2, { steps: 5 });
   await page.waitForTimeout(800);
   await page.mouse.up();
   if ((await page.textContent('.hud-stars')) !== starsBefore) throw new Error('slide + hold discarded a cannon');
-  if (!(await page.$('.slot[data-slot="2"] .cannon'))) throw new Error('cannon vanished after slide + hold');
+  if (!(await page.$('.slot[data-slot="0"] .cannon'))) throw new Error('cannon vanished after slide + hold');
   console.log('slide + hold keeps the cannon');
 
-  // Losing the pointer capture on a waiting cell or a slot (no pointerup) must not block later taps.
-  await page.goto(`${BASE}?level=9`);
+  // Losing the pointer capture on a waiting cell or a slot (no pointerup) must not block later gestures.
+  await page.goto(`${BASE}?level=9&speed=0.25`);
   await page.waitForSelector('#app[data-screen="game"]');
   const lostCapture = async (selector) => {
     const b = await (await page.$(selector)).boundingBox();
@@ -171,16 +176,20 @@ try {
   await lostCapture('.row-front .cell[data-col="2"]');
   await page.tap('.row-front .cell[data-col="2"]');
   await page.waitForTimeout(200);
-  if ((await page.getAttribute('#app', 'data-slots')).split(',')[2] !== 'cannon') {
+  if ((await page.getAttribute('#app', 'data-slots')).split(',')[0] !== 'cannon') {
     throw new Error('row gesture blocked after lost pointer capture: tap did not place the cannon');
   }
-  await lostCapture('.slot[data-slot="2"]');
-  await page.tap('.slot[data-slot="2"]');
+  await lostCapture('.slot[data-slot="0"]');
+  const sb = await (await page.$('.slot[data-slot="0"]')).boundingBox();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2 + 70, { steps: 6 });
+  await page.mouse.up();
   await page.waitForTimeout(200);
-  if ((await page.getAttribute('.slot[data-slot="2"]', 'data-mode')) !== 'active') {
-    throw new Error('slot gesture blocked after lost pointer capture: tap did not activate the cannon');
+  if ((await page.getAttribute('#app', 'data-slots')).split(',')[0] !== '-') {
+    throw new Error('slot gesture blocked after lost pointer capture: swipe down did not discard the cannon');
   }
-  console.log('lost pointer capture on row cell and slot does not block later taps');
+  console.log('lost pointer capture on row cell and slot does not block later gestures');
 
   // 7. Rockets, the real chain on level 4 in slow motion. ?rocketdemo=1 puts rockets into every surface
   // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
@@ -202,12 +211,11 @@ try {
   await rp.waitForTimeout(600);
   await rp.screenshot({ path: `${OUT}/7a-rocket-cubes.png` });
   await rp.tap('.row-front .cell[data-col="1"]');
-  await rp.tap('.slot[data-slot="1"]');
   await rp.waitForFunction(() => Number(document.getElementById('app').dataset.found) >= 1, null, { timeout: 20000 });
   await rp.waitForTimeout(900);
   await rp.screenshot({ path: `${OUT}/7b-rocket-found.png` });
   // Stop the cannon (swipe down = discard) so only a few rockets come out, let everything land.
-  if ((await ds('slots')).split(',')[1] === 'cannon') await swipe('.slot[data-slot="1"]', 70);
+  if ((await ds('slots')).split(',')[0] === 'cannon') await swipe('.slot[data-slot="0"]', 70);
   await rp.waitForFunction(() => document.getElementById('app').dataset.projectiles === '0', null, { timeout: 20000 });
   await rp.waitForFunction(() => !document.querySelector('.found-icon'), null, { timeout: 20000 });
   const found = Number(await ds('found'));
@@ -220,31 +228,31 @@ try {
     return -1;
   });
   if (lane < 0) throw new Error('rocket found but no rocket in any lane');
-  // Bring the rocket to the front: clear the slot (swipe down) and pull cannons up with swipes on the back row.
+  // Bring the rocket to the front: clear slot 0 (swipe down) and pull cannons up with swipes on the back row.
   for (let i = 0; i < 8; i++) {
     const front = await rp.$(`.row-front .cell[data-col="${lane}"] .rocket-card`);
-    const slotFull = (await ds('slots')).split(',')[lane] !== '-';
+    const slotFull = (await ds('slots')).split(',')[0] !== '-';
     if (front && !slotFull) break;
-    if (slotFull) await swipe(`.slot[data-slot="${lane}"]`, 70);
+    if (slotFull) await swipe('.slot[data-slot="0"]', 70);
     else await swipe(`.row-back .cell[data-col="${lane}"]`, -70);
     await rp.waitForTimeout(150);
     if (i === 7) throw new Error('could not bring the rocket to the front row');
   }
   await rp.screenshot({ path: `${OUT}/7c-rocket-card.png` });
-  // Swipe up on the rocket: it moves onto the slot, it does not launch.
+  // Swipe up on the rocket: it moves onto the leftmost free slot (0), it does not launch.
   await swipe(`.row-front .cell[data-col="${lane}"]`, -70);
   await rp.waitForTimeout(300);
   const slotsAfterSwipe = await ds('slots');
-  if (slotsAfterSwipe.split(',')[lane] !== 'rocket') throw new Error(`swipe up: slot ${lane} holds ${slotsAfterSwipe}`);
+  if (slotsAfterSwipe.split(',')[0] !== 'rocket') throw new Error(`swipe up: slot 0 holds ${slotsAfterSwipe}`);
   if ((await ds('projectiles')) !== '0') throw new Error('swipe up launched the rocket');
   await rp.screenshot({ path: `${OUT}/7d-rocket-slot.png` });
-  console.log(`rockets: ${found} found, swipe up moved the rocket onto slot ${lane} (slots ${slotsAfterSwipe})`);
+  console.log(`rockets: ${found} found, swipe up moved the rocket onto slot 0 (slots ${slotsAfterSwipe})`);
 
   // Swipe up on the slot: launch (a tap does the same, covered by the unit tests). Film the flight and the explosion for the montage, 250 ms (game: 62 ms) per frame.
   // Screenshots take seconds in SwiftShader: a fake clock pauses the game and advances it frame by frame.
   const cubesBefore = Number(await ds('cubes'));
   await rp.clock.install();
-  await swipe(`.slot[data-slot="${lane}"]`, -70);
+  await swipe('.slot[data-slot="0"]', -70);
   await rp.clock.pauseAt((await rp.evaluate(() => Date.now())) + 20);
   const frames = [];
   let boomAt = -1;
@@ -255,7 +263,7 @@ try {
     frames.push(f);
     if (i === 3) {
       await rp.screenshot({ path: `${OUT}/7e-rocket-flight.png` });
-      if ((await ds('slots')).split(',')[lane] !== '-') throw new Error('rocket still on its slot after the launch swipe up');
+      if ((await ds('slots')).split(',')[0] !== '-') throw new Error('rocket still on its slot after the launch swipe up');
     }
     if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
     if (boomAt >= 0 && i - boomAt >= 5) break;

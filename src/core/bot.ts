@@ -1,6 +1,6 @@
 import { cameraInGrid } from './camera';
 import { isVisible } from './visibility';
-import { createGame, discard, isRocket, ROTATION_TICKS, SLOT_COUNT, step, tapFront, tapSlot, TICK_HZ, type GameState } from './game';
+import { createGame, discard, firstFreeSlot, isRocket, ROTATION_TICKS, SLOT_COUNT, step, tapFront, tapSlot, TICK_HZ, type GameState } from './game';
 import type { ColorId, Level } from './types';
 
 export interface BotOptions {
@@ -40,17 +40,19 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     mem.lastInput = state.tick;
   }
 
+  const freeSlot = firstFreeSlot(state);
+  let anyVisible: boolean | null = null;
   for (let i = 0; i < SLOT_COUNT; i++) {
     if (isRocket(state.slots[i])) {
-      if (hasAnyVisible(state)) {
+      if ((anyVisible ??= hasAnyVisible(state))) {
         tapSlot(state, i);
         mem.lastInput = state.tick;
         return;
       }
       break;
     }
-    if (isRocket(state.rows[0][i]) && !state.slots[i]) {
-      if (hasAnyVisible(state)) {
+    if (freeSlot >= 0 && isRocket(state.rows[0][i])) {
+      if ((anyVisible ??= hasAnyVisible(state))) {
         tapFront(state, i);
         mem.lastInput = state.tick;
         return;
@@ -59,68 +61,95 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     }
   }
 
+  if (freeSlot < 0 && !opts.allowDiscard) return;
+
   let colorMask = 0;
   let hasDiscardRocket = false;
-  for (let i = 0; i < SLOT_COUNT; i++) {
-    const s = state.slots[i];
-    const front = state.rows[0][i];
-    if (s && !isRocket(s)) {
-      if (!s.active || opts.allowDiscard) colorMask |= 1 << s.color;
-      if (opts.allowDiscard && front) {
-        if (isRocket(front)) hasDiscardRocket = true;
-        else colorMask |= 1 << front.color;
-      }
-    } else if (!s && front && !isRocket(front)) {
+  if (opts.allowDiscard) {
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const s = state.slots[i];
+      if (s && !isRocket(s) && s.active) colorMask |= 1 << s.color;
+      else mem.idleSince[i] = null;
+    }
+  }
+  for (let c = 0; c < SLOT_COUNT; c++) {
+    const front = state.rows[0][c];
+    if (!front) continue;
+    if (isRocket(front)) {
+      if (opts.allowDiscard) hasDiscardRocket = true;
+    } else {
       colorMask |= 1 << front.color;
     }
   }
-  if (colorMask === 0 && !hasDiscardRocket) return;
+  const stalled = state.tick - mem.lastInput >= ROTATION_TICKS;
+  if (freeSlot >= 0 && stalled) {
+    for (let c = 0; c < SLOT_COUNT; c++) {
+      const back = state.rows[1][c];
+      if (back && !isRocket(back)) colorMask |= 1 << back.color;
+    }
+  }
+  if (colorMask === 0 && !hasDiscardRocket && !(freeSlot >= 0 && stalled)) return;
 
   const counts = colorMask !== 0 ? visibleCounts(state, colorMask) : [0, 0, 0, 0, 0, 0];
 
-  for (let i = 0; i < SLOT_COUNT; i++) {
-    const s = state.slots[i];
-    if (!s || isRocket(s)) {
-      mem.idleSince[i] = null;
-      continue;
-    }
-    const hasTarget = counts[s.color]! > 0;
-    if (hasTarget) mem.idleSince[i] = null;
-    else mem.idleSince[i] ??= state.tick;
-    if (!s.active && hasTarget) {
-      tapSlot(state, i);
-      return;
+  if (opts.allowDiscard) {
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const s = state.slots[i];
+      if (!s || isRocket(s) || !s.active) continue;
+      if (counts[s.color]! > 0) mem.idleSince[i] = null;
+      else mem.idleSince[i] ??= state.tick;
     }
   }
 
-  let best = -1;
-  let bestScore = -Infinity;
-  for (let c = 0; c < SLOT_COUNT; c++) {
-    const front = state.rows[0][c];
-    if (!front || isRocket(front) || state.slots[c] || counts[front.color]! === 0) continue;
-    // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
-    const free = counts[front.color]! - slotShots(state, front.color);
-    const score = free / Math.min(front.shots, state.remaining[front.color]!);
-    if (score > bestScore) {
-      bestScore = score;
-      best = c;
+  if (freeSlot >= 0) {
+    let best = -1;
+    let bestScore = -Infinity;
+    for (let c = 0; c < SLOT_COUNT; c++) {
+      const front = state.rows[0][c];
+      if (!front || isRocket(front) || counts[front.color]! === 0) continue;
+      // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
+      const free = counts[front.color]! - slotShots(state, front.color);
+      if (free <= 0) continue;
+      const score = free / Math.min(front.shots, state.remaining[front.color]!);
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
     }
-  }
-  if (best >= 0 && (bestScore >= 1 || state.tick - mem.lastInput >= ROTATION_TICKS)) {
-    tapFront(state, best);
-    mem.lastInput = state.tick;
-    return;
+    if (best >= 0 && (bestScore >= 1 || stalled)) {
+      tapFront(state, best);
+      mem.lastInput = state.tick;
+      return;
+    }
+    // Full rotation with no visible front cannon: pull one out of the way to expose a useful back item.
+    if (best < 0 && stalled) {
+      let dig = -1;
+      for (let c = 0; c < SLOT_COUNT; c++) {
+        if (!state.rows[0][c]) continue;
+        const back = state.rows[1][c];
+        if (back && (isRocket(back) ? (anyVisible ??= hasAnyVisible(state)) : counts[back.color]! > 0)) {
+          dig = c;
+          break;
+        }
+        if (dig < 0) dig = c;
+      }
+      if (dig >= 0) {
+        tapFront(state, dig);
+        mem.lastInput = state.tick;
+        return;
+      }
+    }
   }
 
   if (!opts.allowDiscard) return;
-  let anyVisible: boolean | null = null;
+  let usefulFront: boolean | null = null;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const since = mem.idleSince[i] ?? null;
     if (since === null || state.tick - since < STALL_TICKS) continue;
-    const front = state.rows[0][i];
-    if (!front) continue;
-    const useful = isRocket(front) ? (anyVisible ??= hasAnyVisible(state)) : counts[front.color]! > 0;
-    if (useful) {
+    usefulFront ??= state.rows[0].some(
+      (front) => front !== null && (isRocket(front) ? (anyVisible ??= hasAnyVisible(state)) : counts[front.color]! > 0),
+    );
+    if (usefulFront) {
       discard(state, i);
       mem.idleSince[i] = null;
       return;

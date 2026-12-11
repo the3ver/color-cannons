@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, step, tapFront, tapSlot, type GameEvent } from '../src/core/game';
+import { createGame, PLACE_TICKS, PROJECTILE_TICKS, step, tapFront, type GameEvent } from '../src/core/game';
 import { LEVELS } from '../src/levels';
 import { DEMO_LANE, DEMO_LEVEL, rocketDemoCells } from '../src/ui/rocket-demo';
 
@@ -26,9 +26,8 @@ describe('rocket demo (?rocketdemo=1)', () => {
       s.rocketCells = rocketDemoCells(s);
       for (let i = 0; i < wait; i++) step(s);
       tapFront(s, DEMO_LANE);
-      tapSlot(s, DEMO_LANE);
       const events: GameEvent[] = [];
-      for (let i = 0; i < 40 && !events.some((e) => e.type === 'hit'); i++) {
+      for (let i = 0; i < PLACE_TICKS + PROJECTILE_TICKS + 40 && !events.some((e) => e.type === 'hit'); i++) {
         s.events.length = 0;
         step(s);
         events.push(...s.events);

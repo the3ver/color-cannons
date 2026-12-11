@@ -27,6 +27,14 @@ import { onBackButton, onLifecycle, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
 import { openVibrationDiagnose } from './vibration-diagnose';
 import { laneGrid } from './lane-grid';
+import {
+  ADVANCE_ANIM_MS,
+  BACK_ROW_SCALE,
+  flipStartTransform,
+  motionDurationMs,
+  PLACE_ANIM_MS,
+  type CellPose,
+} from './card-motion';
 import { GameView } from '../render/view';
 import { type Gesture, classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
@@ -101,6 +109,8 @@ export class App {
   private readonly speed: number;
   private slotOrigins: Vec3[] = [];
   private readonly renderCache = new WeakMap<HTMLElement, string>();
+  private itemLoc = new Map<number, { cell: HTMLElement; pose: CellPose }>();
+  private boardReady = false;
   private winTimer = 0;
   private allOpen = false;
 
@@ -174,6 +184,8 @@ export class App {
   private showList(): void {
     window.clearTimeout(this.winTimer);
     this.state = null;
+    this.itemLoc.clear();
+    this.boardReady = false;
     this.root.dataset.screen = 'list';
     this.root.dataset.status = '';
     const progress = loadProgress(localStorage);
@@ -352,6 +364,8 @@ export class App {
     if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
     this.found = 0;
     this.explosions = 0;
+    this.itemLoc.clear();
+    this.boardReady = false;
     this.fxLayer.replaceChildren();
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
@@ -525,27 +539,66 @@ export class App {
     this.root.dataset.slots = state.slots.map((s) => s?.kind ?? '-').join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
+    const nextLoc = new Map<number, { cell: HTMLElement; pose: CellPose }>();
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const syncCell = (
+      cell: HTMLElement,
+      item: QueueItem | SlotItem | null,
+      mode: string,
+      pending: number,
+      lane: number,
+      kind: 'slot' | 'front' | 'back',
+    ) => {
+      const pose: CellPose = {
+        scale: laneArc(lane).scale * (kind === 'back' ? BACK_ROW_SCALE : 1),
+        rotDeg: laneTiltDeg(lane),
+      };
+      if (item) nextLoc.set(item.id, { cell, pose });
+      const card = this.renderItem(cell, item, mode, pending);
+      if (!card || !item || !this.boardReady) return;
+      const prev = this.itemLoc.get(item.id);
+      if (prev && prev.cell !== cell) {
+        const start = flipStartTransform(prev.cell.getBoundingClientRect(), prev.pose, cell.getBoundingClientRect(), pose);
+        if (start) {
+          const baseMs = kind === 'slot' ? PLACE_ANIM_MS : ADVANCE_ANIM_MS;
+          card.animate([{ transform: start }, { transform: 'none' }], {
+            duration: motionDurationMs(baseMs, this.speed, reduced),
+            easing: 'ease-out',
+          });
+        }
+      } else if (!prev && kind === 'back') {
+        card.animate([{ transform: 'translateY(32px) scale(0.75)', opacity: 0 }, { transform: 'none' }], {
+          duration: motionDurationMs(ADVANCE_ANIM_MS, this.speed, reduced),
+          easing: 'ease-out',
+        });
+      }
+    };
     state.slots.forEach((item, i) => {
       const mode = item?.kind === 'cannon' ? (item.active ? 'active' : 'placed') : item ? 'rocket' : '';
-      this.renderItem(this.slotEls[i]!, item, mode, 0);
+      syncCell(this.slotEls[i]!, item, mode, 0, i, 'slot');
     });
     for (const r of [0, 1] as const) {
       state.rows[r].forEach((item, i) =>
-        this.renderItem(this.rowEls[r][i]!, item, '', r === 1 ? state.pendingRockets[i]!.length : 0),
+        syncCell(this.rowEls[r][i]!, item, '', r === 1 ? state.pendingRockets[i]!.length : 0, i, r === 0 ? 'front' : 'back'),
       );
     }
+    this.itemLoc = nextLoc;
+    this.boardReady = true;
   }
 
   /** Redraw a slot or waiting cell when its item changed (cached by key). `pending`: "+n" rockets badge. */
-  private renderItem(cell: HTMLElement, item: QueueItem | SlotItem | null, mode: string, pending: number): void {
+  private renderItem(cell: HTMLElement, item: QueueItem | SlotItem | null, mode: string, pending: number): HTMLElement | null {
     const key = (item ? `${item.kind}${item.id}:${item.kind === 'cannon' ? item.shots : ''}:${mode}` : '') + `+${pending}`;
-    if (this.renderCache.get(cell) === key) return;
+    if (this.renderCache.get(cell) === key) return null;
     this.renderCache.set(cell, key);
     cell.replaceChildren();
     cell.dataset.mode = mode;
-    if (item?.kind === 'cannon') cell.append(cannonEl(item));
-    else if (item) cell.append(rocketCardEl());
+    let card: HTMLElement | null = null;
+    if (item?.kind === 'cannon') card = cannonEl(item);
+    else if (item) card = rocketCardEl();
+    if (card) cell.append(card);
     if (pending > 0) cell.append(el('span', 'pending-badge', `+${pending}`));
+    return card;
   }
 }
 

@@ -80,26 +80,29 @@ try {
     return p;
   };
   // Evidence screenshots at device pixel ratio 2 (824 px wide at 412 CSS px). Playwright fixes the ratio per context,
-  // so switch it over CDP for the capture only, redraw the canvas without advancing time (`__redraw`), and switch back.
+  // so switch it over CDP for the capture only, redraw the canvas without advancing time (`__redraw`), and clear the override again.
   // Page coordinates (`clip`) stay CSS pixels. `animations: 'disabled'` finishes running animations first.
   const cdpSessions = new WeakMap();
   const capture = async (p, { path, clip, animations } = {}) => {
     if (!cdpSessions.has(p)) cdpSessions.set(p, await p.context().newCDPSession(p));
     const cdp = cdpSessions.get(p);
     const { width, height } = p.viewportSize();
-    const metrics = (deviceScaleFactor) =>
-      cdp.send('Emulation.setDeviceMetricsOverride', {
+    // The page must lay out at the Playwright viewport, or clips and the DPR override use the wrong size.
+    const inner = await p.evaluate(() => [window.innerWidth, window.innerHeight]);
+    if (inner[0] !== width || inner[1] !== height) {
+      throw new Error(`viewport drift before ${path}: page ${inner.join('x')}, Playwright ${width}x${height}`);
+    }
+    try {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
         width,
         height,
-        deviceScaleFactor,
+        deviceScaleFactor: 2,
         mobile: true,
         screenWidth: width,
         screenHeight: height,
         screenOrientation: { angle: 0, type: 'portraitPrimary' },
         dontSetVisibleSize: true,
       });
-    await metrics(2);
-    try {
       await p.evaluate((finish) => {
         if (finish) for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations !== Infinity) a.finish();
         window.__redraw?.();
@@ -107,8 +110,14 @@ try {
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
       writeFileSync(path, Buffer.from(data, 'base64'));
     } finally {
-      await metrics(1);
-      await p.evaluate(() => window.__redraw?.());
+      // Clear instead of setting DPR 1: a leftover override keeps its size after a later setViewportSize,
+      // and the next navigation lays out at that stale size.
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      const dpr = await p.evaluate(() => {
+        window.__redraw?.();
+        return window.devicePixelRatio;
+      });
+      if (dpr !== 1) throw new Error(`checks after ${path} would run at device pixel ratio ${dpr}, not 1`);
     }
   };
   // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the level list.

@@ -256,6 +256,8 @@ export class App {
     // Proof helper: returns the screen position of a raycast-hittable surface cube (zero cost in normal play).
     (window as unknown as { __pickableCubeScreen?: () => { x: number; y: number } | null }).__pickableCubeScreen = () =>
       this.pickableCubeScreen();
+    // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
+    (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
 
     if (opts.tutorial) {
       this.startTutorial();
@@ -437,6 +439,11 @@ export class App {
     anim.onfinish = cleanup;
     anim.oncancel = cleanup;
     if (this.paused) anim.pause?.();
+  }
+
+  private redraw(): void {
+    this.resize();
+    if (this.state) this.view.render(Math.min(1, this.acc / DT), 0, this.slotOrigins, this.itemOrigins);
   }
 
   private resize(): void {
@@ -1540,7 +1547,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.1';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.2';
   }
 
   private cleanupPvpSession(): void {

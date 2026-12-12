@@ -7,7 +7,7 @@ import type { ItemId } from '../core/items';
 import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
-import { initialPixelRatio, nextPixelRatio, type PixelRatioState } from './pixel-ratio';
+import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex } from './cube-instances';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
 
@@ -140,7 +140,7 @@ export class GameView {
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpColor = new THREE.Color();
   contextLost = false;
-  private readonly maxPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  private maxPixelRatio = pixelRatioCap(window.devicePixelRatio);
   private pixelRatio: PixelRatioState = initialPixelRatio(this.maxPixelRatio);
 
   constructor(canvas: HTMLCanvasElement) {
@@ -259,6 +259,13 @@ export class GameView {
   }
 
   resize(width: number, height: number): void {
+    // The device pixel ratio can change at runtime (zoom, other screen): start over from the new cap.
+    const cap = pixelRatioCap(window.devicePixelRatio);
+    if (cap !== this.maxPixelRatio) {
+      this.maxPixelRatio = cap;
+      this.pixelRatio = initialPixelRatio(cap);
+      this.renderer.setPixelRatio(this.pixelRatio.ratio);
+    }
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.renderer.setSize(this.width, this.height, false);

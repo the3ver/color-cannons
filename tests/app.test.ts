@@ -41,10 +41,12 @@ vi.mock('../src/render/view', () => ({
   GameView: class {
     contextLost = false;
     renderer = { info: { render: { calls: 0, triangles: 0 } }, getPixelRatio: () => 1 };
-    resize() {}
+    resize() {
+      viewCalls.push('resize');
+    }
     setState() {}
-    render() {
-      viewCalls.push('render');
+    render(_alpha: number, dt: number) {
+      viewCalls.push(dt === 0 ? 'render dt=0' : 'render');
     }
     adaptPixelRatio() {
       viewCalls.push('adaptPixelRatio');
@@ -299,6 +301,17 @@ describe('App (jsdom)', () => {
     viewCalls.length = 0;
     flushFrames(32);
     expect(viewCalls).toEqual(['adaptPixelRatio', 'render']);
+  });
+
+  it('__redraw resizes and draws the current state without advancing the game', () => {
+    const app = new App(root, { level: 1 }) as unknown as { state: { tick: number } };
+    flushFrames(16);
+    flushFrames(32);
+    const tick = app.state.tick;
+    viewCalls.length = 0;
+    (window as unknown as { __redraw: () => void }).__redraw();
+    expect(viewCalls).toEqual(['resize', 'render dt=0']);
+    expect(app.state.tick).toBe(tick);
   });
 
   describe('FLIP card animations', () => {

@@ -213,12 +213,12 @@ export class PvpSession {
     }
   }
 
-  /** Proposes a level in the lobby (both host and guest may propose). Resets ready flags for both players. */
+  /** Proposes a level in the lobby (both host and guest may propose). Marks proposer ready and resets the peer's ready flag. */
   pickLevel(levelId: number): boolean {
     if (this.phase !== 'lobby') return false;
     if (!Number.isInteger(levelId) || levelId < 1 || levelId > this.sharedUnlockedMax) return false;
     this.selectedLevelId = levelId;
-    this.localReady = false;
+    this.localReady = true;
     this.remoteReady = false;
     this.sendToRemote({ type: 'levelPick', levelId });
     this.emit();
@@ -339,7 +339,7 @@ export class PvpSession {
         if (msg.levelId < 1 || msg.levelId > this.sharedUnlockedMax) return;
         this.selectedLevelId = msg.levelId;
         this.localReady = false;
-        this.remoteReady = false;
+        this.remoteReady = true;
         this.emit();
         break;
       case 'ready':

@@ -315,10 +315,10 @@ describe('createBroadcastTransport', () => {
     expect(guest.snapshot().sharedUnlockedMax).toBe(8);
 
     guest.pickLevel(6);
-    await waitFor(() => host.snapshot().selectedLevelId === 6);
+    await waitFor(() => host.snapshot().selectedLevelId === 6 && host.snapshot().remoteReady);
 
+    // Guest is automatically ready after picking; only Host confirms Ready.
     host.setReady(true);
-    guest.setReady(true);
     await waitFor(() => host.snapshot().phase === 'countdown' && guest.snapshot().phase === 'countdown');
     expect(host.snapshot().matchSeed).toBe(424242);
     expect(guest.snapshot().matchSeed).toBe(424242);

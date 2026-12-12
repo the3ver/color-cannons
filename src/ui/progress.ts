@@ -1,3 +1,5 @@
+import { LEVEL_COUNT } from '../core/types';
+
 /** Saved stars per level. Format v1 in localStorage under PROGRESS_KEY. */
 export const PROGRESS_KEY = 'color-cannons.progress.v1';
 export const UNLOCK_ALL_KEY = 'color-cannons.unlock-all.v1';
@@ -69,4 +71,14 @@ export function isSpecialUnlocked(
     p.stars[unlockAfterLevel] !== undefined ||
     (storage !== undefined && hasUnlockAll(storage))
   );
+}
+
+/** Highest unlocked regular level id (1..LEVEL_COUNT). */
+export function maxUnlockedLevel(p: Progress, unlockAll = false, storage?: Pick<Storage, 'getItem'>): number {
+  if (unlockAll || (storage !== undefined && hasUnlockAll(storage))) return LEVEL_COUNT;
+  let max = 1;
+  for (let id = 2; id <= LEVEL_COUNT; id++) {
+    if (p.stars[id - 1] !== undefined) max = id;
+  }
+  return max;
 }

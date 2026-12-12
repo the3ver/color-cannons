@@ -24,7 +24,7 @@ src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung), `Inventory`
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
 src/pvp/     Online-PvP: Protokoll, Raumcodes, STUN-ICE-Config, Transport-Interface + Trystero-/BroadcastChannel-Transports (`?pvpTransport=broadcast`), Session-Zustandsautomat (ohne Three.js/DOM)
 src/render/  Three.js-Ansicht (GameView), liest GameState
-src/ui/      DOM-Oberfläche, Level-Liste, Fortschritt & Einstellungen (localStorage), Gesten
+src/ui/      DOM-Oberfläche, Level-Liste, Online-PvP-UI (`pvp-ui.ts`), Fortschritt & Einstellungen (localStorage), Gesten
 src/platform.ts  Capacitor-Lebenszyklus, Vibration, Zurück-Taste
 src/vibrator.ts  JS-Seite des lokalen Android-Plugins GameVibrator (android/app/src/main/java/.../GameVibratorPlugin.java)
 src/main.ts  Einstieg, URL-Parameter

@@ -177,18 +177,16 @@ describe('PvpSession lifecycle', () => {
     expect(host.pickLevel(9)).toBe(false);
     expect(guest.pickLevel(0)).toBe(false);
 
-    // Host proposes Level 5, becomes ready; Guest proposes Level 6 -> resets both ready flags!
+    // Host proposes Level 5 -> Host is automatically ready; Guest proposes Level 6 -> Guest is ready, Host reset!
     expect(host.pickLevel(5)).toBe(true);
-    expect(guest.snapshot().selectedLevelId).toBe(5);
-    expect(host.setReady(true)).toBe(true);
-    expect(guest.snapshot().remoteReady).toBe(true);
+    expect(host.snapshot()).toMatchObject({ selectedLevelId: 5, localReady: true, remoteReady: false });
+    expect(guest.snapshot()).toMatchObject({ selectedLevelId: 5, localReady: false, remoteReady: true });
 
     expect(guest.pickLevel(6)).toBe(true);
-    expect(host.snapshot()).toMatchObject({ selectedLevelId: 6, localReady: false, remoteReady: false });
-    expect(guest.snapshot()).toMatchObject({ selectedLevelId: 6, localReady: false, remoteReady: false });
+    expect(host.snapshot()).toMatchObject({ selectedLevelId: 6, localReady: false, remoteReady: true });
+    expect(guest.snapshot()).toMatchObject({ selectedLevelId: 6, localReady: true, remoteReady: false });
 
-    // Both mark ready on Level 6 -> host starts countdown with shared seed
-    expect(guest.setReady(true)).toBe(true);
+    // Only the other player (Host) needs to tap Ready -> host starts countdown with shared seed
     expect(host.snapshot().phase).toBe('lobby');
     expect(host.setReady(true)).toBe(true);
 

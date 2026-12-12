@@ -13,8 +13,22 @@ export const PVP_COUNTDOWN_MS = 3000;
 export const PVP_PROGRESS_THROTTLE_MS = 200;
 /** Timeout while waiting for a peer connection before showing the direct-connection hint. */
 export const PVP_CONNECT_TIMEOUT_MS = 15000;
+/** Wait duration before automatically showing connection tips while waiting in a room. */
+export const PVP_WAIT_HINT_MS = 45000;
 /** User-facing hint when a direct STUN-only P2P connection cannot be established. */
 export const PVP_CONNECTION_FAILED_HINT = 'Direktverbindung nicht möglich, z. B. im Mobilfunknetz';
+/** Collapsible summary title for the direct-connection tips. */
+export const PVP_CONNECTION_TIPS_TITLE = 'Tipps für die Verbindung';
+/** Intro text for the direct-connection tips. */
+export const PVP_CONNECTION_TIPS_INTRO = 'Die Verbindung läuft direkt zwischen euren Geräten. So klappt sie am besten:';
+/** Bullet list of best-condition tips for direct STUN-only P2P connections. */
+export const PVP_CONNECTION_TIPS: readonly string[] = [
+  'Beide im selben WLAN.',
+  'VPN, Proxy und Werbeblocker-Apps aus.',
+  'Kein Gäste-WLAN oder Firmen-/Schul-WLAN, diese sperren Direktverbindungen oft.',
+  'Im Mobilfunknetz klappt es oft nicht.',
+  'App im Vordergrund lassen, bis das Spiel startet.',
+];
 
 const MAX_COUNTDOWN_MS = 10000;
 const MAX_APP_VERSION_LEN = 32;

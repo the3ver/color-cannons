@@ -657,3 +657,33 @@ describe('cannon targeting', () => {
     }
   });
 });
+
+describe('createGame seed override', () => {
+  it('uses level.seed by default and produces identical deck + rocketCells for the same explicit seed', () => {
+    const lvl = LEVELS[5]!; // Level 6 has >= 250 cubes so rocketCells is non-empty
+    const def = createGame(lvl);
+    const sameAsLevel = createGame(lvl, { seed: lvl.seed });
+    expect(sameAsLevel.rows).toEqual(def.rows);
+    expect(sameAsLevel.deck).toEqual(def.deck);
+    expect([...sameAsLevel.rocketCells]).toEqual([...def.rocketCells]);
+
+    const matchA = createGame(lvl, { seed: 0xdeadbeef });
+    const matchB = createGame(lvl, { seed: 0xdeadbeef });
+    expect(matchA.rows).toEqual(matchB.rows);
+    expect(matchA.deck).toEqual(matchB.deck);
+    expect([...matchA.rocketCells]).toEqual([...matchB.rocketCells]);
+    expect(matchA.rocketCells.size).toBeGreaterThan(0);
+
+    const other = createGame(lvl, { seed: 0x12345678 });
+    expect(other.deck).not.toEqual(matchA.deck);
+    expect([...other.rocketCells]).not.toEqual([...matchA.rocketCells]);
+  });
+
+  it('rejects non-uint32 seeds', () => {
+    const lvl = LEVELS[0]!;
+    expect(() => createGame(lvl, { seed: -1 })).toThrow(RangeError);
+    expect(() => createGame(lvl, { seed: 0x1_0000_0000 })).toThrow(RangeError);
+    expect(() => createGame(lvl, { seed: 1.5 })).toThrow(RangeError);
+    expect(() => createGame(lvl, { seed: Number.NaN })).toThrow(RangeError);
+  });
+});

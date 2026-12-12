@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { baseLevelCoins, levelReward } from '../src/core/coins';
+import { PROGRESS_KEY } from '../src/ui/progress';
+import { addCoins, loadWallet, saveWallet, WALLET_KEY } from '../src/ui/wallet';
+
+function memoryStorage(init: Record<string, string> = {}) {
+  const data = new Map(Object.entries(init));
+  return {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+  };
+}
+
+describe('levelReward (core)', () => {
+  it('computes base B = 20 + 5n and first clear = 5 * B (L1 = 125, L30 = 850)', () => {
+    expect(baseLevelCoins(1)).toBe(25);
+    expect(baseLevelCoins(30)).toBe(170);
+    expect(levelReward(1, 3, true)).toBe(125);
+    expect(levelReward(1, 1, true)).toBe(125);
+    expect(levelReward(1, 0, true)).toBe(125);
+    expect(levelReward(30, 3, true)).toBe(850);
+    expect(levelReward(30, 0, true)).toBe(850);
+    for (let n = 1; n <= 30; n++) {
+      expect(levelReward(n, 3, true)).toBe(5 * (20 + 5 * n));
+    }
+  });
+
+  it('computes repeat clear = round(B * stars / 3)', () => {
+    // Level 1: B = 25 -> 0, 8.33->8, 16.67->17, 25
+    expect(levelReward(1, 0, false)).toBe(0);
+    expect(levelReward(1, 1, false)).toBe(8);
+    expect(levelReward(1, 2, false)).toBe(17);
+    expect(levelReward(1, 3, false)).toBe(25);
+
+    // Level 2: B = 30 -> 0, 10, 20, 30
+    expect(levelReward(2, 1, false)).toBe(10);
+    expect(levelReward(2, 2, false)).toBe(20);
+    expect(levelReward(2, 3, false)).toBe(30);
+
+    // Level 3: B = 35 -> 11.67->12, 23.33->23, 35
+    expect(levelReward(3, 1, false)).toBe(12);
+    expect(levelReward(3, 2, false)).toBe(23);
+    expect(levelReward(3, 3, false)).toBe(35);
+
+    // Level 30: B = 170 -> 0, 56.67->57, 113.33->113, 170
+    expect(levelReward(30, 0, false)).toBe(0);
+    expect(levelReward(30, 1, false)).toBe(57);
+    expect(levelReward(30, 2, false)).toBe(113);
+    expect(levelReward(30, 3, false)).toBe(170);
+  });
+
+  it('rejects invalid levelNumber or stars', () => {
+    expect(() => levelReward(0, 3, true)).toThrow(RangeError);
+    expect(() => levelReward(-1, 3, true)).toThrow(RangeError);
+    expect(() => levelReward(1.5, 3, true)).toThrow(RangeError);
+    expect(() => levelReward(NaN, 3, true)).toThrow(RangeError);
+    expect(() => levelReward(1, -1, false)).toThrow(RangeError);
+    expect(() => levelReward(1, 4, false)).toThrow(RangeError);
+    expect(() => levelReward(1, 2.5, false)).toThrow(RangeError);
+  });
+});
+
+describe('wallet storage', () => {
+  it('starts empty when key is missing', () => {
+    expect(WALLET_KEY).toBe('color-cannons.wallet.v1');
+    expect(loadWallet(memoryStorage())).toEqual({ coins: 0, items: {} });
+  });
+
+  it('adds coins, preserves items, and does not touch progress.v1', () => {
+    const s = memoryStorage({
+      [PROGRESS_KEY]: JSON.stringify({ stars: { 1: 3 } }),
+      [WALLET_KEY]: JSON.stringify({ coins: 50, items: { rocket: 2 } }),
+    });
+    const w = addCoins(s, 125);
+    expect(w).toEqual({ coins: 175, items: { rocket: 2 } });
+    expect(loadWallet(s)).toEqual({ coins: 175, items: { rocket: 2 } });
+    expect(s.getItem(PROGRESS_KEY)).toBe(JSON.stringify({ stars: { 1: 3 } }));
+  });
+
+  it('does not write storage when adding 0 coins', () => {
+    const s = memoryStorage();
+    expect(addCoins(s, 0)).toEqual({ coins: 0, items: {} });
+    expect(s.getItem(WALLET_KEY)).toBeNull();
+  });
+
+  it('handles corrupt, wrong-typed, or negative values robustly', () => {
+    expect(loadWallet(memoryStorage({ [WALLET_KEY]: '{oops' }))).toEqual({ coins: 0, items: {} });
+    expect(loadWallet(memoryStorage({ [WALLET_KEY]: 'null' }))).toEqual({ coins: 0, items: {} });
+    expect(loadWallet(memoryStorage({ [WALLET_KEY]: '[]' }))).toEqual({ coins: 0, items: {} });
+    expect(loadWallet(memoryStorage({ [WALLET_KEY]: '{"coins":-10,"items":null}' }))).toEqual({ coins: 0, items: {} });
+    expect(loadWallet(memoryStorage({ [WALLET_KEY]: '{"coins":12.5,"items":["a"]}' }))).toEqual({ coins: 0, items: {} });
+    expect(
+      loadWallet(
+        memoryStorage({
+          [WALLET_KEY]: '{"coins":40,"items":{"ok":3,"neg":-1,"flt":1.5,"str":"2"}}',
+        }),
+      ),
+    ).toEqual({ coins: 40, items: { ok: 3 } });
+  });
+
+  it('rejects negative or non-integer amounts', () => {
+    const s = memoryStorage();
+    expect(() => addCoins(s, -5)).toThrow(RangeError);
+    expect(() => addCoins(s, 1.5)).toThrow(RangeError);
+    expect(() => saveWallet(s, { coins: -1, items: {} })).toThrow(RangeError);
+  });
+
+  it('returns empty wallet and does not throw when storage throws', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(loadWallet(broken)).toEqual({ coins: 0, items: {} });
+    expect(() => saveWallet(broken, { coins: 100, items: {} })).not.toThrow();
+    expect(() => addCoins(broken, 125)).not.toThrow();
+  });
+});

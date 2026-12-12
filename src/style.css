@@ -80,8 +80,30 @@ button {
 .list-bar {
   width: 100%;
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   padding: 12px 14px 0;
+}
+
+.coin-balance {
+  height: 44px;
+  padding: 0 14px 0 10px;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 4px 12px rgba(80, 60, 140, 0.12);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 800;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coin-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .title {
@@ -474,7 +496,39 @@ button {
   font-size: 44px;
   color: #ffb703;
   letter-spacing: 6px;
+  margin-bottom: 12px;
+}
+
+.win-coins {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
   margin-bottom: 20px;
+  border-radius: 999px;
+  background: #f6f3ff;
+  font-weight: 800;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.win-coins.first-clear {
+  background: linear-gradient(135deg, #fff6cc, #ffe082);
+  border: 2px solid #ffb703;
+  box-shadow: 0 4px 14px rgba(255, 183, 3, 0.35);
+  color: #5c3d00;
+}
+
+.win-coins-badge {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ffb703;
+  color: #fff;
 }
 
 .win-buttons {

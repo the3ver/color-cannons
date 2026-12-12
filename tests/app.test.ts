@@ -74,7 +74,9 @@ vi.mock('../src/audio', async (importOriginal) => {
 
 const { App } = await import('../src/ui/app');
 const { setVibrationEnabled, vibrate } = await import('../src/platform');
+const { PROGRESS_KEY } = await import('../src/ui/progress');
 const { SETTINGS_KEY } = await import('../src/ui/settings');
+const { WALLET_KEY } = await import('../src/ui/wallet');
 
 // --- Helpers ---
 
@@ -565,6 +567,82 @@ describe('App (jsdom)', () => {
       perfToggle.click();
       expect(perfToggle.getAttribute('aria-checked')).toBe('false');
       expect(root.querySelector('.perf-overlay')).not.toBeNull();
+    });
+  });
+
+  describe('coins and win rewards', () => {
+    function playUntilWon(startMs = 1000): number {
+      let t = startMs;
+      for (let i = 0; i < 600 && root.dataset.status !== 'won'; i++) {
+        t += 50;
+        flushFrames(t);
+      }
+      expect(root.dataset.status).toBe('won');
+      return t;
+    }
+
+    it('awards first-clear coins once, highlights overlay, persists across reload, and awards repeat amount on second win', () => {
+      // 1. Fresh start: level 1 first clear -> +125 coins.
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      const wonAt = playUntilWon();
+
+      const firstOverlayCoins = root.querySelector<HTMLElement>('.win-coins')!;
+      expect(firstOverlayCoins).not.toBeNull();
+      expect(firstOverlayCoins.classList.contains('first-clear')).toBe(true);
+      expect(firstOverlayCoins.dataset.firstClear).toBe('true');
+      expect(firstOverlayCoins.dataset.reward).toBe('125');
+      expect(firstOverlayCoins.textContent).toContain('+125 Münzen');
+      expect(firstOverlayCoins.textContent).toContain('Erstlösung');
+
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({ coins: 125, items: {} });
+      // progress.v1 schema stays untouched (only stars).
+      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toEqual({ stars: { 1: 3 } });
+
+      // Extra frames after winning must not double-credit.
+      flushFrames(wonAt + 50);
+      flushFrames(wonAt + 100);
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(125);
+
+      // Returning to level list shows 125 in header.
+      root.querySelector<HTMLButtonElement>('.win-card .btn.secondary')!.click();
+      expect(root.dataset.screen).toBe('list');
+      expect(root.querySelector('.coin-balance .coin-amount')?.textContent).toBe('125');
+
+      // Simulated reload: fresh App on list screen still shows 125 without changing wallet.
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root);
+      expect(root.querySelector('.coin-balance .coin-amount')?.textContent).toBe('125');
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(125);
+
+      // 2. Second win of level 1 (already in progress.v1) -> repeat amount (+25 for 3 stars).
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      playUntilWon(5000);
+
+      const repeatOverlayCoins = root.querySelector<HTMLElement>('.win-coins')!;
+      expect(repeatOverlayCoins).not.toBeNull();
+      expect(repeatOverlayCoins.classList.contains('first-clear')).toBe(false);
+      expect(repeatOverlayCoins.dataset.firstClear).toBe('false');
+      expect(repeatOverlayCoins.dataset.reward).toBe('25');
+      expect(repeatOverlayCoins.textContent).toContain('+25 Münzen');
+      expect(repeatOverlayCoins.textContent).not.toContain('Erstlösung');
+
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({ coins: 150, items: {} });
+      root.querySelector<HTMLButtonElement>('.win-card .btn.secondary')!.click();
+      expect(root.querySelector('.coin-balance .coin-amount')?.textContent).toBe('150');
+    });
+
+    it('credits coins at most once even if win handler is invoked twice for the same run', () => {
+      const app = new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      playUntilWon();
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(125);
+
+      // Re-invoking onWin on the same finished run must be a no-op.
+      const internal = app as unknown as { state: unknown; onWin: (s: unknown) => void };
+      internal.onWin(internal.state);
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(125);
     });
   });
 });

@@ -396,6 +396,60 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
   await page.screenshot({ path: `${OUT}/10-unlocked.png` });
 
+  // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in level list,
+  // persists across reload, and a second win awards the repeat amount (+25 on L1 with 3 stars -> 150).
+  await page.goto(BASE);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForSelector('.level-btn');
+  if ((await page.textContent('.coin-balance .coin-amount')) !== '0') {
+    throw new Error(`expected initial coin balance 0, got ${await page.textContent('.coin-balance .coin-amount')}`);
+  }
+  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+  await page.waitForSelector('.overlay:not([hidden]) .win-card');
+  const firstCoins = await page.textContent('.win-coins');
+  if (!firstCoins?.includes('+125 Münzen') || !(await page.$('.win-coins.first-clear'))) {
+    throw new Error(`expected highlighted +125 Münzen on first clear, got "${firstCoins}"`);
+  }
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/12a-coins-first-win.png` });
+
+  await page.click('.win-card .btn.secondary');
+  await page.waitForSelector('#app[data-screen="list"]');
+  if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
+    throw new Error(`expected coin balance 125 after first win, got ${await page.textContent('.coin-balance .coin-amount')}`);
+  }
+  await page.screenshot({ path: `${OUT}/12b-coins-list.png` });
+
+  await page.reload();
+  await page.waitForSelector('.level-btn');
+  if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
+    throw new Error(`coin balance did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
+  }
+
+  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+  await page.waitForSelector('.overlay:not([hidden]) .win-card');
+  const repeatCoins = await page.textContent('.win-coins');
+  if (!repeatCoins?.includes('+25 Münzen') || (await page.$('.win-coins.first-clear'))) {
+    throw new Error(`expected non-highlighted +25 Münzen on repeat clear, got "${repeatCoins}"`);
+  }
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/12c-coins-repeat-win.png` });
+
+  await page.click('.win-card .btn.secondary');
+  await page.waitForSelector('#app[data-screen="list"]');
+  if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
+    throw new Error(`expected coin balance 150 after repeat win, got ${await page.textContent('.coin-balance .coin-amount')}`);
+  }
+  await page.reload();
+  await page.waitForSelector('.level-btn');
+  if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
+    throw new Error(`coin balance 150 did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
+  }
+  console.log('coins: first clear +125 (highlighted), persists across reload, repeat clear +25 -> 150');
+
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);
 } finally {

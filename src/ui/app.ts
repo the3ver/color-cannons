@@ -25,6 +25,7 @@ import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type
 import { colorHex, PALETTE } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
+import { getSpecialLevel, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS, type SpecialLevelSpec } from '../levels/special';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
@@ -42,7 +43,7 @@ import { GameView } from '../render/view';
 import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
-import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
+import { isSpecialUnlocked, isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import {
   advanceTutorial,
@@ -77,6 +78,8 @@ export interface AppOptions {
   items?: Partial<Inventory>;
   /** Start the interactive tutorial immediately (`?tutorial=1`). */
   tutorial?: boolean;
+  /** Start a special level directly by slug (`?special=rockets-only`). */
+  special?: string;
 }
 
 /** Flight time of the rising rocket icon after a rocket cube was destroyed (game seconds). */
@@ -129,6 +132,8 @@ export class App {
   private tutorialNudgeTimer = 0;
   private readonly slotEls: HTMLElement[] = [];
   private readonly rowEls: [HTMLElement[], HTMLElement[]] = [[], []];
+  private readonly boardEl = el('div', 'board');
+  private activeSpecial: SpecialLevelSpec | null = null;
   private readonly winOverlay = el('div', 'overlay');
   /** Flying DOM effects (rising rocket icons) above the board, never takes input. */
   private readonly fxLayer = el('div', 'fx-layer');
@@ -146,6 +151,8 @@ export class App {
   private state: GameState | null = null;
   private acc = 0;
   private last = 0;
+  /** JS time of the previous frame (ms), fed to the pixel-ratio controller before the next render. */
+  private lastCpuMs = 0;
   private paused = false;
   private lifecyclePaused = false;
   private settings: Settings;
@@ -206,6 +213,9 @@ export class App {
 
     if (opts.tutorial) {
       this.startTutorial();
+    } else if (opts.special) {
+      const special = getSpecialLevelBySlug(opts.special);
+      if (special) this.startSpecialLevel(special);
     } else if (opts.level !== undefined) {
       const level = getLevel(opts.level);
       if (level) this.startLevel(level);
@@ -338,7 +348,7 @@ export class App {
     const cy = window.innerHeight * 0.37;
     let best: { x: number; y: number; dist: number } | null = null;
     for (const entry of PALETTE) {
-      state.grid.forEachSurfaceCell(entry.id, (x, y, z) => {
+      state.grid.forEachSurfaceCell(entry.id, (_i, x, y, z) => {
         const p = this.view.cubeScreen({ x, y, z }, state.angle, state.tilt);
         if (p.x < 16 || p.x > window.innerWidth - 16 || p.y < 60 || p.y > window.innerHeight - 160) return;
         const dist = Math.hypot(p.x - cx, p.y - cy);
@@ -399,12 +409,14 @@ export class App {
     window.clearTimeout(this.winTimer);
     this.winAwarded = false;
     this.tutorial = null;
+    this.activeSpecial = null;
     this.state = null;
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'list';
+    this.root.dataset.mode = '';
     this.root.dataset.status = '';
     this.syncTutorialUi();
     const progress = loadProgress(localStorage);
@@ -415,6 +427,34 @@ export class App {
     const listBar = el('div', 'list-bar');
     listBar.append(makeCoinBalanceEl(wallet.coins), this.makeSettingsButton());
     this.listScreen.append(listBar, el('h1', 'title', 'Color Cannons'));
+    if (SPECIAL_LEVEL_SPECS.length > 0) {
+      const specialSection = el('div', 'special-section');
+      specialSection.append(el('div', 'special-heading', 'Spezial-Level'));
+      const specialGrid = el('div', 'special-grid');
+      for (const spec of SPECIAL_LEVEL_SPECS) {
+        const open = this.allOpen || isSpecialUnlocked(progress, spec.unlockAfterLevel, localStorage);
+        const b = el('button', `special-btn${open ? '' : ' locked'}`);
+        b.type = 'button';
+        b.dataset.special = spec.slug;
+        b.dataset.level = String(spec.id);
+        const icon = el('span', 'special-icon');
+        icon.innerHTML = rocketSvg();
+        const stars = progress.stars[spec.id];
+        const sub =
+          stars !== undefined ? starText(stars) : open ? '∞ Raketen' : `Ab Level ${spec.unlockAfterLevel}`;
+        b.append(icon, el('span', 'special-name', spec.name), el('span', 'special-stars', sub));
+        if (!open) b.setAttribute('aria-disabled', 'true');
+        b.addEventListener('click', () => {
+          if (!open) return;
+          tapCounter = createTapCounter();
+          this.audio.play('tap');
+          this.startSpecialLevel(spec);
+        });
+        specialGrid.append(b);
+      }
+      specialSection.append(specialGrid);
+      this.listScreen.append(specialSection);
+    }
     const grid = el('div', 'level-grid');
     for (const spec of LEVEL_SPECS) {
       const open = this.allOpen || isUnlocked(progress, spec.id, localStorage);
@@ -466,6 +506,7 @@ export class App {
     window.clearTimeout(this.winTimer);
     this.winOverlay.hidden = true;
     this.winAwarded = false;
+    this.activeSpecial = null;
     this.state = null;
     this.cancelAllAnims();
     this.itemLoc.clear();
@@ -627,7 +668,7 @@ export class App {
     });
     hud.append(back, mid, this.hudStars, this.tutorialSkipBtn, this.makeSettingsButton());
 
-    const board = el('div', 'board');
+    const board = this.boardEl;
     const grid = laneGrid(LANES.map((l) => l.yaw));
     const slots = el('div', 'slots');
     slots.style.gridTemplateColumns = grid.template;
@@ -743,7 +784,8 @@ export class App {
         this.onTutorialBlocked();
         return;
       }
-      if (state.inventory[item] <= 0) {
+      const hasStock = state.mode === 'rockets-only' && item === 'rocket' ? true : state.inventory[item] > 0;
+      if (!hasStock) {
         this.audio.play('blocked');
         return;
       }
@@ -875,11 +917,24 @@ export class App {
     this.consumeEvents();
   }
 
+  private syncItemBarMode(mode: 'normal' | 'rockets-only'): void {
+    const rocketsOnly = mode === 'rockets-only';
+    this.boardEl.hidden = rocketsOnly;
+    for (const [id, { slot, count }] of this.itemEls) {
+      slot.hidden = rocketsOnly && id !== 'rocket';
+      if (id === 'rocket') {
+        slot.setAttribute('aria-label', rocketsOnly ? 'Rakete (unendlich)' : ITEMS.rocket.name);
+        count.classList.toggle('infinite', rocketsOnly);
+      }
+    }
+  }
+
   private startLevel(level: Level, tutorialStage?: TutorialStage): void {
     this.closeSettings();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
     this.winAwarded = false;
+    this.activeSpecial = null;
     if (tutorialStage === undefined) {
       this.tutorial = null;
       this.state = createGame(level);
@@ -892,6 +947,7 @@ export class App {
       this.state = createGame(spec.level, { presetDeck: spec.presetDeck });
       this.state.inventory = this.tutorial ? { ...this.tutorial.wallet.items } : emptyInventory();
     }
+    this.syncItemBarMode('normal');
     this.found = 0;
     this.explosions = 0;
     this.cancelAllAnims();
@@ -903,11 +959,48 @@ export class App {
     this.view.setState(this.state);
     this.root.dataset.screen = 'game';
     this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
+    this.root.dataset.mode = 'normal';
     this.root.dataset.status = 'playing';
     this.hudName.textContent =
       tutorialStage === undefined ? `${level.id}. ${level.name}` : `Tutorial ${tutorialStage}/3 · ${level.name}`;
     this.hudStars.hidden = tutorialStage !== undefined;
     this.tutorialSkipBtn.hidden = tutorialStage === undefined;
+    this.winOverlay.hidden = true;
+    this.acc = 0;
+    this.last = performance.now();
+    requestAnimationFrame(() => {
+      this.updateSlotOrigins();
+      this.syncTutorialUi();
+    });
+  }
+
+  private startSpecialLevel(spec: SpecialLevelSpec): void {
+    this.closeSettings();
+    window.clearTimeout(this.winTimer);
+    this.endAim(null);
+    this.winAwarded = false;
+    this.tutorial = null;
+    this.activeSpecial = spec;
+    const { level } = getSpecialLevel(spec.slug);
+    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar });
+    this.state.inventory = emptyInventory();
+    this.syncItemBarMode(spec.mode);
+    this.found = 0;
+    this.explosions = 0;
+    this.cancelAllAnims();
+    this.itemLoc.clear();
+    this.renderCache = new WeakMap();
+    this.boardReady = false;
+    this.fxLayer.replaceChildren();
+    this.bot = null;
+    this.view.setState(this.state);
+    this.root.dataset.screen = 'game';
+    this.root.dataset.level = String(spec.id);
+    this.root.dataset.mode = spec.mode;
+    this.root.dataset.status = 'playing';
+    this.hudName.textContent = spec.name;
+    this.hudStars.hidden = false;
+    this.tutorialSkipBtn.hidden = true;
     this.winOverlay.hidden = true;
     this.acc = 0;
     this.last = performance.now();
@@ -958,23 +1051,23 @@ export class App {
         break;
       case 'itemFound':
         this.found++;
-        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, e.item, 1);
+        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, e.item, 1);
         this.audio.play('rocketFound');
         vibrate(HAPTICS.rocketFound);
         this.flyFoundIcon(state, e.voxel, e.item);
         break;
       case 'rocketLaunch':
-        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'rocket', -1);
+        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
       case 'turboStart':
-        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'turbo', -1);
+        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'jokerPlace':
-        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'joker', -1);
+        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'joker', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;
@@ -1051,12 +1144,13 @@ export class App {
       this.onTutorialWin(this.tutorial.stage);
       return;
     }
+    const special = this.activeSpecial;
     const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
     recordWin(localStorage, state.level.id, state.stars);
-    const reward = levelReward(state.level.id, state.stars, firstClear);
+    const reward = levelReward(special ? special.rewardTier : state.level.id, state.stars, firstClear);
     addCoins(localStorage, reward);
     this.root.dataset.status = 'won';
-    const nextSpec = LEVEL_SPECS[state.level.id];
+    const nextSpec = special ? undefined : LEVEL_SPECS[state.level.id];
     this.winOverlay.replaceChildren();
     const card = el('div', 'win-card');
     const coinsEl = el('div', `win-coins${firstClear ? ' first-clear' : ''}`);
@@ -1070,12 +1164,23 @@ export class App {
     if (firstClear) {
       coinsEl.append(el('span', 'win-coins-badge', 'Erstlösung'));
     }
-    card.append(el('h2', '', 'Geschafft!'), el('div', 'win-stars', starText(state.stars)), coinsEl);
+    card.append(el('h2', '', 'Geschafft!'), el('div', 'win-stars', starText(state.stars)));
+    if (special) {
+      card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
+    }
+    card.append(coinsEl);
     const buttons = el('div', 'win-buttons');
     const list = el('button', 'btn secondary', 'Level-Liste');
     list.addEventListener('click', () => this.showList());
     buttons.append(list);
-    if (nextSpec) {
+    if (special) {
+      const replay = el('button', 'btn', 'Nochmal');
+      replay.addEventListener('click', () => {
+        this.audio.play('tap');
+        this.startSpecialLevel(special);
+      });
+      buttons.append(replay);
+    } else if (nextSpec) {
       const go = el('button', 'btn', 'Weiter');
       go.addEventListener('click', () => {
         this.audio.play('tap');
@@ -1113,10 +1218,12 @@ export class App {
       if (this.acc > DT * MAX_STEPS_PER_FRAME) this.acc = 0; // drop backlog after stalls
     }
     this.renderDom(state);
+    // Resize before render: setSize clears the WebGL buffer, so a resize after render would show an empty frame.
+    this.view.adaptPixelRatio(frameMs, this.lastCpuMs);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
     this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.rocketOrigin);
     const cpuMs = performance.now() - t0;
-    this.view.adaptPixelRatio(frameMs, cpuMs);
+    this.lastCpuMs = cpuMs;
     if (this.perf && this.view.lastShapeMs > 0) this.perf.logShape(this.view.lastShapeMs);
     this.perf?.frame(now, frameMs, cpuMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
@@ -1162,7 +1269,12 @@ export class App {
 
     // Phase 2 (DOM writes): HUD, proof hooks, and cell updates.
     this.hudStars.textContent = starText(state.stars);
-    this.hudLeft.textContent = `${state.grid.count} Würfel`;
+    this.hudLeft.textContent =
+      state.mode === 'rockets-only'
+        ? `${state.grid.count} Würfel · ${state.rocketsUsed} Raketen`
+        : `${state.grid.count} Würfel`;
+    this.root.dataset.mode = state.mode;
+    this.root.dataset.rocketsUsed = String(state.rocketsUsed);
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
@@ -1175,12 +1287,17 @@ export class App {
     this.root.dataset.slots = state.slots.map((s) => (s ? (s.color === null ? 'joker' : s.kind) : '-')).join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
-    this.root.dataset.items = ITEM_IDS.map((id) => `${id}:${state.inventory[id]}`).join(',');
+    this.root.dataset.items = ITEM_IDS.map(
+      (id) => `${id}:${state.mode === 'rockets-only' && id === 'rocket' ? 'inf' : state.inventory[id]}`,
+    ).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
     for (const [id, { slot, count, timer }] of this.itemEls) {
+      const infinite = state.mode === 'rockets-only' && id === 'rocket';
       const n = state.inventory[id];
-      if (count.textContent !== String(n)) count.textContent = String(n);
-      slot.classList.toggle('empty', n <= 0);
+      const label = infinite ? '∞' : String(n);
+      if (count.textContent !== label) count.textContent = label;
+      count.classList.toggle('infinite', infinite);
+      slot.classList.toggle('empty', !infinite && n <= 0);
       if (id === 'turbo' && timer) {
         const active = state.turboTicks > 0;
         slot.classList.toggle('turbo-active', active);

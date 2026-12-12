@@ -33,7 +33,7 @@ export function newBotMemory(): BotMemory {
  * cover all of them (so it rarely stalls on a slot), or after a full turn without progress.
  */
 export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void {
-  if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
+  if (state.status !== 'playing' || state.mode === 'rockets-only' || state.tick % THINK_TICKS !== 0) return;
 
   if (state.grid.count < mem.lastCount) {
     mem.lastCount = state.grid.count;

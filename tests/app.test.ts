@@ -33,21 +33,30 @@ vi.mock('@capacitor/app', () => ({
 /** Cell the mocked raycast returns (null = beside the shape) and the last highlighted cell. */
 let pickResult: { x: number; y: number; z: number } | null = null;
 let aimShown: { x: number; y: number; z: number } | null = null;
+/** Cells passed to the mocked cubeScreen (proof helper projection). */
+const projectedCells: Array<{ x: number; y: number; z: number }> = [];
+/** Order of render/resolution calls on the mocked view. */
+const viewCalls: string[] = [];
 vi.mock('../src/render/view', () => ({
   GameView: class {
     contextLost = false;
     renderer = { info: { render: { calls: 0, triangles: 0 } }, getPixelRatio: () => 1 };
     resize() {}
     setState() {}
-    render() {}
-    adaptPixelRatio() {}
+    render() {
+      viewCalls.push('render');
+    }
+    adaptPixelRatio() {
+      viewCalls.push('adaptPixelRatio');
+    }
     screenToWorld() {
       return { x: 0, y: 0, z: 0 };
     }
     worldToScreen() {
       return { x: 0, y: 0 };
     }
-    cubeScreen() {
+    cubeScreen(v: { x: number; y: number; z: number }) {
+      projectedCells.push({ ...v });
       return { x: 100, y: 100 };
     }
     burst() {}
@@ -279,6 +288,14 @@ describe('App (jsdom)', () => {
     (globalThis as Record<string, unknown>).AudioContext = origAudioContext;
     setVibrationEnabled(true);
     vi.restoreAllMocks();
+  });
+
+  it('adapts the pixel ratio before rendering, so a resize never ends a frame with a cleared canvas', () => {
+    new App(root, { level: 1 });
+    flushFrames(16);
+    viewCalls.length = 0;
+    flushFrames(32);
+    expect(viewCalls).toEqual(['adaptPixelRatio', 'render']);
   });
 
   describe('FLIP card animations', () => {
@@ -1266,6 +1283,138 @@ describe('App (jsdom)', () => {
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('t1');
       expect(root.dataset.tutorial).toBe('t1-tap-first');
+    });
+  });
+
+  describe('special level: rockets-only UI', () => {
+    function pointer(target: HTMLElement, type: string, x: number, y: number, pointerId = 1): void {
+      const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true });
+      Object.defineProperty(e, 'pointerId', { value: pointerId });
+      target.dispatchEvent(e);
+    }
+
+    it('is locked before Level 5, keeps .level-btn count at 30, and unlocks after Level 5 skipping the shop', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 500, items: { rocket: 3, turbo: 1, joker: 2 } }));
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }));
+      new App(root);
+      expect(root.querySelectorAll('.level-btn')).toHaveLength(30);
+      const lockedBtn = root.querySelector<HTMLButtonElement>('.special-btn[data-special="rockets-only"]')!;
+      expect(lockedBtn.classList.contains('locked')).toBe(true);
+      expect(lockedBtn.getAttribute('aria-disabled')).toBe('true');
+      expect(lockedBtn.textContent).toContain('Ab Level 5');
+      lockedBtn.click();
+      expect(root.dataset.screen).toBe('list');
+
+      // Unlock by clearing Level 5: clicking skips shop even with 500 coins.
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 2 } }));
+      const root2 = document.createElement('div');
+      document.body.replaceChildren(root2);
+      new App(root2);
+      const openBtn = root2.querySelector<HTMLButtonElement>('.special-btn[data-special="rockets-only"]')!;
+      expect(openBtn.classList.contains('locked')).toBe(false);
+      expect(openBtn.textContent).toContain('∞ Raketen');
+      openBtn.click();
+      flushFrames(1000);
+      expect(root2.dataset.screen).toBe('game');
+      expect(root2.dataset.level).toBe('201');
+      expect(root2.dataset.mode).toBe('rockets-only');
+    });
+
+    it('__pickableCubeScreen projects real grid coordinates of surface cubes', () => {
+      const app = new App(root, { special: 'rockets-only' }) as unknown as {
+        state: { level: { size: { x: number; y: number; z: number }; voxels: Array<{ x: number; y: number; z: number }> } };
+      };
+      flushFrames(1000);
+      const { size, voxels } = app.state.level;
+      pickResult = { ...voxels[0]! };
+      projectedCells.length = 0;
+      const hit = (window as unknown as { __pickableCubeScreen: () => { x: number; y: number } | null }).__pickableCubeScreen();
+      expect(hit).toEqual({ x: 100, y: 100 });
+      expect(projectedCells.length).toBeGreaterThan(0);
+      const occupied = new Set(voxels.map((v) => `${v.x},${v.y},${v.z}`));
+      for (const c of projectedCells) {
+        expect(c.x).toBeLessThan(size.x);
+        expect(c.y).toBeLessThan(size.y);
+        expect(c.z).toBeLessThan(size.z);
+        expect(occupied.has(`${c.x},${c.y},${c.z}`)).toBe(true);
+      }
+    });
+
+    it('hides board/turbo/joker, shows ∞ on rocket, launches without touching wallet.v1.items, and restores normal UI afterwards', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 120, items: { rocket: 4, turbo: 2, joker: 1 } }));
+      const app = new App(root, { special: 'rockets-only' }) as unknown as { state: NonNullable<unknown> };
+      flushFrames(1000);
+
+      expect(root.dataset.mode).toBe('rockets-only');
+      expect(root.querySelector<HTMLElement>('.board')!.hidden).toBe(true);
+      expect(root.querySelector<HTMLElement>('.item-slot[data-item="turbo"]')!.hidden).toBe(true);
+      expect(root.querySelector<HTMLElement>('.item-slot[data-item="joker"]')!.hidden).toBe(true);
+      const rocketSlot = root.querySelector<HTMLElement>('.item-slot[data-item="rocket"]')!;
+      expect(rocketSlot.hidden).toBe(false);
+      expect(rocketSlot.classList.contains('empty')).toBe(false);
+      expect(rocketSlot.querySelector('.item-count')?.textContent).toBe('∞');
+
+      // Drag rocket onto a cube -> fires rocket, wallet.v1.items stays identical.
+      const state = app.state as { level: { voxels: Array<{ x: number; y: number; z: number }> } };
+      pickResult = { x: state.level.voxels[0]!.x, y: state.level.voxels[0]!.y, z: state.level.voxels[0]!.z };
+      pointer(rocketSlot, 'pointerdown', 30, 140, 1);
+      pointer(rocketSlot, 'pointermove', 200, 300, 1);
+      pointer(rocketSlot, 'pointerup', 200, 300, 1);
+      flushFrames(1050);
+
+      expect(root.dataset.rocketsUsed).toBe('1');
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
+        coins: 120,
+        items: { rocket: 4, turbo: 2, joker: 1 },
+      });
+
+      // Returning to list and starting Level 1 restores board, turbo/joker, and wallet rocket count (4).
+      root.querySelector<HTMLButtonElement>('.game .hud-back')!.click();
+      expect(root.dataset.screen).toBe('list');
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { rocket: 4, turbo: 2, joker: 1 } }));
+      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      flushFrames(1100);
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.mode).toBe('normal');
+      expect(root.querySelector<HTMLElement>('.board')!.hidden).toBe(false);
+      expect(root.querySelector<HTMLElement>('.item-slot[data-item="turbo"]')!.hidden).toBe(false);
+      expect(root.querySelector<HTMLElement>('.item-slot[data-item="joker"]')!.hidden).toBe(false);
+      expect(rocketSlot.querySelector('.item-count')?.textContent).toBe('4');
+    });
+
+    it('records stars in progress.v1 under id 201 and awards coins on win while keeping wallet items untouched', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 100, items: { rocket: 3, turbo: 0, joker: 0 } }));
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 5: 3 } }));
+      const app = new App(root, { special: 'rockets-only' }) as unknown as {
+        state: {
+          grid: { count: number; size: { x: number; y: number; z: number }; has(x: number, y: number, z: number): boolean; remove(x: number, y: number, z: number): void };
+          stars: number;
+          rocketsUsed: number;
+        };
+      };
+      flushFrames(1000);
+
+      // Clear all cubes in state and step once to trigger win.
+      const { x: sx, y: sy, z: sz } = app.state.grid.size;
+      for (let y = 0; y < sy; y++)
+        for (let z = 0; z < sz; z++)
+          for (let x = 0; x < sx; x++)
+            if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
+      app.state.rocketsUsed = 18;
+      app.state.stars = 3;
+      flushFrames(1050);
+
+      expect(root.dataset.status).toBe('won');
+      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toEqual({ stars: { 5: 3, 201: 3 } });
+      // First clear of rewardTier 5: 5 * (20 + 5*5) = 225 coins -> 100 + 225 = 325, items untouched.
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
+        coins: 325,
+        items: { rocket: 3, turbo: 0, joker: 0 },
+      });
+      const winCard = root.querySelector('.win-card')!;
+      expect(winCard.querySelector('.win-rockets')?.textContent).toBe('18 Raketen');
+      expect(winCard.querySelector('.win-buttons')?.textContent).toContain('Nochmal');
+      expect(winCard.querySelector('.win-buttons')?.textContent).not.toContain('Weiter');
     });
   });
 });

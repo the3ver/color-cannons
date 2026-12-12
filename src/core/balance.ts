@@ -1,0 +1,138 @@
+/**
+ * Central balancing configuration for Color Cannons.
+ * Single source of truth for gameplay probabilities, shop prices, rotation/drag speeds,
+ * fire rates, coin rewards, and special-level tuning.
+ * Pure data, no Three.js/DOM imports.
+ */
+export const BALANCE = {
+  /** Simulation tick rate, fire rates, flight times, and cooldowns. */
+  timing: {
+    /** Fixed simulation frequency (ticks per second). */
+    tickHz: 60,
+    /** Fire rate numerator: 121 shots per firePeriodSeconds (25 s) = 4.84 shots/s. */
+    fireShots: 121,
+    /** Fire rate period in seconds (1500 ticks at 60 Hz). */
+    firePeriodSeconds: 25,
+    /** Fire rate multiplier while the Turbo item is active. */
+    turboFireMultiplier: 2,
+    /** Landing time of a placed cannon in seconds (matches flight animation). */
+    placeSeconds: 0.35,
+    /** Projectile flight time from cannon to cube in seconds. */
+    projectileSeconds: 0.3,
+    /** Rocket flight time from item bar to target cube in seconds. */
+    rocketFlightSeconds: 0.6,
+    /** Minimum time between rocket launches in rockets-only mode in seconds. */
+    rocketCooldownSeconds: 0.25,
+    /** Pause after releasing a shape drag before auto-rotation resumes, in seconds. */
+    dragPauseSeconds: 2,
+  },
+
+  /** Camera geometry, carousel rotation speed, and drag sensitivity. */
+  camera: {
+    /** Full carousel turn of the shape in seconds. */
+    rotationPeriodSeconds: 24,
+    /** Default camera elevation above horizontal in degrees. */
+    elevationDeg: 28,
+    /** Minimum effective camera elevation in degrees (0°: horizontal, never under y=0). */
+    minElevationDeg: 0,
+    /** Maximum effective camera elevation in degrees (70°: high top-down without gimbal lock). */
+    maxElevationDeg: 70,
+    /** Camera distance from shape centre, in multiples of the largest shape axis. */
+    distanceFactor: 2.6,
+    /** Rotation/tilt radians for a drag across the full screen width (half a revolution). */
+    dragRadiansPerScreenWidth: Math.PI,
+  },
+
+  /** Cannon lane layout (left to right): sideways offset x (shape-size factor) and yaw (rad around Y). */
+  lanes: {
+    positions: [
+      { x: 0, yaw: -0.75 },
+      { x: -0.2, yaw: 0 },
+      { x: 0.2, yaw: 0 },
+      { x: 0, yaw: 0.75 },
+    ] as const,
+  },
+
+  /** Deck generation, cannon sizing, stars, and puzzle trap distribution. */
+  deck: {
+    /** Initial star count at the start of a level. */
+    startStars: 3,
+    /** Stars lost per discarded cannon (clamped at 0). */
+    discardStarCost: 1,
+    /** Cannon shot counts are quantized in steps of this size. */
+    shotStep: 5,
+    /** Per-color shot totals up to this threshold stay in the small 5..40 range (Levels 1..10). */
+    smallColorShots: 300,
+    /** Max shotStep units per cannon for small color totals (8 * 5 = 40 shots). */
+    smallMaxUnits: 8,
+    /** Max shotStep units per cannon for large color totals (20 * 5 = 100 shots). */
+    largeMaxUnits: 20,
+    /** Share of exposed-color cannons dealt before initially hidden colors enter the queue. */
+    hiddenColorLead: 0.65,
+    /** Max deeper-shell trap cannons placed at the front of stage 0 in puzzle levels. */
+    puzzleStageTraps: 4,
+    /** Active-shell cannons interleaved with the leading traps of stage 0. */
+    puzzleStageLeadActive: 6,
+  },
+
+  /** Shop prices, item effects, and in-level rocket drop rate. */
+  items: {
+    /** Shop prices in gold coins. */
+    prices: {
+      rocket: 60,
+      turbo: 50,
+      joker: 70,
+      decay: 80,
+    } as const,
+    rocket: {
+      /** Explosion radius in cubes (Euclidean centre distance). */
+      explosionRadius: 2,
+      /** About one rocket cube per this many cubes (rounded). */
+      cubesPerRocket: 500,
+      /** Maximum rocket cubes spawned in a single level. */
+      maxRocketCells: 3,
+    },
+    turbo: {
+      /** Duration of double fire rate in seconds. */
+      durationSeconds: 10,
+    },
+    joker: {
+      /** Shots in a Joker-Kanone (hits any color). */
+      shots: 20,
+    },
+    decay: {
+      /** An infected cube crumbles this long after its own infection, in seconds. */
+      crumbleSeconds: 1.5,
+      /** Every this many seconds after its infection, an infected cube may infect its neighbours. */
+      spreadSeconds: 0.5,
+      /** Infection never reaches cubes farther than this from the impact (Manhattan distance in cubes). */
+      radius: 4,
+      /** Chance per spread beat that an infected cube infects one given 6-neighbour. */
+      spreadChance: 0.5,
+    },
+  },
+
+  /** Gold coin reward formula: B = baseOffset + basePerLevel * levelNumber. */
+  coins: {
+    baseOffset: 20,
+    basePerLevel: 5,
+    /** Multiplier for clearing a level for the first time (independent of stars). */
+    firstClearMultiplier: 5,
+    /** Maximum star rating used as divisor for repeat clear rewards. */
+    maxStars: 3,
+  },
+
+  /** Special-level balancing parameters. */
+  special: {
+    rocketsOnly: {
+      /** Regular level ID that must be cleared to unlock "Nur Raketen". */
+      unlockAfterLevel: 5,
+      /** Maximum rockets launched for [3 stars, 2 stars]; above yields 1 star. */
+      rocketPar: [24, 34] as readonly [number, number],
+      /** Effective level tier used for coin reward calculation. */
+      rewardTier: 5,
+    },
+  },
+} as const;
+
+export type BalanceConfig = typeof BALANCE;

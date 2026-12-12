@@ -209,6 +209,17 @@ describe('decay item', () => {
   });
 });
 
+describe('decay in rockets-only mode', () => {
+  it('is blocked like turbo and joker, inventory untouched', () => {
+    const s = createGame(block(5), { mode: 'rockets-only' });
+    s.inventory.decay = 2;
+    expect(useItem(s, 'decay', { x: 2, y: 4, z: 4 })).toBe(false);
+    expect(s.events).toEqual([{ type: 'blocked' }]);
+    expect(s.inventory.decay).toBe(2);
+    expect(s.projectiles).toHaveLength(0);
+  });
+});
+
 describe('decay in the saved wallet', () => {
   it('an old save without the decay key loads with 0 decay', () => {
     const raw = JSON.stringify({ coins: 120, items: { rocket: 2, turbo: 1, joker: 0 } });

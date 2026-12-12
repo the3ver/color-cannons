@@ -1103,6 +1103,96 @@ try {
   if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
   console.log('tutorial 16a-16g: T1->T2->Shop(isolated 60)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
 
+  // 17. Issue #15: Special level "Nur Raketen" (locked before L5, unlocked at L5, skips shop,
+  // ∞ rocket badge, hidden board/turbo/joker, no rocket cubes, wallet.v1.items untouched).
+  const specialWallet = JSON.stringify({ coins: 200, items: { rocket: 3, turbo: 1, joker: 0 } });
+  await page.evaluate((w) => {
+    localStorage.clear();
+    localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
+    localStorage.setItem('color-cannons.wallet.v1', w);
+    localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }));
+  }, specialWallet);
+  await page.goto(BASE);
+  await page.waitForSelector('.special-btn[data-special="rockets-only"].locked');
+  await page.click('.special-btn[data-special="rockets-only"]', { force: true });
+  if ((await page.getAttribute('#app', 'data-screen')) !== 'list') {
+    throw new Error('locked special level should not open before Level 5');
+  }
+
+  await page.evaluate(() => {
+    localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 } }));
+  });
+  await page.reload();
+  await page.waitForSelector('.special-btn[data-special="rockets-only"]:not(.locked)');
+  await page.screenshot({ path: `${OUT}/17a-special-list.png` });
+
+  // Clicking unlocked special level skips shop even with 200 coins.
+  await page.click('.special-btn[data-special="rockets-only"]');
+  await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"]');
+  await page.waitForTimeout(250);
+  const specialUi = await page.evaluate(() => ({
+    boardHidden: document.querySelector('.board')?.hidden ?? false,
+    turboHidden: document.querySelector('.item-slot[data-item="turbo"]')?.hidden ?? false,
+    jokerHidden: document.querySelector('.item-slot[data-item="joker"]')?.hidden ?? false,
+    decayHidden: document.querySelector('.item-slot[data-item="decay"]')?.hidden ?? false,
+    rocketEmpty: document.querySelector('.item-slot[data-item="rocket"]')?.classList.contains('empty') ?? true,
+    rocketCount: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
+  }));
+  if (!specialUi.boardHidden || !specialUi.turboHidden || !specialUi.jokerHidden || !specialUi.decayHidden || specialUi.rocketEmpty || specialUi.rocketCount !== '∞') {
+    throw new Error(`unexpected rockets-only UI state: ${JSON.stringify(specialUi)}`);
+  }
+  await page.screenshot({ path: `${OUT}/17b-special-start.png` });
+
+  // Launch two infinite rockets onto pickable cubes -> explosions occur, found=0, wallet untouched.
+  const spRocketSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
+  for (let shot = 1; shot <= 2; shot++) {
+    const spTarget = await page.evaluate(() => window.__pickableCubeScreen?.());
+    if (!spRocketSlot || !spTarget) throw new Error(`missing rocket slot or pickable cube in rockets-only shot ${shot}`);
+    await page.mouse.move(spRocketSlot.x + spRocketSlot.width / 2, spRocketSlot.y + spRocketSlot.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(spTarget.x, spTarget.y + 48, { steps: 8 });
+    await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 5000 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n,
+      shot,
+      { timeout: 10000 },
+    );
+    await page.waitForTimeout(300);
+  }
+  const postSpecial = await page.evaluate(() => ({
+    rocketsUsed: Number(document.getElementById('app').dataset.rocketsUsed ?? 0),
+    found: Number(document.getElementById('app').dataset.found ?? -1),
+    count: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
+    wallet: localStorage.getItem('color-cannons.wallet.v1'),
+  }));
+  if (postSpecial.rocketsUsed < 2 || postSpecial.found !== 0 || postSpecial.count !== '∞' || postSpecial.wallet !== specialWallet) {
+    throw new Error(`unexpected state after rockets-only launches: ${JSON.stringify(postSpecial)}`);
+  }
+  await page.screenshot({ path: `${OUT}/17c-special-rocket-boom.png` });
+
+  // 360px layout check in rockets-only mode.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.waitForTimeout(150);
+  const spOverlap = await page.evaluate(() => {
+    const hud = document.querySelector('.hud').getBoundingClientRect();
+    const bar = document.querySelector('.item-bar').getBoundingClientRect();
+    return hud.bottom > bar.top;
+  });
+  if (spOverlap) throw new Error('rockets-only item-bar overlaps HUD at 360px');
+  await page.screenshot({ path: `${OUT}/17d-special-360.png` });
+  await page.setViewportSize(phone.viewport);
+
+  // Returning to Level 1 restores board, turbo/joker, and original wallet rocket count (3).
+  await page.goto(`${BASE}?level=1`);
+  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-mode="normal"]');
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('.board')?.hidden &&
+      document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
+  );
+  console.log('special 17a-17d: locked before L5, unlocked at L5, skips shop, ∞ rocket, 2 explosions, found=0, wallet untouched, 360px clean, normal level restored ok');
+
   // 18a. Shop lists Verfall (80) as fourth card; buying it puts it into the item bar of the level.
   await resetStorageTutorialSeen(page);
   await page.evaluate(() =>

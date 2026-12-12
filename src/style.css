@@ -110,7 +110,7 @@ button {
 }
 
 .title {
-  margin: 4px 0 24px;
+  margin: 4px 0 18px;
   font-size: 40px;
   font-weight: 900;
   letter-spacing: -0.5px;
@@ -118,6 +118,91 @@ button {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+.special-section {
+  width: min(92vw, 420px);
+  margin-bottom: 16px;
+}
+
+.special-heading {
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  opacity: 0.65;
+  margin: 0 0 8px 4px;
+}
+
+.special-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.special-btn {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 14px;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(255, 240, 210, 0.85));
+  box-shadow:
+    0 6px 18px rgba(80, 60, 140, 0.14),
+    inset 0 0 0 2px rgba(255, 183, 3, 0.5);
+  text-align: left;
+  min-width: 0;
+}
+
+.special-btn:not(.locked):active {
+  transform: scale(0.98);
+}
+
+.special-btn.locked {
+  opacity: 0.48;
+  cursor: default;
+  box-shadow: 0 6px 18px rgba(80, 60, 140, 0.1);
+}
+
+.special-icon {
+  grid-row: span 2;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background:
+    repeating-linear-gradient(135deg, transparent 0 8px, rgba(255, 214, 10, 0.16) 8px 13px),
+    radial-gradient(circle at 35% 25%, #5a4d8c, #2a2247 70%);
+  box-shadow: inset 0 0 0 2px rgba(255, 214, 10, 0.75);
+}
+
+.special-icon svg {
+  width: 70%;
+  height: 70%;
+}
+
+.special-name {
+  font-weight: 800;
+  font-size: 16px;
+  min-width: 0;
+}
+
+.special-stars {
+  color: #ffb703;
+  font-size: 15px;
+  font-weight: 700;
+  min-height: 1.2em;
+  letter-spacing: 1px;
+}
+
+.special-btn.locked .special-stars {
+  color: inherit;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .level-grid {
@@ -415,6 +500,10 @@ button {
   z-index: 1;
 }
 
+.board[hidden] {
+  display: none;
+}
+
 .slots,
 .row {
   display: grid;
@@ -691,6 +780,10 @@ button {
   filter: grayscale(1) opacity(0.45);
 }
 
+.item-slot[hidden] {
+  display: none;
+}
+
 .item-slot.turbo-active {
   filter: none;
   box-shadow:
@@ -734,6 +827,12 @@ button {
   font-size: 13px;
   text-align: center;
   box-shadow: 0 0 0 2px #2a2247;
+}
+
+.item-count.infinite {
+  font-size: 16px;
+  line-height: 1.05;
+  padding: 1px 6px;
 }
 
 .crosshair {
@@ -822,6 +921,14 @@ button {
   color: #ffb703;
   letter-spacing: 6px;
   margin-bottom: 12px;
+}
+
+.win-rockets {
+  font-size: 15px;
+  font-weight: 700;
+  opacity: 0.78;
+  margin: -4px 0 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .win-coins {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MAX_TILT, MIN_TILT, worldToGridOffset } from '../src/core/camera';
-import { applyShapeRotation, cubeSegments, groundY, LOW_DETAIL_CUBES } from '../src/render/view';
+import { applyShapeRotation, burstSample, cubeSegments, groundY, LOW_DETAIL_CUBES, MAX_EXPLOSION_BURSTS } from '../src/render/view';
 import { LEVELS } from '../src/levels';
 
 const triangles = (segments: number) => {
@@ -59,5 +59,35 @@ describe('groundY', () => {
         }
       }
     }
+  });
+});
+
+describe('burstSample', () => {
+  const cube = (i: number, color: number) => ({ x: i, y: 0, z: 0, color: color as 0 });
+
+  it('keeps small explosions unchanged', () => {
+    const removed = Array.from({ length: MAX_EXPLOSION_BURSTS }, (_, i) => cube(i, i % 3));
+    expect(burstSample(removed)).toEqual(removed);
+  });
+
+  it('caps 33 removed cubes at 12 evenly spread bursts with every colour kept', () => {
+    expect(MAX_EXPLOSION_BURSTS).toBe(12);
+    // Clustered colours: 30 red, then 2 blue, then 1 green at the end.
+    const removed = [
+      ...Array.from({ length: 30 }, (_, i) => cube(i, 0)),
+      cube(30, 1),
+      cube(31, 1),
+      cube(32, 2),
+    ];
+    const sample = burstSample(removed);
+    expect(sample).toHaveLength(12);
+    expect(new Set(sample).size).toBe(12);
+    for (const v of sample) expect(removed).toContain(v);
+    expect(new Set(sample.map((v) => v.color))).toEqual(new Set([0, 1, 2]));
+    // Spread across the whole list, not the first 12.
+    const xs = sample.map((v) => v.x).sort((a, b) => a - b);
+    expect(xs[0]).toBe(0);
+    expect(xs[xs.length - 1]).toBeGreaterThanOrEqual(30);
+    expect(xs.filter((x) => x < 12).length).toBeLessThan(12);
   });
 });

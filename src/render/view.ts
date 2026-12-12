@@ -55,6 +55,24 @@ export function cubeSegments(cubes: number): number {
   return cubes >= LOW_DETAIL_CUBES ? 1 : 2;
 }
 
+/** Most debris bursts one rocket explosion spawns; rockets-only fires every 0.25 s and a blast removes up to 33 cubes. */
+export const MAX_EXPLOSION_BURSTS = 12;
+
+/** Up to `max` removed cubes, spread evenly over the list, with at least one cube per colour (while colours fit). */
+export function burstSample<T extends { color: number }>(removed: readonly T[], max = MAX_EXPLOSION_BURSTS): readonly T[] {
+  const n = removed.length;
+  if (n <= max) return removed;
+  const picked = new Set<number>();
+  const seen = new Set<number>();
+  for (let i = 0; i < n && picked.size < max; i++) {
+    if (seen.has(removed[i]!.color)) continue;
+    seen.add(removed[i]!.color);
+    picked.add(i);
+  }
+  for (let k = 0; k < max && picked.size < max; k++) picked.add(Math.floor((k * n) / max));
+  return [...picked].sort((a, b) => a - b).map((i) => removed[i]!);
+}
+
 /** Share of a projectile's flight done at (fractional) tick t, clamped to 0..1. */
 export function flightProgress(p: Projectile, t: number): number {
   return Math.min(1, Math.max(0, (t - p.firedTick) / (p.hitTick - p.firedTick)));
@@ -327,7 +345,7 @@ export class GameView {
     const p = this.cubeWorld(center, angle, this.tmpVec, tilt);
     this.flashes.spawn(p, radius + 0.6);
     for (const c of FIRE_COLORS) this.particles.burst(p.x, p.y, p.z, c);
-    for (const v of removed) this.burst(v, angle, tilt);
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
     this.shake = SHAKE_SECONDS;
   }
 

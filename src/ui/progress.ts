@@ -57,3 +57,16 @@ export function setUnlockAll(storage: Pick<Storage, 'setItem'>): void {
 export function isUnlocked(p: Progress, levelId: number, storage?: Pick<Storage, 'getItem'>): boolean {
   return levelId === 1 || p.stars[levelId - 1] !== undefined || (storage !== undefined && hasUnlockAll(storage));
 }
+
+/** Special level opens once `unlockAfterLevel` is cleared, or when unlock-all is active. */
+export function isSpecialUnlocked(
+  p: Progress,
+  unlockAfterLevel: number,
+  storage?: Pick<Storage, 'getItem'>,
+): boolean {
+  return (
+    unlockAfterLevel <= 0 ||
+    p.stars[unlockAfterLevel] !== undefined ||
+    (storage !== undefined && hasUnlockAll(storage))
+  );
+}

@@ -1,3 +1,5 @@
+import { BALANCE } from '../core/balance';
+
 /** Pointer gesture on a slot: tap or swipe up activates/launches, swipe down or long press discards. */
 export const SWIPE_DOWN_PX = 40;
 export const SWIPE_UP_PX = 40;
@@ -27,5 +29,5 @@ export function classifyRowGesture(dx: number, dy: number): RowGesture {
 
 /** Rotating or tilting the shape: a swipe across the full screen width turns/tilts by half a revolution. */
 export function dragRadians(deltaPx: number, widthPx: number): number {
-  return widthPx > 0 ? (deltaPx / widthPx) * Math.PI : 0;
+  return widthPx > 0 ? (deltaPx / widthPx) * BALANCE.camera.dragRadiansPerScreenWidth : 0;
 }

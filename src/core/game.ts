@@ -1,3 +1,4 @@
+import { BALANCE } from './balance';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { VoxelGrid } from './grid';
 import { emptyInventory, type Inventory, type ItemId } from './items';
@@ -5,7 +6,7 @@ import { Rng } from './rng';
 import type { ColorId, Level, Vec3, Voxel } from './types';
 import { isVisible, visibleColorMask } from './visibility';
 
-export const TICK_HZ = 60;
+export const TICK_HZ = BALANCE.timing.tickHz;
 /**
  * Lanes from left to right. Each lane is a slot plus its two waiting rows.
  * x: sideways offset of the cannon in multiples of the largest shape axis.
@@ -17,41 +18,38 @@ export interface Lane {
   yaw: number;
 }
 /** Two central lanes face the shape; the outer two are swung to the flanks (yaw in rad around Y). */
-export const LANES: readonly Lane[] = [
-  { x: 0, yaw: -0.75 },
-  { x: -0.2, yaw: 0 },
-  { x: 0.2, yaw: 0 },
-  { x: 0, yaw: 0.75 },
-];
+export const LANES: readonly Lane[] = BALANCE.lanes.positions;
 export const SLOT_COUNT = LANES.length;
 /** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
-export const FIRE_SHOTS = 121;
-export const FIRE_PERIOD_TICKS = TICK_HZ * 25; // 1500 ticks (25 s)
+export const FIRE_SHOTS = BALANCE.timing.fireShots;
+export const FIRE_PERIOD_TICKS = TICK_HZ * BALANCE.timing.firePeriodSeconds; // 1500 ticks (25 s)
 /** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
-export const PLACE_TICKS = Math.round(TICK_HZ * 0.35);
-export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
-export const START_STARS = 3;
+export const PLACE_TICKS = Math.round(TICK_HZ * BALANCE.timing.placeSeconds);
+export const PROJECTILE_TICKS = Math.round(TICK_HZ * BALANCE.timing.projectileSeconds);
+export const START_STARS = BALANCE.deck.startStars;
 /** Flight time of a rocket in ticks (0.6 s). */
-export const ROCKET_TICKS = Math.round(TICK_HZ * 0.6);
+export const ROCKET_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketFlightSeconds);
+/** Minimum ticks between rocket launches in rockets-only mode (0.25 s anti-spam cooldown). */
+export const ROCKET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketCooldownSeconds);
 /** Duration of the Turbo item in ticks (10 s of double fire rate). */
-export const TURBO_TICKS = 10 * TICK_HZ;
+export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
-export const JOKER_SHOTS = 20;
+export const JOKER_SHOTS = BALANCE.items.joker.shots;
 /** Decay item: an infected cube crumbles this many ticks after its own infection (1.5 s). */
-export const DECAY_TICKS = Math.round(TICK_HZ * 1.5);
+export const DECAY_TICKS = Math.round(TICK_HZ * BALANCE.items.decay.crumbleSeconds);
 /** Decay item: every this many ticks after its infection (0.5 s), an infected cube may infect its neighbours. */
-export const DECAY_SPREAD_TICKS = Math.round(TICK_HZ * 0.5);
+export const DECAY_SPREAD_TICKS = Math.round(TICK_HZ * BALANCE.items.decay.spreadSeconds);
 /** Decay item: infection never reaches cubes farther than this from the impact (Manhattan distance in cubes). */
-export const DECAY_RADIUS = 4;
-/** Decay item: chance per spread pulse that an infected cube infects one given neighbour. */
-export const DECAY_SPREAD_CHANCE = 0.5;
+export const DECAY_RADIUS = BALANCE.items.decay.radius;
+/** Decay item: chance per spread beat that an infected cube infects one given neighbour. */
+export const DECAY_SPREAD_CHANCE = BALANCE.items.decay.spreadChance;
 /** A rocket removes every cube whose centre lies within this distance (in cubes) of its target. */
-export const EXPLOSION_RADIUS = 2;
+export const EXPLOSION_RADIUS = BALANCE.items.rocket.explosionRadius;
 /** About one rocket cube per this many cubes (rounded), at most MAX_ROCKET_CELLS per level. */
-export const CUBES_PER_ROCKET = 500;
-export const MAX_ROCKET_CELLS = 3;
+export const CUBES_PER_ROCKET = BALANCE.items.rocket.cubesPerRocket;
+export const MAX_ROCKET_CELLS = BALANCE.items.rocket.maxRocketCells;
 /** Full turn of the shape in ticks. */
-export const ROTATION_TICKS = 24 * TICK_HZ;
+export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
 
 /** Shape rotation in radians at a (possibly fractional) tick. */
 export function angleAtTick(tick: number): number {
@@ -131,8 +129,19 @@ export interface Infection {
   tick: number;
 }
 
+export type GameMode = 'normal' | 'rockets-only';
+
+/** Star rating in rockets-only mode based on rockets launched vs [3-star max, 2-star max]. */
+export function starsForRockets(rocketsUsed: number, par: readonly [number, number]): number {
+  if (rocketsUsed <= par[0]) return 3;
+  if (rocketsUsed <= par[1]) return 2;
+  return 1;
+}
+
 export interface GameState {
   readonly level: Level;
+  readonly mode: GameMode;
+  readonly rocketPar: readonly [number, number] | null;
   tick: number;
   /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
@@ -164,6 +173,10 @@ export interface GameState {
   turboTicks: number;
   /** Decay item: infected cubes by grid index, in infection order. */
   infected: Map<number, Infection>;
+  /** Total rockets launched during this run. */
+  rocketsUsed: number;
+  /** Remaining anti-spam cooldown ticks before the next rocket can launch in rockets-only mode. */
+  rocketCooldownTicks: number;
   projectiles: Projectile[];
   /** Grid indices targeted by projectiles in flight. */
   reserved: Set<number>;
@@ -181,11 +194,11 @@ export function deckShots(cubes: number, bufferPct: number): number {
   return cubes > 0 ? Math.ceil(Math.round(cubes * (1 + bufferPct) * 1e6) / 1e6) : 0;
 }
 
-const SHOT_STEP = 5;
+const SHOT_STEP = BALANCE.deck.shotStep;
 /** Per-color shot totals up to this threshold keep the original 5..40 range (preserves Levels 1..10). */
-const SMALL_COLOR_SHOTS = 300;
-const SMALL_MAX_UNITS = 8; // 40 shots
-const LARGE_MAX_UNITS = 20; // 100 shots
+const SMALL_COLOR_SHOTS = BALANCE.deck.smallColorShots;
+const SMALL_MAX_UNITS = BALANCE.deck.smallMaxUnits; // 40 shots
+const LARGE_MAX_UNITS = BALANCE.deck.largeMaxUnits; // 100 shots
 
 /**
  * Splits a color's total shots into cannon sizes in 5-shot steps, deterministic via `rng`.
@@ -237,7 +250,7 @@ export function exposedColorMask(grid: VoxelGrid): number {
 }
 
 /** Share of exposed-color cannons dealt before initially hidden colors enter the queue. */
-const HIDDEN_COLOR_LEAD = 0.65;
+const HIDDEN_COLOR_LEAD = BALANCE.deck.hiddenColorLead;
 
 /** Bitmask of colors present in `deck`. */
 function deckColorMask(deck: readonly Cannon[]): number {
@@ -357,9 +370,9 @@ function minColorDepth(grid: VoxelGrid): number[] {
  *   with 3 active columns and only 2 traps in deck[8..9], at least one active column always
  *   stays open as a clean pipeline through every shell without stalling.
  */
-const MAX_STAGE_TRAPS = 4;
+const MAX_STAGE_TRAPS = BALANCE.deck.puzzleStageTraps;
 /** Active-shell cannons interleaved with the leading traps of stage 0. */
-const STAGE_LEAD_ACTIVE = 6;
+const STAGE_LEAD_ACTIVE = BALANCE.deck.puzzleStageLeadActive;
 
 /**
  * Places `traps` and `leadActive` at the front of a puzzle stage:
@@ -444,14 +457,25 @@ export interface PresetCannonSpec {
 export interface CreateGameOptions {
   /** Fixed deck of cannons dealt in exact order (no shuffle/reordering), e.g. for tutorial levels. */
   presetDeck?: readonly PresetCannonSpec[];
+  /** Game mode: 'normal' (default) or 'rockets-only' (empty cannon deck, infinite rockets, no rocket cubes). */
+  mode?: GameMode;
+  /** Maximum rockets launched for [3 stars, 2 stars] in 'rockets-only' mode; above yields 1 star. */
+  rocketPar?: readonly [number, number];
 }
 
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
+  const mode: GameMode = opts?.mode ?? 'normal';
+  const rocketPar = opts?.rocketPar ?? null;
+  if (mode === 'rockets-only' && opts?.presetDeck) {
+    throw new RangeError('presetDeck cannot be combined with rockets-only mode');
+  }
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
   const state: GameState = {
     level,
+    mode,
+    rocketPar,
     tick: 0,
     angle: 0,
     tilt: 0,
@@ -466,10 +490,12 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rows: [Array<Cannon | null>(SLOT_COUNT).fill(null), Array<Cannon | null>(SLOT_COUNT).fill(null)],
     deck: [],
     deckDeferred: false,
-    rocketCells: pickRocketCells(level, grid),
+    rocketCells: mode === 'rockets-only' ? new Set() : pickRocketCells(level, grid),
     inventory: emptyInventory(),
     turboTicks: 0,
     infected: new Map(),
+    rocketsUsed: 0,
+    rocketCooldownTicks: 0,
     projectiles: [],
     reserved: new Set(),
     stars: START_STARS,
@@ -478,6 +504,9 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     nextId: 1,
     rng: new Rng(level.seed),
   };
+  if (mode === 'rockets-only') {
+    return state;
+  }
   if (opts?.presetDeck) {
     if (opts.presetDeck.length === 0) {
       throw new RangeError('presetDeck must not be empty');
@@ -591,6 +620,7 @@ function advanceColumn(state: GameState, column: number): void {
 
 /** A destroyed cube held a rocket: it goes into the inventory. */
 function claimRocket(state: GameState, voxel: Voxel): void {
+  if (state.mode === 'rockets-only') return;
   if (!state.rocketCells.delete(state.grid.index(voxel.x, voxel.y, voxel.z))) return;
   state.inventory.rocket++;
   state.events.push({ type: 'itemFound', item: 'rocket', voxel });
@@ -600,22 +630,42 @@ function claimRocket(state: GameState, voxel: Voxel): void {
  * Uses an item from the inventory.
  * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
  * - `decay`: flies to the cube at `target` and infects it (see `updateInfection`).
+ *   In `rockets-only` mode, rockets are infinite (inventory untouched) with a short anti-spam cooldown.
  * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
- * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket, decay), or when all slots are full (joker).
+ * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket, decay), when all slots are full (joker),
+ * or for non-rocket items (turbo, joker, decay) / during rocket cooldown in `rockets-only` mode.
  */
 export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean {
-  if (state.status !== 'playing' || state.inventory[item] <= 0) {
+  const infiniteRocket = state.mode === 'rockets-only' && item === 'rocket';
+  if (state.mode === 'rockets-only' && item !== 'rocket') {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  if (state.status !== 'playing' || (!infiniteRocket && state.inventory[item] <= 0)) {
     state.events.push({ type: 'blocked' });
     return false;
   }
   if (item === 'rocket' || item === 'decay') {
+    if (infiniteRocket && state.rocketCooldownTicks > 0) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
     const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
     if (!target || color === undefined) {
       state.events.push({ type: 'blocked' });
       return false;
     }
-    state.inventory[item]--;
+    if (item === 'decay') {
+      state.inventory.decay--;
+    } else {
+      if (!infiniteRocket) state.inventory.rocket--;
+      state.rocketsUsed++;
+      if (infiniteRocket) {
+        state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
+        if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
+      }
+    }
     const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
     const projectile: Projectile = {
       kind: item,
@@ -682,7 +732,7 @@ export function discard(state: GameState, slot: number): boolean {
     return false;
   }
   state.slots[slot] = null;
-  state.stars = Math.max(0, state.stars - 1);
+  state.stars = Math.max(0, state.stars - BALANCE.deck.discardStarCost);
   state.events.push({ type: 'discard', slot });
   return true;
 }
@@ -748,6 +798,7 @@ function shotsInDeck(state: GameState, color: ColorId): number {
  * add cannons for exactly the cubes not covered by shots in play or already in the deck.
  */
 function refillIfNeeded(state: GameState): void {
+  if (state.mode === 'rockets-only') return;
   if (
     state.deck.length > 0 &&
     (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) !== 0)
@@ -879,7 +930,7 @@ export function shapeAngle(state: GameState, alpha: number): number {
 }
 
 /** Ticks the shape stays still after the player releases a drag before automatic carousel spin resumes (2 s). */
-export const DRAG_PAUSE_TICKS = 2 * TICK_HZ;
+export const DRAG_PAUSE_TICKS = BALANCE.timing.dragPauseSeconds * TICK_HZ;
 
 /**
  * Finger on the shape: the automatic spin pauses, `deltaAngle` rotates around the vertical carousel axis (Y),
@@ -946,7 +997,7 @@ export function step(state: GameState): void {
   updateInfection(state);
 
   // 2. Landing cannons activate automatically, then active cannons fire.
-  const fireRate = state.turboTicks > 0 ? FIRE_SHOTS * 2 : FIRE_SHOTS;
+  const fireRate = state.turboTicks > 0 ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const cannon = state.slots[i];
     if (!cannon) continue;
@@ -989,6 +1040,7 @@ export function step(state: GameState): void {
     }
   }
   if (state.turboTicks > 0) state.turboTicks--;
+  if (state.rocketCooldownTicks > 0) state.rocketCooldownTicks--;
 
   refillIfNeeded(state);
 

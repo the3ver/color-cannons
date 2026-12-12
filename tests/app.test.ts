@@ -86,6 +86,7 @@ const { App, RECOIL_ANIM_MS } = await import('../src/ui/app');
 const { setVibrationEnabled, vibrate } = await import('../src/platform');
 const { PROGRESS_KEY } = await import('../src/ui/progress');
 const { SETTINGS_KEY } = await import('../src/ui/settings');
+const { TUTORIAL_KEY } = await import('../src/ui/tutorial');
 const { WALLET_KEY } = await import('../src/ui/wallet');
 
 // --- Helpers ---
@@ -209,6 +210,7 @@ describe('App (jsdom)', () => {
     exitApp.mockReset();
     nativeVibrate.mockReset();
     localStorage.clear();
+    localStorage.setItem(TUTORIAL_KEY, JSON.stringify({ status: 'completed' }));
     setVibrationEnabled(true);
     lastAudio = null;
     audioSuspendSpy = null;
@@ -1190,6 +1192,80 @@ describe('App (jsdom)', () => {
       pointer(gameEl, 'pointerup', 100, 200, 9);
       expect(app.state.dragging).toBe(false);
       expect(app.state.dragPauseTicks).toBe(0);
+    });
+  });
+
+  describe('tutorial UI', () => {
+    it('auto-starts tutorial for fresh players and skips it for existing players with progress', () => {
+      localStorage.clear();
+      new App(root);
+      flushFrames(1000);
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.level).toBe('t1');
+      expect(root.dataset.tutorial).toBe('t1-tap-first');
+      const layer = root.querySelector<HTMLElement>('.tutorial-layer')!;
+      expect(layer.hidden).toBe(false);
+      expect(root.querySelector('.tutorial-bubble')?.textContent).toContain('Hier tippen');
+      expect(root.querySelector<HTMLElement>('.tutorial-skip-btn')?.textContent).toBe('Überspringen');
+
+      // Existing player with cleared level goes straight to list.
+      localStorage.clear();
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3 } }));
+      const root2 = document.createElement('div');
+      document.body.replaceChildren(root2);
+      new App(root2);
+      expect(root2.dataset.screen).toBe('list');
+      expect(root2.dataset.tutorial).toBe('');
+    });
+
+    it('blocks wrong column taps in T1 and advances on guided taps', () => {
+      localStorage.clear();
+      new App(root);
+      flushFrames(1000);
+      const front0 = root.querySelector<HTMLElement>('.row-front .cell[data-col="0"]')!;
+      const front1 = root.querySelector<HTMLElement>('.row-front .cell[data-col="1"]')!;
+
+      // Wrong tap on col 1 is blocked.
+      tapElement(front1, 1);
+      expect(root.dataset.tutorial).toBe('t1-tap-first');
+
+      // Guided tap on col 0 advances to t1-explain-color and changes skip label to Abbrechen.
+      tapElement(front0, 2);
+      expect(root.dataset.tutorial).toBe('t1-explain-color');
+      expect(root.querySelector<HTMLElement>('.tutorial-skip-btn')?.textContent).toBe('Abbrechen');
+
+      // Guided tap on col 1 advances to t1-free and hides the tutorial overlay.
+      tapElement(front1, 3);
+      expect(root.dataset.tutorial).toBe('t1-free');
+      expect(root.querySelector<HTMLElement>('.tutorial-layer')?.hidden).toBe(true);
+    });
+
+    it('skip button saves tutorial.v1=skipped and starts Level 1 directly without touching wallet/progress', () => {
+      localStorage.clear();
+      new App(root);
+      flushFrames(1000);
+      expect(root.dataset.level).toBe('t1');
+
+      root.querySelector<HTMLButtonElement>('.tutorial-skip-btn')!.click();
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.level).toBe('1');
+      expect(root.dataset.tutorial).toBe('');
+      expect(localStorage.getItem(TUTORIAL_KEY)).toBe('{"status":"skipped"}');
+      expect(localStorage.getItem(WALLET_KEY)).toBeNull();
+      expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
+    });
+
+    it('can replay tutorial from Settings dialog', () => {
+      new App(root);
+      expect(root.dataset.screen).toBe('list');
+      root.querySelector<HTMLButtonElement>('.list .settings-btn')!.click();
+      expect(root.querySelector('.settings-dialog')).not.toBeNull();
+      root.querySelector<HTMLButtonElement>('.settings-tutorial')!.click();
+      flushFrames(1000);
+      expect(root.querySelector('.settings-dialog')).toBeNull();
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.level).toBe('t1');
+      expect(root.dataset.tutorial).toBe('t1-tap-first');
     });
   });
 });

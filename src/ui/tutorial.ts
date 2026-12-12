@@ -59,6 +59,48 @@ export type TutorialAction =
   | { type: 'shopStart' }
   | { type: 'skip' };
 
+/** Saved tutorial completion state. Format v1 in localStorage under TUTORIAL_KEY. */
+export const TUTORIAL_KEY = 'color-cannons.tutorial.v1';
+
+export type TutorialSavedStatus = 'completed' | 'skipped';
+
+export interface TutorialRecord {
+  status: TutorialSavedStatus;
+}
+
+export function loadTutorialRecord(storage: Pick<Storage, 'getItem'>): TutorialRecord | null {
+  try {
+    const raw = storage.getItem(TUTORIAL_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const status = (parsed as Record<string, unknown>).status;
+    if (status === 'completed' || status === 'skipped') return { status };
+    return null;
+  } catch (err) {
+    console.warn('tutorial record unreadable, treating as unseen', err);
+    return null;
+  }
+}
+
+export function saveTutorialRecord(storage: Pick<Storage, 'setItem'>, status: TutorialSavedStatus): void {
+  try {
+    storage.setItem(TUTORIAL_KEY, JSON.stringify({ status }));
+  } catch (err) {
+    console.warn('tutorial record not saved', err);
+  }
+}
+
+/**
+ * Auto-starts the tutorial only for fresh players: no saved tutorial record and no cleared levels yet.
+ */
+export function shouldAutoStartTutorial(
+  storage: Pick<Storage, 'getItem'>,
+  clearedLevelCount: number,
+): boolean {
+  return clearedLevelCount === 0 && loadTutorialRecord(storage) === null;
+}
+
 /** Exact coin grant for the guided tutorial shop step (always equals rocket price). */
 export const TUTORIAL_SHOP_COINS = ITEMS.rocket.price;
 

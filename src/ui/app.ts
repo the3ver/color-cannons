@@ -25,6 +25,7 @@ import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type
 import { colorHex, PALETTE } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
+import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
 import { laneGrid } from './lane-grid';
@@ -43,6 +44,17 @@ import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
+import {
+  advanceTutorial,
+  createTutorial,
+  getTutorialStepSpec,
+  isTutorialActionAllowed,
+  isTutorialActive,
+  saveTutorialRecord,
+  shouldAutoStartTutorial,
+  type TutorialAction,
+  type TutorialState,
+} from './tutorial';
 import { addCoins, buyItem, changeItemCount, loadWallet, walletInventory, type Wallet } from './wallet';
 import { createTapCounter, stepTapCounter } from './tap-counter';
 import { PerfOverlay } from './perf';
@@ -63,6 +75,8 @@ export interface AppOptions {
   perf?: boolean;
   /** Start inventory for every level (proof helper `?items=rocket:3`). */
   items?: Partial<Inventory>;
+  /** Start the interactive tutorial immediately (`?tutorial=1`). */
+  tutorial?: boolean;
 }
 
 /** Flight time of the rising rocket icon after a rocket cube was destroyed (game seconds). */
@@ -107,6 +121,12 @@ export class App {
   private readonly hudName = el('div', 'hud-name');
   private readonly hudStars = el('div', 'hud-stars');
   private readonly hudLeft = el('div', 'hud-left');
+  private readonly tutorialSkipBtn = el('button', 'tutorial-skip-btn', 'Überspringen');
+  private readonly tutorialLayer = el('div', 'tutorial-layer');
+  private readonly tutorialRing = el('div', 'tutorial-ring');
+  private readonly tutorialBubble = el('div', 'tutorial-bubble');
+  private tutorial: TutorialState | null = null;
+  private tutorialNudgeTimer = 0;
   private readonly slotEls: HTMLElement[] = [];
   private readonly rowEls: [HTMLElement[], HTMLElement[]] = [[], []];
   private readonly winOverlay = el('div', 'overlay');
@@ -148,7 +168,9 @@ export class App {
     this.root = root;
     this.speed = opts.speed ?? 1;
     this.settings = loadSettings(localStorage);
-    root.append(this.canvas, this.listScreen, this.shopScreen, this.gameScreen);
+    this.tutorialLayer.hidden = true;
+    this.tutorialLayer.append(this.tutorialRing, this.tutorialBubble);
+    root.append(this.canvas, this.listScreen, this.shopScreen, this.gameScreen, this.tutorialLayer);
     this.view = new GameView(this.canvas);
     this.applySettings();
     this.buildGameScreen();
@@ -171,6 +193,7 @@ export class App {
     onBackButton(() => {
       if (this.closeSettings()) return true;
       if (this.root.dataset.screen === 'game' || this.root.dataset.screen === 'shop') {
+        if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
         this.showList();
         return true;
       }
@@ -181,9 +204,13 @@ export class App {
     (window as unknown as { __pickableCubeScreen?: () => { x: number; y: number } | null }).__pickableCubeScreen = () =>
       this.pickableCubeScreen();
 
-    if (opts.level !== undefined) {
+    if (opts.tutorial) {
+      this.startTutorial();
+    } else if (opts.level !== undefined) {
       const level = getLevel(opts.level);
       if (level) this.startLevel(level);
+    } else if (shouldAutoStartTutorial(localStorage, Object.keys(loadProgress(localStorage).stars).length)) {
+      this.startTutorial();
     }
   }
 
@@ -345,6 +372,7 @@ export class App {
     const h = window.innerHeight;
     this.view.resize(w, h);
     this.updateSlotOrigins();
+    this.syncTutorialUi();
   }
 
   private updateSlotOrigins(): void {
@@ -370,6 +398,7 @@ export class App {
     this.endAim(null);
     window.clearTimeout(this.winTimer);
     this.winAwarded = false;
+    this.tutorial = null;
     this.state = null;
     this.cancelAllAnims();
     this.itemLoc.clear();
@@ -377,6 +406,7 @@ export class App {
     this.boardReady = false;
     this.root.dataset.screen = 'list';
     this.root.dataset.status = '';
+    this.syncTutorialUi();
     const progress = loadProgress(localStorage);
     const wallet = loadWallet(localStorage);
     const lastLevelId = LEVEL_SPECS[LEVEL_SPECS.length - 1]?.id;
@@ -428,9 +458,9 @@ export class App {
     if (level) this.startLevel(level);
   }
 
-  private showShop(levelId: number): void {
-    const spec = LEVEL_SPECS.find((s) => s.id === levelId);
-    if (!spec) return;
+  private showShop(levelId: number, tutorialMode = false): void {
+    const spec = tutorialMode ? null : LEVEL_SPECS.find((s) => s.id === levelId);
+    if (!tutorialMode && !spec) return;
     this.closeSettings();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
@@ -442,11 +472,14 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'shop';
-    this.root.dataset.level = String(spec.id);
+    this.root.dataset.level = tutorialMode ? 'tutorial' : String(spec!.id);
     this.root.dataset.status = '';
 
     this.shopScreen.replaceChildren();
-    const wallet = loadWallet(localStorage);
+    const wallet: Wallet =
+      tutorialMode && this.tutorial
+        ? { coins: this.tutorial.wallet.coins, items: { ...this.tutorial.wallet.items } }
+        : loadWallet(localStorage);
 
     const bar = el('div', 'shop-bar');
     const back = el('button', 'hud-back', '‹');
@@ -454,14 +487,29 @@ export class App {
     back.setAttribute('aria-label', 'Zurück zur Level-Liste');
     back.addEventListener('click', () => {
       this.audio.play('tap');
+      if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
       this.showList();
     });
     const balanceEl = makeCoinBalanceEl(wallet.coins);
     const balanceAmount = balanceEl.querySelector<HTMLElement>('.coin-amount')!;
-    bar.append(back, balanceEl, this.makeSettingsButton());
+    if (tutorialMode) {
+      const skip = el('button', 'tutorial-skip-btn', 'Abbrechen');
+      skip.type = 'button';
+      skip.dataset.tutorialSkip = '1';
+      skip.addEventListener('click', () => {
+        this.audio.play('tap');
+        this.skipTutorial();
+      });
+      bar.append(back, balanceEl, skip, this.makeSettingsButton());
+    } else {
+      bar.append(back, balanceEl, this.makeSettingsButton());
+    }
 
     const header = el('div', 'shop-header');
-    header.append(el('div', 'shop-level', `Level ${spec.id} · ${spec.name}`), el('h2', 'shop-title', 'Shop'));
+    header.append(
+      el('div', 'shop-level', tutorialMode ? 'Tutorial · Rakete kaufen' : `Level ${spec!.id} · ${spec!.name}`),
+      el('h2', 'shop-title', 'Shop'),
+    );
 
     const list = el('div', 'shop-items');
     const rows = new Map<ItemId, { owned: HTMLElement; buy: HTMLButtonElement }>();
@@ -503,6 +551,18 @@ export class App {
       coinIcon.innerHTML = coinSvg();
       buy.append(coinIcon, el('span', 'shop-buy-price', String(def.price)));
       buy.addEventListener('click', () => {
+        if (tutorialMode && this.tutorial) {
+          if (!isTutorialActionAllowed(this.tutorial, { type: 'shopBuy', item: id })) {
+            this.onTutorialBlocked();
+            return;
+          }
+          this.audio.play('tap');
+          this.advanceTutorialAction({ type: 'shopBuy', item: id });
+          if (this.tutorial) {
+            sync({ coins: this.tutorial.wallet.coins, items: { ...this.tutorial.wallet.items } });
+          }
+          return;
+        }
         const res = buyItem(localStorage, id);
         if (!res.ok) {
           this.audio.play('blocked');
@@ -524,13 +584,25 @@ export class App {
     const startBtn = el('button', 'btn shop-start', 'Start');
     startBtn.type = 'button';
     startBtn.addEventListener('click', () => {
+      if (tutorialMode && this.tutorial) {
+        if (!isTutorialActionAllowed(this.tutorial, { type: 'shopStart' })) {
+          this.onTutorialBlocked();
+          return;
+        }
+        this.audio.play('tap');
+        this.advanceTutorialAction({ type: 'shopStart' });
+        return;
+      }
       this.audio.play('tap');
-      const level = getLevel(spec.id);
+      const level = getLevel(spec!.id);
       if (level) this.startLevel(level);
     });
     footer.append(startBtn);
 
     this.shopScreen.append(bar, header, list, footer);
+    if (tutorialMode) {
+      requestAnimationFrame(() => this.syncTutorialUi());
+    }
   }
 
   // ---------- game screen ----------
@@ -541,11 +613,19 @@ export class App {
     back.setAttribute('aria-label', 'Zurück zur Level-Liste');
     back.addEventListener('click', () => {
       this.audio.play('tap');
+      if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
       this.showList();
     });
     const mid = el('div', 'hud-mid');
     mid.append(this.hudName, this.hudLeft);
-    hud.append(back, mid, this.hudStars, this.makeSettingsButton());
+    this.tutorialSkipBtn.type = 'button';
+    this.tutorialSkipBtn.dataset.tutorialSkip = '1';
+    this.tutorialSkipBtn.hidden = true;
+    this.tutorialSkipBtn.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.skipTutorial();
+    });
+    hud.append(back, mid, this.hudStars, this.tutorialSkipBtn, this.makeSettingsButton());
 
     const board = el('div', 'board');
     const grid = laneGrid(LANES.map((l) => l.yaw));
@@ -591,6 +671,10 @@ export class App {
         this.bindItemGesture(slot, id);
       } else {
         slot.addEventListener('click', () => {
+          if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: id })) {
+            this.onTutorialBlocked();
+            return;
+          }
           this.input((s) => useItem(s, id));
         });
       }
@@ -631,7 +715,14 @@ export class App {
       drag.x = e.clientX;
       drag.y = e.clientY;
       const w = window.innerWidth;
-      this.input((s) => (dragShape(s, dragRadians(dx, w), dragRadians(dy, w)), true));
+      const dAngle = dragRadians(dx, w);
+      const dTilt = dragRadians(dy, w);
+      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'dragShape', deltaRad: Math.hypot(dAngle, dTilt) })) {
+        this.onTutorialBlocked();
+        return;
+      }
+      this.input((s) => (dragShape(s, dAngle, dTilt), true));
+      if (this.tutorial) this.advanceTutorialAction({ type: 'dragShape', deltaRad: Math.hypot(dAngle, dTilt) });
     });
     this.gameScreen.addEventListener('pointerup', end);
     this.gameScreen.addEventListener('pointercancel', end);
@@ -648,6 +739,10 @@ export class App {
     slotEl.addEventListener('pointerdown', (e) => {
       const state = this.state;
       if (this.aim || !state || this.bot || this.paused || state.status !== 'playing') return;
+      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'aimItem', item })) {
+        this.onTutorialBlocked();
+        return;
+      }
       if (state.inventory[item] <= 0) {
         this.audio.play('blocked');
         return;
@@ -694,7 +789,15 @@ export class App {
     this.root.dataset.aim = '';
     if (this.state) setAiming(this.state, false);
     const cell = aim.cell;
-    if (fire && cell) this.input((s) => useItem(s, aim.item, cell));
+    if (fire && cell) {
+      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: aim.item })) {
+        this.onTutorialBlocked();
+        return;
+      }
+      let ok = false;
+      this.input((s) => ((ok = useItem(s, aim.item, cell)), ok));
+      if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: aim.item });
+    }
   }
 
   private bindSlotGesture(slotEl: HTMLElement, slot: number): void {
@@ -704,7 +807,13 @@ export class App {
       start = null;
       window.clearTimeout(timer);
       slotEl.classList.remove('pressing');
-      if (gesture === 'discard') this.input((s) => discard(s, slot));
+      if (gesture === 'discard') {
+        if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'discard', slot })) {
+          this.onTutorialBlocked();
+          return;
+        }
+        this.input((s) => discard(s, slot));
+      }
     };
     slotEl.addEventListener('pointerdown', (e) => {
       if (start) return; // ignore a second finger
@@ -744,7 +853,15 @@ export class App {
       if (!start || e.pointerId !== start.id) return;
       const g = classifyRowGesture(e.clientX - start.x, e.clientY - start.y);
       start = null;
-      if (g === 'up' || (g === 'tap' && front)) this.input((s) => tapFront(s, column));
+      if (g === 'up' || (g === 'tap' && front)) {
+        if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'tapFront', column })) {
+          this.onTutorialBlocked();
+          return;
+        }
+        let ok = false;
+        this.input((s) => ((ok = tapFront(s, column)), ok));
+        if (ok && this.tutorial) this.advanceTutorialAction({ type: 'tapFront', column });
+      }
     });
     cell.addEventListener('pointercancel', () => (start = null));
     // Capture lost without pointerup: let go, or this cell ignores every later gesture.
@@ -758,16 +875,23 @@ export class App {
     this.consumeEvents();
   }
 
-  private startLevel(level: Level): void {
+  private startLevel(level: Level, tutorialStage?: TutorialStage): void {
     this.closeSettings();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
     this.winAwarded = false;
-    this.state = createGame(level);
-    if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
-    this.state.inventory = this.opts.items
-      ? { ...emptyInventory(), ...this.opts.items }
-      : walletInventory(loadWallet(localStorage));
+    if (tutorialStage === undefined) {
+      this.tutorial = null;
+      this.state = createGame(level);
+      if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
+      this.state.inventory = this.opts.items
+        ? { ...emptyInventory(), ...this.opts.items }
+        : walletInventory(loadWallet(localStorage));
+    } else {
+      const spec = getTutorialLevel(tutorialStage);
+      this.state = createGame(spec.level, { presetDeck: spec.presetDeck });
+      this.state.inventory = this.tutorial ? { ...this.tutorial.wallet.items } : emptyInventory();
+    }
     this.found = 0;
     this.explosions = 0;
     this.cancelAllAnims();
@@ -775,16 +899,22 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.fxLayer.replaceChildren();
-    this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
+    this.bot = tutorialStage === undefined && this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
     this.root.dataset.screen = 'game';
-    this.root.dataset.level = String(level.id);
+    this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
     this.root.dataset.status = 'playing';
-    this.hudName.textContent = `${level.id}. ${level.name}`;
+    this.hudName.textContent =
+      tutorialStage === undefined ? `${level.id}. ${level.name}` : `Tutorial ${tutorialStage}/3 · ${level.name}`;
+    this.hudStars.hidden = tutorialStage !== undefined;
+    this.tutorialSkipBtn.hidden = tutorialStage === undefined;
     this.winOverlay.hidden = true;
     this.acc = 0;
     this.last = performance.now();
-    requestAnimationFrame(() => this.updateSlotOrigins());
+    requestAnimationFrame(() => {
+      this.updateSlotOrigins();
+      this.syncTutorialUi();
+    });
   }
 
   private consumeEvents(): void {
@@ -828,23 +958,23 @@ export class App {
         break;
       case 'itemFound':
         this.found++;
-        if (!this.opts.items) changeItemCount(localStorage, e.item, 1);
+        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, e.item, 1);
         this.audio.play('rocketFound');
         vibrate(HAPTICS.rocketFound);
         this.flyFoundIcon(state, e.voxel, e.item);
         break;
       case 'rocketLaunch':
-        if (!this.opts.items) changeItemCount(localStorage, 'rocket', -1);
+        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
       case 'turboStart':
-        if (!this.opts.items) changeItemCount(localStorage, 'turbo', -1);
+        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'jokerPlace':
-        if (!this.opts.items) changeItemCount(localStorage, 'joker', -1);
+        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'joker', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;
@@ -917,6 +1047,10 @@ export class App {
     this.winAwarded = true;
     this.audio.play('win');
     vibrate(HAPTICS.win);
+    if (this.tutorial && isTutorialActive(this.tutorial)) {
+      this.onTutorialWin(this.tutorial.stage);
+      return;
+    }
     const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
     recordWin(localStorage, state.level.id, state.stars);
     const reward = levelReward(state.level.id, state.stars, firstClear);
@@ -1198,6 +1332,14 @@ export class App {
     addToggle('vibration', 'Vibration');
     addToggle('perf', 'Leistungsanzeige');
 
+    const tutorialBtn = el('button', 'btn secondary settings-tutorial', 'Tutorial wiederholen');
+    tutorialBtn.type = 'button';
+    tutorialBtn.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.closeSettings();
+      this.startTutorial();
+    });
+
     const close = el('button', 'btn settings-close', 'Schließen');
     close.type = 'button';
     close.addEventListener('click', () => {
@@ -1205,7 +1347,7 @@ export class App {
       this.closeSettings();
     });
 
-    card.append(rows, close);
+    card.append(rows, tutorialBtn, close);
     overlay.append(card);
     this.settingsOverlay = overlay;
     this.root.append(overlay);
@@ -1218,6 +1360,229 @@ export class App {
     this.settingsOverlay = null;
     this.syncPaused();
     return true;
+  }
+
+  // ---------- tutorial ----------
+
+  private startTutorial(): void {
+    this.tutorial = createTutorial();
+    const spec = getTutorialLevel(1);
+    this.startLevel(spec.level, 1);
+    this.syncTutorialUi();
+  }
+
+  private skipTutorial(): void {
+    if (this.tutorial) {
+      this.tutorial = advanceTutorial(this.tutorial, { type: 'skip' });
+    }
+    saveTutorialRecord(localStorage, 'skipped');
+    this.tutorial = null;
+    this.syncTutorialUi();
+    const level1 = getLevel(1);
+    if (level1) this.startLevel(level1);
+  }
+
+  private onTutorialWin(stage: TutorialStage): void {
+    this.root.dataset.status = 'won';
+    this.tutorialLayer.hidden = true;
+    this.winOverlay.replaceChildren();
+    const card = el('div', 'win-card tutorial-win-card');
+    const title = stage === 3 ? 'Tutorial geschafft!' : 'Super gemacht!';
+    const desc =
+      stage === 1
+        ? 'Kanonen schießen immer nur auf Würfel derselben Farbe.'
+        : stage === 2
+          ? 'Als Nächstes kaufst du im Shop eine Rakete für Münzen.'
+          : 'Du kennst alle Grundlagen. Jetzt geht es los mit Level 1!';
+    card.append(el('h2', '', title), el('p', 'tutorial-win-desc', desc));
+    const buttons = el('div', 'win-buttons');
+    if (stage < 3) {
+      const abort = el('button', 'btn secondary', 'Abbrechen');
+      abort.type = 'button';
+      abort.addEventListener('click', () => {
+        this.audio.play('tap');
+        this.skipTutorial();
+      });
+      buttons.append(abort);
+    }
+    const next = el('button', 'btn', stage === 3 ? 'Level 1 starten' : 'Weiter');
+    next.type = 'button';
+    next.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.advanceTutorialAction({ type: 'winNext' });
+    });
+    buttons.append(next);
+    card.append(buttons);
+    this.winOverlay.append(card);
+    this.winTimer = window.setTimeout(() => (this.winOverlay.hidden = false), 700);
+  }
+
+  private advanceTutorialAction(action: TutorialAction): void {
+    if (!this.tutorial) return;
+    const prev = this.tutorial;
+    const next = advanceTutorial(prev, action);
+    this.tutorial = next;
+
+    if (next.step === prev.step) {
+      return;
+    }
+
+    if (next.step === 'done') {
+      saveTutorialRecord(localStorage, next.outcome ?? 'completed');
+      this.tutorial = null;
+      this.syncTutorialUi();
+      const level1 = getLevel(1);
+      if (level1) this.startLevel(level1);
+      return;
+    }
+
+    const spec = getTutorialStepSpec(next.step);
+    if (spec.screen === 'shop') {
+      this.showShop(1, true);
+    } else if (next.stage !== prev.stage) {
+      const levelSpec = getTutorialLevel(next.stage);
+      this.startLevel(levelSpec.level, next.stage);
+    }
+    this.syncTutorialUi();
+  }
+
+  private onTutorialBlocked(): void {
+    this.audio.play('blocked');
+    vibrate(HAPTICS.blocked);
+    this.tutorialRing.classList.remove('nudge');
+    // Force reflow so rapid blocked taps retrigger the nudge pulse.
+    void this.tutorialRing.offsetWidth;
+    this.tutorialRing.classList.add('nudge');
+    window.clearTimeout(this.tutorialNudgeTimer);
+    this.tutorialNudgeTimer = window.setTimeout(() => this.tutorialRing.classList.remove('nudge'), 420);
+  }
+
+  private syncTutorialUi(): void {
+    const tut = this.tutorial;
+    this.root.dataset.tutorial = tut ? tut.step : '';
+    if (!tut || !isTutorialActive(tut)) {
+      this.tutorialLayer.hidden = true;
+      return;
+    }
+    this.tutorialSkipBtn.textContent = tut.step === 't1-tap-first' ? 'Überspringen' : 'Abbrechen';
+    const spec = getTutorialStepSpec(tut.step);
+    if (!spec.target || !spec.text) {
+      this.tutorialLayer.hidden = true;
+      return;
+    }
+
+    const vw = window.innerWidth || 412;
+    const vh = window.innerHeight || 915;
+    const hudRect = this.gameScreen.querySelector('.hud')?.getBoundingClientRect();
+    const hudBottom = hudRect && hudRect.height > 0 ? hudRect.bottom : 64;
+
+    let cx = vw / 2;
+    let cy = vh * 0.4;
+    let targetTop = cy - 36;
+    let targetBottom = cy + 36;
+    let targetRight = cx + 36;
+
+    switch (spec.target.kind) {
+      case 'front-cell': {
+        const cell = this.rowEls[0][spec.target.column];
+        const r = cell?.getBoundingClientRect();
+        if (r && r.width > 0) {
+          cx = r.left + r.width / 2;
+          cy = r.top + r.height / 2;
+          targetTop = r.top;
+          targetBottom = r.bottom;
+          targetRight = r.right;
+        }
+        break;
+      }
+      case 'shape': {
+        cx = vw / 2;
+        cy = Math.max(hudBottom + 110, vh * 0.37);
+        targetTop = cy - 60;
+        targetBottom = cy + 60;
+        targetRight = cx + 60;
+        break;
+      }
+      case 'shop-buy': {
+        const btn = this.shopScreen.querySelector<HTMLElement>(`.shop-buy[data-item="${spec.target.item}"]`);
+        const r = btn?.getBoundingClientRect();
+        if (r && r.width > 0) {
+          cx = r.left + r.width / 2;
+          cy = r.top + r.height / 2;
+          targetTop = r.top;
+          targetBottom = r.bottom;
+          targetRight = r.right;
+        }
+        break;
+      }
+      case 'shop-start': {
+        const btn = this.shopScreen.querySelector<HTMLElement>('.shop-start');
+        const r = btn?.getBoundingClientRect();
+        if (r && r.width > 0) {
+          cx = r.left + r.width / 2;
+          cy = r.top + r.height / 2;
+          targetTop = r.top;
+          targetBottom = r.bottom;
+          targetRight = r.right;
+        }
+        break;
+      }
+      case 'item-slot': {
+        const slot = this.itemEls.get(spec.target.item)?.slot;
+        const r = slot?.getBoundingClientRect();
+        if (r && r.width > 0) {
+          cx = r.left + r.width / 2;
+          cy = r.top + r.height / 2;
+          targetTop = r.top;
+          targetBottom = r.bottom;
+          targetRight = r.right;
+        }
+        break;
+      }
+    }
+
+    this.tutorialLayer.hidden = false;
+    this.tutorialRing.dataset.motion = spec.motion ?? 'tap';
+    this.tutorialRing.style.left = `${Math.round(cx)}px`;
+    this.tutorialRing.style.top = `${Math.round(cy)}px`;
+
+    this.tutorialBubble.textContent = spec.text;
+    this.tutorialBubble.style.top = '';
+    this.tutorialBubble.style.bottom = '';
+    this.tutorialBubble.style.left = '';
+    this.tutorialBubble.style.right = '';
+    this.tutorialBubble.style.transform = '';
+
+    if (spec.target.kind === 'front-cell') {
+      const slotsRect = this.gameScreen.querySelector('.slots')?.getBoundingClientRect();
+      const anchorTop = slotsRect && slotsRect.height > 0 ? slotsRect.top : targetTop;
+      const bottomPx = Math.max(16, vh - anchorTop + 14);
+      this.tutorialBubble.style.left = '50%';
+      this.tutorialBubble.style.transform = 'translateX(-50%)';
+      this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
+    } else if (spec.target.kind === 'shape') {
+      const slotsRect = this.gameScreen.querySelector('.slots')?.getBoundingClientRect();
+      const bottomPx = slotsRect && slotsRect.height > 0 ? Math.max(16, vh - slotsRect.top + 14) : 260;
+      this.tutorialBubble.style.left = '50%';
+      this.tutorialBubble.style.transform = 'translateX(-50%)';
+      this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
+    } else if (spec.target.kind === 'item-slot') {
+      const leftPx = Math.min(vw - 240, Math.max(82, targetRight + 14));
+      const topPx = Math.max(hudBottom + 12, Math.min(vh - 220, targetTop - 4));
+      this.tutorialBubble.style.left = `${Math.round(leftPx)}px`;
+      this.tutorialBubble.style.right = '12px';
+      this.tutorialBubble.style.top = `${Math.round(topPx)}px`;
+    } else if (spec.target.kind === 'shop-buy') {
+      const topPx = Math.max(hudBottom + 12, Math.min(vh - 160, targetBottom + 18));
+      this.tutorialBubble.style.left = '50%';
+      this.tutorialBubble.style.transform = 'translateX(-50%)';
+      this.tutorialBubble.style.top = `${Math.round(topPx)}px`;
+    } else if (spec.target.kind === 'shop-start') {
+      const bottomPx = Math.max(96, vh - targetTop + 18);
+      this.tutorialBubble.style.left = '50%';
+      this.tutorialBubble.style.transform = 'translateX(-50%)';
+      this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
+    }
   }
 }
 

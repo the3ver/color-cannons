@@ -2,6 +2,7 @@
 // Serves dist/ with `vite preview`, drives the game in Chromium at phone size
 // and writes screenshots to proof/.
 import { spawn, spawnSync } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
 import { mkdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
@@ -18,6 +19,28 @@ await new Promise((resolve, reject) => {
   server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
 });
 
+// Wall-clock durations (node process, not the page's fake clock), printed per section and as a table at the end.
+const startedAt = performance.now();
+const timings = [];
+const timed = async (label, fn) => {
+  const t0 = performance.now();
+  try {
+    return await fn();
+  } finally {
+    const s = (performance.now() - t0) / 1000;
+    timings.push({ label, s });
+    console.log(`[proof] ${label}: ${s.toFixed(1)} s`);
+  }
+};
+const printTimings = () => {
+  if (!timings.length) return;
+  const total = (performance.now() - startedAt) / 1000;
+  const w = Math.max(...timings.map((t) => t.label.length));
+  console.log('[proof] durations (s), slowest first:');
+  for (const t of [...timings].sort((a, b) => b.s - a.s)) console.log(`[proof]   ${t.label.padEnd(w)}  ${t.s.toFixed(1).padStart(6)}`);
+  console.log(`[proof]   ${'total'.padEnd(w)}  ${total.toFixed(1).padStart(6)}`);
+};
+
 /** Proof sections in run order. `id` is the number in comments and screenshot names; one id may have several entries. */
 const sections = [];
 /** `ctx`: 'page' (real clock, shared `page`) or 'game' (fake clock, `gp`). */
@@ -25,7 +48,7 @@ const section = (id, name, ctx, fn) => sections.push({ id, name, ctx, fn });
 
 let browser;
 try {
-  browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  browser = await timed('browser start', () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }));
   const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
   const errors = [];
   const watch = (p) => {
@@ -1396,7 +1419,7 @@ try {
   for (const sec of sections) {
     if (sec.ctx === 'game' && !gp) await openGame();
     if (sec.ctx === 'page' && gp) await closeGame();
-    await sec.fn();
+    await timed(`${sec.id} ${sec.name}`, () => sec.fn());
   }
   await closeGame();
 
@@ -1405,4 +1428,5 @@ try {
 } finally {
   await browser?.close();
   server.kill();
+  printTimings();
 }

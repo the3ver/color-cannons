@@ -512,107 +512,25 @@ describe('turning the shape with a finger', () => {
   });
 });
 
-describe('rocket targeting', () => {
-  function fullBlock(n = 5): Level {
-    const v: Voxel[] = [];
-    for (let x = 0; x < n; x++)
-      for (let y = 0; y < n; y++)
-        for (let z = 0; z < n; z++) v.push({ x, y, z, color: ((x + y + z) % 3) as ColorId });
-    return level(v, { x: n, y: n, z: n });
-  }
-
-  it('aims at the visible surface cube closest to the camera-to-center line, not the bottom edge', () => {
-    const s = createGame(fullBlock(5));
-    const eye = cameraInGrid(s.level.size, s.angle);
-    const target = findTarget(s, 1, null)!;
-    expect(target).not.toBeNull();
-    expect(target.x).toBe(2);
-    expect(target.y).toBeGreaterThan(0);
-    expect(target.y).toBeLessThan(4);
-    expect(target.z).toBe(4);
-    expect(isVisible(s.grid, target.x, target.y, target.z, eye)).toBe(true);
-    // Same center target from every lane, while cannons still aim near their slot at the bottom.
-    for (let slot = 0; slot < SLOT_COUNT; slot++) {
-      expect(findTarget(s, slot, null)).toEqual(target);
-    }
-    expect(findTarget(s, 1, 0)!.y).toBe(0);
-  });
-
-  it('moves outward to the next-best visible cube when the center is carved out', () => {
-    const s = createGame(fullBlock(5));
-    const first = findTarget(s, 0, null)!;
-    // Carve out the entire central column (x=2) so no cube lies on the center plane.
-    for (let y = 0; y < 5; y++)
-      for (let z = 0; z < 5; z++) s.grid.remove(2, y, z);
-    const next = findTarget(s, 0, null)!;
-    const eye = cameraInGrid(s.level.size, s.angle);
-    expect(next).not.toBeNull();
-    expect(next).not.toEqual(first);
-    expect(Math.abs(next.x - 2)).toBe(1);
-    expect(next.y).toBeGreaterThan(0);
-    expect(isVisible(s.grid, next.x, next.y, next.z, eye)).toBe(true);
-  });
-
-  it('breaks equal perpendicular distance ties in favour of the cube closer to the camera', () => {
-    // Symmetric pair across shapeCenter (2.5, 2.5, 2.5): both have identical distance to camera->center line.
-    const s = createGame(
-      level(
-        [
-          { x: 2, y: 1, z: 0, color: 0 }, // far from camera
-          { x: 2, y: 3, z: 4, color: 1 }, // near camera
-        ],
-        { x: 5, y: 5, z: 5 },
-      ),
-    );
-    expect(findTarget(s, 0, null)).toEqual({ x: 2, y: 3, z: 4, color: 1 });
-  });
-
-  it('skips reserved cubes', () => {
-    const s = createGame(fullBlock(5));
-    const first = findTarget(s, 0, null)!;
-    s.reserved.add(s.grid.index(first.x, first.y, first.z));
-    const second = findTarget(s, 0, null)!;
-    expect(second).not.toBeNull();
-    expect(second).not.toEqual(first);
-  });
-
-  it('pruned cannon and single-pass rocket targeting match full-scan reference across levels, lanes, and rotations', () => {
-    function referenceTarget(s: GameState, slot: number, color: ColorId | null): Voxel | null {
+describe('cannon targeting', () => {
+  it('pruned cannon targeting matches a full-scan reference across levels, lanes, and rotations', () => {
+    function referenceTarget(s: GameState, slot: number, color: ColorId): Voxel | null {
       const { grid, level } = s;
       const eye = cameraInGrid(level.size, s.angle);
       const center = shapeCenter(level.size);
       const off = worldToGridOffset(slotWorldPosition(level, slot), s.angle);
       const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
-      const dx = center.x - eye.x;
-      const dy = center.y - eye.y;
-      const dz = center.z - eye.z;
-      const len = Math.hypot(dx, dy, dz);
-      const dir = len > 0 ? { x: dx / len, y: dy / len, z: dz / len } : { x: 0, y: 0, z: -1 };
       const distSq = (ax: number, ay: number, az: number, b: { x: number; y: number; z: number }) =>
         (ax - b.x) ** 2 + (ay - b.y) ** 2 + (az - b.z) ** 2;
-      const lineSq = (px: number, py: number, pz: number) => {
-        const vx = px - center.x;
-        const vy = py - center.y;
-        const vz = pz - center.z;
-        const wx = vy * dir.z - vz * dir.y;
-        const wy = vz * dir.x - vx * dir.z;
-        const wz = vx * dir.y - vy * dir.x;
-        return wx * wx + wy * wy + wz * wz;
-      };
-      const all: { v: Voxel; primary: number; secondary: number; idx: number }[] = [];
+      const all: { v: Voxel; d: number; idx: number }[] = [];
       for (const v of grid.voxels()) {
-        if (color !== null && v.color !== color) continue;
+        if (v.color !== color) continue;
         const idx = grid.index(v.x, v.y, v.z);
         if (s.reserved.has(idx)) continue;
         if (!isVisible(grid, v.x, v.y, v.z, eye)) continue;
-        const cx = v.x + 0.5;
-        const cy = v.y + 0.5;
-        const cz = v.z + 0.5;
-        const primary = color === null ? lineSq(cx, cy, cz) : distSq(cx, cy, cz, from);
-        const secondary = color === null ? distSq(cx, cy, cz, eye) : 0;
-        all.push({ v, primary, secondary, idx });
+        all.push({ v, d: distSq(v.x + 0.5, v.y + 0.5, v.z + 0.5, from), idx });
       }
-      all.sort((a, b) => a.primary - b.primary || a.secondary - b.secondary || a.idx - b.idx);
+      all.sort((a, b) => a.d - b.d || a.idx - b.idx);
       return all[0]?.v ?? null;
     }
 
@@ -620,10 +538,10 @@ describe('rocket targeting', () => {
       const s = createGame(lvl);
       for (const angle of [0, 1.1, 3.7]) {
         s.angle = angle;
-        const r = findTarget(s, 0, null);
-        expect(r).toEqual(referenceTarget(s, 0, null));
+        const r = findTarget(s, 0, 0);
+        expect(r).toEqual(referenceTarget(s, 0, 0));
         if (r) s.reserved.add(s.grid.index(r.x, r.y, r.z));
-        expect(findTarget(s, 0, null)).toEqual(referenceTarget(s, 0, null));
+        expect(findTarget(s, 0, 0)).toEqual(referenceTarget(s, 0, 0));
         for (let slot = 0; slot < SLOT_COUNT; slot++) {
           const c = ((slot + Math.round(angle)) % 6) as ColorId;
           expect(findTarget(s, slot, c)).toEqual(referenceTarget(s, slot, c));

@@ -316,7 +316,7 @@ export class GameView {
 
   /**
    * Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds.
-   * Shots start at their slot (`slotOrigins`), rockets at `rocketOrigin` (item bar) if given.
+   * Shots start at their slot (`slotOrigins`), rockets at `rocketOrigin` (item bar).
    */
   render(alpha: number, dt: number, slotOrigins: readonly Vec3[], rocketOrigin: Vec3 | null = null): void {
     const state = this.state;
@@ -332,7 +332,7 @@ export class GameView {
     this.rockets.begin(dt);
     for (const p of state.projectiles) {
       if (p.kind === 'rocket') {
-        this.placeRocket(p, t, angle, rocketOrigin ?? slotOrigins[p.slot] ?? FALLBACK_ORIGIN);
+        this.placeRocket(p, t, angle, rocketOrigin ?? FALLBACK_ORIGIN);
         continue;
       }
       if (n >= MAX_PROJECTILES) continue;

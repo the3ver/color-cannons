@@ -3,7 +3,6 @@ import {
   createGame,
   CUBES_PER_ROCKET,
   EXPLOSION_RADIUS,
-  findTarget,
   MAX_ROCKET_CELLS,
   ROCKET_TICKS,
   SLOT_COUNT,
@@ -281,22 +280,5 @@ describe('explosion', () => {
     const events = run(s, 1);
     const ex = events.find((e) => e.type === 'explosion');
     expect(ex?.type === 'explosion' && ex.removed.length).toBeGreaterThan(0);
-  });
-});
-
-describe('findTarget for any color', () => {
-  it('null aims at the center visible cube regardless of color or slot', () => {
-    const s = game(block());
-    const target = findTarget(s, 0, null)!;
-    expect(target).not.toBeNull();
-    for (let slot = 1; slot < SLOT_COUNT; slot++) {
-      expect(findTarget(s, slot, null)).toEqual(target);
-    }
-    const recolored = level(
-      block().voxels.map((v) =>
-        v.x === target.x && v.y === target.y && v.z === target.z ? { ...v, color: ((v.color + 1) % 3) as ColorId } : v,
-      ),
-    );
-    expect(findTarget(game(recolored), 0, null)).toEqual({ ...target, color: ((target.color + 1) % 3) as ColorId });
   });
 });

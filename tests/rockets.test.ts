@@ -87,7 +87,7 @@ describe('rocket cubes', () => {
 
   it('do not change the deck: same cannons as before rockets existed (own Rng)', () => {
     // Snapshot of color * 100 + shots for level 5 (re-pinned in v0.2.7 for puzzle deck ordering).
-    const deck = [515, 210, 312, 330, 325, 320, 325, 310, 325, 310, 310, 340, 108, 105, 115, 105, 125, 105, 115, 120, 110, 110, 115, 125, 510, 515];
+    const deck = [505, 210, 320, 325, 310, 325, 310, 310, 340, 108, 105, 115, 105, 125, 105, 115, 120, 110, 110, 115, 125, 510, 515, 515, 510, 515];
     expect(createGame(LEVELS[4]!).deck.map((c) => c.color * 100 + c.shots)).toEqual(deck);
   });
 

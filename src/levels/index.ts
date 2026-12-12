@@ -27,7 +27,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: 'puzzle' | 'fun' })[] = 
   { id: 23, name: 'Stufentempel', kind: 'puzzle', shape: 'ziggurat', pattern: 'cap-shells', size: { x: 22, y: 16, z: 22 }, colors: 6, seed: 2323, bufferPct: 0.1 },
   { id: 24, name: 'Kuppelhalle', kind: 'fun', shape: 'dome', pattern: 'stripes', size: { x: 22, y: 16, z: 22 }, colors: 6, seed: 2424, bufferPct: 0.1 },
   { id: 25, name: 'Himmelsturm', kind: 'puzzle', shape: 'layers', pattern: 'band-shells', size: { x: 24, y: 20, z: 24 }, colors: 6, seed: 2525, bufferPct: 0.1 },
-  { id: 26, name: 'Kernkuppel', kind: 'puzzle', shape: 'dome', pattern: 'shells', size: { x: 22, y: 19, z: 22 }, colors: 6, seed: 2628, bufferPct: 0.1 },
+  { id: 26, name: 'Kernkuppel', kind: 'puzzle', shape: 'dome', pattern: 'cap-shells', size: { x: 22, y: 19, z: 22 }, colors: 6, seed: 2628, bufferPct: 0.1 },
   { id: 27, name: 'Zitadellenburg', kind: 'fun', shape: 'castle', pattern: 'sectors', size: { x: 24, y: 16, z: 24 }, colors: 6, seed: 2727, bufferPct: 0.1 },
   { id: 28, name: 'Monolith', kind: 'puzzle', shape: 'obelisk', pattern: 'band-shells', size: { x: 20, y: 24, z: 20 }, colors: 6, seed: 2828, bufferPct: 0.1 },
   { id: 29, name: 'Schatzkammer', kind: 'puzzle', shape: 'octagon', pattern: 'cap-shells', size: { x: 22, y: 16, z: 22 }, colors: 6, seed: 2929, bufferPct: 0.1 },

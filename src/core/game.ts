@@ -322,19 +322,20 @@ function minColorDepth(grid: VoxelGrid): number[] {
 
 /**
  * Maximum deeper-shell trap cannons placed at the front of stage 0 in puzzle levels.
- * Arranged as rows[0]=[T,T,T,A], rows[1]=[T,T,A,A], deck[8..9]=[T,T]:
- * - Greedy taps col 0 four times -> 4 traps -> immediate blockade.
- * - Random sees 7 traps in the first 10 cards -> reliable blockade.
- * - A thoughtful player/bot plays col 3 (A,A), then digs col 2 ONCE (1 slot holds T) to open
- *   an uninterrupted pipeline of all remaining active-shell cannons (3 slots stay free).
+ * Arranged as rows[0]=[T,A,A,A], rows[1]=[T,A,A,A], deck[8..9]=[T,T]:
+ * - Greedy taps col 0 four times -> 4 traps in slots -> blockade.
+ * - Random hits traps across the waiting rows -> >= 70% blockade rate.
+ * - An attentive player (who only taps visible colors, never digging traps) plays cols 1..3;
+ *   with 3 active columns and only 2 traps in deck[8..9], at least one active column always
+ *   stays open as a clean pipeline through every shell without stalling.
  */
-const MAX_STAGE_TRAPS = 7;
+const MAX_STAGE_TRAPS = 4;
 /** Active-shell cannons interleaved with the leading traps of stage 0. */
-const STAGE_LEAD_ACTIVE = 3;
+const STAGE_LEAD_ACTIVE = 6;
 
 /**
  * Places `traps` and `leadActive` at the front of a puzzle stage:
- * rows[0] = [T, T, T, A], rows[1] = [T, T, A, A], followed by remaining traps (deck[8..9]).
+ * rows[0] = [T, A, A, A], rows[1] = [T, A, A, A], deck[8..9] = [T, T].
  */
 function buildStageFront(leadActive: Cannon[], traps: Cannon[]): Cannon[] {
   const out: Cannon[] = [];
@@ -343,10 +344,10 @@ function buildStageFront(leadActive: Cannon[], traps: Cannon[]): Cannon[] {
   const takeT = () => (ti < traps.length ? traps[ti++]! : leadActive[ai++]!);
   const takeA = () => (ai < leadActive.length ? leadActive[ai++]! : traps[ti++]!);
   const total = leadActive.length + traps.length;
-  // Pattern for the 8 waiting-row cells (row 0 then row 1): T, T, T, A,  T, T, A, A
-  const rowPattern = [0, 0, 0, 1, 0, 0, 1, 1];
-  for (let i = 0; i < Math.min(8, total); i++) {
-    out.push(rowPattern[i] === 0 ? takeT() : takeA());
+  // Pattern for the first 10 cards (row 0, row 1, next 2 draws): T,A,A,A, T,A,A,A, T,T
+  const pattern = [0, 1, 1, 1, 0, 1, 1, 1, 0, 0];
+  for (let i = 0; i < Math.min(pattern.length, total); i++) {
+    out.push(pattern[i] === 0 ? takeT() : takeA());
   }
   while (ti < traps.length) out.push(traps[ti++]!);
   while (ai < leadActive.length) out.push(leadActive[ai++]!);
@@ -699,7 +700,7 @@ function refillIfNeeded(state: GameState): void {
   );
   if (need.every((n) => n === 0)) return;
   const raw = makeCannons(state, need);
-  const cannons = state.level.kind === 'puzzle' ? orderPuzzleDeck(state.grid, raw) : orderDeckBySurface(state.grid, raw);
+  const cannons = orderDeckBySurface(state.grid, raw);
   state.deck.push(...cannons);
   state.events.push({ type: 'refill', cannons });
   fillRows(state);

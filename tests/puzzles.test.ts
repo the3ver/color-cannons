@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  attentiveAct,
   EVAL_SEEDS,
   evaluateLevel,
   FUN_MIN_WIN_RATE,
   greedyAct,
+  isAttentiveBlocked,
   isBlocked,
   playWithStrategy,
+  PUZZLE_MIN_ATTENTIVE_WIN_RATE,
   PUZZLE_MIN_BLOCK_RATE,
   randomAct,
 } from '../src/core/eval';
@@ -77,6 +80,26 @@ describe('puzzle evaluator helpers', () => {
     expect(placedColor).toBeGreaterThanOrEqual(0);
     expect(sCheck.rows[0][0]?.color).toBe(placedColor);
   });
+
+  it('attentiveAct only taps visible-color front cannons and isAttentiveBlocked detects all-hidden stalls', () => {
+    const l4 = getLevel(4)!;
+    const s = createGame(l4);
+    const trapColor = s.rows[0][0]!.color;
+    // Attentive must skip col 0 (buried trap) and tap a visible-color front cannon instead.
+    attentiveAct(s);
+    expect(s.slots[0]).not.toBeNull();
+    expect(s.slots[0]!.color).not.toBe(trapColor);
+    expect(isAttentiveBlocked(s)).toBe(false);
+
+    // If all 4 front columns hold the buried trap color and slots are empty, attentive is stalled.
+    const stalled = createGame(l4);
+    for (let c = 0; c < SLOT_COUNT; c++) {
+      stalled.rows[0][c] = { kind: 'cannon', id: 2000 + c, color: trapColor, shots: 10 };
+    }
+    expect(isAttentiveBlocked(stalled)).toBe(true);
+    attentiveAct(stalled);
+    expect(stalled.slots[0]).toBeNull();
+  });
 });
 
 describe('shipped LEVELS puzzle/fun classification', () => {
@@ -99,11 +122,17 @@ describe('shipped LEVELS puzzle/fun classification', () => {
         expect(ev.randomBlocked / ev.randomRuns, `L${spec.id} random block rate`).toBeGreaterThanOrEqual(
           PUZZLE_MIN_BLOCK_RATE,
         );
+        expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
+          PUZZLE_MIN_ATTENTIVE_WIN_RATE,
+        );
       } else {
         expect(ev.greedyWins / ev.greedyRuns, `L${spec.id} greedy win rate`).toBeGreaterThanOrEqual(
           FUN_MIN_WIN_RATE,
         );
         expect(ev.randomWins / ev.randomRuns, `L${spec.id} random win rate`).toBeGreaterThanOrEqual(
+          FUN_MIN_WIN_RATE,
+        );
+        expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
           FUN_MIN_WIN_RATE,
         );
       }

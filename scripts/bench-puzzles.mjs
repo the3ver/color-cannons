@@ -9,16 +9,16 @@ const filterIds = process.env.BENCH_LEVELS
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
   const { playLevel } = await vite.ssrLoadModule('/src/core/bot.ts');
-  const { evaluateLevel, EVAL_SEEDS, FUN_MIN_WIN_RATE, PUZZLE_MIN_BLOCK_RATE } =
+  const { evaluateLevel, EVAL_SEEDS, FUN_MIN_WIN_RATE, PUZZLE_MIN_ATTENTIVE_WIN_RATE, PUZZLE_MIN_BLOCK_RATE } =
     await vite.ssrLoadModule('/src/core/eval.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
 
   const tStart = performance.now();
   console.log(
-    '| # | Name | Art | Muster | Würfel | Farben | Verdeckt | Gierig (Win/Block) | Zufall (Win/Block) | Bot (0 Verw.) | Check |',
+    '| # | Name | Art | Muster | Würfel | Farben | Verdeckt | Gierig (Win/Block) | Zufall (Win/Block) | Aufmerksam (Win/Block) | Bot (0 Verw.) | Check |',
   );
-  console.log('|---:|---|---|---|---:|---:|---:|---:|---:|---|---|');
+  console.log('|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|---|');
 
   let failures = 0;
   let puzzleCount = 0;
@@ -36,6 +36,8 @@ try {
     const gBlkPct = Math.round((ev.greedyBlocked / ev.greedyRuns) * 100);
     const rWinPct = Math.round((ev.randomWins / ev.randomRuns) * 100);
     const rBlkPct = Math.round((ev.randomBlocked / ev.randomRuns) * 100);
+    const aWinPct = Math.round((ev.attentiveWins / ev.attentiveRuns) * 100);
+    const aBlkPct = Math.round((ev.attentiveBlocked / ev.attentiveRuns) * 100);
 
     let ok = bot.won && bot.discards === 0 && bot.stars === 3;
     if (spec.kind === 'puzzle') {
@@ -43,19 +45,21 @@ try {
       ok =
         ok &&
         ev.greedyBlocked / ev.greedyRuns >= PUZZLE_MIN_BLOCK_RATE &&
-        ev.randomBlocked / ev.randomRuns >= PUZZLE_MIN_BLOCK_RATE;
+        ev.randomBlocked / ev.randomRuns >= PUZZLE_MIN_BLOCK_RATE &&
+        ev.attentiveWins / ev.attentiveRuns >= PUZZLE_MIN_ATTENTIVE_WIN_RATE;
     } else {
       funCount++;
       ok =
         ok &&
         ev.greedyWins / ev.greedyRuns >= FUN_MIN_WIN_RATE &&
-        ev.randomWins / ev.randomRuns >= FUN_MIN_WIN_RATE;
+        ev.randomWins / ev.randomRuns >= FUN_MIN_WIN_RATE &&
+        ev.attentiveWins / ev.attentiveRuns >= FUN_MIN_WIN_RATE;
     }
     if (!ok) failures++;
 
     const botStr = bot.won ? `ok (${bot.ticks}t)` : `FAIL (${bot.ticks}t)`;
     console.log(
-      `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | ${gWinPct}% / ${gBlkPct}% | ${rWinPct}% / ${rBlkPct}% | ${botStr} | ${ok ? 'OK' : 'FAIL'} |`,
+      `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | ${gWinPct}% / ${gBlkPct}% | ${rWinPct}% / ${rBlkPct}% | ${aWinPct}% / ${aBlkPct}% | ${botStr} | ${ok ? 'OK' : 'FAIL'} |`,
     );
   }
 

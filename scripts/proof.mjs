@@ -193,7 +193,7 @@ try {
   };
 
   // 2. Running game: real taps on the first front cannons, then the bot keeps going.
-  await load('?level=5');
+  await load('?level=6');
   const lanes = await gp.locator('.row-front .cell').count();
   for (let c = 0; c < lanes; c++) {
     await gp.tap(`.row-front .cell[data-col="${c}"]`);
@@ -204,7 +204,7 @@ try {
 
   // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
   // Slow motion so a projectile is mid-flight when the screenshot is taken.
-  await load('?level=5&speed=0.25');
+  await load('?level=6&speed=0.25');
   for (let c = 0; c < lanes; c++) {
     await gp.tap(`.row-front .cell[data-col="${c}"]`);
   }
@@ -446,7 +446,7 @@ try {
   console.log(`360px: item bar ${JSON.stringify(overlap.bar)} clear of HUD and lanes`);
 
   // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
-  await load('?level=5&items=joker:1&speed=0.25');
+  await load('?level=6&items=joker:1&speed=0.25');
   await gp.click('.item-slot[data-item="joker"]');
   for (let c = 1; c < lanes; c++) {
     await gp.tap(`.row-front .cell[data-col="${c}"]`);
@@ -472,7 +472,7 @@ try {
   await gp.setViewportSize(phone.viewport);
 
   // Slow-motion (fake clock, speed=0.1 -> 1200 ms recoil) over 3 frames of a firing cannon.
-  await load('?level=5&speed=0.1');
+  await load('?level=6&speed=0.1');
   await gp.tap('.row-front .cell[data-col="0"]');
   await until(() => Boolean(document.querySelector('.slot[data-slot="0"] .cannon.recoiling')), 'recoil started');
   const boardBox = await (await gp.$('.board')).boundingBox();

@@ -1,15 +1,18 @@
+import { cameraInGrid } from './camera';
 import { createGame, firstFreeSlot, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
 import { Rng } from './rng';
 import type { Level } from './types';
-import { visibleColorMask } from './visibility';
+import { isVisible, visibleColorMask } from './visibility';
 
 /** Ticks between strategy decisions (matches human/bot tap cadence). */
 const THINK_TICKS = 6;
-/** Number of seeds evaluated per strategy (deck seeds for greedy, player seeds for random). */
+/** Number of seeds evaluated per strategy (deck seeds for greedy/attentive, player seeds for random). */
 export const EVAL_SEEDS = 10;
 /** Minimum blockade rate (0..1) on both greedy and random for a puzzle level. */
 export const PUZZLE_MIN_BLOCK_RATE = 0.7;
-/** Minimum win rate (0..1) on both greedy and random for a fun level. */
+/** Minimum win rate (0..1) on attentive play for a puzzle level. */
+export const PUZZLE_MIN_ATTENTIVE_WIN_RATE = 0.6;
+/** Minimum win rate (0..1) on greedy, random, and attentive for a fun level. */
 export const FUN_MIN_WIN_RATE = 0.9;
 
 /**
@@ -54,10 +57,86 @@ export function randomAct(state: GameState, rng: Rng): void {
   }
 }
 
+/**
+ * True when an attentive (non-digging, non-discarding) run is permanently stalled:
+ * no projectiles are in flight, every occupied slot is landed and cannot hit any cube from
+ * any of the 32 camera angles, and either all slots are full or no front-row cannon has a
+ * visible cube from any of the 32 camera angles.
+ */
+export function isAttentiveBlocked(state: GameState): boolean {
+  if (state.status !== 'playing' || state.projectiles.length > 0) return false;
+  let mask = 0;
+  let freeSlots = 0;
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const s = state.slots[i];
+    if (!s) {
+      freeSlots++;
+      continue;
+    }
+    if (!s.active || s.landingTicks > 0) return false;
+    if (s.color === null) return false;
+    mask |= 1 << s.color;
+  }
+  if (freeSlots > 0) {
+    for (let c = 0; c < SLOT_COUNT; c++) {
+      const f = state.rows[0][c];
+      if (f) mask |= 1 << f.color;
+    }
+  }
+  return mask === 0 || visibleColorMask(state.grid, mask) === 0;
+}
+
+/**
+ * Attentive human-like strategy (no lookahead beyond the front row, no discarding):
+ * whenever a slot is free, tap the front cannon whose color currently has the most
+ * visible, unreserved cubes (ties: leftmost column). If no front cannon has a visible
+ * cube, wait.
+ */
+export function attentiveAct(state: GameState): void {
+  if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
+  if (firstFreeSlot(state) < 0) return;
+
+  let frontMask = 0;
+  for (let c = 0; c < SLOT_COUNT; c++) {
+    const front = state.rows[0][c];
+    if (front) frontMask |= 1 << front.color;
+  }
+  if (frontMask === 0) return;
+
+  const eye = cameraInGrid(state.level.size, state.angle);
+  const { grid } = state;
+  const counts = [0, 0, 0, 0, 0, 0];
+  grid.forEachSurfaceCell(null, (i, x, y, z, c) => {
+    if ((frontMask & (1 << c)) !== 0 && !state.reserved.has(i) && isVisible(grid, x, y, z, eye)) {
+      counts[c]!++;
+    }
+  });
+
+  let bestCol = -1;
+  let bestCount = 0;
+  for (let c = 0; c < SLOT_COUNT; c++) {
+    const front = state.rows[0][c];
+    if (!front) continue;
+    const n = counts[front.color]!;
+    if (n > bestCount) {
+      bestCount = n;
+      bestCol = c;
+    }
+  }
+  if (bestCol >= 0) tapFront(state, bestCol);
+}
+
 export interface StrategyResult {
   won: boolean;
   blocked: boolean;
   ticks: number;
+}
+
+function boardSignature(state: GameState): string {
+  let sig = `${state.grid.count}:`;
+  for (let i = 0; i < SLOT_COUNT; i++) sig += `${state.slots[i]?.id ?? 0},`;
+  for (let c = 0; c < SLOT_COUNT; c++) sig += `${state.rows[0][c]?.id ?? 0},`;
+  return sig;
 }
 
 /** Runs `act` without discarding until win, immediate blockade detection, or `maxTicks`. */
@@ -65,32 +144,32 @@ export function playWithStrategy(
   level: Level,
   act: (state: GameState) => void,
   maxTicks = 60 * 60 * TICK_HZ,
+  checkBlocked: (state: GameState) => boolean = isBlocked,
 ): StrategyResult {
   const state = createGame(level);
-  let wasReadyFull = false;
-  let lastCheckedCount = -1;
+  let lastCheckedSig = '';
   while (state.status === 'playing' && state.tick < maxTicks) {
     act(state);
     step(state);
     state.events.length = 0;
 
-    let readyFull = state.projectiles.length === 0;
-    if (readyFull) {
-      for (let i = 0; i < SLOT_COUNT; i++) {
-        const s = state.slots[i];
-        if (!s || !s.active || s.landingTicks > 0) {
-          readyFull = false;
-          break;
-        }
+    if (state.projectiles.length > 0) continue;
+    let settled = true;
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const s = state.slots[i];
+      if (s && (!s.active || s.landingTicks > 0)) {
+        settled = false;
+        break;
       }
     }
-    if (readyFull && (!wasReadyFull || (state.tick % TICK_HZ === 0 && state.grid.count !== lastCheckedCount))) {
-      lastCheckedCount = state.grid.count;
-      if (isBlocked(state)) {
+    if (!settled) continue;
+    const sig = boardSignature(state);
+    if (sig !== lastCheckedSig) {
+      lastCheckedSig = sig;
+      if (checkBlocked(state)) {
         return { won: false, blocked: true, ticks: state.tick };
       }
     }
-    wasReadyFull = readyFull;
   }
   return { won: state.status === 'won', blocked: false, ticks: state.tick };
 }
@@ -102,11 +181,15 @@ export interface LevelEval {
   randomWins: number;
   randomBlocked: number;
   randomRuns: number;
+  attentiveWins: number;
+  attentiveBlocked: number;
+  attentiveRuns: number;
 }
 
 /**
- * Evaluates a level against greedy (over `seeds` consecutive deck seeds) and random
- * (over `seeds` player seeds on the shipped `level.seed`), without discarding or items.
+ * Evaluates a level against greedy (over `seeds` consecutive deck seeds), random
+ * (over `seeds` player seeds on the shipped `level.seed`), and attentive
+ * (over `seeds` consecutive deck seeds), without discarding or items.
  */
 export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
   let greedyWins = 0;
@@ -126,6 +209,14 @@ export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
     if (res.blocked) randomBlocked++;
   }
 
+  let attentiveWins = 0;
+  let attentiveBlocked = 0;
+  for (let k = 0; k < seeds; k++) {
+    const res = playWithStrategy({ ...level, seed: (level.seed + k) >>> 0 }, attentiveAct, undefined, isAttentiveBlocked);
+    if (res.won) attentiveWins++;
+    if (res.blocked) attentiveBlocked++;
+  }
+
   return {
     greedyWins,
     greedyBlocked,
@@ -133,5 +224,8 @@ export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
     randomWins,
     randomBlocked,
     randomRuns: seeds,
+    attentiveWins,
+    attentiveBlocked,
+    attentiveRuns: seeds,
   };
 }

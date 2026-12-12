@@ -58,12 +58,12 @@ const byId = (id: number): Level => LEVELS[id - 1]!;
 const CASES: { name: string; level: Level; opts: BotOptions; expected: string }[] = [
   { name: 'L3', level: byId(3), opts: { allowDiscard: false }, expected: '873a0f51 ticks=8807 shots=179 discards=0' },
   { name: 'L3 seed 7', level: { ...byId(3), seed: 7 }, opts: { allowDiscard: false }, expected: 'bcae7c86 ticks=6839 shots=179 discards=0' },
-  { name: 'L8 seed 12345', level: { ...byId(8), seed: 12345 }, opts: { allowDiscard: true }, expected: '59af29d2 ticks=28600 shots=862 discards=3' },
+  { name: 'L8 seed 12345', level: { ...byId(8), seed: 12345 }, opts: { allowDiscard: true }, expected: '317b1f51 ticks=28339 shots=862 discards=1' },
   { name: 'L12', level: byId(12), opts: { allowDiscard: false }, expected: 'e9557671 ticks=51878 shots=1852 discards=0' },
-  { name: 'L20', level: byId(20), opts: { allowDiscard: false }, expected: 'b3f3d7bc ticks=105786 shots=3932 discards=0' },
-  { name: 'L20 discard', level: byId(20), opts: { allowDiscard: true }, expected: '55bd7ca3 ticks=103223 shots=3932 discards=10' },
-  { name: 'L25 seed 99', level: { ...byId(25), seed: 99 }, opts: { allowDiscard: false }, expected: 'cf48a291 ticks=103411 shots=5460 discards=0' },
-  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: 'bdcfcb8f ticks=112499 shots=6822 discards=0' },
+  { name: 'L20', level: byId(20), opts: { allowDiscard: false }, expected: '1f6b6b5a ticks=97807 shots=3932 discards=0' },
+  { name: 'L20 discard', level: byId(20), opts: { allowDiscard: true }, expected: '28797fea ticks=100332 shots=3932 discards=7' },
+  { name: 'L25 seed 99', level: { ...byId(25), seed: 99 }, opts: { allowDiscard: false }, expected: '617d91ef ticks=104239 shots=5460 discards=0' },
+  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '924f171b ticks=106555 shots=6822 discards=0' },
 ];
 
 describe('characterization: target sequence and bot result', () => {

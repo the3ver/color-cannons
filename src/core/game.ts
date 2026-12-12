@@ -33,6 +33,10 @@ export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
 export const START_STARS = 3;
 /** Flight time of a rocket in ticks (0.6 s). */
 export const ROCKET_TICKS = Math.round(TICK_HZ * 0.6);
+/** Duration of the Turbo item in ticks (10 s of double fire rate). */
+export const TURBO_TICKS = 10 * TICK_HZ;
+/** Shots in a Joker-Kanone (hits any color). */
+export const JOKER_SHOTS = 20;
 /** A rocket removes every cube whose centre lies within this distance (in cubes) of its target. */
 export const EXPLOSION_RADIUS = 2;
 /** About one rocket cube per this many cubes (rounded), at most MAX_ROCKET_CELLS per level. */
@@ -54,7 +58,13 @@ export interface Cannon {
   shots: number;
 }
 
-export interface SlotCannon extends Cannon {
+export interface SlotCannon {
+  kind: 'cannon';
+  id: number;
+  /** ColorId for normal cannons; null for Joker-Kanone (hits any color). */
+  color: ColorId | null;
+  /** Shots left to fire. */
+  shots: number;
   active: boolean;
   /** Ticks left until the cannon finishes landing and activates automatically. */
   landingTicks: number;
@@ -92,6 +102,8 @@ export type GameEvent =
   /** A destroyed cube held an item: it went into the inventory. */
   | { type: 'itemFound'; item: ItemId; voxel: Voxel }
   | { type: 'rocketLaunch'; projectile: Projectile }
+  | { type: 'turboStart'; ticks: number }
+  | { type: 'jokerPlace'; slot: number; cannon: SlotCannon }
   | { type: 'explosion'; center: Voxel; removed: Voxel[] }
   /** A shot whose target an explosion already destroyed lands without effect. */
   | { type: 'fizzle'; projectile: Projectile }
@@ -122,6 +134,8 @@ export interface GameState {
   rocketCells: Set<number>;
   /** Items held in the item bar (count per item). */
   inventory: Inventory;
+  /** Remaining ticks of double fire rate (Turbo item), 0 when inactive. */
+  turboTicks: number;
   projectiles: Projectile[];
   /** Grid indices targeted by projectiles in flight. */
   reserved: Set<number>;
@@ -262,6 +276,7 @@ export function createGame(level: Level): GameState {
     deckDeferred: false,
     rocketCells: pickRocketCells(level, grid),
     inventory: emptyInventory(),
+    turboTicks: 0,
     projectiles: [],
     reserved: new Set(),
     stars: START_STARS,
@@ -372,30 +387,67 @@ function claimRocket(state: GameState, voxel: Voxel): void {
 }
 
 /**
- * Uses an item from the inventory. Rocket: flies to the cube at `target` and explodes there
- * (radius EXPLOSION_RADIUS). Rejected (`blocked`) without stock, outside play or on an empty cell.
+ * Uses an item from the inventory.
+ * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
+ * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
+ * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
+ * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket), or when all slots are full (joker).
  */
-export function useItem(state: GameState, item: ItemId, target: Vec3): boolean {
-  const color = state.grid.color(target.x, target.y, target.z);
-  if (state.status !== 'playing' || state.inventory[item] <= 0 || color === undefined) {
+export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean {
+  if (state.status !== 'playing' || state.inventory[item] <= 0) {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  state.inventory[item]--;
-  const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
-  const projectile: Projectile = {
-    kind: 'rocket',
-    id: state.nextId++,
-    slot: -1,
-    color,
-    target: voxel,
-    firedTick: state.tick,
-    hitTick: state.tick + ROCKET_TICKS,
-  };
-  state.projectiles.push(projectile);
-  state.reserved.add(state.grid.index(voxel.x, voxel.y, voxel.z));
-  state.events.push({ type: 'rocketLaunch', projectile });
-  return true;
+  if (item === 'rocket') {
+    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+    if (!target || color === undefined) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
+    state.inventory.rocket--;
+    const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
+    const projectile: Projectile = {
+      kind: 'rocket',
+      id: state.nextId++,
+      slot: -1,
+      color,
+      target: voxel,
+      firedTick: state.tick,
+      hitTick: state.tick + ROCKET_TICKS,
+    };
+    state.projectiles.push(projectile);
+    state.reserved.add(state.grid.index(voxel.x, voxel.y, voxel.z));
+    state.events.push({ type: 'rocketLaunch', projectile });
+    return true;
+  }
+  if (item === 'turbo') {
+    state.inventory.turbo--;
+    state.turboTicks += TURBO_TICKS;
+    state.events.push({ type: 'turboStart', ticks: state.turboTicks });
+    return true;
+  }
+  if (item === 'joker') {
+    const slot = firstFreeSlot(state);
+    if (slot < 0) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
+    state.inventory.joker--;
+    const cannon: SlotCannon = {
+      kind: 'cannon',
+      id: state.nextId++,
+      color: null,
+      shots: JOKER_SHOTS,
+      active: false,
+      landingTicks: PLACE_TICKS,
+      cooldown: 0,
+    };
+    state.slots[slot] = cannon;
+    state.events.push({ type: 'jokerPlace', slot, cannon });
+    return true;
+  }
+  const unhandled: never = item;
+  return unhandled;
 }
 
 /** Tap on the front waiting row: moves the cannon to the leftmost free slot. */
@@ -424,18 +476,18 @@ export function discard(state: GameState, slot: number): boolean {
   return true;
 }
 
-/** Nearest visible, unreserved cube of `color` to `from` (ties: lower grid index). */
-function pickNearestColorTarget(
+/** Nearest visible, unreserved cube of `color` (or any color if `null`) to `from` (ties: lower grid index). */
+function pickNearestTarget(
   grid: VoxelGrid,
   reserved: ReadonlySet<number>,
   eye: Vec3,
-  color: ColorId,
+  color: ColorId | null,
   from: Vec3,
 ): Voxel | null {
   let bestD = Infinity;
   let bestIndex = Infinity;
   let best: Voxel | null = null;
-  grid.forEachSurfaceCell(color, (i, x, y, z) => {
+  grid.forEachSurfaceCell(color, (i, x, y, z, cubeColor) => {
     // Same float evaluation order as before the surface index: (dy² + dz²) + dx².
     const dy = y + 0.5 - from.y;
     const dz = z + 0.5 - from.z;
@@ -446,21 +498,22 @@ function pickNearestColorTarget(
     if (!isVisible(grid, x, y, z, eye)) return;
     bestD = d;
     bestIndex = i;
-    best = { x, y, z, color };
+    best = { x, y, z, color: cubeColor };
   });
   return best;
 }
 
 /**
- * Visible, unreserved cube of `color` nearest to the slot's cannon at the current rotation, or null.
+ * Visible, unreserved cube of `color` (or any color for a joker cannon when `null`)
+ * nearest to the slot's cannon at the current rotation, or null.
  */
-export function findTarget(state: GameState, slot: number, color: ColorId): Voxel | null {
+export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const { grid, level } = state;
   const eye = cameraInGrid(level.size, state.angle);
   const center = shapeCenter(level.size);
   const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
-  return pickNearestColorTarget(grid, state.reserved, eye, color, from);
+  return pickNearestTarget(grid, state.reserved, eye, color, from);
 }
 
 /** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */
@@ -605,6 +658,7 @@ export function step(state: GameState): void {
   }
 
   // 2. Landing cannons activate automatically, then active cannons fire.
+  const fireRate = state.turboTicks > 0 ? FIRE_SHOTS * 2 : FIRE_SHOTS;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const cannon = state.slots[i];
     if (!cannon) continue;
@@ -619,7 +673,7 @@ export function step(state: GameState): void {
       if (!cannon.active) continue;
     }
     if (cannon.cooldown > 0) {
-      cannon.cooldown -= FIRE_SHOTS;
+      cannon.cooldown -= fireRate;
       if (cannon.cooldown > 0) continue;
     }
     const target = findTarget(state, i, cannon.color);
@@ -631,7 +685,7 @@ export function step(state: GameState): void {
       kind: 'shot',
       id: state.nextId++,
       slot: i,
-      color: cannon.color,
+      color: target.color,
       target,
       firedTick: state.tick,
       hitTick: state.tick + PROJECTILE_TICKS,
@@ -646,6 +700,7 @@ export function step(state: GameState): void {
       state.events.push({ type: 'empty', slot: i });
     }
   }
+  if (state.turboTicks > 0) state.turboTicks--;
 
   refillIfNeeded(state);
 

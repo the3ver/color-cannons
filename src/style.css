@@ -48,6 +48,7 @@ body {
 }
 
 #app[data-screen='list'] .list,
+#app[data-screen='shop'] .shop,
 #app[data-screen='game'] .game {
   display: flex;
   flex-direction: column;
@@ -58,7 +59,8 @@ body {
   touch-action: none;
 }
 
-#app[data-screen='list'] .stage {
+#app[data-screen='list'] .stage,
+#app[data-screen='shop'] .stage {
   visibility: hidden;
 }
 
@@ -191,6 +193,153 @@ button {
   font-size: 16px;
   min-height: 1.2em;
   letter-spacing: 2px;
+}
+
+/* ---------- shop ---------- */
+
+.shop {
+  align-items: center;
+  overflow-y: auto;
+  background: linear-gradient(180deg, var(--bg-top), var(--bg-bottom));
+}
+
+.shop-bar {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 0;
+}
+
+.shop-header {
+  width: min(92vw, 420px);
+  text-align: center;
+  margin: 10px 0 18px;
+}
+
+.shop-level {
+  font-size: 15px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.shop-title {
+  margin: 4px 0 0;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: -0.4px;
+}
+
+.shop-items {
+  width: min(92vw, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shop-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 6px 18px rgba(80, 60, 140, 0.12);
+}
+
+.shop-item-icon {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background:
+    repeating-linear-gradient(135deg, transparent 0 9px, rgba(255, 214, 10, 0.16) 9px 14px),
+    radial-gradient(circle at 35% 25%, #5a4d8c, #2a2247 70%);
+  box-shadow:
+    0 3px 0 #18132b,
+    inset 0 0 0 2px rgba(255, 214, 10, 0.75);
+}
+
+.shop-item-icon svg {
+  width: 72%;
+  height: 72%;
+}
+
+.shop-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.shop-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shop-item-name {
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.shop-item-owned {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #2a2247;
+  color: #ffd60a;
+  font-weight: 800;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop-item-effect {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.3;
+  opacity: 0.78;
+}
+
+.shop-buy {
+  flex-shrink: 0;
+  min-width: 74px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 900;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: #3b2800;
+  background: linear-gradient(135deg, #fff1a8, #ffd60a);
+  box-shadow: 0 4px 0 #d98a00;
+}
+
+.shop-buy:not(.cant-afford):active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #d98a00;
+}
+
+.shop-buy.cant-afford {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+  cursor: default;
+}
+
+.shop-footer {
+  width: min(92vw, 420px);
+  margin-top: auto;
+  padding: 20px 0 calc(24px + env(safe-area-inset-bottom));
+}
+
+.shop-start {
+  width: 100%;
+  font-size: 20px;
+  padding: 16px;
 }
 
 /* ---------- game ---------- */
@@ -352,11 +501,29 @@ button {
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
 }
 
+.cannon.joker {
+  background: linear-gradient(135deg, #ff4d6d, #ff9f1c, #ffd60a, #52d273, #3a86ff, #9b5de5);
+  box-shadow:
+    0 5px 0 #3b2d66,
+    0 8px 14px rgba(60, 40, 100, 0.3);
+}
+
+.cannon.joker .barrel {
+  background: #5a3ea8;
+}
+
 .slot[data-mode='active'] .cannon {
   box-shadow:
     0 5px 0 color-mix(in srgb, var(--c) 70%, black),
     0 0 0 4px rgba(255, 255, 255, 0.9),
     0 0 18px 6px color-mix(in srgb, var(--c) 60%, white);
+}
+
+.slot[data-mode='active'] .cannon.joker {
+  box-shadow:
+    0 5px 0 #3b2d66,
+    0 0 0 4px rgba(255, 255, 255, 0.95),
+    0 0 18px 6px rgba(255, 214, 10, 0.75);
 }
 
 .slot.pressing .cannon {
@@ -407,6 +574,32 @@ button {
 
 .item-slot.empty {
   filter: grayscale(1) opacity(0.45);
+}
+
+.item-slot.turbo-active {
+  filter: none;
+  box-shadow:
+    0 4px 0 #18132b,
+    0 0 0 3px #ffd60a,
+    0 0 16px 4px rgba(255, 214, 10, 0.7);
+}
+
+.item-timer {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #ff4d6d;
+  color: #fff;
+  font-weight: 900;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px #2a2247;
+}
+
+.item-timer[hidden] {
+  display: none;
 }
 
 .item-slot.aiming {

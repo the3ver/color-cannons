@@ -82,7 +82,7 @@ function refPick(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: Vec3, colo
   return best;
 }
 
-function refFindTarget(state: GameState, slot: number, color: ColorId): Voxel | null {
+function refFindTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const eye = cameraInGrid(state.level.size, state.angle);
   const center = shapeCenter(state.level.size);
   const off = worldToGridOffset(slotWorldPosition(state.level, slot), state.angle);
@@ -108,6 +108,7 @@ describe('findTarget over the surface index', () => {
         if (state.tick % 997 !== 0) continue;
         for (let slot = 0; slot < SLOT_COUNT; slot++) {
           for (let c = 0; c < 6; c++) expect(findTarget(state, slot, c as ColorId)).toEqual(refFindTarget(state, slot, c as ColorId));
+          expect(findTarget(state, slot, null)).toEqual(refFindTarget(state, slot, null));
           checks++;
         }
       }

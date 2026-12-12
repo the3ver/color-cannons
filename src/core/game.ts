@@ -1,4 +1,4 @@
-import { cameraInGrid, shapeCenter, worldToGridOffset } from './camera';
+import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { VoxelGrid } from './grid';
 import { emptyInventory, type Inventory, type ItemId } from './items';
 import { Rng } from './rng';
@@ -114,11 +114,15 @@ export interface GameState {
   tick: number;
   /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
-  /** Rotation clock in ticks; drives the automatic spin. Paused while the player holds the shape. */
+  /** Vertical tilt around world X in radians (clamped to [MIN_TILT, MAX_TILT]); persists until changed. */
+  tilt: number;
+  /** Rotation clock in ticks; drives the automatic spin. Paused while held, aiming, or during the post-drag pause. */
   spinTick: number;
-  /** Extra rotation from the player's finger in radians; eases back to 0 after release. */
+  /** Horizontal rotation offset from player drags in radians; persists after release. */
   dragAngle: number;
   dragging: boolean;
+  /** Remaining ticks of the post-release pause before automatic carousel spin resumes. */
+  dragPauseTicks: number;
   /** Player aims an item at the shape: the automatic spin pauses. */
   aiming: boolean;
   grid: VoxelGrid;
@@ -223,8 +227,8 @@ function deckColorMask(deck: readonly Cannon[]): number {
  * have been dealt to expose them, preventing lanes from clogging before the core is reachable.
  * Leaves decks untouched when every color in the deck is already visible.
  */
-function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[]): Cannon[] {
-  const visible = visibleColorMask(grid, deckColorMask(deck));
+function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[], tilt = 0): Cannon[] {
+  const visible = visibleColorMask(grid, deckColorMask(deck), tilt);
   const outer: Cannon[] = [];
   const hidden: Cannon[] = [];
   for (const c of deck) {
@@ -416,9 +420,11 @@ export function createGame(level: Level): GameState {
     level,
     tick: 0,
     angle: 0,
+    tilt: 0,
     spinTick: 0,
     dragAngle: 0,
     dragging: false,
+    dragPauseTicks: 0,
     aiming: false,
     grid,
     remaining,
@@ -500,8 +506,8 @@ function drawVisibleCannon(state: GameState, knownVisibleMask?: number): Cannon 
     const c = state.deck[0]!;
     const bit = 1 << c.color;
     if (visible < 0) {
-      if (visibleColorMask(state.grid, bit) !== 0) return state.deck.shift()!;
-      visible = visibleColorMask(state.grid, deckColorMask(state.deck) & ~bit);
+      if (visibleColorMask(state.grid, bit, state.tilt) !== 0) return state.deck.shift()!;
+      visible = visibleColorMask(state.grid, deckColorMask(state.deck) & ~bit, state.tilt);
     }
     if ((visible & bit) !== 0) return state.deck.shift()!;
     state.deck.push(state.deck.shift()!);
@@ -521,7 +527,7 @@ function hasEmptyRowCell(state: GameState): boolean {
 function fillRows(state: GameState): void {
   const mask =
     state.level.kind !== 'puzzle' && state.deck.length > 0
-      ? visibleColorMask(state.grid, deckColorMask(state.deck))
+      ? visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt)
       : 0;
   for (const row of state.rows) {
     for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= drawVisibleCannon(state, mask);
@@ -666,9 +672,9 @@ function pickNearestTarget(
  */
 export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const { grid, level } = state;
-  const eye = cameraInGrid(level.size, state.angle);
+  const eye = cameraInGrid(level.size, state.angle, state.tilt);
   const center = shapeCenter(level.size);
-  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle);
+  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle, state.tilt);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
   return pickNearestTarget(grid, state.reserved, eye, color, from);
 }
@@ -694,13 +700,17 @@ function shotsInDeck(state: GameState, color: ColorId): number {
  * add cannons for exactly the cubes not covered by shots in play or already in the deck.
  */
 function refillIfNeeded(state: GameState): void {
-  if (state.deck.length > 0 && (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck)) !== 0)) return;
+  if (
+    state.deck.length > 0 &&
+    (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) !== 0)
+  )
+    return;
   const need = state.remaining.map((n, color) =>
     Math.max(0, n - shotsInPlay(state, color as ColorId) - shotsInDeck(state, color as ColorId)),
   );
   if (need.every((n) => n === 0)) return;
   const raw = makeCannons(state, need);
-  const cannons = orderDeckBySurface(state.grid, raw);
+  const cannons = orderDeckBySurface(state.grid, raw, state.tilt);
   state.deck.push(...cannons);
   state.events.push({ type: 'refill', cannons });
   fillRows(state);
@@ -751,27 +761,31 @@ function explode(state: GameState, center: Voxel): void {
 
 /** Shape angle for rendering, `alpha` = fraction of the next tick (0..1). */
 export function shapeAngle(state: GameState, alpha: number): number {
-  return angleAtTick(state.spinTick + (state.dragging || state.aiming ? 0 : alpha)) + state.dragAngle;
+  const spinning = !state.dragging && !state.aiming && state.dragPauseTicks === 0;
+  return angleAtTick(state.spinTick + (spinning ? alpha : 0)) + state.dragAngle;
 }
 
-/** Per tick after release the finger offset shrinks by this factor: about 0.5 s back to the start position. */
-export const DRAG_RETURN_FACTOR = 0.86;
-const DRAG_SNAP_RAD = 1e-3;
+/** Ticks the shape stays still after the player releases a drag before automatic carousel spin resumes (2 s). */
+export const DRAG_PAUSE_TICKS = 2 * TICK_HZ;
 
-/** Finger on the shape: the automatic spin pauses, `deltaRad` turns the shape around Y. */
-export function dragShape(state: GameState, deltaRad: number): void {
+/**
+ * Finger on the shape: the automatic spin pauses, `deltaAngle` rotates around the vertical carousel axis (Y),
+ * and `deltaTilt` tilts around the horizontal axis (X), clamped to [MIN_TILT, MAX_TILT].
+ */
+export function dragShape(state: GameState, deltaAngle: number, deltaTilt = 0): void {
   if (state.status !== 'playing') return;
   state.dragging = true;
-  state.dragAngle += deltaRad;
+  state.dragPauseTicks = 0;
+  state.dragAngle += deltaAngle;
+  state.tilt = clampTilt(state.tilt + deltaTilt);
   state.angle = shapeAngle(state, 0);
 }
 
-/** Finger lifted: the shape eases back the short way to where it was grabbed, then spins on. */
+/** Finger lifted: the shape keeps its angle and tilt, pauses for DRAG_PAUSE_TICKS, then resumes carousel spin. */
 export function releaseShape(state: GameState): void {
   if (!state.dragging) return;
   state.dragging = false;
-  const a = state.dragAngle % (Math.PI * 2);
-  state.dragAngle = a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a;
+  state.dragPauseTicks = DRAG_PAUSE_TICKS;
   state.angle = shapeAngle(state, 0);
 }
 
@@ -785,8 +799,8 @@ export function step(state: GameState): void {
   if (state.status !== 'playing') return;
   state.tick++;
   if (!state.dragging && !state.aiming) {
-    state.spinTick++;
-    state.dragAngle = Math.abs(state.dragAngle) < DRAG_SNAP_RAD ? 0 : state.dragAngle * DRAG_RETURN_FACTOR;
+    if (state.dragPauseTicks > 0) state.dragPauseTicks--;
+    else state.spinTick++;
   }
   state.angle = shapeAngle(state, 0);
 

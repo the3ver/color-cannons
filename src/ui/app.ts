@@ -312,7 +312,7 @@ export class App {
     let best: { x: number; y: number; dist: number } | null = null;
     for (const entry of PALETTE) {
       state.grid.forEachSurfaceCell(entry.id, (x, y, z) => {
-        const p = this.view.cubeScreen({ x, y, z }, state.angle);
+        const p = this.view.cubeScreen({ x, y, z }, state.angle, state.tilt);
         if (p.x < 16 || p.x > window.innerWidth - 16 || p.y < 60 || p.y > window.innerHeight - 160) return;
         const dist = Math.hypot(p.x - cx, p.y - cy);
         if (best && dist >= best.dist) return;
@@ -604,9 +604,12 @@ export class App {
     this.bindShapeDrag();
   }
 
-  /** Finger on the free area around the shape turns it; on release it eases back (game.ts releaseShape). */
+  /**
+   * Finger on the free area around the shape rotates (horizontal) and tilts (vertical) it freely
+   * without axis lock. On release the shape pauses briefly before auto-spin resumes; tilt persists.
+   */
   private bindShapeDrag(): void {
-    let drag: { id: number; x: number } | null = null;
+    let drag: { id: number; x: number; y: number } | null = null;
     const end = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
@@ -614,14 +617,18 @@ export class App {
     };
     this.gameScreen.addEventListener('pointerdown', (e) => {
       if (drag || (e.target as Element).closest('.board, .hud, .item-bar, .overlay, button')) return;
-      drag = { id: e.pointerId, x: e.clientX };
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
       this.gameScreen.setPointerCapture(e.pointerId);
     });
     this.gameScreen.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (dx === 0 && dy === 0) return;
       drag.x = e.clientX;
-      this.input((s) => (dragShape(s, dragRadians(dx, window.innerWidth)), true));
+      drag.y = e.clientY;
+      const w = window.innerWidth;
+      this.input((s) => (dragShape(s, dragRadians(dx, w), dragRadians(dy, w)), true));
     });
     this.gameScreen.addEventListener('pointerup', end);
     this.gameScreen.addEventListener('pointercancel', end);
@@ -792,7 +799,7 @@ export class App {
         break;
       case 'hit':
         this.audio.play('hit', e.voxel.color);
-        this.view.burst(e.voxel, state.angle);
+        this.view.burst(e.voxel, state.angle, state.tilt);
         this.view.cubesRemoved([e.voxel]);
         break;
       case 'place':
@@ -843,11 +850,11 @@ export class App {
         this.root.dataset.boom = `${e.center.x},${e.center.y},${e.center.z}`;
         this.audio.play('explosion');
         vibrate(HAPTICS.explosion);
-        this.view.explosion(e.center, e.removed, state.angle, EXPLOSION_RADIUS);
+        this.view.explosion(e.center, e.removed, state.angle, EXPLOSION_RADIUS, state.tilt);
         this.view.cubesRemoved(e.removed);
         break;
       case 'fizzle':
-        this.view.fizzle(e.projectile.target, state.angle);
+        this.view.fizzle(e.projectile.target, state.angle, state.tilt);
         break;
       case 'win':
         this.onWin(state);
@@ -862,7 +869,7 @@ export class App {
 
   /** A rocket cube was destroyed: a rocket icon pops up from the cube and flies to its item slot. */
   private flyFoundIcon(state: GameState, voxel: Vec3, item: ItemId): void {
-    const from = this.view.cubeScreen(voxel, state.angle);
+    const from = this.view.cubeScreen(voxel, state.angle, state.tilt);
     const target = this.itemEls.get(item)?.slot;
     if (!target) return;
     const r = target.getBoundingClientRect();
@@ -1022,6 +1029,8 @@ export class App {
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
+    this.root.dataset.tilt = state.tilt.toFixed(3);
+    this.root.dataset.dragPause = String(state.dragPauseTicks);
     this.root.dataset.spin = String(state.spinTick);
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
     // Proof hooks: cubes left, what each slot holds, rockets found, explosions.

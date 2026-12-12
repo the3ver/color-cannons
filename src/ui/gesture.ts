@@ -23,7 +23,7 @@ export function classifyRowGesture(dx: number, dy: number): RowGesture {
   return 'none';
 }
 
-/** Turning the shape: a swipe across the full screen width turns it by half a revolution. */
-export function dragRadians(dxPx: number, widthPx: number): number {
-  return widthPx > 0 ? (dxPx / widthPx) * Math.PI : 0;
+/** Rotating or tilting the shape: a swipe across the full screen width turns/tilts by half a revolution. */
+export function dragRadians(deltaPx: number, widthPx: number): number {
+  return widthPx > 0 ? (deltaPx / widthPx) * Math.PI : 0;
 }

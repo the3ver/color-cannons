@@ -225,36 +225,72 @@ try {
   if (outside.length) throw new Error(`projectile starts outside their cannon: ${JSON.stringify(outside)}`);
   console.log('projectile starts inside their cannons');
 
-  // 6. Turn the shape with a finger: held it stays turned, released it eases back and spins on.
+  // 6. Free 2D drag (rotate + tilt without axis lock): stays at dragged pose for 2 s after release,
+  //    then carousel auto-spin resumes while tilt persists until changed again.
   await load('?level=8');
   const drag = async () => Number(await app('drag'));
+  const tilt = async () => Number(await app('tilt'));
+  const dragPause = async () => Number(await app('dragPause'));
+  const spin = async () => Number(await app('spin'));
   await shot({ path: `${OUT}/6a-drag-before.png` });
-  await gp.mouse.move(110, 380);
+  await gp.mouse.move(110, 300);
   await gp.mouse.down();
-  for (let i = 1; i <= 10; i++) await gp.mouse.move(110 + i * 20, 385);
+  for (let i = 1; i <= 10; i++) await gp.mouse.move(110 + i * 20, 300 + i * 12);
+  const spinWhileHeld = await spin();
   await run(400);
-  const held = await drag();
-  if (held < 1) throw new Error(`shape drag: expected about 1.5 rad while held, got ${held}`);
+  if ((await spin()) !== spinWhileHeld) throw new Error('shape drag: auto-spin advanced while held');
+  const heldDrag = await drag();
+  const heldTilt = await tilt();
+  if (heldDrag < 1) throw new Error(`shape drag: expected about 1.5 rad horizontal while held, got ${heldDrag}`);
+  if (heldTilt < 0.5 || heldTilt > 0.75) {
+    throw new Error(`shape drag: expected positive tilt clamped near 0.733 rad, got ${heldTilt}`);
+  }
+  const pickTilted = await gp.evaluate(() => window.__pickableCubeScreen?.() ?? null);
+  if (!pickTilted) throw new Error('shape drag: pickCube failed while shape is tilted');
   await shot({ path: `${OUT}/6b-drag-held.png` });
   await gp.mouse.up();
-  await until(() => Number(document.getElementById('app').dataset.drag) === 0, 'drag back to 0', null, 3000);
-  await run(100);
+  await run(50);
+  const spinAtRelease = await spin();
+  if ((await dragPause()) <= 0) throw new Error('shape drag: expected 2 s pause after release');
+  await run(1500);
+  if ((await spin()) !== spinAtRelease) throw new Error('shape drag: auto-spin resumed before 2 s pause ended');
+  if (Math.abs((await drag()) - heldDrag) > 0.01) throw new Error('shape drag: angle snapped back after release');
+  if (Math.abs((await tilt()) - heldTilt) > 0.01) throw new Error('shape drag: tilt reset after release');
+  await run(1000);
+  if ((await dragPause()) !== 0) throw new Error('shape drag: pause did not finish after 2.5 s');
+  if ((await spin()) <= spinAtRelease) throw new Error('shape drag: auto-spin did not resume after 2 s pause');
+  if (Math.abs((await tilt()) - heldTilt) > 0.01) throw new Error('shape drag: tilt did not persist after spin resumed');
   await shot({ path: `${OUT}/6c-drag-released.png` });
+  // Dragging up clamps tilt at MIN_TILT (~ -0.489 rad, 0 deg effective elevation).
+  await gp.mouse.move(200, 420);
+  await gp.mouse.down();
+  for (let i = 1; i <= 10; i++) await gp.mouse.move(200, 420 - i * 24);
+  await run(100);
+  const lowTilt = await tilt();
+  await gp.mouse.up();
+  if (lowTilt > -0.45 || lowTilt < -0.5) throw new Error(`shape drag: expected tilt clamped near -0.489 rad, got ${lowTilt}`);
   // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.
+  await run(2500);
   await gp.mouse.move(110, 380);
   await gp.mouse.down();
   await gp.mouse.move(200, 385);
   await gp.evaluate(() => document.querySelector('.game').releasePointerCapture(1));
-  await until(() => Number(document.getElementById('app').dataset.drag) === 0, 'drag released on lost capture', null, 3000);
+  await run(50);
+  if ((await dragPause()) <= 0) throw new Error('shape drag: lost pointer capture did not release drag');
+  const dragAfterLost = await drag();
   await gp.mouse.up();
   await gp.mouse.move(110, 380);
   await gp.mouse.down();
   await gp.mouse.move(200, 385);
   await run(200);
-  const again = await drag();
+  const afterLostDrag = await drag();
   await gp.mouse.up();
-  if (again < 0.3) throw new Error(`shape drag after lost capture: expected a new turn, got ${again}`);
-  console.log(`shape drag ok (held ${held} rad, back to 0 after release, lost capture releases, new drag ${again} rad)`);
+  if (afterLostDrag - dragAfterLost < 0.3) {
+    throw new Error(`shape drag after lost capture: expected a new turn, got delta ${afterLostDrag - dragAfterLost}`);
+  }
+  console.log(
+    `shape drag ok (held drag=${heldDrag} tilt=${heldTilt}, 2s pause then spin resumed with tilt persisted, lowTilt=${lowTilt}, lost capture releases)`,
+  );
 
   // Holding a slot and sliding sideways must not discard (no star lost).
   // Slow motion so the auto-firing cannon cannot run empty meanwhile.

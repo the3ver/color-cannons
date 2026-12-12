@@ -869,5 +869,30 @@ describe('App (jsdom)', () => {
       root.querySelector<HTMLButtonElement>('.shop .hud-back')!.click();
       expect(root.dataset.screen).toBe('list');
     });
+
+    it('opens the shop for the next level when clicking Weiter after a win, and Start launches that level', () => {
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      let t = 1000;
+      for (let i = 0; i < 600 && root.dataset.status !== 'won'; i++) {
+        t += 50;
+        flushFrames(t);
+      }
+      expect(root.dataset.status).toBe('won');
+
+      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find(
+        (b) => b.textContent === 'Weiter',
+      );
+      expect(nextBtn).toBeDefined();
+      nextBtn!.click();
+
+      expect(root.dataset.screen).toBe('shop');
+      expect(root.dataset.level).toBe('2');
+      expect(root.querySelector('.shop-level')?.textContent).toContain('Level 2');
+      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('125');
+
+      root.querySelector<HTMLButtonElement>('.shop-start')!.click();
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.level).toBe('2');
+    });
   });
 });

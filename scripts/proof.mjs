@@ -595,6 +595,21 @@ try {
   }
   console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, persists across reload');
 
+  // 14. Issue #13: after winning a level, "Weiter" opens the shop for the next level, and "Start" launches it.
+  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+  await page.waitForSelector('.overlay:not([hidden]) .win-card');
+  await page.click('.win-card .btn:not(.secondary)');
+  await page.waitForSelector('#app[data-screen="shop"][data-level="2"]');
+  const nextShopLevel = await page.textContent('.shop-level');
+  if (!nextShopLevel?.includes('Level 2')) {
+    throw new Error(`expected shop header for Level 2 after Weiter, got "${nextShopLevel}"`);
+  }
+  await page.screenshot({ path: `${OUT}/14-next-level-shop.png` });
+  await page.click('.shop-start');
+  await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
+  console.log('next-level shop: win -> Weiter -> shop for Level 2 -> Start launches Level 2');
+
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);
 } finally {

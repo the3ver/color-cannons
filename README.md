@@ -9,7 +9,7 @@ Stack: TypeScript, Vite, Three.js, Capacitor (Android).
 ```bash
 npm ci
 npm run dev      # Browser, Handyformat
-npm test         # Logik, Level, Bot spielt alle 10 Level
+npm test         # Logik, Level, Bot spielt alle 30 Level
 npm run proof    # Screenshots nach proof/
 npm run apk      # Android-Debug-APK
 ```

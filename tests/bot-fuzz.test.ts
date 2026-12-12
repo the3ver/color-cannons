@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { playLevel } from '../src/core/bot';
-import { isRocket } from '../src/core/game';
 import type { ColorId, Level } from '../src/core/types';
 import { visibleColorMask } from '../src/core/visibility';
 import { checkLevel } from '../src/levels/check';
@@ -22,7 +21,7 @@ function playAndCheckBuried(level: Level) {
     if (buriedMask === 0) return;
     for (let r = 0; r < state.rows.length; r++) {
       for (const item of state.rows[r]!) {
-        if (!item || isRocket(item)) continue;
+        if (!item) continue;
         const bit = 1 << item.color;
         if ((buriedMask & bit) === 0) continue;
         if ((visibleColorMask(state.grid, bit) & bit) !== 0) {

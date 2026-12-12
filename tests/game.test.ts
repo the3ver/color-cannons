@@ -20,7 +20,7 @@ import {
   SLOT_COUNT,
   step,
   tapFront,
-  tapSlot,
+  type Cannon,
   type GameState,
   type SlotCannon,
 } from '../src/core/game';
@@ -113,7 +113,7 @@ describe('deck', () => {
   it('produces the exact same cannons as before for Levels 1..9 (existing games stay valid)', () => {
     const hashes = LEVELS.slice(0, 9).map((lvl) => {
       const g = createGame(lvl);
-      const all = [...g.rows[0], ...g.rows[1], ...g.deck].filter((c) => c?.kind === 'cannon');
+      const all = [...g.rows[0], ...g.rows[1], ...g.deck].filter((c): c is Cannon => c !== null);
       const payload = all.map((c) => `${c.color}:${c.shots}`).join(',');
       return `${lvl.id}:${createHash('sha256').update(payload).digest('hex').slice(0, 16)}`;
     });
@@ -141,7 +141,7 @@ describe('deck', () => {
           v.push({ x, y, z, color });
         }
     const s = createGame(level(v, { x: 5, y: 5, z: 5 }));
-    const queue = [...s.rows[0], ...s.rows[1], ...s.deck].filter((c) => c?.kind === 'cannon');
+    const queue = [...s.rows[0], ...s.rows[1], ...s.deck].filter((c): c is Cannon => c !== null);
     const firstHidden = queue.findIndex((c) => c.color === 1);
     const outerCount = queue.filter((c) => c.color !== 1).length;
     expect(firstHidden).toBeGreaterThanOrEqual(Math.ceil(outerCount * 0.65));
@@ -157,7 +157,7 @@ describe('deck', () => {
           v.push({ x, y, z, color: buried ? 1 : 0 });
         }
     const s = createGame(level(v, { x: 3, y: 3, z: 3 }));
-    const rowItems = () => [...s.rows[0], ...s.rows[1]].filter((c) => c?.kind === 'cannon');
+    const rowItems = () => [...s.rows[0], ...s.rows[1]].filter((c): c is Cannon => c !== null);
     expect(rowItems().some((c) => c.color === 1)).toBe(false);
 
     // Drain every outer cannon by tapping and discarding: buried color 1 must never enter either row.
@@ -309,23 +309,6 @@ describe('firing', () => {
     expect(cannonAt(s, 0).active).toBe(true);
     expect(s.events.some((e) => e.type === 'activate' && e.slot === 0)).toBe(true);
     expect(s.events.some((e) => e.type === 'shot')).toBe(true);
-  });
-
-  it('tapping a cannon on a slot has no effect and does not emit blocked', () => {
-    const s = createGame(bars());
-    const col = columnWith(s, 2);
-    tapFront(s, col);
-    s.events.length = 0;
-    // While landing: no effect, no blocked event, does not activate early.
-    expect(tapSlot(s, 0)).toBe(false);
-    expect(s.events).toEqual([]);
-    expect(cannonAt(s, 0).active).toBe(false);
-    // Once active: still no effect, no blocked event.
-    for (let t = 0; t < PLACE_TICKS; t++) step(s);
-    s.events.length = 0;
-    expect(cannonAt(s, 0).active).toBe(true);
-    expect(tapSlot(s, 0)).toBe(false);
-    expect(s.events).toEqual([]);
   });
 
   it('fires 4.4 shots/s after landing, hits after 0.3 s, counts down and frees the slot at 0', () => {

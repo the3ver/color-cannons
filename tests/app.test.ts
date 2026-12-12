@@ -29,6 +29,9 @@ vi.mock('@capacitor/app', () => ({
 }));
 
 // --- GameView mock (no WebGL in jsdom) ---
+/** Cell the mocked raycast returns (null = beside the shape) and the last highlighted cell. */
+let pickResult: { x: number; y: number; z: number } | null = null;
+let aimShown: { x: number; y: number; z: number } | null = null;
 vi.mock('../src/render/view', () => ({
   GameView: class {
     contextLost = false;
@@ -50,6 +53,12 @@ vi.mock('../src/render/view', () => ({
     explosion() {}
     fizzle() {}
     invalidateShape() {}
+    pickCube() {
+      return pickResult;
+    }
+    setAim(cell: { x: number; y: number; z: number } | null) {
+      aimShown = cell;
+    }
   },
 }));
 
@@ -278,7 +287,7 @@ describe('App (jsdom)', () => {
 
       const frontCol1 = root.querySelector<HTMLElement>('.row-front .cell[data-col="1"]')!;
       const backCol1 = root.querySelector<HTMLElement>('.row-back .cell[data-col="1"]')!;
-      const cardFromBack = backCol1.querySelector<HTMLElement>('.cannon, .rocket-card')!;
+      const cardFromBack = backCol1.querySelector<HTMLElement>('.cannon')!;
       expect(cardFromBack).not.toBeNull();
       // Before moving, the card is at backCol1 (y=200).
       cardFromBack.getBoundingClientRect = () => makeRect(60, 200);
@@ -300,7 +309,7 @@ describe('App (jsdom)', () => {
       flushFrames(1032);
 
       // Same card element reused, old animation cancelled, at most 1 active animation for it.
-      const slot1Card = root.querySelector<HTMLElement>('.slot[data-slot="1"] .cannon, .slot[data-slot="1"] .rocket-card');
+      const slot1Card = root.querySelector<HTMLElement>('.slot[data-slot="1"] .cannon');
       expect(slot1Card).toBe(cardFromBack);
       const cardAnims = anims.filter((a) => a.el === cardFromBack);
       const activeForCard = cardAnims.filter((a) => a.state === 'running');
@@ -408,6 +417,111 @@ describe('App (jsdom)', () => {
       rectSpy.mockClear();
       flushFrames(1064);
       expect(rectSpy).toHaveBeenCalledTimes(0);
+    });
+  });
+
+  describe('item bar and rocket aiming', () => {
+    type Inner = { state: import('../src/core/game').GameState };
+    function pointer(target: HTMLElement, type: string, x: number, y: number, pointerId = 1): void {
+      const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true });
+      Object.defineProperty(e, 'pointerId', { value: pointerId });
+      target.dispatchEvent(e);
+    }
+    function rocketSlot(): HTMLElement {
+      return root.querySelector<HTMLElement>('.item-bar .item-slot[data-item="rocket"]')!;
+    }
+    /** A visible front cube of level 1 (5x5x5 or smaller): top front row, x in the middle. */
+    function someCube(state: Inner['state']): { x: number; y: number; z: number } {
+      for (const v of state.grid.voxels()) if (state.grid.isSurface(v.x, v.y, v.z)) return { x: v.x, y: v.y, z: v.z };
+      throw new Error('no cube');
+    }
+
+    beforeEach(() => {
+      pickResult = null;
+      aimShown = null;
+    });
+
+    it('shows the rocket count; an empty slot is greyed out', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      expect(rocketSlot().classList.contains('empty')).toBe(true);
+      expect(rocketSlot().textContent).toBe('0');
+      app.state.inventory.rocket = 2;
+      flushFrames(1016);
+      expect(rocketSlot().classList.contains('empty')).toBe(false);
+      expect(rocketSlot().textContent).toBe('2');
+      expect(root.dataset.items).toBe('rocket:2');
+    });
+
+    it('start inventory from options (proof helper ?items=)', () => {
+      new App(root, { level: 1, items: { rocket: 3 } });
+      flushFrames(1000);
+      expect(root.dataset.items).toBe('rocket:3');
+    });
+
+    it('drag over a cube: crosshair follows, cube highlighted, spin paused; release fires at that cube', () => {
+      const app = new App(root, { level: 1, items: { rocket: 2 } }) as unknown as Inner;
+      flushFrames(1000);
+      const cell = someCube(app.state);
+      const slot = rocketSlot();
+      pointer(slot, 'pointerdown', 20, 120);
+      expect(app.state.aiming).toBe(true);
+      const crosshair = root.querySelector<HTMLElement>('.crosshair')!;
+      expect(crosshair.hidden).toBe(false);
+      pickResult = cell;
+      pointer(slot, 'pointermove', 200, 300);
+      expect(crosshair.style.transform).toBe('translate(200px, 252px)');
+      expect(crosshair.classList.contains('on-target')).toBe(true);
+      expect(aimShown).toEqual(cell);
+      expect(root.dataset.aim).toBe(`${cell.x},${cell.y},${cell.z}`);
+      pointer(slot, 'pointerup', 200, 300);
+      expect(app.state.aiming).toBe(false);
+      expect(crosshair.hidden).toBe(true);
+      expect(aimShown).toBeNull();
+      expect(app.state.inventory.rocket).toBe(1);
+      const rocket = app.state.projectiles.find((p) => p.kind === 'rocket');
+      expect(rocket?.target).toMatchObject(cell);
+    });
+
+    it('release beside the shape does nothing: no rocket, inventory unchanged', () => {
+      const app = new App(root, { level: 1, items: { rocket: 2 } }) as unknown as Inner;
+      flushFrames(1000);
+      const slot = rocketSlot();
+      pointer(slot, 'pointerdown', 20, 120);
+      pickResult = someCube(app.state);
+      pointer(slot, 'pointermove', 200, 300);
+      pickResult = null;
+      pointer(slot, 'pointermove', 5, 700);
+      pointer(slot, 'pointerup', 5, 700);
+      expect(app.state.inventory.rocket).toBe(2);
+      expect(app.state.projectiles.some((p) => p.kind === 'rocket')).toBe(false);
+      expect(app.state.aiming).toBe(false);
+    });
+
+    it('lostpointercapture ends aiming without firing, and a later drag works again', () => {
+      const app = new App(root, { level: 1, items: { rocket: 1 } }) as unknown as Inner;
+      flushFrames(1000);
+      const slot = rocketSlot();
+      const cell = someCube(app.state);
+      pickResult = cell;
+      pointer(slot, 'pointerdown', 20, 120, 7);
+      pointer(slot, 'pointermove', 200, 300, 7);
+      pointer(slot, 'lostpointercapture', 0, 0, 7);
+      expect(app.state.aiming).toBe(false);
+      expect(app.state.inventory.rocket).toBe(1);
+      expect(root.querySelector<HTMLElement>('.crosshair')!.hidden).toBe(true);
+      pointer(slot, 'pointerdown', 20, 120, 8);
+      pointer(slot, 'pointermove', 200, 300, 8);
+      pointer(slot, 'pointerup', 200, 300, 8);
+      expect(app.state.inventory.rocket).toBe(0);
+    });
+
+    it('no stock: drag does not start aiming', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      pointer(rocketSlot(), 'pointerdown', 20, 120);
+      expect(app.state.aiming).toBe(false);
+      expect(root.querySelector<HTMLElement>('.crosshair')!.hidden).toBe(true);
     });
   });
 

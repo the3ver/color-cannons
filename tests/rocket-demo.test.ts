@@ -34,7 +34,7 @@ describe('rocket demo (?rocketdemo=1)', () => {
       }
       const hit = events.findIndex((e) => e.type === 'hit');
       expect(hit).toBeGreaterThanOrEqual(0);
-      expect(events[hit + 1]?.type).toBe('rocketFound');
+      expect(events[hit + 1]?.type).toBe('itemFound');
     }
   });
 });

@@ -1,4 +1,5 @@
 import './style.css';
+import { parseInventory } from './core/items';
 import { App, type AppOptions } from './ui/app';
 
 const root = document.getElementById('app');
@@ -16,5 +17,8 @@ if (speed > 0) opts.speed = Math.min(speed, 16);
 
 if (params.get('rocketdemo') === '1') opts.rocketDemo = true;
 if (params.get('perf') === '1') opts.perf = true;
+// Proof helper: start inventory for every level, e.g. ?items=rocket:3.
+const items = params.get('items');
+if (items) opts.items = parseInventory(items);
 
 new App(root, opts);

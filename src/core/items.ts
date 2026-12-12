@@ -25,3 +25,19 @@ export function emptyInventory(): Inventory {
   return { rocket: 0 };
 }
 
+
+/**
+ * Parses `rocket:3,foo:1` into an inventory; unknown ids and counts that are not integers >= 0
+ * are skipped. Proof helper (`?items=`).
+ */
+export function parseInventory(text: string): Inventory {
+  const inv = emptyInventory();
+  for (const part of text.split(',')) {
+    const [id, n] = part.split(':');
+    const count = Number(n);
+    if (id && (ITEM_IDS as readonly string[]).includes(id) && Number.isInteger(count) && count >= 0) {
+      inv[id as ItemId] = count;
+    }
+  }
+  return inv;
+}

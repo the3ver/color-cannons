@@ -285,8 +285,8 @@ button {
   transform: translateY(var(--lift, 0px)) scale(var(--depth, 1)) rotate(var(--tilt, 0deg));
 }
 
-/* Back row faded, but its "+n" rocket badge stays fully visible. */
-.row-back .cell > :not(.pending-badge) {
+/* Back row faded. */
+.row-back .cell > * {
   opacity: 0.55;
 }
 
@@ -342,74 +342,91 @@ button {
   filter: saturate(0.6);
 }
 
-/* ---------- rockets ---------- */
+/* ---------- items ---------- */
 
 .cell {
   position: relative;
 }
 
-.rocket-card {
+/* Item bar: vertical, left screen edge, between HUD and lanes. */
+.item-bar {
+  position: absolute;
+  left: 8px;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 2;
+}
+
+.item-slot {
   position: relative;
-  width: 88%;
-  height: 88%;
+  width: 52px;
+  height: 52px;
   border-radius: 16px;
   display: grid;
   place-items: center;
-  /* Dark night-sky card with hazard stripes: clearly not a colour cannon. */
+  touch-action: none;
   background:
     repeating-linear-gradient(135deg, transparent 0 9px, rgba(255, 214, 10, 0.16) 9px 14px),
     radial-gradient(circle at 35% 25%, #5a4d8c, #2a2247 70%);
   box-shadow:
-    0 5px 0 #18132b,
-    0 8px 14px rgba(60, 40, 100, 0.3),
+    0 4px 0 #18132b,
+    0 6px 12px rgba(60, 40, 100, 0.3),
     inset 0 0 0 2px rgba(255, 214, 10, 0.75);
   transition: transform 0.12s;
 }
 
-.rocket-card svg {
-  width: 72%;
-  height: 72%;
+.item-slot svg {
+  width: 70%;
+  height: 70%;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
 }
 
-.cell .rocket-card:active {
-  transform: translateY(3px);
+.item-slot.empty {
+  filter: grayscale(1) opacity(0.45);
 }
 
-/* Rocket on its slot: pulsing yellow glow invites the launch tap. */
-.slot[data-mode='rocket'] .rocket-card {
-  animation: launch-ready 0.9s ease-in-out infinite;
-}
-
-.slot.pressing .rocket-card {
+.item-slot.aiming {
   transform: scale(0.92);
-  filter: saturate(0.6);
 }
 
-@keyframes launch-ready {
-  50% {
-    transform: translateY(-4px);
-    box-shadow:
-      0 5px 0 #18132b,
-      0 0 0 4px rgba(255, 255, 255, 0.9),
-      0 0 22px 8px rgba(255, 196, 0, 0.75),
-      inset 0 0 0 2px rgba(255, 214, 10, 0.9);
-  }
-}
-
-.pending-badge {
+.item-count {
   position: absolute;
-  top: -6px;
   right: -6px;
-  min-width: 26px;
-  padding: 2px 6px;
+  bottom: -6px;
+  min-width: 22px;
+  padding: 1px 5px;
   border-radius: 999px;
-  background: #2a2247;
-  color: #ffd60a;
+  background: #ffd60a;
+  color: #2a2247;
   font-weight: 900;
   font-size: 13px;
   text-align: center;
-  box-shadow: 0 0 0 2px #ffd60a;
+  box-shadow: 0 0 0 2px #2a2247;
+}
+
+.crosshair {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  pointer-events: none;
+  z-index: 3;
+  color: #fff;
+  filter: drop-shadow(0 0 2px #2a2247) drop-shadow(0 0 1px #2a2247);
+}
+
+.crosshair.on-target {
+  color: #ffd60a;
+}
+
+.crosshair svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .fx-layer {
@@ -585,7 +602,7 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .cannon,
-  .rocket-card,
+  .item-slot,
   .settings-toggle,
   .settings-thumb {
     transition-duration: 0.04s;

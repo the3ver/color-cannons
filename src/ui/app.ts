@@ -8,18 +8,19 @@ import {
   SLOT_COUNT,
   step,
   tapFront,
-  tapSlot,
   TICK_HZ,
   type Cannon,
   type GameEvent,
   type GameState,
-  type QueueItem,
-  type SlotItem,
+  type SlotCannon,
   dragShape,
+  setAiming,
+  useItem,
   releaseShape,
   laneArc,
   laneTiltDeg,
 } from '../core/game';
+import { emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
 import { colorHex } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
@@ -58,10 +59,14 @@ export interface AppOptions {
   rocketDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
   perf?: boolean;
+  /** Start inventory for every level (proof helper `?items=rocket:3`). */
+  items?: Inventory;
 }
 
 /** Flight time of the rising rocket icon after a rocket cube was destroyed (game seconds). */
 const FOUND_ICON_MS = 800;
+/** The crosshair sits this far above the finger, so the finger does not cover the aimed cube. */
+export const AIM_OFFSET_PX = 48;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -102,6 +107,14 @@ export class App {
   private readonly winOverlay = el('div', 'overlay');
   /** Flying DOM effects (rising rocket icons) above the board, never takes input. */
   private readonly fxLayer = el('div', 'fx-layer');
+  /** Item bar at the left edge: one slot per item with its count. */
+  private readonly itemBar = el('div', 'item-bar');
+  private readonly itemEls = new Map<ItemId, { slot: HTMLElement; count: HTMLElement }>();
+  private readonly crosshair = el('div', 'crosshair');
+  /** Item being aimed: the cell under the crosshair, or null beside the shape. */
+  private aim: { item: ItemId; pointerId: number; cell: Vec3 | null } | null = null;
+  /** Rockets start from the rocket's item slot (world point on the screen plane). */
+  private rocketOrigin: Vec3 | null = null;
   /** Event counters for the proof (root dataset). */
   private found = 0;
   private explosions = 0;
@@ -187,6 +200,7 @@ export class App {
     this.root.dataset.paused = String(paused);
     // A finger lift during the pause is dropped by input(): let go of the shape now.
     if (paused && this.state) releaseShape(this.state);
+    if (paused) this.endAim(null);
     for (const anim of this.activeAnims) {
       if (paused) anim.pause?.();
       else anim.play?.();
@@ -241,6 +255,8 @@ export class App {
       const r = s.getBoundingClientRect();
       return this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3);
     });
+    const rocket = this.itemEls.get('rocket')?.slot.getBoundingClientRect();
+    this.rocketOrigin = rocket ? this.view.screenToWorld(rocket.left + rocket.width / 2, rocket.top + rocket.height / 2) : null;
     // Screen position of each projectile start, checked by the proof against the cannon's slot.
     this.root.dataset.origins = JSON.stringify(
       this.slotOrigins.map((o) => {
@@ -254,6 +270,7 @@ export class App {
 
   private showList(): void {
     this.closeSettings();
+    this.endAim(null);
     window.clearTimeout(this.winTimer);
     this.state = null;
     this.cancelAllAnims();
@@ -340,8 +357,21 @@ export class App {
       }
       board.append(row);
     }
+    for (const id of ITEM_IDS) {
+      const slot = el('div', 'item-slot empty');
+      slot.dataset.item = id;
+      slot.setAttribute('aria-label', ITEMS[id].name);
+      slot.innerHTML = rocketSvg();
+      const count = el('span', 'item-count', '0');
+      slot.append(count);
+      this.bindItemGesture(slot, id);
+      this.itemBar.append(slot);
+      this.itemEls.set(id, { slot, count });
+    }
+    this.crosshair.innerHTML = crosshairSvg();
+    this.crosshair.hidden = true;
     this.winOverlay.hidden = true;
-    this.gameScreen.append(hud, board, this.fxLayer, this.winOverlay);
+    this.gameScreen.append(hud, this.itemBar, board, this.fxLayer, this.crosshair, this.winOverlay);
     this.bindShapeDrag();
   }
 
@@ -354,7 +384,7 @@ export class App {
       this.input((s) => (releaseShape(s), true));
     };
     this.gameScreen.addEventListener('pointerdown', (e) => {
-      if (drag || (e.target as Element).closest('.board, .hud, .overlay, button')) return;
+      if (drag || (e.target as Element).closest('.board, .hud, .item-bar, .overlay, button')) return;
       drag = { id: e.pointerId, x: e.clientX };
       this.gameScreen.setPointerCapture(e.pointerId);
     });
@@ -370,6 +400,64 @@ export class App {
     this.gameScreen.addEventListener('lostpointercapture', end);
   }
 
+  /**
+   * Drag from an item slot: the crosshair follows the finger (AIM_OFFSET_PX above it), the cube under
+   * it lights up and the shape stops spinning. Release over a cube uses the item on it; release beside
+   * the shape, cancel or lost capture use nothing.
+   */
+  private bindItemGesture(slotEl: HTMLElement, item: ItemId): void {
+    slotEl.addEventListener('pointerdown', (e) => {
+      const state = this.state;
+      if (this.aim || !state || this.bot || this.paused || state.status !== 'playing') return;
+      if (state.inventory[item] <= 0) {
+        this.audio.play('blocked');
+        return;
+      }
+      this.aim = { item, pointerId: e.pointerId, cell: null };
+      slotEl.setPointerCapture(e.pointerId);
+      slotEl.classList.add('aiming');
+      setAiming(state, true);
+      this.moveAim(e.clientX, e.clientY);
+    });
+    slotEl.addEventListener('pointermove', (e) => {
+      if (this.aim?.pointerId === e.pointerId) this.moveAim(e.clientX, e.clientY);
+    });
+    slotEl.addEventListener('pointerup', (e) => {
+      if (this.aim?.pointerId !== e.pointerId) return;
+      this.moveAim(e.clientX, e.clientY);
+      this.endAim(e.pointerId, true);
+    });
+    slotEl.addEventListener('pointercancel', (e) => this.endAim(e.pointerId));
+    // Capture lost without pointerup (screen hidden, system gesture): stop aiming, or the bar stays blocked.
+    slotEl.addEventListener('lostpointercapture', (e) => this.endAim(e.pointerId));
+  }
+
+  private moveAim(x: number, y: number): void {
+    if (!this.aim) return;
+    const ax = x;
+    const ay = y - AIM_OFFSET_PX;
+    this.crosshair.hidden = false;
+    this.crosshair.style.transform = `translate(${ax}px, ${ay}px)`;
+    this.aim.cell = this.view.pickCube(ax, ay);
+    this.crosshair.classList.toggle('on-target', this.aim.cell !== null);
+    this.view.setAim(this.aim.cell);
+    this.root.dataset.aim = this.aim.cell ? `${this.aim.cell.x},${this.aim.cell.y},${this.aim.cell.z}` : '-';
+  }
+
+  /** Stop aiming (`pointerId` null = any pointer). `fire`: use the item on the aimed cube, if any. */
+  private endAim(pointerId: number | null, fire = false): void {
+    const aim = this.aim;
+    if (!aim || (pointerId !== null && aim.pointerId !== pointerId)) return;
+    this.aim = null;
+    this.crosshair.hidden = true;
+    this.itemEls.get(aim.item)?.slot.classList.remove('aiming');
+    this.view.setAim(null);
+    this.root.dataset.aim = '';
+    if (this.state) setAiming(this.state, false);
+    const cell = aim.cell;
+    if (fire && cell) this.input((s) => useItem(s, aim.item, cell));
+  }
+
   private bindSlotGesture(slotEl: HTMLElement, slot: number): void {
     let start: { x: number; y: number; t: number; id: number } | null = null;
     let timer = 0;
@@ -377,7 +465,6 @@ export class App {
       start = null;
       window.clearTimeout(timer);
       slotEl.classList.remove('pressing');
-      if (gesture === 'tap' || gesture === 'up') this.input((s) => tapSlot(s, slot));
       if (gesture === 'discard') this.input((s) => discard(s, slot));
     };
     slotEl.addEventListener('pointerdown', (e) => {
@@ -434,8 +521,10 @@ export class App {
 
   private startLevel(level: Level): void {
     window.clearTimeout(this.winTimer);
+    this.endAim(null);
     this.state = createGame(level);
     if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
+    if (this.opts.items) this.state.inventory = { ...emptyInventory(), ...this.opts.items };
     this.found = 0;
     this.explosions = 0;
     this.cancelAllAnims();
@@ -493,15 +582,11 @@ export class App {
         break;
       case 'refill':
         break;
-      case 'rocketFound':
+      case 'itemFound':
         this.found++;
         this.audio.play('rocketFound');
         vibrate(HAPTICS.rocketFound);
-        this.flyFoundIcon(state, e.voxel, e.column);
-        break;
-      case 'rocketPlace':
-        this.audio.play('place');
-        vibrate(HAPTICS.place);
+        this.flyFoundIcon(state, e.voxel, e.item);
         break;
       case 'rocketLaunch':
         this.audio.play('rocket');
@@ -509,6 +594,7 @@ export class App {
         break;
       case 'explosion':
         this.explosions++;
+        this.root.dataset.boom = `${e.center.x},${e.center.y},${e.center.z}`;
         this.audio.play('explosion');
         vibrate(HAPTICS.explosion);
         this.view.explosion(e.center, e.removed, state.angle, EXPLOSION_RADIUS);
@@ -528,10 +614,10 @@ export class App {
     }
   }
 
-  /** A rocket cube was destroyed: a rocket icon pops up from the cube and flies to its lane. */
-  private flyFoundIcon(state: GameState, voxel: Vec3, column: number): void {
+  /** A rocket cube was destroyed: a rocket icon pops up from the cube and flies to its item slot. */
+  private flyFoundIcon(state: GameState, voxel: Vec3, item: ItemId): void {
     const from = this.view.cubeScreen(voxel, state.angle);
-    const target = this.rowEls[1][column] ?? this.rowEls[0][column];
+    const target = this.itemEls.get(item)?.slot;
     if (!target) return;
     const r = target.getBoundingClientRect();
     const to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -620,7 +706,7 @@ export class App {
     }
     this.renderDom(state);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
-    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
+    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.rocketOrigin);
     const cpuMs = performance.now() - t0;
     this.view.adaptPixelRatio(frameMs, cpuMs);
     this.perf?.frame(now, frameMs, cpuMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
@@ -629,17 +715,16 @@ export class App {
   private renderDom(state: GameState): void {
     type CellSpec = {
       cell: HTMLElement;
-      item: QueueItem | SlotItem | null;
+      item: Cannon | SlotCannon | null;
       mode: string;
-      pending: number;
       lane: number;
       kind: 'slot' | 'front' | 'back';
     };
     const specs: CellSpec[] = [];
     for (let i = 0; i < state.slots.length; i++) {
       const item = state.slots[i] ?? null;
-      const mode = item?.kind === 'cannon' ? (item.active ? 'active' : 'placed') : item ? 'rocket' : '';
-      specs.push({ cell: this.slotEls[i]!, item, mode, pending: 0, lane: i, kind: 'slot' });
+      const mode = item ? (item.active ? 'active' : 'placed') : '';
+      specs.push({ cell: this.slotEls[i]!, item, mode, lane: i, kind: 'slot' });
     }
     for (const r of [0, 1] as const) {
       for (let i = 0; i < state.rows[r].length; i++) {
@@ -647,7 +732,6 @@ export class App {
           cell: this.rowEls[r][i]!,
           item: state.rows[r][i] ?? null,
           mode: '',
-          pending: r === 1 ? state.pendingRockets[i]!.length : 0,
           lane: i,
           kind: r === 0 ? 'front' : 'back',
         });
@@ -673,12 +757,19 @@ export class App {
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
+    this.root.dataset.spin = String(state.spinTick);
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
     // Proof hooks: cubes left, what each slot holds, rockets found, explosions.
     this.root.dataset.cubes = String(state.grid.count);
     this.root.dataset.slots = state.slots.map((s) => s?.kind ?? '-').join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
+    this.root.dataset.items = ITEM_IDS.map((id) => `${id}:${state.inventory[id]}`).join(',');
+    for (const [id, { slot, count }] of this.itemEls) {
+      const n = state.inventory[id];
+      if (count.textContent !== String(n)) count.textContent = String(n);
+      slot.classList.toggle('empty', n <= 0);
+    }
 
     const nextLoc = new Map<number, { cell: HTMLElement; card: HTMLElement; pose: CellPose }>();
     const moves: Array<{
@@ -691,13 +782,13 @@ export class App {
     }> = [];
     const enters: HTMLElement[] = [];
 
-    for (const { cell, item, mode, pending, lane, kind } of specs) {
+    for (const { cell, item, mode, lane, kind } of specs) {
       const pose: CellPose = {
         scale: laneArc(lane).scale * (kind === 'back' ? BACK_ROW_SCALE : 1),
         rotDeg: laneTiltDeg(lane),
       };
       const prev = item ? this.itemLoc.get(item.id) : undefined;
-      const card = this.renderItem(cell, item, mode, pending, prev?.card ?? null);
+      const card = this.renderItem(cell, item, mode, prev?.card ?? null);
       if (item && card) nextLoc.set(item.id, { cell, card, pose });
       if (!card || !item || !this.boardReady) continue;
       if (prev && prev.cell !== cell) {
@@ -741,37 +832,24 @@ export class App {
   /** Redraw a slot or waiting cell when its item changed (cached by key), reusing `existingCard` to keep FLIP smooth. */
   private renderItem(
     cell: HTMLElement,
-    item: QueueItem | SlotItem | null,
+    item: Cannon | SlotCannon | null,
     mode: string,
-    pending: number,
     existingCard: HTMLElement | null,
   ): HTMLElement | null {
-    const key = (item ? `${item.kind}${item.id}:${item.kind === 'cannon' ? item.shots : ''}:${mode}` : '') + `+${pending}`;
+    const key = item ? `${item.id}:${item.shots}:${mode}` : '';
     if (this.renderCache.get(cell) === key) return existingCard;
     this.renderCache.set(cell, key);
     cell.dataset.mode = mode;
 
     let card: HTMLElement | null = null;
     if (item) {
-      card = existingCard ?? (item.kind === 'cannon' ? cannonEl(item) : rocketCardEl());
-      if (item.kind === 'cannon') {
-        const shotsEl = card.querySelector('.shots');
-        if (shotsEl) shotsEl.textContent = String(item.shots);
-      }
+      card = existingCard ?? cannonEl(item);
+      const shotsEl = card.querySelector('.shots');
+      if (shotsEl) shotsEl.textContent = String(item.shots);
     }
 
-    for (const child of [...cell.children]) {
-      if (child !== card && !child.classList.contains('pending-badge')) child.remove();
-    }
+    for (const child of [...cell.children]) if (child !== card) child.remove();
     if (card && card.parentElement !== cell) cell.prepend(card);
-
-    const badge = cell.querySelector<HTMLElement>('.pending-badge');
-    if (pending > 0) {
-      if (badge) badge.textContent = `+${pending}`;
-      else cell.append(el('span', 'pending-badge', `+${pending}`));
-    } else {
-      badge?.remove();
-    }
     return card;
   }
 
@@ -870,10 +948,12 @@ function gearSvg(): string {
   );
 }
 
-function rocketCardEl(): HTMLElement {
-  const card = el('div', 'rocket-card');
-  card.innerHTML = rocketSvg();
-  return card;
+function crosshairSvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true">' +
+    '<circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="2.5" fill="currentColor"/>' +
+    '<path d="M24 2v10M24 36v10M2 24h10M36 24h10"/></svg>'
+  );
 }
 
 function cannonEl(c: Cannon): HTMLElement {
@@ -883,6 +963,6 @@ function cannonEl(c: Cannon): HTMLElement {
   return cannon;
 }
 
-function cannonColor(item: SlotItem | null | undefined): Cannon['color'] | undefined {
-  return item?.kind === 'cannon' ? item.color : undefined;
+function cannonColor(item: SlotCannon | null | undefined): Cannon['color'] | undefined {
+  return item?.color;
 }

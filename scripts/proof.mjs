@@ -553,8 +553,11 @@ try {
   if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
     throw new Error(`expected shop balance 40 after buying rocket+turbo, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
   }
-  // Joker costs 70 > 40: must be rejected without changing balance or owned count.
-  await page.click('.shop-buy[data-item="joker"]');
+  // Joker costs 70 > 40: button is marked aria-disabled and click must be rejected without changing balance or owned count.
+  if ((await page.getAttribute('.shop-buy[data-item="joker"]', 'aria-disabled')) !== 'true') {
+    throw new Error('expected unaffordable joker button to have aria-disabled="true"');
+  }
+  await page.click('.shop-buy[data-item="joker"]', { force: true });
   if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
     throw new Error(`unaffordable joker buy changed balance to ${await page.textContent('.shop .coin-balance .coin-amount')}`);
   }

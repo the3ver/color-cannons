@@ -32,6 +32,7 @@ vi.mock('@capacitor/app', () => ({
 vi.mock('../src/render/view', () => ({
   GameView: class {
     contextLost = false;
+    renderer = { info: { render: { calls: 0, triangles: 0 } }, getPixelRatio: () => 1 };
     resize() {}
     setState() {}
     render() {}
@@ -73,6 +74,7 @@ vi.mock('../src/audio', async (importOriginal) => {
 
 const { App } = await import('../src/ui/app');
 const { setVibrationEnabled, vibrate } = await import('../src/platform');
+const { SETTINGS_KEY } = await import('../src/ui/settings');
 
 // --- Helpers ---
 
@@ -513,6 +515,56 @@ describe('App (jsdom)', () => {
       setVibrationEnabled(true);
       vibrate(25);
       expect(navVibrate).toHaveBeenCalledWith([25]);
+    });
+
+    it('toggling Leistungsanzeige mounts and removes the perf overlay immediately and persists', () => {
+      new App(root, { level: 1 });
+      expect(root.querySelector('.perf-overlay')).toBeNull();
+
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      const perfToggle = root.querySelector<HTMLButtonElement>('[data-setting="perf"]')!;
+      expect(perfToggle.getAttribute('aria-label')).toBe('Leistungsanzeige');
+      expect(perfToggle.getAttribute('aria-checked')).toBe('false');
+
+      // Enable overlay immediately.
+      perfToggle.click();
+      expect(perfToggle.getAttribute('aria-checked')).toBe('true');
+      expect(root.querySelector('.perf-overlay')).not.toBeNull();
+      expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!).perf).toBe(true);
+
+      // Disable overlay immediately.
+      perfToggle.click();
+      expect(perfToggle.getAttribute('aria-checked')).toBe('false');
+      expect(root.querySelector('.perf-overlay')).toBeNull();
+      expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!).perf).toBe(false);
+    });
+
+    it('restores perf overlay from saved setting on start', () => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sound: true, vibration: true, perf: true }));
+      new App(root, { level: 1 });
+      expect(root.querySelector('.perf-overlay')).not.toBeNull();
+
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      const perfToggle = root.querySelector<HTMLButtonElement>('[data-setting="perf"]')!;
+      expect(perfToggle.getAttribute('aria-checked')).toBe('true');
+      perfToggle.click();
+      expect(root.querySelector('.perf-overlay')).toBeNull();
+    });
+
+    it('keeps perf overlay forced on when ?perf=1 (opts.perf) is set even if toggle is off', () => {
+      new App(root, { level: 1, perf: true });
+      expect(root.querySelector('.perf-overlay')).not.toBeNull();
+
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      const perfToggle = root.querySelector<HTMLButtonElement>('[data-setting="perf"]')!;
+      expect(perfToggle.getAttribute('aria-checked')).toBe('false');
+
+      // Toggle on then back off: overlay stays mounted because opts.perf forces it.
+      perfToggle.click();
+      expect(root.querySelectorAll('.perf-overlay')).toHaveLength(1);
+      perfToggle.click();
+      expect(perfToggle.getAttribute('aria-checked')).toBe('false');
+      expect(root.querySelector('.perf-overlay')).not.toBeNull();
     });
   });
 });

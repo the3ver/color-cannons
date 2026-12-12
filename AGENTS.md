@@ -8,7 +8,7 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915)
-- `npm run bench`: Build + Bot spielt Level 1, 19, 20 je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Tabelle mit Frame-ms p50/p95, CPU-ms je Frame, Dreiecken, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
+- `npm run bench`: Build, dann zwei Tabellen für Level 1, 20, 30. Core (`scripts/bench-core.ts`, ohne Browser): Bot spielt das Level durch, ms je Tick, µs je zerstörtem Würfel, µs je `findTarget`. Browser: Bot spielt je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Frame-ms p50/p95, CPU-ms je Frame, Dauer der Würfel-Instanz-Updates, Dreiecke, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau
@@ -60,6 +60,8 @@ Version steht synchron in `package.json`, `index.html` (`meta app-version`) und 
 - Stolperfalle: Vibrationen ohne Attribute (z. B. `@capacitor/haptics`, `navigator.vibrate` im WebView ist ohnehin wirkungslos) stuft Android 13+ als Touch/Unbekannt ein und verwirft sie still, wenn Touch-Feedback am Gerät aus ist.
 
 ## Performance
+- Oberflächen-Index: `VoxelGrid` führt je Farbe die Liste der Oberflächenwürfel, `set`/`remove` pflegen sie für die Zelle und ihre 6 Nachbarn. `findTarget` und die Sicht-Scans des Bots laufen nur darüber (`forEachSurfaceCell`). Reihenfolge der Listen ist beliebig: wer einen Würfel auswählt, bricht Gleichstände per Grid-Index (`tests/characterization.test.ts` pinnt Zielfolge und Bot-Ergebnisse).
+- Würfel-Instanzen: `src/render/cube-instances.ts`. Nach dem ersten Aufbau prüft ein entfernter Würfel nur seine Zelle und die 6 Nachbarn; Instanzen fallen per Swap-Remove raus, freigelegte kommen hinten dazu, hochgeladen werden nur die geänderten (`updateRanges`). Voller Neuaufbau nur bei `setState` und Context-Restore.
 - Würfel: `InstancedMesh` nur mit Oberflächenwürfeln. `RoundedBoxGeometry` mit 2 Segmenten (300 Dreiecke), ab 1000 Würfeln 1 Segment (108), `cubeSegments` in `src/render/view.ts`.
 - Schatten: Die runden Würfel werfen keinen Schatten. Ein zweites `InstancedMesh` mit `BoxGeometry` (12 Dreiecke) teilt die Instanzmatrizen und liegt auf `SHADOW_LAYER`, den nur die Schattenkamera sieht.
 - Pixelratio passt sich an (`src/render/pixel-ratio.ts`): gleitender Mittelwert > 20 ms für 1 s senkt um 0,25 bis 1,0, < 12 ms für 3 s hebt bis `min(devicePixelRatio, 2)`.

@@ -1,5 +1,6 @@
 import { createAudio, type GameAudio } from '../audio';
 import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
+import { levelReward } from '../core/coins';
 import {
   createGame,
   EXPLOSION_RADIUS,
@@ -42,6 +43,7 @@ import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
+import { addCoins, loadWallet } from './wallet';
 import { createTapCounter, stepTapCounter } from './tap-counter';
 import { PerfOverlay } from './perf';
 
@@ -134,6 +136,7 @@ export class App {
   private readonly activeAnims = new Set<Animation>();
   private boardReady = false;
   private winTimer = 0;
+  private winAwarded = false;
   private allOpen = false;
   private perf: PerfOverlay | null = null;
 
@@ -272,6 +275,7 @@ export class App {
     this.closeSettings();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
+    this.winAwarded = false;
     this.state = null;
     this.cancelAllAnims();
     this.itemLoc.clear();
@@ -280,11 +284,12 @@ export class App {
     this.root.dataset.screen = 'list';
     this.root.dataset.status = '';
     const progress = loadProgress(localStorage);
+    const wallet = loadWallet(localStorage);
     const lastLevelId = LEVEL_SPECS[LEVEL_SPECS.length - 1]?.id;
     let tapCounter = createTapCounter();
     this.listScreen.replaceChildren();
     const listBar = el('div', 'list-bar');
-    listBar.append(this.makeSettingsButton());
+    listBar.append(makeCoinBalanceEl(wallet.coins), this.makeSettingsButton());
     this.listScreen.append(listBar, el('h1', 'title', 'Color Cannons'));
     const grid = el('div', 'level-grid');
     for (const spec of LEVEL_SPECS) {
@@ -522,6 +527,7 @@ export class App {
   private startLevel(level: Level): void {
     window.clearTimeout(this.winTimer);
     this.endAim(null);
+    this.winAwarded = false;
     this.state = createGame(level);
     if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
     if (this.opts.items) this.state.inventory = { ...emptyInventory(), ...this.opts.items };
@@ -657,14 +663,30 @@ export class App {
   private onWin(state: GameState): void {
     // A finger still aiming would fire into the finished level (blocked sound on the win screen).
     this.endAim(null);
+    if (this.winAwarded) return;
+    this.winAwarded = true;
     this.audio.play('win');
     vibrate(HAPTICS.win);
+    const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
     recordWin(localStorage, state.level.id, state.stars);
+    const reward = levelReward(state.level.id, state.stars, firstClear);
+    addCoins(localStorage, reward);
     this.root.dataset.status = 'won';
     const nextSpec = LEVEL_SPECS[state.level.id];
     this.winOverlay.replaceChildren();
     const card = el('div', 'win-card');
-    card.append(el('h2', '', 'Geschafft!'), el('div', 'win-stars', starText(state.stars)));
+    const coinsEl = el('div', `win-coins${firstClear ? ' first-clear' : ''}`);
+    coinsEl.dataset.firstClear = String(firstClear);
+    coinsEl.dataset.reward = String(reward);
+    const coinRow = el('span', 'win-coins-row');
+    const coinIcon = el('span', 'coin-icon');
+    coinIcon.innerHTML = coinSvg();
+    coinRow.append(coinIcon, el('span', 'win-coins-text', `+${reward} Münzen`));
+    coinsEl.append(coinRow);
+    if (firstClear) {
+      coinsEl.append(el('span', 'win-coins-badge', 'Erstlösung'));
+    }
+    card.append(el('h2', '', 'Geschafft!'), el('div', 'win-stars', starText(state.stars)), coinsEl);
     const buttons = el('div', 'win-buttons');
     const list = el('button', 'btn secondary', 'Level-Liste');
     list.addEventListener('click', () => this.showList());
@@ -934,6 +956,25 @@ export class App {
     this.syncPaused();
     return true;
   }
+}
+
+function coinSvg(): string {
+  return (
+    '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="10" fill="#ffd60a" stroke="#d98a00" stroke-width="2"/>' +
+    '<circle cx="12" cy="12" r="6.5" fill="none" stroke="#f5a600" stroke-width="1.5"/>' +
+    '<circle cx="12" cy="12" r="2.2" fill="#d98a00"/>' +
+    '</svg>'
+  );
+}
+
+function makeCoinBalanceEl(coins: number): HTMLElement {
+  const box = el('div', 'coin-balance');
+  box.setAttribute('aria-label', `${coins} Münzen`);
+  const icon = el('span', 'coin-icon');
+  icon.innerHTML = coinSvg();
+  box.append(icon, el('span', 'coin-amount', String(coins)));
+  return box;
 }
 
 function gearSvg(): string {

@@ -18,6 +18,7 @@ src/core/    reine Logik ohne Three.js/DOM: Typen, Palette, Grid, Kamera-Geometr
 src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS (30 Level)
 src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
+src/core/balance.ts Zentrale Balancing-Konfiguration (`BALANCE`: Timings, Feuerrate, Dreh-/Ziehgeschwindigkeit, Lanes, Deck, Shop-Preise, Items, Münzformel, Spezial-Level)
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/discard/useItem/setAiming, Ereignisse
 src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung), `Inventory`, `parseInventory`
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)

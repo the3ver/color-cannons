@@ -1,3 +1,5 @@
+import { BALANCE } from './balance';
+
 /** Extra weapons the player holds outside the lanes (item bar). Pure data, no Three.js/DOM. */
 export type ItemId = 'rocket' | 'turbo' | 'joker';
 
@@ -23,22 +25,22 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
   rocket: {
     id: 'rocket',
     name: 'Rakete',
-    price: 60,
-    effect: 'Sprengt alle Würfel im Radius 2 um den gewählten Würfel.',
+    price: BALANCE.items.prices.rocket,
+    effect: `Sprengt alle Würfel im Radius ${BALANCE.items.rocket.explosionRadius} um den gewählten Würfel.`,
     targeting: 'cube',
   },
   turbo: {
     id: 'turbo',
     name: 'Turbo',
-    price: 50,
-    effect: 'Doppelte Feuerrate für 10 Sekunden.',
+    price: BALANCE.items.prices.turbo,
+    effect: `Doppelte Feuerrate für ${BALANCE.items.turbo.durationSeconds} Sekunden.`,
     targeting: 'instant',
   },
   joker: {
     id: 'joker',
     name: 'Joker-Kanone',
-    price: 70,
-    effect: 'Kanone mit 20 Schuss, trifft jede Farbe.',
+    price: BALANCE.items.prices.joker,
+    effect: `Kanone mit ${BALANCE.items.joker.shots} Schuss, trifft jede Farbe.`,
     targeting: 'instant',
   },
 };

@@ -1,3 +1,4 @@
+import { BALANCE } from '../core/balance';
 import type { GameMode } from '../core/game';
 import type { Level } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
@@ -28,9 +29,9 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     slug: 'rockets-only',
     name: 'Nur Raketen',
     mode: 'rockets-only',
-    unlockAfterLevel: 5,
-    rocketPar: [24, 34],
-    rewardTier: 5,
+    unlockAfterLevel: BALANCE.special.rocketsOnly.unlockAfterLevel,
+    rocketPar: BALANCE.special.rocketsOnly.rocketPar,
+    rewardTier: BALANCE.special.rocketsOnly.rewardTier,
     levelSpec: {
       id: 201,
       name: 'Nur Raketen',

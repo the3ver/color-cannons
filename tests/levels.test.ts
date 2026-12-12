@@ -100,36 +100,36 @@ describe('shipped LEVELS', () => {
   it('matches pinned voxel position+color hashes for all shipped levels', () => {
     const hashes = LEVELS.map((level) => `${level.id}:${hashLevel(level)}`);
     expect(hashes).toEqual([
-      '1:42aedb60dc7e7a84',
+      '1:71a161fcace6657d',
       '2:e6e95f5ca0add481',
       '3:5f27158a243b9871',
-      '4:cec7f31c9685daff',
-      '5:398f0e224025d40e',
+      '4:4297db837b595a29',
+      '5:3d2c9e332fa4679c',
       '6:900b0d69b3f8b58c',
-      '7:c8698febce46c6f5',
-      '8:8fcc47c3cb6f7e38',
-      '9:c145c9ec45bb194d',
-      '10:422f9455253eea8b',
-      '11:d1cd686cd6a2f141',
-      '12:120c8e02ef2e5cf8',
-      '13:8828c97f7d0e38bd',
-      '14:29b377f77476f39e',
-      '15:ae1cf47b8adfa510',
-      '16:4bf7ab54edba3672',
-      '17:3a3a550776961905',
-      '18:b67b499d4fd346ab',
-      '19:e940630aaa157cc1',
-      '20:8d9d367fd8318d3c',
-      '21:0781ceb0a8e52702',
-      '22:9b136050718b59a0',
-      '23:209d35e58a8d7ae4',
-      '24:963bd36334f93588',
-      '25:8b155bc97defde85',
-      '26:19a2acbb6a9a1ff0',
-      '27:989c973854af18d4',
-      '28:c3d27f837e1bce9f',
-      '29:a5a2e01b4b19a1e3',
-      '30:f7b91989250dbd14',
+      '7:95bec2bc21eb4de1',
+      '8:626529324fcc9e82',
+      '9:9d061b6f71cf07af',
+      '10:9c0ddf517381e975',
+      '11:d4e44eea3a3d350c',
+      '12:32a7e1ecd5ca5023',
+      '13:659ebf6210b401df',
+      '14:b2fd1325db42bcf9',
+      '15:ee5ed0829d18da80',
+      '16:c649cb236c1d16a6',
+      '17:ad83c83f8236b74b',
+      '18:1885ada4f93eb834',
+      '19:f1442f1241b11a6a',
+      '20:c86505b1948e7017',
+      '21:82cfc6d2d136e597',
+      '22:975896eff5fd84c7',
+      '23:ce25c24092f5a984',
+      '24:5cca21542d3ffa13',
+      '25:6d96a6459099d76d',
+      '26:20b6085e4330e927',
+      '27:04eaffd304717a76',
+      '28:13ce67c71901d49a',
+      '29:5dd32c6a0cb25629',
+      '30:7d6aed0c1ccfff27',
     ]);
   });
 
@@ -143,13 +143,18 @@ describe('shipped LEVELS', () => {
     expect(getLevel(LEVEL_COUNT + 1)).toBeUndefined();
   });
 
-  it('keeps buried colors unexposed under exposedColorMask on layered levels (L10..30)', () => {
-    for (const level of LEVELS.slice(9)) {
+  it('keeps buried colors unexposed on puzzle levels and all colors exposed on fun levels', () => {
+    for (const spec of LEVEL_SPECS) {
+      const level = getLevel(spec.id)!;
       const grid = VoxelGrid.fromLevel(level);
       const exposed = exposedColorMask(grid);
       const colors = new Set(level.voxels.map((v) => v.color));
       const buried = [...colors].filter((c) => (exposed & (1 << c)) === 0);
-      expect(buried.length, `L${level.id} ${level.name}`).toBeGreaterThanOrEqual(1);
+      if (spec.kind === 'puzzle') {
+        expect(buried.length, `L${level.id} ${level.name} (puzzle)`).toBeGreaterThanOrEqual(2);
+      } else {
+        expect(buried.length, `L${level.id} ${level.name} (fun)`).toBe(0);
+      }
     }
   });
 });

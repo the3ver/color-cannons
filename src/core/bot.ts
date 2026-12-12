@@ -1,5 +1,5 @@
 import { cameraInGrid } from './camera';
-import { isVisible } from './visibility';
+import { isVisible, visibleColorMask } from './visibility';
 import { createGame, discard, firstFreeSlot, ROTATION_TICKS, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
 import type { ColorId, Level } from './types';
 
@@ -95,10 +95,15 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       mem.lastInput = state.tick;
       return;
     }
-    // Full rotation with no visible front cannon: pull one out of the way to expose a useful back item.
-    // Prefer columns whose back cannon has visible targets, and break ties by smallest
-    // front cannon (easiest to clear later) and colors not already clogging a slot.
+    // Full rotation with no visible front cannon: only dig when no front cannon is visible from
+    // any camera angle (avoids resonating with ROTATION_TICKS when a front color is facing away).
     if (best < 0 && stalled) {
+      let frontMask = 0;
+      for (let c = 0; c < SLOT_COUNT; c++) {
+        const front = state.rows[0][c];
+        if (front) frontMask |= 1 << front.color;
+      }
+      if (frontMask !== 0 && visibleColorMask(state.grid, frontMask) !== 0) return;
       let dig = -1;
       let digScore = -Infinity;
       for (let c = 0; c < SLOT_COUNT; c++) {

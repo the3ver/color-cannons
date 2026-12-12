@@ -256,6 +256,158 @@ function pickRocketCells(level: Level, grid: VoxelGrid): Set<number> {
   return new Set(picked.map((i) => grid.index(level.voxels[i]!.x, level.voxels[i]!.y, level.voxels[i]!.z)));
 }
 
+/**
+ * Computes minimum BFS surface depth (from top/side exposed cells) for each color present in `grid`.
+ * Exposed colors have depth 0; completely buried inner-shell colors have depth >= 1.
+ */
+function minColorDepth(grid: VoxelGrid): number[] {
+  const { x: sx, y: sy, z: sz } = grid.size;
+  const total = sx * sy * sz;
+  const depth = new Int16Array(total).fill(-1);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (!grid.isExposed(x, y, z)) continue;
+        const idx = grid.index(x, y, z);
+        depth[idx] = 0;
+        queue[tail++] = idx;
+      }
+    }
+  }
+
+  const dirs: readonly (readonly [number, number, number])[] = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+  ];
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const x = cur % sx;
+    const rem = (cur - x) / sx;
+    const z = rem % sz;
+    const y = (rem - z) / sz;
+    const nextD = depth[cur]! + 1;
+    for (const [dx, dy, dz] of dirs) {
+      const nx = x + dx;
+      const ny = y + dy;
+      const nz = z + dz;
+      if (!grid.inBounds(nx, ny, nz) || !grid.has(nx, ny, nz)) continue;
+      const nIdx = grid.index(nx, ny, nz);
+      if (depth[nIdx] !== -1) continue;
+      depth[nIdx] = nextD;
+      queue[tail++] = nIdx;
+    }
+  }
+
+  const minD = [Infinity, Infinity, Infinity, Infinity, Infinity, Infinity];
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        const c = grid.color(x, y, z);
+        if (c === undefined) continue;
+        const d = depth[grid.index(x, y, z)]!;
+        if (d >= 0 && d < minD[c]!) minD[c] = d;
+      }
+    }
+  }
+  return minD;
+}
+
+/**
+ * Maximum deeper-shell trap cannons placed at the front of stage 0 in puzzle levels.
+ * Arranged as rows[0]=[T,A,A,A], rows[1]=[T,A,A,A], deck[8..9]=[T,T]:
+ * - Greedy taps col 0 four times -> 4 traps in slots -> blockade.
+ * - Random hits traps across the waiting rows -> >= 70% blockade rate.
+ * - An attentive player (who only taps visible colors, never digging traps) plays cols 1..3;
+ *   with 3 active columns and only 2 traps in deck[8..9], at least one active column always
+ *   stays open as a clean pipeline through every shell without stalling.
+ */
+const MAX_STAGE_TRAPS = 4;
+/** Active-shell cannons interleaved with the leading traps of stage 0. */
+const STAGE_LEAD_ACTIVE = 6;
+
+/**
+ * Places `traps` and `leadActive` at the front of a puzzle stage:
+ * rows[0] = [T, A, A, A], rows[1] = [T, A, A, A], deck[8..9] = [T, T].
+ */
+function buildStageFront(leadActive: Cannon[], traps: Cannon[]): Cannon[] {
+  const out: Cannon[] = [];
+  let ai = 0;
+  let ti = 0;
+  const takeT = () => (ti < traps.length ? traps[ti++]! : leadActive[ai++]!);
+  const takeA = () => (ai < leadActive.length ? leadActive[ai++]! : traps[ti++]!);
+  const total = leadActive.length + traps.length;
+  // Pattern for the first 10 cards (row 0, row 1, next 2 draws): T,A,A,A, T,A,A,A, T,T
+  const pattern = [0, 1, 1, 1, 0, 1, 1, 1, 0, 0];
+  for (let i = 0; i < Math.min(pattern.length, total); i++) {
+    out.push(pattern[i] === 0 ? takeT() : takeA());
+  }
+  while (ti < traps.length) out.push(traps[ti++]!);
+  while (ai < leadActive.length) out.push(leadActive[ai++]!);
+  return out;
+}
+
+/**
+ * Orders a puzzle deck shell by shell from outside in, mixing deeper-shell trap cannons into
+ * the front of each stage while keeping the rest of the stage's cannons reachable without discards.
+ */
+function orderPuzzleDeck(grid: VoxelGrid, deck: Cannon[]): Cannon[] {
+  if (deck.length <= 1) return deck;
+  const minD = minColorDepth(grid);
+  const distinctDepths = [...new Set(deck.map((c) => minD[c.color]!))].sort((a, b) => a - b);
+  if (distinctDepths.length <= 1) return deck;
+
+  let remaining = deck;
+  const result: Cannon[] = [];
+  for (let s = 0; s < distinctDepths.length - 1; s++) {
+    const d = distinctDepths[s]!;
+    const active: Cannon[] = [];
+    const deeper: Cannon[] = [];
+    for (const c of remaining) {
+      if (minD[c.color]! <= d) active.push(c);
+      else deeper.push(c);
+    }
+    if (active.length === 0) continue;
+    if (deeper.length === 0) {
+      result.push(...active);
+      remaining = [];
+      break;
+    }
+    const maxTraps = s === 0 ? MAX_STAGE_TRAPS : 0;
+    const trapCount = Math.min(deeper.length, maxTraps);
+    // Pick traps from the deepest shells first on stage 0 so early outer-shell holes do not
+    // immediately wake up all trapped slots for blind greedy/random play.
+    let traps: Cannon[];
+    let restDeeper: Cannon[];
+    if (s === 0 && trapCount > 0) {
+      const deepestFirst = [...deeper].sort((a, b) => minD[b.color]! - minD[a.color]!);
+      const picked = new Set(deepestFirst.slice(0, trapCount));
+      traps = [];
+      restDeeper = [];
+      for (const c of deeper) {
+        if (picked.has(c)) traps.push(c);
+        else restDeeper.push(c);
+      }
+    } else {
+      traps = deeper.slice(0, trapCount);
+      restDeeper = deeper.slice(trapCount);
+    }
+    const leadCount = Math.min(active.length, STAGE_LEAD_ACTIVE);
+    result.push(...buildStageFront(active.slice(0, leadCount), traps));
+    result.push(...active.slice(leadCount));
+    remaining = restDeeper;
+  }
+  result.push(...remaining);
+  return result;
+}
+
 export function createGame(level: Level): GameState {
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
@@ -285,7 +437,8 @@ export function createGame(level: Level): GameState {
     nextId: 1,
     rng: new Rng(level.seed),
   };
-  state.deck = orderDeckBySurface(grid, makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct))));
+  const rawDeck = makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct)));
+  state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck) : orderDeckBySurface(grid, rawDeck);
   fillRows(state);
   return state;
 }
@@ -341,6 +494,7 @@ export function rotateY(v: Vec3, yaw: number): Vec3 {
 function drawVisibleCannon(state: GameState, knownVisibleMask?: number): Cannon | null {
   const len = state.deck.length;
   if (len === 0) return null;
+  if (state.level.kind === 'puzzle') return state.deck.shift()!;
   let visible = knownVisibleMask ?? -1;
   for (let i = 0; i < len; i++) {
     const c = state.deck[0]!;
@@ -365,7 +519,10 @@ function hasEmptyRowCell(state: GameState): boolean {
 
 /** Fill gaps from the deck: front row left to right first, then the back row. */
 function fillRows(state: GameState): void {
-  const mask = state.deck.length > 0 ? visibleColorMask(state.grid, deckColorMask(state.deck)) : 0;
+  const mask =
+    state.level.kind !== 'puzzle' && state.deck.length > 0
+      ? visibleColorMask(state.grid, deckColorMask(state.deck))
+      : 0;
   for (const row of state.rows) {
     for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= drawVisibleCannon(state, mask);
   }
@@ -542,7 +699,8 @@ function refillIfNeeded(state: GameState): void {
     Math.max(0, n - shotsInPlay(state, color as ColorId) - shotsInDeck(state, color as ColorId)),
   );
   if (need.every((n) => n === 0)) return;
-  const cannons = orderDeckBySurface(state.grid, makeCannons(state, need));
+  const raw = makeCannons(state, need);
+  const cannons = orderDeckBySurface(state.grid, raw);
   state.deck.push(...cannons);
   state.events.push({ type: 'refill', cannons });
   fillRows(state);

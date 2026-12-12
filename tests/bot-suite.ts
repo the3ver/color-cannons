@@ -57,8 +57,10 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
       it(`wins level ${level.id} (${level.name}) without discarding`, () => {
         const { result: r, buriedVisibleOnFirstRow } = cachedPlay(level, false);
         expect(r).toMatchObject({ won: true, discards: 0, stars: 3 });
-        for (const [color, visible] of buriedVisibleOnFirstRow) {
-          expect(visible, `L${level.id} buried color ${color} visible when first cannon enters a waiting row`).toBe(true);
+        if (level.kind !== 'puzzle') {
+          for (const [color, visible] of buriedVisibleOnFirstRow) {
+            expect(visible, `L${level.id} buried color ${color} visible when first cannon enters a waiting row`).toBe(true);
+          }
         }
       }, BOT_TIMEOUT_MS);
 

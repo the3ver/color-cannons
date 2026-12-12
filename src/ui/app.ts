@@ -330,6 +330,7 @@ export class App {
     this.closeSettings();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
+    this.winOverlay.hidden = true;
     this.winAwarded = false;
     this.state = null;
     this.cancelAllAnims();
@@ -827,8 +828,8 @@ export class App {
     if (nextSpec) {
       const go = el('button', 'btn', 'Weiter');
       go.addEventListener('click', () => {
-        const next = getLevel(nextSpec.id);
-        if (next) this.startLevel(next);
+        this.audio.play('tap');
+        this.showShop(nextSpec.id);
       });
       buttons.append(go);
     }

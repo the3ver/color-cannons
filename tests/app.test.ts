@@ -835,14 +835,17 @@ describe('App (jsdom)', () => {
         items: { rocket: 2, turbo: 0 },
       });
 
-      // Simulated reload: shop still shows 40 coins and 2 rockets.
+      // Simulated reload: with 40 coins (< cheapest item 50), tapping level 1 skips the shop
+      // and starts directly with the persisted inventory (2 rockets, 0 turbo) in the item bar.
       root.replaceChildren();
       rafQueue = [];
       new App(root);
+      expect(root.querySelector('.list .coin-balance .coin-amount')?.textContent).toBe('40');
       root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
-      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('40');
-      expect(root.querySelector('.shop-item[data-item="rocket"] .shop-item-owned')?.textContent).toBe('2×');
-      expect(root.querySelector('.shop-item[data-item="turbo"] .shop-item-owned')?.textContent).toBe('0×');
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.level).toBe('1');
+      flushFrames(2000);
+      expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:0');
     });
 
     it('uses joker cannon from item bar, places it in a slot, and writes consumption back', () => {
@@ -863,11 +866,89 @@ describe('App (jsdom)', () => {
     });
 
     it('returns from shop to level list via back button', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 50, items: {} }));
       new App(root);
       root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
       expect(root.dataset.screen).toBe('shop');
       root.querySelector<HTMLButtonElement>('.shop .hud-back')!.click();
       expect(root.dataset.screen).toBe('list');
+    });
+
+    it('skips shop from level list when balance < 50 (0 and 49 coins) and loads owned items into item bar', () => {
+      for (const coins of [0, 49]) {
+        localStorage.clear();
+        localStorage.setItem(WALLET_KEY, JSON.stringify({ coins, items: { rocket: 2, joker: 1 } }));
+        root.replaceChildren();
+        rafQueue = [];
+        new App(root);
+
+        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        expect(root.dataset.screen).toBe('game');
+        expect(root.dataset.level).toBe('1');
+        flushFrames(1000);
+        expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:1');
+        expect(root.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent).toBe('2');
+        expect(root.querySelector('.item-slot[data-item="joker"] .item-count')?.textContent).toBe('1');
+      }
+    });
+
+    it('opens shop from level list at the exact boundary of 50 coins', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 50, items: { turbo: 1 } }));
+      new App(root);
+
+      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      expect(root.dataset.screen).toBe('shop');
+      expect(root.dataset.level).toBe('1');
+      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('50');
+    });
+
+    it('skips shop on Weiter after a win when post-win balance < 50 and keeps owned items in item bar', () => {
+      // Level 1 already cleared -> repeat win with 3 stars awards +25 coins (total 25 < 50).
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3 } }));
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { rocket: 1, turbo: 2 } }));
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      let t = 1000;
+      for (let i = 0; i < 600 && root.dataset.status !== 'won'; i++) {
+        t += 50;
+        flushFrames(t);
+      }
+      expect(root.dataset.status).toBe('won');
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(25);
+
+      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find(
+        (b) => b.textContent === 'Weiter',
+      );
+      expect(nextBtn).toBeDefined();
+      nextBtn!.click();
+
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.level).toBe('2');
+      flushFrames(t + 50);
+      expect(root.dataset.items).toBe('rocket:1,turbo:2,joker:0');
+    });
+
+    it('opens shop on Weiter at the exact post-win boundary of 50 coins', () => {
+      // Level 1 already cleared -> repeat win with 3 stars awards +25 coins (25 + 25 = 50 -> shop).
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3 } }));
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 25, items: {} }));
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      let t = 1000;
+      for (let i = 0; i < 600 && root.dataset.status !== 'won'; i++) {
+        t += 50;
+        flushFrames(t);
+      }
+      expect(root.dataset.status).toBe('won');
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(50);
+
+      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find(
+        (b) => b.textContent === 'Weiter',
+      );
+      expect(nextBtn).toBeDefined();
+      nextBtn!.click();
+
+      expect(root.dataset.screen).toBe('shop');
+      expect(root.dataset.level).toBe('2');
+      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('50');
     });
 
     it('opens the shop for the next level when clicking Weiter after a win, and Start launches that level', () => {

@@ -43,6 +43,14 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
   },
 };
 
+/** Lowest shop price across all items in `ITEMS`. */
+export const MIN_ITEM_PRICE: number = Math.min(...ITEM_IDS.map((id) => ITEMS[id].price));
+
+/** Whether the player can afford at least one item in the shop. */
+export function canAffordAnyItem(coins: number): boolean {
+  return coins >= MIN_ITEM_PRICE;
+}
+
 /** Count per item. */
 export type Inventory = Record<ItemId, number>;
 

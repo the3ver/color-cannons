@@ -12,7 +12,7 @@ import {
   useItem,
   type GameState,
 } from '../src/core/game';
-import { emptyInventory, ITEM_IDS, ITEMS, parseInventory } from '../src/core/items';
+import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, MIN_ITEM_PRICE, parseInventory } from '../src/core/items';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 
 function makeMultiColorBox(size = 5): Level {
@@ -62,6 +62,16 @@ describe('items catalog', () => {
       turbo: 1,
       joker: 3,
     });
+  });
+
+  it('computes cheapest item price from ITEMS and checks affordability at the exact boundary', () => {
+    const cheapest = Math.min(...ITEM_IDS.map((id) => ITEMS[id].price));
+    expect(MIN_ITEM_PRICE).toBe(cheapest);
+    expect(MIN_ITEM_PRICE).toBe(50);
+    expect(canAffordAnyItem(0)).toBe(false);
+    expect(canAffordAnyItem(MIN_ITEM_PRICE - 1)).toBe(false);
+    expect(canAffordAnyItem(MIN_ITEM_PRICE)).toBe(true);
+    expect(canAffordAnyItem(MIN_ITEM_PRICE + 1)).toBe(true);
   });
 });
 

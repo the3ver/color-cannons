@@ -4,8 +4,11 @@ import {
   angleAtTick,
   cannonSizes,
   createGame,
+  DRAG_PAUSE_TICKS,
   dragShape,
   releaseShape,
+  setAiming,
+  shapeAngle,
   deckShots,
   findTarget,
   LANES,
@@ -25,7 +28,7 @@ import {
   type GameState,
   type SlotCannon,
 } from '../src/core/game';
-import { cameraInGrid, shapeCenter, worldToGridOffset } from '../src/core/camera';
+import { cameraInGrid, MAX_TILT, MIN_TILT, shapeCenter, worldToGridOffset } from '../src/core/camera';
 import { Rng } from '../src/core/rng';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { isVisible } from '../src/core/visibility';
@@ -486,70 +489,140 @@ describe('win', () => {
   });
 });
 
-describe('turning the shape with a finger', () => {
+describe('turning and tilting the shape with a finger', () => {
   const steps = (s: GameState, n: number) => {
     for (let i = 0; i < n; i++) step(s);
   };
   const cube = () => createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 1, y: 0, z: 0, color: 0 }], { x: 4, y: 4, z: 4 }));
 
-  it('turns the shape while held and pauses the automatic spin', () => {
+  it('rotates and tilts freely in 2D while held and pauses the automatic spin', () => {
     const s = cube();
     steps(s, 10);
     const grabbed = s.angle;
-    dragShape(s, 0.4);
-    dragShape(s, 0.6);
+    dragShape(s, 0.4, 0.2);
+    dragShape(s, 0.6, 0.15);
     expect(s.angle).toBeCloseTo(grabbed + 1);
+    expect(s.tilt).toBeCloseTo(0.35);
+    expect(shapeAngle(s, 0.5)).toBeCloseTo(grabbed + 1);
     steps(s, 60);
     expect(s.angle).toBeCloseTo(grabbed + 1);
+    expect(s.tilt).toBeCloseTo(0.35);
+    expect(s.spinTick).toBe(10);
   });
 
-  it('returns to the start position within 0.5 s after release, then spins as before', () => {
+  it('clamps tilt to [MIN_TILT, MAX_TILT] (0°..70° effective elevation)', () => {
+    const s = cube();
+    dragShape(s, 0, 5);
+    expect(s.tilt).toBe(MAX_TILT);
+    dragShape(s, 0, -10);
+    expect(s.tilt).toBe(MIN_TILT);
+  });
+
+  it('pauses for 2 s (DRAG_PAUSE_TICKS) after release, then resumes carousel spin from there while tilt persists', () => {
     const s = cube();
     steps(s, 10);
-    dragShape(s, 1.2);
+    const grabbed = s.angle;
+    dragShape(s, 1.2, 0.4);
     steps(s, 20);
     releaseShape(s);
     expect(s.dragging).toBe(false);
+    expect(s.dragPauseTicks).toBe(DRAG_PAUSE_TICKS);
+
+    // Throughout the 2 s pause, angle and tilt stay completely fixed (no snap-back, no spin).
+    steps(s, DRAG_PAUSE_TICKS - 1);
+    expect(s.dragPauseTicks).toBe(1);
+    expect(s.spinTick).toBe(10);
+    expect(s.angle).toBeCloseTo(grabbed + 1.2);
+    expect(shapeAngle(s, 0.5)).toBeCloseTo(grabbed + 1.2);
+    expect(s.tilt).toBeCloseTo(0.4);
+
+    // Tick 120 finishes the pause; tick 121 advances spinTick from 10 to 11.
+    step(s);
+    expect(s.dragPauseTicks).toBe(0);
+    expect(s.spinTick).toBe(10);
+    expect(s.angle).toBeCloseTo(grabbed + 1.2);
+
     steps(s, 30);
-    expect(Math.abs(s.dragAngle)).toBeLessThan(0.02);
-    steps(s, 30);
-    expect(s.dragAngle).toBe(0);
-    // Spin paused while held: 90 ticks played, 20 of them held.
-    expect(s.spinTick).toBe(70);
-    expect(s.angle).toBeCloseTo(angleAtTick(70));
+    expect(s.spinTick).toBe(40);
+    expect(s.angle).toBeCloseTo(angleAtTick(40) + 1.2);
+    // Tilt stays at player-set value indefinitely.
+    expect(s.tilt).toBeCloseTo(0.4);
   });
 
-  it('takes the short way back after several turns', () => {
+  it('re-grabbing during the 2 s pause cancels the countdown and restarts a fresh 2 s pause on release', () => {
     const s = cube();
-    dragShape(s, Math.PI * 4 + 0.3);
+    dragShape(s, 0.5, 0.2);
     releaseShape(s);
-    expect(s.dragAngle).toBeCloseTo(0.3);
-    dragShape(s, -0.3 - Math.PI * 2 - 0.5);
+    steps(s, 60);
+    expect(s.dragPauseTicks).toBe(DRAG_PAUSE_TICKS - 60);
+    dragShape(s, 0.3, -0.1);
+    expect(s.dragPauseTicks).toBe(0);
+    expect(s.tilt).toBeCloseTo(0.1);
     releaseShape(s);
-    expect(s.dragAngle).toBeCloseTo(-0.5);
+    expect(s.dragPauseTicks).toBe(DRAG_PAUSE_TICKS);
   });
 
-  it('cannons aim at what the player sees: a half turn by finger swaps the nearest target', () => {
+  it('aiming pauses the post-drag countdown until aiming ends', () => {
+    const s = cube();
+    dragShape(s, 0.5, 0.1);
+    releaseShape(s);
+    steps(s, 20);
+    const left = s.dragPauseTicks;
+    setAiming(s, true);
+    steps(s, 30);
+    expect(s.dragPauseTicks).toBe(left);
+    setAiming(s, false);
+    steps(s, 10);
+    expect(s.dragPauseTicks).toBe(left - 10);
+  });
+
+  it('cannons aim at what the player sees: horizontal turn swaps target and steep tilt exposes flat top center', () => {
     // Two cubes at opposite corners: the front lane targets the one facing the camera.
     const s = createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 3, y: 0, z: 3, color: 0 }], { x: 4, y: 4, z: 4 }));
     const before = findTarget(s, 1, 0)!;
-    dragShape(s, Math.PI);
+    dragShape(s, Math.PI, 0);
     const after = findTarget(s, 1, 0)!;
     expect(after).not.toEqual(before);
     releaseShape(s);
-    for (let i = 0; i < 120; i++) step(s);
-    // Back at the start position (spin advanced 2 s, far from a half turn): the first target again.
-    expect(findTarget(s, 1, 0)).toEqual(before);
+    steps(s, DRAG_PAUSE_TICKS);
+    // Still at the dragged angle after the 2 s pause: still targets `after`.
+    expect(findTarget(s, 1, 0)).toEqual(after);
+
+    // 5x5x5 solid cube with color 1 only at the center of the flat top face (2, 4, 2).
+    const v: Voxel[] = [];
+    for (let x = 0; x < 5; x++)
+      for (let y = 0; y < 5; y++)
+        for (let z = 0; z < 5; z++) {
+          v.push({ x, y, z, color: (x === 2 && y === 4 && z === 2 ? 1 : 0) as ColorId });
+        }
+    const top = createGame(level(v, { x: 5, y: 5, z: 5 }));
+    expect(findTarget(top, 1, 1)).toBeNull();
+    dragShape(top, 0, MAX_TILT);
+    expect(findTarget(top, 1, 1)).toEqual({ x: 2, y: 4, z: 2, color: 1 });
+  });
+
+  it('is deterministic for identical tick-by-tick drag and release inputs', () => {
+    const run = () => {
+      const s = createGame(LEVELS[0]!);
+      steps(s, 15);
+      dragShape(s, 0.35, 0.25);
+      steps(s, 10);
+      dragShape(s, -0.1, 0.2);
+      releaseShape(s);
+      steps(s, DRAG_PAUSE_TICKS + 40);
+      return { angle: s.angle, tilt: s.tilt, spinTick: s.spinTick, dragPauseTicks: s.dragPauseTicks, target: findTarget(s, 1, 0) };
+    };
+    expect(run()).toEqual(run());
   });
 });
 
 describe('cannon targeting', () => {
-  it('pruned cannon targeting matches a full-scan reference across levels, lanes, and rotations', () => {
+  it('pruned cannon targeting matches a full-scan reference across levels, lanes, rotations, and tilts', () => {
     function referenceTarget(s: GameState, slot: number, color: ColorId): Voxel | null {
       const { grid, level } = s;
-      const eye = cameraInGrid(level.size, s.angle);
+      const eye = cameraInGrid(level.size, s.angle, s.tilt);
       const center = shapeCenter(level.size);
-      const off = worldToGridOffset(slotWorldPosition(level, slot), s.angle);
+      const off = worldToGridOffset(slotWorldPosition(level, slot), s.angle, s.tilt);
       const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
       const distSq = (ax: number, ay: number, az: number, b: { x: number; y: number; z: number }) =>
         (ax - b.x) ** 2 + (ay - b.y) ** 2 + (az - b.z) ** 2;
@@ -567,15 +640,18 @@ describe('cannon targeting', () => {
 
     for (const lvl of [LEVELS[0]!, LEVELS[4]!, LEVELS[9]!, LEVELS[14]!]) {
       const s = createGame(lvl);
-      for (const angle of [0, 1.1, 3.7]) {
-        s.angle = angle;
-        const r = findTarget(s, 0, 0);
-        expect(r).toEqual(referenceTarget(s, 0, 0));
-        if (r) s.reserved.add(s.grid.index(r.x, r.y, r.z));
-        expect(findTarget(s, 0, 0)).toEqual(referenceTarget(s, 0, 0));
-        for (let slot = 0; slot < SLOT_COUNT; slot++) {
-          const c = ((slot + Math.round(angle)) % 6) as ColorId;
-          expect(findTarget(s, slot, c)).toEqual(referenceTarget(s, slot, c));
+      for (const tilt of [MIN_TILT, 0, 0.35, MAX_TILT]) {
+        s.tilt = tilt;
+        for (const angle of [0, 1.1, 3.7]) {
+          s.angle = angle;
+          const r = findTarget(s, 0, 0);
+          expect(r).toEqual(referenceTarget(s, 0, 0));
+          if (r) s.reserved.add(s.grid.index(r.x, r.y, r.z));
+          expect(findTarget(s, 0, 0)).toEqual(referenceTarget(s, 0, 0));
+          for (let slot = 0; slot < SLOT_COUNT; slot++) {
+            const c = ((slot + Math.round(angle)) % 6) as ColorId;
+            expect(findTarget(s, slot, c)).toEqual(referenceTarget(s, slot, c));
+          }
         }
       }
     }

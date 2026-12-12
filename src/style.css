@@ -55,7 +55,7 @@ body {
   flex-direction: column;
 }
 
-/* The free area around the shape takes horizontal drags (turn the shape), no browser panning. */
+/* The free area around the shape takes 2D drags (rotate and tilt the shape), no browser panning. */
 .game {
   touch-action: none;
 }

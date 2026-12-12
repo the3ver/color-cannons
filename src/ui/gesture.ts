@@ -3,6 +3,8 @@ export const SWIPE_DOWN_PX = 40;
 export const SWIPE_UP_PX = 40;
 export const LONG_PRESS_MS = 550;
 export const TAP_SLOP_PX = 12;
+/** Shape drag starts only after this much total travel, so a jittery tap does not pause the spin. */
+export const DRAG_SLOP_PX = 4;
 
 export type Gesture = 'tap' | 'up' | 'discard' | 'none';
 
@@ -23,7 +25,7 @@ export function classifyRowGesture(dx: number, dy: number): RowGesture {
   return 'none';
 }
 
-/** Turning the shape: a swipe across the full screen width turns it by half a revolution. */
-export function dragRadians(dxPx: number, widthPx: number): number {
-  return widthPx > 0 ? (dxPx / widthPx) * Math.PI : 0;
+/** Rotating or tilting the shape: a swipe across the full screen width turns/tilts by half a revolution. */
+export function dragRadians(deltaPx: number, widthPx: number): number {
+  return widthPx > 0 ? (deltaPx / widthPx) * Math.PI : 0;
 }

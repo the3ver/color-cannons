@@ -470,7 +470,7 @@ export class App {
       case 'hit':
         this.audio.play('hit', e.voxel.color);
         this.view.burst(e.voxel, state.angle);
-        this.view.invalidateShape();
+        this.view.cubesRemoved([e.voxel]);
         break;
       case 'place':
         this.audio.play('place', e.cannon.color);
@@ -512,7 +512,7 @@ export class App {
         this.audio.play('explosion');
         vibrate(HAPTICS.explosion);
         this.view.explosion(e.center, e.removed, state.angle, EXPLOSION_RADIUS);
-        this.view.invalidateShape();
+        this.view.cubesRemoved(e.removed);
         break;
       case 'fizzle':
         this.view.fizzle(e.projectile.target, state.angle);
@@ -623,6 +623,7 @@ export class App {
     this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
     const cpuMs = performance.now() - t0;
     this.view.adaptPixelRatio(frameMs, cpuMs);
+    if (this.perf && this.view.lastShapeMs > 0) this.perf.logShape(this.view.lastShapeMs);
     this.perf?.frame(now, frameMs, cpuMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
 

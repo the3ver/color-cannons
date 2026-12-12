@@ -1,7 +1,7 @@
 import { TOP_SIDE_NEIGHBORS } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
-import type { ColorId, Level, Size3, Voxel } from '../core/types';
+import type { ColorId, Level, LevelKind, Size3, Voxel } from '../core/types';
 import { checkLevel } from './check';
 
 export type ShapeKind =
@@ -36,6 +36,7 @@ export interface LevelSpec {
   colors: number;
   seed: number;
   bufferPct: number;
+  kind?: LevelKind;
 }
 
 const MAX_SEED_ATTEMPTS = 64;
@@ -222,19 +223,73 @@ function computeSurfaceDepth(
 }
 
 /**
- * Picks shell thickness `t >= 1` so the hidden interior (`depth >= t`) stays substantial
- * while keeping the outer shell large enough (~65%+) for fair play without discarding.
+ * Partitions surface depths `0..maxDepth` into up to `desiredShells` concentric non-empty shells
+ * with roughly balanced cube counts per shell. Depth 0 is always in shell 0, so every cube in
+ * shells >= 1 is completely covered at the start.
  */
-function chooseShellThickness(depth: Int16Array, maxDepth: number): number {
+function partitionShells(
+  depth: Int16Array,
+  maxDepth: number,
+  desiredShells: number,
+): { depthToShell: number[]; shells: number } {
+  const counts = new Array<number>(maxDepth + 1).fill(0);
   let total = 0;
-  for (let i = 0; i < depth.length; i++) if (depth[i]! >= 0) total++;
-  const maxT = Math.max(1, maxDepth);
-  for (let t = 1; t <= maxT; t++) {
-    let inner = 0;
-    for (let i = 0; i < depth.length; i++) if (depth[i]! >= t) inner++;
-    if (inner / total <= 0.1) return t;
+  for (let i = 0; i < depth.length; i++) {
+    const d = depth[i]!;
+    if (d >= 0) {
+      counts[d]!++;
+      total++;
+    }
   }
-  return maxT;
+  const shells = Math.max(1, Math.min(desiredShells, maxDepth + 1));
+  const depthToShell = new Array<number>(maxDepth + 1).fill(0);
+  if (shells === 1) return { depthToShell, shells: 1 };
+
+  let dStart = 0;
+  let cum = 0;
+  for (let s = 0; s < shells - 1; s++) {
+    const target = (total * (s + 1)) / shells;
+    const maxEnd = maxDepth - (shells - 1 - s);
+    let bestEnd = dStart;
+    let bestDiff = Infinity;
+    let run = cum;
+    for (let d = dStart; d <= maxEnd; d++) {
+      run += counts[d]!;
+      const diff = Math.abs(run - target);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestEnd = d;
+      }
+    }
+    for (let d = dStart; d <= bestEnd; d++) {
+      depthToShell[d] = s;
+      cum += counts[d]!;
+    }
+    dStart = bestEnd + 1;
+  }
+  for (let d = dStart; d <= maxDepth; d++) depthToShell[d] = shells - 1;
+  return { depthToShell, shells };
+}
+
+/** Splits `palette` across `shells` concentric shells so inner shells hold the majority of colors. */
+function splitPaletteByShell(palette: readonly ColorId[], shells: number): ColorId[][] {
+  const n = palette.length;
+  const counts = new Array<number>(shells).fill(1);
+  let extra = n - shells;
+  if (shells === 2) {
+    counts[1]! += extra;
+  } else if (shells === 3 && n <= 5) {
+    for (let s = 1; extra > 0; s = s === 1 ? 2 : 1, extra--) counts[s]!++;
+  } else {
+    for (let s = 0; extra > 0; s = (s + 1) % shells, extra--) counts[s]!++;
+  }
+  const groups: ColorId[][] = [];
+  let idx = 0;
+  for (const c of counts) {
+    groups.push(palette.slice(idx, idx + c));
+    idx += c;
+  }
+  return groups;
 }
 
 function makePatternColor(
@@ -287,53 +342,32 @@ function makePatternColor(
         return palette[Math.floor((norm / twoPi) * n) % n]!;
       };
     }
-    case 'shells': {
-      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
-      const outerN = n - 1;
-      const outerThick = chooseShellThickness(depth, maxDepth);
-      const width = maxDim >= 10 ? 2 : 1;
-      const offset = rng.int(0, outerN - 1);
-      const { x: sx, z: sz } = size;
-      return (x, y, z) => {
-        const d = depth[(y * sz + z) * sx + x]!;
-        if (d < outerThick) {
-          return palette[(Math.floor((x + y + z) / width) + offset) % outerN]!;
-        }
-        return palette[n - 1]!;
-      };
-    }
-    case 'cap-shells': {
-      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
-      const outerN = n - 1;
-      const capH = Math.max(2, Math.round(size.y * (0.24 + rng.next() * 0.14)));
-      const capY = size.y - capH;
-      const outerThick = chooseShellThickness(depth, maxDepth);
-      const wallN = Math.max(1, outerN - 1);
-      const width = maxDim >= 10 ? 2 : 1;
-      const offset = rng.int(0, wallN - 1);
-      const { x: sx, z: sz } = size;
-      return (x, y, z) => {
-        const d = depth[(y * sz + z) * sx + x]!;
-        if (d < outerThick) {
-          if (y >= capY) return palette[0]!;
-          return palette[1 + ((Math.floor((x + z) / width) + offset) % wallN)]!;
-        }
-        return palette[n - 1]!;
-      };
-    }
+    case 'shells':
+    case 'cap-shells':
     case 'band-shells': {
       const { depth, maxDepth } = computeSurfaceDepth(shape, size);
-      const outerN = n - 1;
-      const outerThick = chooseShellThickness(depth, maxDepth);
-      const bandH = Math.max(2, Math.round(size.y / (outerN + 1)));
-      const offset = rng.int(0, outerN - 1);
+      const desiredShells = Math.min(4, n);
+      const { depthToShell, shells } = partitionShells(depth, maxDepth, desiredShells);
+      const shellColors = splitPaletteByShell(palette, shells);
+      const width = maxDim >= 10 ? 2 : 1;
+      const capH = Math.max(2, Math.round(size.y * (0.28 + rng.next() * 0.14)));
+      const capY = size.y - capH;
+      const bandH = Math.max(2, Math.round(size.y / 4));
+      const offset = rng.int(0, n - 1);
       const { x: sx, z: sz } = size;
       return (x, y, z) => {
         const d = depth[(y * sz + z) * sx + x]!;
-        if (d < outerThick) {
-          return palette[(Math.floor(y / bandH) + offset) % outerN]!;
+        const s = depthToShell[d]!;
+        const cols = shellColors[s]!;
+        if (cols.length === 1) return cols[0]!;
+        if (pattern === 'cap-shells') {
+          if (s === 0) return y >= capY ? cols[0]! : cols[1 + ((Math.floor((x + z) / width) + offset) % (cols.length - 1))]!;
+          return cols[(Math.floor((x + z) / width) + offset) % cols.length]!;
         }
-        return palette[n - 1]!;
+        if (pattern === 'band-shells') {
+          return cols[(Math.floor(y / bandH) + offset) % cols.length]!;
+        }
+        return cols[(Math.floor((x + y + z) / width) + offset) % cols.length]!;
       };
     }
   }
@@ -363,6 +397,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     voxels,
     seed,
     bufferPct: spec.bufferPct,
+    ...(spec.kind ? { kind: spec.kind } : {}),
   };
 }
 

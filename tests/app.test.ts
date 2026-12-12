@@ -452,13 +452,13 @@ describe('App (jsdom)', () => {
       flushFrames(1016);
       expect(rocketSlot().classList.contains('empty')).toBe(false);
       expect(rocketSlot().textContent).toBe('2');
-      expect(root.dataset.items).toBe('rocket:2');
+      expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:0');
     });
 
     it('start inventory from options (proof helper ?items=)', () => {
       new App(root, { level: 1, items: { rocket: 3 } });
       flushFrames(1000);
-      expect(root.dataset.items).toBe('rocket:3');
+      expect(root.dataset.items).toBe('rocket:3,turbo:0,joker:0');
     });
 
     it('drag over a cube: crosshair follows, cube highlighted, spin paused; release fires at that cube', () => {
@@ -757,6 +757,97 @@ describe('App (jsdom)', () => {
       const internal = app as unknown as { state: unknown; onWin: (s: unknown) => void };
       internal.onWin(internal.state);
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(125);
+    });
+  });
+
+  describe('shop and persistent inventory', () => {
+    it('opens shop on level tap, buys items, rejects unaffordable buys, loads inventory on Start, and persists usage and found rockets', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 150, items: {} }));
+      const app = new App(root) as unknown as { state: import('../src/core/game').GameState | null };
+      expect(root.dataset.screen).toBe('list');
+
+      // Tapping level 1 opens the shop with balance 150.
+      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      expect(root.dataset.screen).toBe('shop');
+      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('150');
+
+      // Buy Rocket (60) and Turbo (50) -> 40 coins left.
+      root.querySelector<HTMLButtonElement>('.shop-buy[data-item="rocket"]')!.click();
+      root.querySelector<HTMLButtonElement>('.shop-buy[data-item="turbo"]')!.click();
+      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('40');
+      expect(root.querySelector('.shop-item[data-item="rocket"] .shop-item-owned')?.textContent).toBe('1×');
+      expect(root.querySelector('.shop-item[data-item="turbo"] .shop-item-owned')?.textContent).toBe('1×');
+
+      // Buy Joker (70) with only 40 coins -> rejected, state unchanged.
+      const jokerBuy = root.querySelector<HTMLButtonElement>('.shop-buy[data-item="joker"]')!;
+      expect(jokerBuy.classList.contains('cant-afford')).toBe(true);
+      jokerBuy.click();
+      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('40');
+      expect(root.querySelector('.shop-item[data-item="joker"] .shop-item-owned')?.textContent).toBe('0×');
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
+        coins: 40,
+        items: { rocket: 1, turbo: 1 },
+      });
+
+      // Start loads wallet inventory into the level's item bar.
+      root.querySelector<HTMLButtonElement>('.shop-start')!.click();
+      expect(root.dataset.screen).toBe('game');
+      flushFrames(1000);
+      expect(root.dataset.items).toBe('rocket:1,turbo:1,joker:0');
+
+      // Using Turbo in level decrements inventory and writes back to wallet.v1.items.
+      root.querySelector<HTMLElement>('.item-slot[data-item="turbo"]')!.click();
+      flushFrames(1016);
+      expect(root.dataset.items).toBe('rocket:1,turbo:0,joker:0');
+      expect(Number(root.dataset.turbo)).toBeGreaterThan(0);
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
+        coins: 40,
+        items: { rocket: 1, turbo: 0 },
+      });
+
+      // Finding a rocket cube in level adds +1 rocket to persistent wallet.v1.items.
+      const state = app.state!;
+      const cube = state.level.voxels[0]!;
+      state.events.push({ type: 'itemFound', item: 'rocket', voxel: cube });
+      (app as unknown as { consumeEvents(): void }).consumeEvents();
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
+        coins: 40,
+        items: { rocket: 2, turbo: 0 },
+      });
+
+      // Simulated reload: shop still shows 40 coins and 2 rockets.
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root);
+      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('40');
+      expect(root.querySelector('.shop-item[data-item="rocket"] .shop-item-owned')?.textContent).toBe('2×');
+      expect(root.querySelector('.shop-item[data-item="turbo"] .shop-item-owned')?.textContent).toBe('0×');
+    });
+
+    it('uses joker cannon from item bar, places it in a slot, and writes consumption back', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 100, items: { joker: 1 } }));
+      new App(root, { level: 1 });
+      flushFrames(1000);
+      expect(root.dataset.items).toBe('rocket:0,turbo:0,joker:1');
+
+      root.querySelector<HTMLElement>('.item-slot[data-item="joker"]')!.click();
+      flushFrames(1016);
+      expect(root.dataset.items).toBe('rocket:0,turbo:0,joker:0');
+      expect(root.dataset.slots?.split(',')[0]).toBe('joker');
+      expect(root.querySelector('.slot[data-slot="0"] .cannon.joker')).not.toBeNull();
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
+        coins: 100,
+        items: { joker: 0 },
+      });
+    });
+
+    it('returns from shop to level list via back button', () => {
+      new App(root);
+      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      expect(root.dataset.screen).toBe('shop');
+      root.querySelector<HTMLButtonElement>('.shop .hud-back')!.click();
+      expect(root.dataset.screen).toBe('list');
     });
   });
 });

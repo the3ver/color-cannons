@@ -43,7 +43,7 @@ import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
-import { addCoins, loadWallet } from './wallet';
+import { addCoins, buyItem, changeItemCount, loadWallet, walletInventory, type Wallet } from './wallet';
 import { createTapCounter, stepTapCounter } from './tap-counter';
 import { PerfOverlay } from './perf';
 
@@ -62,7 +62,7 @@ export interface AppOptions {
   /** Show the frame-time overlay (`?perf=1`). */
   perf?: boolean;
   /** Start inventory for every level (proof helper `?items=rocket:3`). */
-  items?: Inventory;
+  items?: Partial<Inventory>;
 }
 
 /** Flight time of the rising rocket icon after a rocket cube was destroyed (game seconds). */
@@ -100,6 +100,7 @@ export class App {
   private readonly view: GameView;
   private readonly audio: GameAudio = createAudio();
   private readonly listScreen = el('section', 'screen list');
+  private readonly shopScreen = el('section', 'screen shop');
   private readonly gameScreen = el('section', 'screen game');
   private readonly hudName = el('div', 'hud-name');
   private readonly hudStars = el('div', 'hud-stars');
@@ -111,7 +112,7 @@ export class App {
   private readonly fxLayer = el('div', 'fx-layer');
   /** Item bar at the left edge: one slot per item with its count. */
   private readonly itemBar = el('div', 'item-bar');
-  private readonly itemEls = new Map<ItemId, { slot: HTMLElement; count: HTMLElement }>();
+  private readonly itemEls = new Map<ItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
   private readonly crosshair = el('div', 'crosshair');
   /** Item being aimed: the cell under the crosshair, or null beside the shape. */
   private aim: { item: ItemId; pointerId: number; cell: Vec3 | null } | null = null;
@@ -144,7 +145,7 @@ export class App {
     this.root = root;
     this.speed = opts.speed ?? 1;
     this.settings = loadSettings(localStorage);
-    root.append(this.canvas, this.listScreen, this.gameScreen);
+    root.append(this.canvas, this.listScreen, this.shopScreen, this.gameScreen);
     this.view = new GameView(this.canvas);
     this.applySettings();
     this.buildGameScreen();
@@ -166,7 +167,7 @@ export class App {
     );
     onBackButton(() => {
       if (this.closeSettings()) return true;
-      if (this.root.dataset.screen === 'game') {
+      if (this.root.dataset.screen === 'game' || this.root.dataset.screen === 'shop') {
         this.showList();
         return true;
       }
@@ -304,8 +305,7 @@ export class App {
         if (open) {
           tapCounter = createTapCounter();
           this.audio.play('tap');
-          const level = getLevel(spec.id);
-          if (level) this.startLevel(level);
+          this.showShop(spec.id);
           return;
         }
         const res = stepTapCounter(tapCounter, spec.id === lastLevelId, performance.now());
@@ -320,6 +320,112 @@ export class App {
       grid.append(b);
     }
     this.listScreen.append(grid);
+  }
+
+  // ---------- shop screen ----------
+
+  private showShop(levelId: number): void {
+    const spec = LEVEL_SPECS.find((s) => s.id === levelId);
+    if (!spec) return;
+    this.closeSettings();
+    this.endAim(null);
+    window.clearTimeout(this.winTimer);
+    this.winAwarded = false;
+    this.state = null;
+    this.cancelAllAnims();
+    this.itemLoc.clear();
+    this.renderCache = new WeakMap();
+    this.boardReady = false;
+    this.root.dataset.screen = 'shop';
+    this.root.dataset.level = String(spec.id);
+    this.root.dataset.status = '';
+
+    this.shopScreen.replaceChildren();
+    const wallet = loadWallet(localStorage);
+
+    const bar = el('div', 'shop-bar');
+    const back = el('button', 'hud-back', '‹');
+    back.type = 'button';
+    back.setAttribute('aria-label', 'Zurück zur Level-Liste');
+    back.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.showList();
+    });
+    const balanceEl = makeCoinBalanceEl(wallet.coins);
+    const balanceAmount = balanceEl.querySelector<HTMLElement>('.coin-amount')!;
+    bar.append(back, balanceEl, this.makeSettingsButton());
+
+    const header = el('div', 'shop-header');
+    header.append(el('div', 'shop-level', `Level ${spec.id} · ${spec.name}`), el('h2', 'shop-title', 'Shop'));
+
+    const list = el('div', 'shop-items');
+    const rows = new Map<ItemId, { owned: HTMLElement; buy: HTMLButtonElement }>();
+
+    const sync = (w: Wallet) => {
+      balanceAmount.textContent = String(w.coins);
+      balanceEl.setAttribute('aria-label', `${w.coins} Münzen`);
+      for (const id of ITEM_IDS) {
+        const entry = rows.get(id);
+        if (!entry) continue;
+        const count = w.items[id] ?? 0;
+        entry.owned.textContent = `${count}×`;
+        const cantAfford = w.coins < ITEMS[id].price;
+        entry.buy.classList.toggle('cant-afford', cantAfford);
+        if (cantAfford) entry.buy.setAttribute('aria-disabled', 'true');
+        else entry.buy.removeAttribute('aria-disabled');
+      }
+    };
+
+    for (const id of ITEM_IDS) {
+      const def = ITEMS[id];
+      const card = el('div', 'shop-item');
+      card.dataset.item = id;
+
+      const icon = el('div', 'shop-item-icon');
+      icon.innerHTML = itemSvg(id);
+
+      const info = el('div', 'shop-item-info');
+      const head = el('div', 'shop-item-head');
+      const owned = el('span', 'shop-item-owned', '0×');
+      head.append(el('span', 'shop-item-name', def.name), owned);
+      info.append(head, el('div', 'shop-item-effect', def.effect));
+
+      const buy = el('button', 'shop-buy');
+      buy.type = 'button';
+      buy.dataset.item = id;
+      buy.setAttribute('aria-label', `${def.name} kaufen für ${def.price} Münzen`);
+      const coinIcon = el('span', 'coin-icon');
+      coinIcon.innerHTML = coinSvg();
+      buy.append(coinIcon, el('span', 'shop-buy-price', String(def.price)));
+      buy.addEventListener('click', () => {
+        const res = buyItem(localStorage, id);
+        if (!res.ok) {
+          this.audio.play('blocked');
+          vibrate(HAPTICS.blocked);
+          return;
+        }
+        this.audio.play('tap');
+        sync(res.wallet);
+      });
+
+      card.append(icon, info, buy);
+      list.append(card);
+      rows.set(id, { owned, buy });
+    }
+
+    sync(wallet);
+
+    const footer = el('div', 'shop-footer');
+    const startBtn = el('button', 'btn shop-start', 'Start');
+    startBtn.type = 'button';
+    startBtn.addEventListener('click', () => {
+      this.audio.play('tap');
+      const level = getLevel(spec.id);
+      if (level) this.startLevel(level);
+    });
+    footer.append(startBtn);
+
+    this.shopScreen.append(bar, header, list, footer);
   }
 
   // ---------- game screen ----------
@@ -363,15 +469,28 @@ export class App {
       board.append(row);
     }
     for (const id of ITEM_IDS) {
+      const def = ITEMS[id];
       const slot = el('div', 'item-slot empty');
       slot.dataset.item = id;
-      slot.setAttribute('aria-label', ITEMS[id].name);
-      slot.innerHTML = rocketSvg();
+      slot.setAttribute('aria-label', def.name);
+      slot.innerHTML = itemSvg(id);
       const count = el('span', 'item-count', '0');
       slot.append(count);
-      this.bindItemGesture(slot, id);
+      let timer: HTMLElement | undefined;
+      if (id === 'turbo') {
+        timer = el('span', 'item-timer');
+        timer.hidden = true;
+        slot.append(timer);
+      }
+      if (def.targeting === 'cube') {
+        this.bindItemGesture(slot, id);
+      } else {
+        slot.addEventListener('click', () => {
+          this.input((s) => useItem(s, id));
+        });
+      }
       this.itemBar.append(slot);
-      this.itemEls.set(id, { slot, count });
+      this.itemEls.set(id, { slot, count, timer });
     }
     this.crosshair.innerHTML = crosshairSvg();
     this.crosshair.hidden = true;
@@ -530,7 +649,9 @@ export class App {
     this.winAwarded = false;
     this.state = createGame(level);
     if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
-    if (this.opts.items) this.state.inventory = { ...emptyInventory(), ...this.opts.items };
+    this.state.inventory = this.opts.items
+      ? { ...emptyInventory(), ...this.opts.items }
+      : walletInventory(loadWallet(localStorage));
     this.found = 0;
     this.explosions = 0;
     this.cancelAllAnims();
@@ -590,13 +711,25 @@ export class App {
         break;
       case 'itemFound':
         this.found++;
+        if (!this.opts.items) changeItemCount(localStorage, e.item, 1);
         this.audio.play('rocketFound');
         vibrate(HAPTICS.rocketFound);
         this.flyFoundIcon(state, e.voxel, e.item);
         break;
       case 'rocketLaunch':
+        if (!this.opts.items) changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
+        break;
+      case 'turboStart':
+        if (!this.opts.items) changeItemCount(localStorage, 'turbo', -1);
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
+        break;
+      case 'jokerPlace':
+        if (!this.opts.items) changeItemCount(localStorage, 'joker', -1);
+        this.audio.play('place');
+        vibrate(HAPTICS.place);
         break;
       case 'explosion':
         this.explosions++;
@@ -663,6 +796,7 @@ export class App {
   private onWin(state: GameState): void {
     if (this.winAwarded) return;
     this.winAwarded = true;
+    this.endAim(null);
     this.audio.play('win');
     vibrate(HAPTICS.win);
     const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
@@ -784,14 +918,22 @@ export class App {
     this.root.dataset.gl = this.view.contextLost ? 'lost' : 'ok';
     // Proof hooks: cubes left, what each slot holds, rockets found, explosions.
     this.root.dataset.cubes = String(state.grid.count);
-    this.root.dataset.slots = state.slots.map((s) => s?.kind ?? '-').join(',');
+    this.root.dataset.slots = state.slots.map((s) => (s ? (s.color === null ? 'joker' : s.kind) : '-')).join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
     this.root.dataset.items = ITEM_IDS.map((id) => `${id}:${state.inventory[id]}`).join(',');
-    for (const [id, { slot, count }] of this.itemEls) {
+    this.root.dataset.turbo = String(state.turboTicks);
+    for (const [id, { slot, count, timer }] of this.itemEls) {
       const n = state.inventory[id];
       if (count.textContent !== String(n)) count.textContent = String(n);
       slot.classList.toggle('empty', n <= 0);
+      if (id === 'turbo' && timer) {
+        const active = state.turboTicks > 0;
+        slot.classList.toggle('turbo-active', active);
+        timer.hidden = !active;
+        const sec = active ? `${Math.ceil(state.turboTicks / TICK_HZ)}s` : '';
+        if (timer.textContent !== sec) timer.textContent = sec;
+      }
     }
 
     const nextLoc = new Map<number, { cell: HTMLElement; card: HTMLElement; pose: CellPose }>();
@@ -998,13 +1140,46 @@ function crosshairSvg(): string {
   );
 }
 
-function cannonEl(c: Cannon): HTMLElement {
-  const cannon = el('div', 'cannon');
-  cannon.style.setProperty('--c', hexCss(colorHex(c.color)));
+function itemSvg(id: ItemId): string {
+  switch (id) {
+    case 'rocket':
+      return rocketSvg();
+    case 'turbo':
+      return turboSvg();
+    case 'joker':
+      return jokerSvg();
+  }
+}
+
+function turboSvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<path d="M27 4L10 27h12l-3 17 19-24H26l1-16z" fill="#ffd60a" stroke="#ff9f1c" stroke-width="2.5" stroke-linejoin="round"/>' +
+    '</svg>'
+  );
+}
+
+function jokerSvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<defs><linearGradient id="jokerGrad" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0%" stop-color="#ff4d6d"/><stop offset="25%" stop-color="#ff9f1c"/>' +
+    '<stop offset="50%" stop-color="#ffd60a"/><stop offset="75%" stop-color="#52d273"/>' +
+    '<stop offset="100%" stop-color="#3a86ff"/></linearGradient></defs>' +
+    '<rect x="19" y="5" width="10" height="12" rx="3" fill="#9b5de5"/>' +
+    '<rect x="10" y="14" width="28" height="28" rx="8" fill="url(#jokerGrad)" stroke="#fff" stroke-width="2"/>' +
+    '<path d="M24 20l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z" fill="#fff"/>' +
+    '</svg>'
+  );
+}
+
+function cannonEl(c: Cannon | SlotCannon): HTMLElement {
+  const cannon = el('div', c.color === null ? 'cannon joker' : 'cannon');
+  if (c.color !== null) cannon.style.setProperty('--c', hexCss(colorHex(c.color)));
   cannon.append(el('div', 'barrel'), el('span', 'shots', String(c.shots)));
   return cannon;
 }
 
 function cannonColor(item: SlotCannon | null | undefined): Cannon['color'] | undefined {
-  return item?.color;
+  return item?.color ?? undefined;
 }

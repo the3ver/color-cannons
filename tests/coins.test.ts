@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { baseLevelCoins, levelReward } from '../src/core/coins';
 import { PROGRESS_KEY } from '../src/ui/progress';
-import { addCoins, loadWallet, saveWallet, WALLET_KEY } from '../src/ui/wallet';
+import { addCoins, buyItem, changeItemCount, loadWallet, saveWallet, WALLET_KEY, walletInventory } from '../src/ui/wallet';
 
 function memoryStorage(init: Record<string, string> = {}) {
   const data = new Map(Object.entries(init));
@@ -117,5 +117,37 @@ describe('wallet storage', () => {
     expect(loadWallet(broken)).toEqual({ coins: 0, items: {} });
     expect(() => saveWallet(broken, { coins: 100, items: {} })).not.toThrow();
     expect(() => addCoins(broken, 125)).not.toThrow();
+  });
+
+  it('buys items when coins are sufficient and persists to wallet.v1.items', () => {
+    const s = memoryStorage({ [WALLET_KEY]: JSON.stringify({ coins: 200, items: {} }) });
+
+    const r1 = buyItem(s, 'rocket'); // 60
+    expect(r1).toEqual({ ok: true, wallet: { coins: 140, items: { rocket: 1 } } });
+
+    const r2 = buyItem(s, 'turbo'); // 50
+    expect(r2).toEqual({ ok: true, wallet: { coins: 90, items: { rocket: 1, turbo: 1 } } });
+
+    const r3 = buyItem(s, 'joker'); // 70
+    expect(r3).toEqual({ ok: true, wallet: { coins: 20, items: { rocket: 1, turbo: 1, joker: 1 } } });
+
+    expect(loadWallet(s)).toEqual({ coins: 20, items: { rocket: 1, turbo: 1, joker: 1 } });
+  });
+
+  it('rejects purchase without enough coins and leaves storage unchanged', () => {
+    const s = memoryStorage({ [WALLET_KEY]: JSON.stringify({ coins: 59, items: { turbo: 1 } }) });
+
+    expect(buyItem(s, 'rocket')).toEqual({ ok: false, wallet: { coins: 59, items: { turbo: 1 } } });
+    expect(buyItem(s, 'joker')).toEqual({ ok: false, wallet: { coins: 59, items: { turbo: 1 } } });
+    expect(loadWallet(s)).toEqual({ coins: 59, items: { turbo: 1 } });
+  });
+
+  it('updates item counts persistently and clamps at 0 without losing coins or other items', () => {
+    const s = memoryStorage({ [WALLET_KEY]: JSON.stringify({ coins: 40, items: { rocket: 1, other: 5 } }) });
+
+    expect(changeItemCount(s, 'rocket', 1)).toEqual({ coins: 40, items: { rocket: 2, other: 5 } });
+    expect(changeItemCount(s, 'rocket', -1)).toEqual({ coins: 40, items: { rocket: 1, other: 5 } });
+    expect(changeItemCount(s, 'turbo', -1)).toEqual({ coins: 40, items: { rocket: 1, turbo: 0, other: 5 } });
+    expect(walletInventory(loadWallet(s))).toEqual({ rocket: 1, turbo: 0, joker: 0 });
   });
 });

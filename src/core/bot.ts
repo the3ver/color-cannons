@@ -47,7 +47,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   if (opts.allowDiscard) {
     for (let i = 0; i < SLOT_COUNT; i++) {
       const s = state.slots[i];
-      if (s?.active) colorMask |= 1 << s.color;
+      if (s?.active && s.color !== null) colorMask |= 1 << s.color;
       else mem.idleSince[i] = null;
     }
   }
@@ -70,7 +70,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     for (let i = 0; i < SLOT_COUNT; i++) {
       const s = state.slots[i];
       if (!s?.active) continue;
-      if (counts[s.color]! > 0) mem.idleSince[i] = null;
+      if (s.color === null || counts[s.color]! > 0) mem.idleSince[i] = null;
       else mem.idleSince[i] ??= state.tick;
     }
   }

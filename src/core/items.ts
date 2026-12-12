@@ -1,28 +1,53 @@
 /** Extra weapons the player holds outside the lanes (item bar). Pure data, no Three.js/DOM. */
-export type ItemId = 'rocket';
+export type ItemId = 'rocket' | 'turbo' | 'joker';
+
+/** How an item is activated from the item bar: dragged onto a cube, or tapped for immediate effect. */
+export type ItemTargeting = 'cube' | 'instant';
 
 export interface ItemDef {
   id: ItemId;
   /** Player-facing name (German UI). */
   name: string;
-  /** Shop price in gold coins (shop follows in a later version). */
+  /** Shop price in gold coins. */
   price: number;
   /** Player-facing effect description. */
   effect: string;
+  /** Activation mode in the item bar. */
+  targeting: ItemTargeting;
 }
 
-/** Item bar order, top to bottom. */
-export const ITEM_IDS: readonly ItemId[] = ['rocket'];
+/** Item bar and shop order. */
+export const ITEM_IDS: readonly ItemId[] = ['rocket', 'turbo', 'joker'];
 
 export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
-  rocket: { id: 'rocket', name: 'Rakete', price: 60, effect: 'Sprengt alle Würfel im Radius 2 um den gewählten Würfel.' },
+  rocket: {
+    id: 'rocket',
+    name: 'Rakete',
+    price: 60,
+    effect: 'Sprengt alle Würfel im Radius 2 um den gewählten Würfel.',
+    targeting: 'cube',
+  },
+  turbo: {
+    id: 'turbo',
+    name: 'Turbo',
+    price: 50,
+    effect: 'Doppelte Feuerrate für 10 Sekunden.',
+    targeting: 'instant',
+  },
+  joker: {
+    id: 'joker',
+    name: 'Joker-Kanone',
+    price: 70,
+    effect: 'Kanone mit 20 Schuss, trifft jede Farbe.',
+    targeting: 'instant',
+  },
 };
 
 /** Count per item. */
 export type Inventory = Record<ItemId, number>;
 
 export function emptyInventory(): Inventory {
-  return { rocket: 0 };
+  return { rocket: 0, turbo: 0, joker: 0 };
 }
 
 

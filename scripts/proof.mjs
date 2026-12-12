@@ -281,7 +281,7 @@ try {
   await until(() => !document.querySelector('.found-icon'), 'found icon gone');
   const found = Number(await ds('found'));
   const inv = await ds('items');
-  if (inv !== `rocket:${found}`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
+  if (inv !== `rocket:${found},turbo:0,joker:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
   if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
   if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
   if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found)) throw new Error('item count does not show the found rockets');
@@ -324,7 +324,7 @@ try {
   const cubesBefore = Number(await ds('cubes'));
   await gp.mouse.up();
   await run(20);
-  if ((await ds('items')) !== `rocket:${found - 1}`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
+  if ((await ds('items')) !== `rocket:${found - 1},turbo:0,joker:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
   const frames = [];
   let boomAt = -1;
   for (let i = 0; i < 24; i++) {
@@ -358,7 +358,7 @@ try {
   await shot({ path: `${OUT}/7g-aim-miss.png` });
   await gp.mouse.up();
   await run(800);
-  if ((await ds('items')) !== 'rocket:3' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
+  if ((await ds('items')) !== 'rocket:3,turbo:0,joker:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
     throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
   }
   await shot({ path: `${OUT}/7h-miss-unchanged.png` });
@@ -373,7 +373,7 @@ try {
   if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
   await gp.mouse.up();
   await run(20);
-  if ((await ds('items')) !== 'rocket:2') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
+  if ((await ds('items')) !== 'rocket:2,turbo:0,joker:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
   console.log('lost pointer capture on the item slot ends aiming, next aim fires');
 
   // 360 px: item bar must not overlap the lanes.
@@ -432,6 +432,9 @@ try {
   await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
   await page.click('.hud-back');
   await page.click('.level-btn[data-level="1"]');
+  await page.waitForSelector('#app[data-screen="shop"]');
+  await page.click('.shop-start');
+  await page.waitForSelector('#app[data-screen="game"]');
   await page.waitForTimeout(900);
   const stale = await page.$('#app[data-status="playing"] .overlay:not([hidden])');
   if (stale) throw new Error('old win overlay shown over a running level');
@@ -534,6 +537,60 @@ try {
     throw new Error(`coin balance 150 did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
   }
   console.log('coins: first clear +125 (highlighted), persists across reload, repeat clear +25 -> 150');
+
+  // 13. Shop: level tap -> shop with coin balance (150 from step 12), buy rocket (60) + turbo (50) -> 40 left,
+  // joker (70) rejected without enough coins, Start loads inventory into item bar, using turbo writes back,
+  // balance and remaining inventory persist across reload.
+  await page.click('.level-btn[data-level="1"]');
+  await page.waitForSelector('#app[data-screen="shop"]');
+  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '150') {
+    throw new Error(`expected shop balance 150, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+  }
+  await page.screenshot({ path: `${OUT}/13a-shop-before.png` });
+
+  await page.click('.shop-buy[data-item="rocket"]');
+  await page.click('.shop-buy[data-item="turbo"]');
+  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
+    throw new Error(`expected shop balance 40 after buying rocket+turbo, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+  }
+  // Joker costs 70 > 40: must be rejected without changing balance or owned count.
+  await page.click('.shop-buy[data-item="joker"]');
+  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
+    throw new Error(`unaffordable joker buy changed balance to ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+  }
+  if ((await page.textContent('.shop-item[data-item="joker"] .shop-item-owned')) !== '0×') {
+    throw new Error('unaffordable joker buy incremented owned count');
+  }
+  await page.screenshot({ path: `${OUT}/13b-shop-after.png` });
+
+  await page.click('.shop-start');
+  await page.waitForSelector('#app[data-screen="game"]');
+  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:1,joker:0');
+  await page.screenshot({ path: `${OUT}/13c-shop-in-level.png` });
+
+  // Use turbo in level: consumption writes back to wallet.v1.items.
+  await page.click('.item-slot[data-item="turbo"]');
+  await page.waitForFunction(
+    () =>
+      document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0' &&
+      Number(document.getElementById('app').dataset.turbo) > 0,
+  );
+
+  await page.goto(BASE);
+  await page.reload();
+  await page.waitForSelector('.level-btn');
+  if ((await page.textContent('.list .coin-balance .coin-amount')) !== '40') {
+    throw new Error(`shop coin balance 40 did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`);
+  }
+  await page.click('.level-btn[data-level="1"]');
+  await page.waitForSelector('#app[data-screen="shop"]');
+  const persistedRocket = await page.textContent('.shop-item[data-item="rocket"] .shop-item-owned');
+  const persistedTurbo = await page.textContent('.shop-item[data-item="turbo"] .shop-item-owned');
+  const persistedJoker = await page.textContent('.shop-item[data-item="joker"] .shop-item-owned');
+  if (persistedRocket !== '1×' || persistedTurbo !== '0×' || persistedJoker !== '0×') {
+    throw new Error(`persisted items mismatch after reload: rocket=${persistedRocket} turbo=${persistedTurbo} joker=${persistedJoker}`);
+  }
+  console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, persists across reload');
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);

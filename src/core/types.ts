@@ -6,6 +6,9 @@
 /** Index into PALETTE (src/core/palette.ts). */
 export type ColorId = 0 | 1 | 2 | 3 | 4 | 5;
 
+/** Gameplay style of a level: layered order-matters puzzle vs. relaxed surface-mixed fun level. */
+export type LevelKind = 'puzzle' | 'fun';
+
 /** Grid size per axis. y is up. Each axis 1..MAX_SIZE. */
 export interface Size3 {
   x: number;
@@ -44,6 +47,8 @@ export interface Level {
   seed: number;
   /** Extra shots per color on top of the cube count, MIN_BUFFER_PCT..MAX_BUFFER_PCT. */
   bufferPct: number;
+  /** Optional gameplay style; 'puzzle' allows hidden-color cannons into waiting rows early. */
+  kind?: LevelKind;
 }
 
 /** Position in grid space (units = cubes, origin = grid corner, y up). */

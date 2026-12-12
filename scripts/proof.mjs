@@ -303,9 +303,9 @@ try {
   }
   console.log('lost pointer capture on row cell and slot does not block later gestures');
 
-  // 7. Rockets as items, the real chain on level 4 in slow motion. ?rocketdemo=1 puts rockets into every surface
+  // 7. Rockets as items, the real chain on level 6 in slow motion. ?rocketdemo=1 puts rockets into every surface
   // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
-  await load('?level=4&rocketdemo=1&speed=0.25');
+  await load('?level=6&rocketdemo=1&speed=0.25');
   const ds = app;
   const swipe = swipeOn;
   const ROCKET_SLOT = '.item-slot[data-item="rocket"]';
@@ -741,6 +741,35 @@ try {
   await page.click('.shop-start');
   await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
   console.log('next-level shop: win -> Weiter -> shop for Level 2 -> Start launches Level 2');
+
+  // 15. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
+  for (const puzzleId of [4, 7, 10]) {
+    await page.goto(`${BASE}?level=${puzzleId}`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
+    const initialCubes = await page.waitForFunction(() => {
+      const n = Number(document.getElementById('app')?.dataset.cubes ?? 0);
+      return n > 0 ? n : null;
+    });
+    const startCount = await initialCubes.jsonValue();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
+
+    const targetCubes = Math.floor(startCount * 0.55);
+    await page.goto(`${BASE}?level=${puzzleId}&autoplay=1&speed=8`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
+    await page.waitForFunction(
+      (limit) => {
+        const app = document.getElementById('app');
+        const n = Number(app?.dataset.cubes ?? Infinity);
+        return n > 0 && n <= limit;
+      },
+      targetCubes,
+      { timeout: 60000 },
+    );
+    const peeledCount = Number(await page.getAttribute('#app', 'data-cubes'));
+    await page.screenshot({ path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
+    console.log(`puzzle L${puzzleId}: start ${startCount} cubes -> peeled ${peeledCount} cubes`);
+  }
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);

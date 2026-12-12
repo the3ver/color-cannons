@@ -25,6 +25,9 @@ export function validateLevelFormat(level: Level): string[] {
   if (!(level.bufferPct >= MIN_BUFFER_PCT && level.bufferPct <= MAX_BUFFER_PCT)) {
     errors.push(`bufferPct ${level.bufferPct} outside ${MIN_BUFFER_PCT}..${MAX_BUFFER_PCT}`);
   }
+  if (level.kind !== undefined && level.kind !== 'puzzle' && level.kind !== 'fun') {
+    errors.push(`kind ${String(level.kind)} invalid`);
+  }
   if (level.voxels.length === 0) errors.push('no voxels');
   const seen = new Set<number>();
   const colors = new Set<number>();

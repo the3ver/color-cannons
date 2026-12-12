@@ -118,15 +118,15 @@ describe('deck', () => {
       return `${lvl.id}:${createHash('sha256').update(payload).digest('hex').slice(0, 16)}`;
     });
     expect(hashes).toEqual([
-      '1:ae6805993d776d72',
+      '1:8ee5b37e20bc44aa',
       '2:392c35c83bd8b290',
       '3:32f4bfd9c2e04a48',
-      '4:337ef5aee1162f06',
-      '5:20f4aec4770d24b0',
+      '4:aa8154a7db45e558',
+      '5:b3a89d2bbbb843b2',
       '6:02efb6ca95df316a',
-      '7:0858655e725a71a0',
-      '8:b2a8451dde83771d',
-      '9:369e29d8706cd3aa',
+      '7:57064f6d0d2ae3df',
+      '8:8f82113b78dabe4a',
+      '9:4b58e69555316a1a',
     ]);
   });
 
@@ -368,7 +368,7 @@ describe('firing', () => {
   });
 
   it('never targets the same cube twice', () => {
-    const s = createGame(LEVELS[9]!);
+    const s = createGame(LEVELS[8]!);
     const seen = new Set<string>();
     for (let c = 0; c < SLOT_COUNT; c++) tapFront(s, c);
     for (let t = 0; t < 600; t++) {

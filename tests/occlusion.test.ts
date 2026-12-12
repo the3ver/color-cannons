@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind } from '../src/levels/generator';
-import { LEVELS } from '../src/levels/index';
+import { LEVEL_SPECS, LEVELS } from '../src/levels/index';
 import { measureOcclusion } from '../src/levels/occlusion';
 
 describe('measureOcclusion', () => {
@@ -84,9 +84,9 @@ describe('layered generator patterns', () => {
 describe('shipped LEVELS occlusion progression', () => {
   const metrics = LEVELS.map((level) => ({ level, occ: measureOcclusion(level) }));
 
-  it('gives every level from 10 onward at least one color with >= 80% initial occlusion', () => {
+  it('gives every puzzle level at least one color with >= 80% initial occlusion', () => {
     for (const { level, occ } of metrics) {
-      if (level.id >= 10) {
+      if (LEVEL_SPECS[level.id - 1]?.kind === 'puzzle') {
         expect(occ.maxColor, `L${level.id} ${level.name}`).toBeGreaterThanOrEqual(0.8);
       }
     }

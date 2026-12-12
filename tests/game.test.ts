@@ -20,6 +20,7 @@ import {
   SLOT_COUNT,
   step,
   tapFront,
+  TICK_HZ,
   type Cannon,
   type GameState,
   type SlotCannon,
@@ -311,7 +312,7 @@ describe('firing', () => {
     expect(s.events.some((e) => e.type === 'shot')).toBe(true);
   });
 
-  it('fires 4.4 shots/s after landing, hits after 0.3 s, counts down and frees the slot at 0', () => {
+  it('fires 4.84 shots/s after landing, hits after 0.3 s, counts down and frees the slot at 0', () => {
     const s = createGame(bars());
     const col = columnWith(s, 2);
     tapFront(s, col);
@@ -340,14 +341,14 @@ describe('firing', () => {
     expect(s.slots[0]).toBeNull();
   });
 
-  it('fires exactly 11 shots per 150 ticks (4.4 shots/s) without drift', () => {
+  it('fires exactly 121 shots per 1500 ticks (4.84 shots/s) without drift', () => {
     const v: Voxel[] = [];
-    for (let x = 0; x < 4; x++)
-      for (let y = 0; y < 4; y++)
-        for (let z = 0; z < 4; z++) v.push({ x, y, z, color: 0 });
-    const s = createGame(level(v));
+    for (let x = 0; x < 8; x++)
+      for (let y = 0; y < 8; y++)
+        for (let z = 0; z < 8; z++) v.push({ x, y, z, color: 0 });
+    const s = createGame(level(v, { x: 8, y: 8, z: 8 }));
     s.slots = [
-      { kind: 'cannon', id: 999, color: 0, shots: 50, active: true, landingTicks: 0, cooldown: 0 },
+      { kind: 'cannon', id: 999, color: 0, shots: 300, active: true, landingTicks: 0, cooldown: 0 },
       null,
       null,
       null,
@@ -363,8 +364,38 @@ describe('firing', () => {
     }
     expect(window1).toHaveLength(FIRE_SHOTS);
     expect(window2).toHaveLength(FIRE_SHOTS);
-    expect(window1).toEqual([1, 15, 29, 42, 56, 70, 83, 97, 111, 124, 138]);
+    expect(window1.slice(0, 10)).toEqual([1, 14, 26, 39, 51, 63, 76, 88, 101, 113]);
     expect(window2).toEqual(window1.map((t) => t + FIRE_PERIOD_TICKS));
+  });
+
+  it('fires ~290.4 shots over a simulated minute (4.84 shots/s, +10 % over 264/min)', () => {
+    const v: Voxel[] = [];
+    for (let x = 0; x < 12; x++)
+      for (let y = 0; y < 12; y++)
+        for (let z = 0; z < 12; z++) v.push({ x, y, z, color: 0 });
+    const s = createGame(level(v, { x: 12, y: 12, z: 12 }));
+    s.slots = [
+      { kind: 'cannon', id: 999, color: 0, shots: 1600, active: true, landingTicks: 0, cooldown: 0 },
+      null,
+      null,
+      null,
+    ];
+    const minuteTicks = 60 * TICK_HZ;
+    const perMinute: number[] = [];
+    for (let m = 0; m < 5; m++) {
+      let shots = 0;
+      for (let t = 0; t < minuteTicks; t++) {
+        step(s);
+        for (const e of s.events) if (e.type === 'shot') shots++;
+        s.events.length = 0;
+      }
+      perMinute.push(shots);
+    }
+    // Single simulated minute: 291 shots from cooldown=0 (290 or 291 in steady state, vs 264 previously).
+    expect(perMinute[0]).toBe(291);
+    expect(perMinute).toEqual([291, 290, 291, 290, 290]);
+    const avgPerMinute = perMinute.reduce((a, b) => a + b, 0) / perMinute.length;
+    expect(avgPerMinute).toBeCloseTo(290.4, 10);
   });
 
   it('never targets the same cube twice', () => {

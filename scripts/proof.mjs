@@ -271,13 +271,25 @@ try {
   if (lowTilt > -0.45 || lowTilt < -0.5) throw new Error(`shape drag: expected tilt clamped near -0.489 rad, got ${lowTilt}`);
   // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.
   await run(2500);
+  const dragBeforeLost = await drag();
+  await gp.evaluate(() => {
+    window.__lost = false;
+    document.querySelector('.game').addEventListener('lostpointercapture', () => (window.__lost = true), { once: true });
+  });
   await gp.mouse.move(110, 380);
   await gp.mouse.down();
   await gp.mouse.move(200, 385);
   await gp.evaluate(() => document.querySelector('.game').releasePointerCapture(1));
+  // Chromium dispatches lostpointercapture with the next pointer event or real frame, not on the fake clock.
+  // A 1 px move flushes it; without it there is no lost event and the drag never ends.
+  await gp.mouse.move(201, 385);
+  await gp.waitForFunction(() => window.__lost, null, { polling: 25 });
   await run(50);
-  if ((await dragPause()) <= 0) throw new Error('shape drag: lost pointer capture did not release drag');
   const dragAfterLost = await drag();
+  if (dragAfterLost - dragBeforeLost < 0.3) {
+    throw new Error(`shape drag before lost capture: expected a turn, got delta ${dragAfterLost - dragBeforeLost}`);
+  }
+  if ((await dragPause()) <= 0) throw new Error('shape drag: lost pointer capture did not release drag');
   await gp.mouse.up();
   await gp.mouse.move(110, 380);
   await gp.mouse.down();

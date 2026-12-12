@@ -54,4 +54,29 @@ describe('nextPixelRatio', () => {
     expect(run(initialPixelRatio(0.75), 40, 1000, 0.75).ratio).toBe(0.75);
     expect(run(initialPixelRatio(0.75), 5, 1000, 0.75).ratio).toBe(0.75);
   });
+
+  it('steps back up at a vsync-bound 16.7 ms interval when the CPU time is low', () => {
+    let s = run(initialPixelRatio(2), 40, 1000);
+    expect(s.ratio).toBe(1);
+    for (let i = 0; i < 60 * 180; i++) s = nextPixelRatio(s, 16.67, 2, 3);
+    expect(s.ratio).toBe(2);
+  });
+
+  it('does not step up while the CPU time is high', () => {
+    let s = run(initialPixelRatio(2), 40, 1000);
+    for (let i = 0; i < 60 * 180; i++) s = nextPixelRatio(s, 16.67, 2, 15);
+    expect(s.ratio).toBe(1);
+  });
+
+  it('does not oscillate when the frame time depends on the ratio (vsync boundary)', () => {
+    let s = initialPixelRatio(2);
+    let changes = 0;
+    for (let i = 0; i < (30 * 1000) / 16; i++) {
+      const frameMs = s.ratio >= 2 ? 22.22 : 11.11;
+      const next = nextPixelRatio(s, frameMs, 2, 3);
+      if (next.ratio !== s.ratio) changes++;
+      s = next;
+    }
+    expect(changes).toBeLessThanOrEqual(2);
+  });
 });

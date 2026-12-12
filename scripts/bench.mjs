@@ -44,7 +44,7 @@ try {
           let tris = 0;
           let calls = 0;
           let px = 0;
-          const cpuStart = window.__perf.cpuLog.length;
+          const cpuStart = window.__perf.cpuCount;
           let prev = performance.now();
           const start = prev;
           const tick = (now) => {
@@ -58,7 +58,7 @@ try {
               px = p.pixelRatio;
             }
             if (now - start < ms) requestAnimationFrame(tick);
-            else resolve({ frames, cpu: window.__perf.cpuLog.slice(cpuStart), tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
+            else resolve({ frames, cpu: window.__perf.cpuLog.slice(-(window.__perf.cpuCount - cpuStart)), tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
           };
           requestAnimationFrame(tick);
         }),

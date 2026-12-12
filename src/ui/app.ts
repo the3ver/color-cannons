@@ -1056,10 +1056,7 @@ export class App {
       this.state.inventory = this.tutorial ? { ...this.tutorial.wallet.items } : emptyInventory();
     }
     this.syncItemBarMode('normal');
-    this.found = 0;
-    this.explosions = 0;
-    this.infected = 0;
-    this.decayed = 0;
+    this.resetLevelCounters();
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
@@ -1084,6 +1081,14 @@ export class App {
     });
   }
 
+  /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`) start at 0 with every level. */
+  private resetLevelCounters(): void {
+    this.found = 0;
+    this.explosions = 0;
+    this.infected = 0;
+    this.decayed = 0;
+  }
+
   private startSpecialLevel(spec: SpecialLevelSpec): void {
     this.closeSettings();
     this.cleanupPvpSession();
@@ -1098,8 +1103,7 @@ export class App {
     this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar });
     this.state.inventory = emptyInventory();
     this.syncItemBarMode(spec.mode);
-    this.found = 0;
-    this.explosions = 0;
+    this.resetLevelCounters();
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
@@ -1536,7 +1540,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.0';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.1';
   }
 
   private cleanupPvpSession(): void {
@@ -1790,8 +1794,7 @@ export class App {
     this.state = createGame(level, { seed: snap.matchSeed ?? level.seed });
     this.state.inventory = emptyInventory();
     this.syncItemBarMode('normal');
-    this.found = 0;
-    this.explosions = 0;
+    this.resetLevelCounters();
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();

@@ -65,6 +65,26 @@ export class VoxelGrid {
     );
   }
 
+  /**
+   * Calls `fn` for every filled surface cell (see isSurface) of `color` (null = any color).
+   * Visit order is unspecified: callers that pick a single cell must break ties by `index`.
+   * Stops early and returns true as soon as `fn` returns true.
+   */
+  forEachSurfaceCell(
+    color: ColorId | null,
+    fn: (index: number, x: number, y: number, z: number, color: ColorId) => boolean | void,
+  ): boolean {
+    const { size } = this;
+    for (let y = 0; y < size.y; y++)
+      for (let z = 0; z < size.z; z++)
+        for (let x = 0; x < size.x; x++) {
+          const c = this.color(x, y, z);
+          if (c === undefined || (color !== null && c !== color) || !this.isSurface(x, y, z)) continue;
+          if (fn(this.index(x, y, z), x, y, z, c) === true) return true;
+        }
+    return false;
+  }
+
   /** All filled cells as voxels, in index order (deterministic). */
   voxels(): Voxel[] {
     const out: Voxel[] = [];

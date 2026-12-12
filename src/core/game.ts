@@ -456,8 +456,8 @@ function distanceSq(ax: number, ay: number, az: number, b: Vec3): number {
 }
 
 /**
- * Picks the first visible, unreserved surface cube matching `color` (null = any) in ascending
- * order of `primary`, then `secondary`, then grid index order.
+ * Picks the visible, unreserved surface cube matching `color` (null = any) with the smallest
+ * `primary`, then `secondary`, then grid index.
  */
 function pickVisibleTarget(
   grid: VoxelGrid,
@@ -466,32 +466,28 @@ function pickVisibleTarget(
   color: ColorId | null,
   rank: (cx: number, cy: number, cz: number) => readonly [number, number],
 ): Voxel | null {
-  const { size } = grid;
   let bestPrimary = Infinity;
   let bestSecondary = Infinity;
+  let bestIndex = Infinity;
   let best: Voxel | null = null;
-  // Ascending index order with strict `<` keeps ties deterministic without sorting.
-  for (let y = 0; y < size.y; y++) {
-    for (let z = 0; z < size.z; z++) {
-      for (let x = 0; x < size.x; x++) {
-        const cubeColor = grid.color(x, y, z);
-        if (cubeColor === undefined || (color !== null && cubeColor !== color)) continue;
-        const [primary, secondary] = rank(x + 0.5, y + 0.5, z + 0.5);
-        if (primary > bestPrimary || (primary === bestPrimary && secondary >= bestSecondary)) continue;
-        if (reserved.has(grid.index(x, y, z))) continue;
-        if (!isVisible(grid, x, y, z, eye)) continue;
-        bestPrimary = primary;
-        bestSecondary = secondary;
-        best = { x, y, z, color: cubeColor };
-      }
+  grid.forEachSurfaceCell(color, (i, x, y, z, cubeColor) => {
+    const [primary, secondary] = rank(x + 0.5, y + 0.5, z + 0.5);
+    if (primary > bestPrimary || (primary === bestPrimary && (secondary > bestSecondary || (secondary === bestSecondary && i > bestIndex)))) {
+      return;
     }
-  }
+    if (reserved.has(i)) return;
+    if (!isVisible(grid, x, y, z, eye)) return;
+    bestPrimary = primary;
+    bestSecondary = secondary;
+    bestIndex = i;
+    best = { x, y, z, color: cubeColor };
+  });
   return best;
 }
 
 /**
- * Nearest visible, unreserved cube of `color` to `from`, using axis-wise distance pruning.
- * Produces the exact same result as `pickVisibleTarget` with `rank = [distanceSq, 0]`.
+ * Nearest visible, unreserved cube of `color` to `from` (ties: lower grid index).
+ * Same result as `pickVisibleTarget` with `rank = [distanceSq, 0]`.
  */
 function pickNearestColorTarget(
   grid: VoxelGrid,
@@ -500,29 +496,22 @@ function pickNearestColorTarget(
   color: ColorId,
   from: Vec3,
 ): Voxel | null {
-  const { size } = grid;
   let bestD = Infinity;
+  let bestIndex = Infinity;
   let best: Voxel | null = null;
-  for (let y = 0; y < size.y; y++) {
+  grid.forEachSurfaceCell(color, (i, x, y, z) => {
+    // Same float evaluation order as before the surface index: (dy² + dz²) + dx².
     const dy = y + 0.5 - from.y;
-    const dy2 = dy * dy;
-    if (dy2 >= bestD) continue;
-    for (let z = 0; z < size.z; z++) {
-      const dz = z + 0.5 - from.z;
-      const dyz2 = dy2 + dz * dz;
-      if (dyz2 >= bestD) continue;
-      for (let x = 0; x < size.x; x++) {
-        if (grid.color(x, y, z) !== color) continue;
-        const dx = x + 0.5 - from.x;
-        const d = dyz2 + dx * dx;
-        if (d >= bestD) continue;
-        if (reserved.has(grid.index(x, y, z))) continue;
-        if (!isVisible(grid, x, y, z, eye)) continue;
-        bestD = d;
-        best = { x, y, z, color };
-      }
-    }
-  }
+    const dz = z + 0.5 - from.z;
+    const dx = x + 0.5 - from.x;
+    const d = dy * dy + dz * dz + dx * dx;
+    if (d > bestD || (d === bestD && i > bestIndex)) return;
+    if (reserved.has(i)) return;
+    if (!isVisible(grid, x, y, z, eye)) return;
+    bestD = d;
+    bestIndex = i;
+    best = { x, y, z, color };
+  });
   return best;
 }
 

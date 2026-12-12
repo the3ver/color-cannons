@@ -289,11 +289,11 @@ function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[], tilt = 0): Cannon[]
 }
 
 /** Rocket cubes: min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), uniform, own Rng so the deck stays unchanged. */
-function pickRocketCells(level: Level, grid: VoxelGrid): Set<number> {
+function pickRocketCells(level: Level, grid: VoxelGrid, seed: number): Set<number> {
   const n = level.voxels.length;
   const count = Math.min(MAX_ROCKET_CELLS, Math.round(n / CUBES_PER_ROCKET));
   if (count === 0) return new Set();
-  const picked = new Rng((level.seed ^ 0x5eed) >>> 0).shuffle(level.voxels.map((_, i) => i)).slice(0, count);
+  const picked = new Rng((seed ^ 0x5eed) >>> 0).shuffle(level.voxels.map((_, i) => i)).slice(0, count);
   return new Set(picked.map((i) => grid.index(level.voxels[i]!.x, level.voxels[i]!.y, level.voxels[i]!.z)));
 }
 
@@ -461,6 +461,8 @@ export interface CreateGameOptions {
   mode?: GameMode;
   /** Maximum rockets launched for [3 stars, 2 stars] in 'rockets-only' mode; above yields 1 star. */
   rocketPar?: readonly [number, number];
+  /** Optional uint32 seed overriding level.seed for deck shuffling and rocket cubes (e.g. PvP match seed). */
+  seed?: number;
 }
 
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
@@ -469,6 +471,10 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   if (mode === 'rockets-only' && opts?.presetDeck) {
     throw new RangeError('presetDeck cannot be combined with rockets-only mode');
   }
+  if (opts?.seed !== undefined && (!Number.isInteger(opts.seed) || opts.seed < 0 || opts.seed > 0xffffffff)) {
+    throw new RangeError(`seed must be a uint32 integer, got ${opts.seed}`);
+  }
+  const seed = opts?.seed ?? level.seed;
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
@@ -490,7 +496,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rows: [Array<Cannon | null>(SLOT_COUNT).fill(null), Array<Cannon | null>(SLOT_COUNT).fill(null)],
     deck: [],
     deckDeferred: false,
-    rocketCells: mode === 'rockets-only' ? new Set() : pickRocketCells(level, grid),
+    rocketCells: mode === 'rockets-only' ? new Set() : pickRocketCells(level, grid, seed),
     inventory: emptyInventory(),
     turboTicks: 0,
     infected: new Map(),
@@ -502,7 +508,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     status: 'playing',
     events: [],
     nextId: 1,
-    rng: new Rng(level.seed),
+    rng: new Rng(seed),
   };
   if (mode === 'rockets-only') {
     return state;

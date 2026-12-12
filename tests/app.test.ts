@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameAudio } from '../src/audio';
+import { LEVEL_COUNT } from '../src/core/types';
 import { dragRadians } from '../src/ui/gesture';
 
 // --- Capacitor mocks ---
@@ -1357,11 +1358,11 @@ describe('App (jsdom)', () => {
       target.dispatchEvent(e);
     }
 
-    it('is locked before Level 5, keeps .level-btn count at 30, and unlocks after Level 5 skipping the shop', () => {
+    it(`is locked before Level 5, keeps .level-btn count at ${LEVEL_COUNT}, and unlocks after Level 5 skipping the shop`, () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 500, items: { rocket: 3, turbo: 1, joker: 2 } }));
       localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }));
       new App(root);
-      expect(root.querySelectorAll('.level-btn')).toHaveLength(30);
+      expect(root.querySelectorAll('.level-btn')).toHaveLength(LEVEL_COUNT);
       const lockedBtn = root.querySelector<HTMLButtonElement>('.special-btn[data-special="rockets-only"]')!;
       expect(lockedBtn.classList.contains('locked')).toBe(true);
       expect(lockedBtn.getAttribute('aria-disabled')).toBe('true');
@@ -1479,6 +1480,48 @@ describe('App (jsdom)', () => {
       expect(winCard.querySelector('.win-rockets')?.textContent).toBe('18 Raketen');
       expect(winCard.querySelector('.win-buttons')?.textContent).toContain('Nochmal');
       expect(winCard.querySelector('.win-buttons')?.textContent).not.toContain('Weiter');
+    });
+  });
+
+  describe('level list worlds, jump pills, and auto-scroll', () => {
+    it('renders world sections and jump pills and scrolls to clicked world', () => {
+      new App(root);
+      const pills = root.querySelectorAll<HTMLButtonElement>('.world-pill');
+      const sections = root.querySelectorAll<HTMLElement>('.world-section');
+      expect(pills).toHaveLength(2);
+      expect(sections).toHaveLength(2);
+      expect(pills[0]!.classList.contains('active')).toBe(true);
+      expect(pills[0]!.getAttribute('aria-current')).toBe('true');
+
+      const scrollSpy = vi.fn();
+      sections[1]!.scrollIntoView = scrollSpy;
+      pills[1]!.click();
+      expect(pills[1]!.classList.contains('active')).toBe(true);
+      expect(pills[1]!.getAttribute('aria-current')).toBe('true');
+      expect(pills[0]!.classList.contains('active')).toBe(false);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('auto-scrolls returning players to their next playable level and activates its world pill', () => {
+      const stars = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [i + 1, 3]));
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars }));
+      const scrollSpy = vi.fn();
+      const origScrollIntoView = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = scrollSpy;
+      try {
+        new App(root);
+        flushFrames(1000);
+        const list = root.querySelector<HTMLElement>('.screen.list')!;
+        expect(list.dataset.autoScrollTarget).toBe('27');
+        const currentBtn = root.querySelector<HTMLButtonElement>('.level-btn[data-level="27"]')!;
+        expect(currentBtn.classList.contains('current')).toBe(true);
+        expect(currentBtn.dataset.current).toBe('1');
+        const pill2 = root.querySelector<HTMLButtonElement>('.world-pill[data-world="2"]')!;
+        expect(pill2.classList.contains('active')).toBe(true);
+        expect(scrollSpy).toHaveBeenCalled();
+      } finally {
+        Element.prototype.scrollIntoView = origScrollIntoView;
+      }
     });
   });
 });

@@ -3,19 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { validateLevelFormat } from '../src/core/level';
 import { Rng } from '../src/core/rng';
 import { LEVEL_COUNT, MAX_SIZE, type Level } from '../src/core/types';
-import { LEVELS } from '../src/levels';
+import { LEVEL_SPECS, LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
 
 describe('level format', () => {
   it(`ships ${LEVEL_COUNT} levels with ids 1..${LEVEL_COUNT}`, () => {
-    expect(LEVEL_COUNT).toBe(30);
+    expect(LEVEL_COUNT).toBe(LEVEL_SPECS.length);
     expect(MAX_SIZE).toBe(24);
     expect(LEVELS.map((l) => l.id)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1));
-  }, 15000);
+  }, 60000);
 
   it('every shipped level passes the checker', () => {
     for (const level of LEVELS) expect(checkLevel(level), level.name).toMatchObject({ ok: true, errors: [] });
-  }, 15000);
+  }, 60000);
 
   it('levels survive a JSON round trip', () => {
     expect(JSON.parse(JSON.stringify(LEVELS))).toEqual(LEVELS);

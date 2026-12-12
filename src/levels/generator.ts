@@ -6,6 +6,7 @@ import { checkLevel } from './check';
 
 export type ShapeKind =
   | 'box'
+  | 'cube'
   | 'sphere'
   | 'pyramid'
   | 'layers'
@@ -17,15 +18,27 @@ export type ShapeKind =
   | 'star'
   | 'octagon'
   | 'castle'
-  | 'obelisk';
+  | 'obelisk'
+  | 'd20'
+  | 'matryoshka'
+  | 'sphinx'
+  | 'lighthouse'
+  | 'colosseum'
+  | 'hourglass'
+  | 'prism'
+  | 'crown';
 export type PatternKind =
   | 'stripes'
   | 'checker'
   | 'rings'
   | 'sectors'
+  | 'spiral'
+  | 'magic-cube'
   | 'shells'
   | 'cap-shells'
-  | 'band-shells';
+  | 'band-shells'
+  | 'wave-shells'
+  | 'chomper-core';
 
 export interface LevelSpec {
   id: number;
@@ -41,6 +54,8 @@ export interface LevelSpec {
 
 const MAX_SEED_ATTEMPTS = 64;
 const ALL_COLORS: readonly ColorId[] = PALETTE.map((entry) => entry.id);
+const PHI = (1 + Math.sqrt(5)) / 2;
+const INV_PHI = 1 / PHI;
 
 function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3): boolean {
   const { x: sx, y: sy, z: sz } = size;
@@ -56,6 +71,8 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       }
       return true;
     }
+    case 'cube':
+      return true;
     case 'sphere': {
       const dx = (x + 0.5 - cx) / cx;
       const dy = (y + 0.5 - cy) / cy;
@@ -140,6 +157,114 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const dx = Math.abs(x + 0.5 - cx) / (cx * scale);
       const dz = Math.abs(z + 0.5 - cz) / (cz * scale);
       return dx <= 1 && dz <= 1;
+    }
+    case 'd20': {
+      // Regular icosahedron resting on a flat base (y=0) via its 10 pairs of opposite face normals.
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dy = Math.abs((y + 0.5) / sy - 0.44) / 0.56;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      return (
+        dx + dy + dz <= PHI &&
+        dy * INV_PHI + dz * PHI <= PHI &&
+        dx * INV_PHI + dy * PHI <= PHI &&
+        dz * INV_PHI + dx * PHI <= PHI
+      );
+    }
+    case 'matryoshka': {
+      const ny = (y + 0.5) / sy;
+      const dx = (x + 0.5 - cx) / cx;
+      const dz = (z + 0.5 - cz) / cz;
+      const bodyT = (ny - 0.34) / 0.38;
+      const headT = (ny - 0.78) / 0.22;
+      const rBody = bodyT * bodyT < 1 ? 0.96 * Math.sqrt(1 - bodyT * bodyT) : 0;
+      const rHead = headT * headT < 1 ? 0.64 * Math.sqrt(1 - headT * headT) : 0;
+      const rBase = ny < 0.14 ? 0.72 : 0;
+      const rNeck = ny >= 0.55 && ny <= 0.68 ? 0.44 : 0;
+      const r = Math.max(rBody, rHead, rBase, rNeck);
+      return r > 0 && dx * dx + dz * dz <= r * r;
+    }
+    case 'sphinx': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const ax = Math.abs(nx);
+      // Plinth base
+      if (ny < 0.22) return ax <= 0.86 && Math.abs(nz) <= 0.96;
+      // Front paws extending towards +z
+      if (ny < 0.36 && nz >= 0.2 && nz <= 0.94 && ax >= 0.24 && ax <= 0.78) return true;
+      // Solid lion torso
+      if (ny < 0.62 && nz >= -0.82 && nz <= 0.36) {
+        const torsoW = ny < 0.48 ? 0.68 : 0.58;
+        if (ax <= torsoW) return true;
+      }
+      // Nemes headdress & face rising above the front torso
+      if (ny >= 0.5 && ny < 0.92 && nz >= -0.18 && nz <= 0.42) {
+        const nemesW = 0.58 - 0.18 * ((ny - 0.5) / 0.42);
+        if (ax <= nemesW) return true;
+      }
+      if (ny >= 0.56 && ny < 0.88 && nz > 0.42 && nz <= 0.54 && ax <= 0.3) return true;
+      // Crown
+      return ny >= 0.88 && nz >= -0.08 && nz <= 0.36 && ax <= 0.34;
+    }
+    case 'lighthouse': {
+      const ny = (y + 0.5) / sy;
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      if (ny < 0.34) {
+        const scale = 0.96 - 0.12 * (ny / 0.34);
+        return dx <= scale && dz <= scale;
+      }
+      if (ny < 0.72) {
+        const scale = 0.74 - 0.14 * ((ny - 0.34) / 0.38);
+        return dx <= scale && dz <= scale && dx + dz <= scale * 1.42;
+      }
+      if (ny < 0.86) {
+        const r = 0.48;
+        return dx * dx + dz * dz <= r * r;
+      }
+      const r = 0.5 * (1 - (ny - 0.86) / 0.14);
+      return r > 0 && dx * dx + dz * dz <= r * r;
+    }
+    case 'colosseum': {
+      const ny = (y + 0.5) / sy;
+      const dx = (x + 0.5 - cx) / cx;
+      const dz = (z + 0.5 - cz) / (cz * 0.84);
+      const rSq = dx * dx + dz * dz;
+      const rOut = ny < 0.75 ? 1 : 0.94;
+      if (rSq > rOut * rOut) return false;
+      if (ny < 0.42) return true;
+      const rIn = 0.46 + 0.14 * ((ny - 0.42) / 0.58);
+      return rSq >= rIn * rIn;
+    }
+    case 'hourglass': {
+      const ny = (y + 0.5) / sy;
+      const t = Math.abs(ny - 0.5) * 2;
+      const r = 0.46 + 0.52 * t * t;
+      const dx = (x + 0.5 - cx) / cx;
+      const dz = (z + 0.5 - cz) / cz;
+      return dx * dx + dz * dz <= r * r;
+    }
+    case 'prism': {
+      const ny = (y + 0.5) / sy;
+      const scale = ny > 0.85 ? 1 - 0.25 * ((ny - 0.85) / 0.15) : 1;
+      const dx = Math.abs(x + 0.5 - cx) / (cx * scale);
+      const dz = Math.abs(z + 0.5 - cz) / (cz * scale);
+      return dx <= 1 && dz <= 0.866 && dx * 0.866 + dz * 0.5 <= 0.866;
+    }
+    case 'crown': {
+      const ny = (y + 0.5) / sy;
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      const inOct = dx <= 0.92 && dz <= 0.92 && dx + dz <= 1.32;
+      if (!inOct) return false;
+      if (ny < 0.6) return true;
+      if (Math.max(dx, dz) < 0.54) return false;
+      const t = (ny - 0.6) / 0.4;
+      const angle = Math.atan2(z + 0.5 - cz, x + 0.5 - cx);
+      const sector = Math.PI / 4;
+      const distToPeak = Math.abs((((angle % sector) + sector) % sector) - sector / 2);
+      const halfWidth = (sector / 2) * (1 - 0.68 * t);
+      return distToPeak <= halfWidth;
     }
   }
 }
@@ -342,9 +467,34 @@ function makePatternColor(
         return palette[Math.floor((norm / twoPi) * n) % n]!;
       };
     }
+    case 'spiral': {
+      const phase = rng.next();
+      const turns = 1.5 + rng.next() * 1.5;
+      const dir = rng.int(0, 1) === 0 ? 1 : -1;
+      const twoPi = 2 * Math.PI;
+      const invY = 1 / Math.max(1, size.y);
+      return (x, y, z) => {
+        const angle = (Math.atan2(z + 0.5 - cz, x + 0.5 - cx) + Math.PI) / twoPi;
+        const u = angle + dir * y * invY * turns + phase;
+        const idx = (((Math.floor(u * n) % n) + n) % n);
+        return palette[idx]!;
+      };
+    }
+    case 'magic-cube': {
+      // 3x3x3 color-block mosaic; stepZ ensures adjacent sub-blocks always differ for n in 3..6.
+      const offset = rng.int(0, n - 1);
+      const stepZ = n === 3 ? 1 : 3;
+      return (x, y, z) => {
+        const bx = Math.min(2, Math.floor((x * 3) / size.x));
+        const by = Math.min(2, Math.floor((y * 3) / size.y));
+        const bz = Math.min(2, Math.floor((z * 3) / size.z));
+        return palette[(bx + by * 2 + bz * stepZ + offset) % n]!;
+      };
+    }
     case 'shells':
     case 'cap-shells':
-    case 'band-shells': {
+    case 'band-shells':
+    case 'wave-shells': {
       const { depth, maxDepth } = computeSurfaceDepth(shape, size);
       const desiredShells = Math.min(4, n);
       const { depthToShell, shells } = partitionShells(depth, maxDepth, desiredShells);
@@ -354,6 +504,7 @@ function makePatternColor(
       const capY = size.y - capH;
       const bandH = Math.max(2, Math.round(size.y / 4));
       const offset = rng.int(0, n - 1);
+      const wavePhase = pattern === 'wave-shells' ? rng.next() * 2 * Math.PI : 0;
       const { x: sx, z: sz } = size;
       return (x, y, z) => {
         const d = depth[(y * sz + z) * sx + x]!;
@@ -367,7 +518,40 @@ function makePatternColor(
         if (pattern === 'band-shells') {
           return cols[(Math.floor(y / bandH) + offset) % cols.length]!;
         }
+        if (pattern === 'wave-shells') {
+          const wave = Math.sin(x * 0.6 + wavePhase) + Math.cos(z * 0.6 + wavePhase);
+          const idx = (((Math.floor((y + wave * 1.4) / width) + offset) % cols.length) + cols.length) % cols.length;
+          return cols[idx]!;
+        }
         return cols[(Math.floor((x + y + z) / width) + offset) % cols.length]!;
+      };
+    }
+    case 'chomper-core': {
+      // Solid red outer shell (palette[0]=0), yellow chomper sphere with open mouth (palette[1]=2) inside.
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const outerDepth = maxDepth >= 3 ? 1 : 0;
+      const { x: sx, y: sy, z: sz } = size;
+      const cy = sy / 2;
+      const rx = Math.max(1, cx - outerDepth - 1);
+      const ry = Math.max(1, cy - outerDepth - 1);
+      const rz = Math.max(1, cz - outerDepth - 1);
+      const rest = palette.slice(2);
+      const cell = maxDim >= 10 ? 2 : 1;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d <= outerDepth) return palette[0]!;
+        const nx = (x + 0.5 - cx) / rx;
+        const ny = (y + 0.5 - cy) / ry;
+        const nz = (z + 0.5 - cz) / rz;
+        if (nx * nx + ny * ny + nz * nz <= 0.92) {
+          const isEye = nx > 0.05 && nx < 0.42 && ny > 0.28 && ny < 0.62 && Math.abs(nz) < 0.45;
+          const isMouth = nx > 0.05 && Math.abs(ny) < nx * 0.65;
+          if (isEye && rest.length > 0) return rest[0]!;
+          if (!isMouth) return palette[1]!;
+        }
+        if (rest.length === 0) return palette[1]!;
+        const idx = Math.floor(x / cell) + Math.floor(y / cell) + Math.floor(z / cell);
+        return rest[idx % rest.length]!;
       };
     }
   }
@@ -375,7 +559,13 @@ function makePatternColor(
 
 function buildCandidate(spec: LevelSpec, seed: number): Level {
   const rng = new Rng(seed);
-  const palette = rng.shuffle([...ALL_COLORS]).slice(0, spec.colors);
+  let palette: ColorId[];
+  if (spec.pattern === 'chomper-core') {
+    const others = rng.shuffle(ALL_COLORS.filter((c) => c !== 0 && c !== 2));
+    palette = ([0, 2, ...others] as ColorId[]).slice(0, spec.colors);
+  } else {
+    palette = rng.shuffle([...ALL_COLORS]).slice(0, spec.colors);
+  }
   const colorAt = makePatternColor(spec.pattern, spec.shape, spec.size, palette, rng);
   const voxels: Voxel[] = [];
 

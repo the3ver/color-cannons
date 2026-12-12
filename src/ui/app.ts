@@ -25,6 +25,7 @@ import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type
 import { colorHex, PALETTE } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
+import { groupSpecsByWorld, nextPlayableLevelId, worldForLevel } from '../levels/worlds';
 import { getSpecialLevel, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS, type SpecialLevelSpec } from '../levels/special';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
@@ -547,34 +548,107 @@ export class App {
       specialSection.append(specialGrid);
       this.listScreen.append(specialSection);
     }
-    const grid = el('div', 'level-grid');
-    for (const spec of LEVEL_SPECS) {
-      const open = this.allOpen || isUnlocked(progress, spec.id, localStorage);
-      const b = el('button', `level-btn${open ? '' : ' locked'}`);
-      b.dataset.level = String(spec.id);
-      b.append(el('span', 'level-num', String(spec.id)), el('span', 'level-name', spec.name));
-      const stars = progress.stars[spec.id];
-      b.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
-      if (!open) b.setAttribute('aria-disabled', 'true');
-      b.addEventListener('click', () => {
-        if (open) {
+    const groups = groupSpecsByWorld(LEVEL_SPECS);
+    const isSpecOpen = (id: number) => this.allOpen || isUnlocked(progress, id, localStorage);
+    const targetLevelId = nextPlayableLevelId(LEVEL_SPECS, progress.stars, isSpecOpen);
+    const activeWorldId = worldForLevel(targetLevelId).id;
+    const sectionEls = new Map<number, HTMLElement>();
+    const pillEls = new Map<number, HTMLButtonElement>();
+    const setActiveWorld = (worldId: number): void => {
+      for (const [id, pill] of pillEls) {
+        const active = id === worldId;
+        pill.classList.toggle('active', active);
+        if (active) pill.setAttribute('aria-current', 'true');
+        else pill.removeAttribute('aria-current');
+      }
+    };
+
+    if (groups.length > 1) {
+      const worldNav = el('nav', 'world-nav');
+      worldNav.setAttribute('aria-label', 'Welten');
+      for (const group of groups) {
+        const pill = el('button', 'world-pill');
+        pill.type = 'button';
+        pill.dataset.world = String(group.world.id);
+        pill.append(
+          el('span', 'world-pill-label', `Welt ${group.world.id}`),
+          el('span', 'world-pill-range', `${group.start}–${group.end}`),
+        );
+        pill.addEventListener('click', () => {
           tapCounter = createTapCounter();
           this.audio.play('tap');
-          this.openLevel(spec.id);
-          return;
-        }
-        const res = stepTapCounter(tapCounter, spec.id === lastLevelId, performance.now());
-        tapCounter = res.state;
-        if (res.reached) {
-          this.allOpen = true;
-          setUnlockAll(localStorage);
-          this.audio.play('win');
-          this.showList();
-        }
-      });
-      grid.append(b);
+          setActiveWorld(group.world.id);
+          const section = sectionEls.get(group.world.id);
+          section?.scrollIntoView?.({
+            behavior: this.isReducedMotion() ? 'auto' : 'smooth',
+            block: 'start',
+          });
+        });
+        pillEls.set(group.world.id, pill);
+        worldNav.append(pill);
+      }
+      setActiveWorld(activeWorldId);
+      this.listScreen.append(worldNav);
     }
-    this.listScreen.append(grid);
+
+    let targetBtn: HTMLButtonElement | null = null;
+    for (const group of groups) {
+      const section = el('section', 'world-section');
+      section.dataset.world = String(group.world.id);
+      const earnedStars = group.specs.reduce((sum, s) => sum + (progress.stars[s.id] ?? 0), 0);
+      const maxStars = group.specs.length * 3;
+      const header = el('div', 'world-header');
+      header.append(
+        el('h2', 'world-title', `Welt ${group.world.id} · ${group.world.name}`),
+        el('span', 'world-meta', `${group.start}–${group.end} · ★ ${earnedStars}/${maxStars}`),
+      );
+      section.append(header);
+
+      const grid = el('div', 'level-grid');
+      for (const spec of group.specs) {
+        const open = isSpecOpen(spec.id);
+        const isCurrent = spec.id === targetLevelId && (targetLevelId > 1 || Object.keys(progress.stars).length > 0);
+        const b = el('button', `level-btn${open ? '' : ' locked'}${isCurrent ? ' current' : ''}`);
+        b.dataset.level = String(spec.id);
+        if (isCurrent) b.dataset.current = '1';
+        b.append(el('span', 'level-num', String(spec.id)), el('span', 'level-name', spec.name));
+        const stars = progress.stars[spec.id];
+        b.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
+        if (!open) b.setAttribute('aria-disabled', 'true');
+        b.addEventListener('click', () => {
+          if (open) {
+            tapCounter = createTapCounter();
+            this.audio.play('tap');
+            this.openLevel(spec.id);
+            return;
+          }
+          const res = stepTapCounter(tapCounter, spec.id === lastLevelId, performance.now());
+          tapCounter = res.state;
+          if (res.reached) {
+            this.allOpen = true;
+            setUnlockAll(localStorage);
+            this.audio.play('win');
+            this.showList();
+          }
+        });
+        if (spec.id === targetLevelId) targetBtn = b;
+        grid.append(b);
+      }
+      section.append(grid);
+      sectionEls.set(group.world.id, section);
+      this.listScreen.append(section);
+    }
+
+    if (targetLevelId > 4 && targetBtn) {
+      this.listScreen.dataset.autoScrollTarget = String(targetLevelId);
+      const btn = targetBtn;
+      requestAnimationFrame(() => {
+        btn.scrollIntoView?.({ behavior: 'auto', block: 'center' });
+      });
+    } else {
+      delete this.listScreen.dataset.autoScrollTarget;
+      this.listScreen.scrollTop = 0;
+    }
   }
 
   // ---------- shop screen ----------

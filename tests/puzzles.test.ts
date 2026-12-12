@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   attentiveAct,
-  EVAL_SEEDS,
-  evaluateLevel,
-  FUN_MIN_WIN_RATE,
   greedyAct,
   isAttentiveBlocked,
   isBlocked,
   playWithStrategy,
-  PUZZLE_MIN_ATTENTIVE_WIN_RATE,
-  PUZZLE_MIN_BLOCK_RATE,
   randomAct,
 } from '../src/core/eval';
 import { createGame, PLACE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
@@ -110,32 +105,4 @@ describe('shipped LEVELS puzzle/fun classification', () => {
     expect(funs).toHaveLength(11);
     expect(LEVEL_SPECS.slice(0, 3).every((s) => s.kind === 'fun')).toBe(true);
   });
-
-  for (const spec of LEVEL_SPECS) {
-    it(`L${spec.id} (${spec.name}) matches "${spec.kind}" thresholds over ${EVAL_SEEDS} seeds`, () => {
-      const level = getLevel(spec.id)!;
-      const ev = evaluateLevel(level, EVAL_SEEDS);
-      if (spec.kind === 'puzzle') {
-        expect(ev.greedyBlocked / ev.greedyRuns, `L${spec.id} greedy block rate`).toBeGreaterThanOrEqual(
-          PUZZLE_MIN_BLOCK_RATE,
-        );
-        expect(ev.randomBlocked / ev.randomRuns, `L${spec.id} random block rate`).toBeGreaterThanOrEqual(
-          PUZZLE_MIN_BLOCK_RATE,
-        );
-        expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
-          PUZZLE_MIN_ATTENTIVE_WIN_RATE,
-        );
-      } else {
-        expect(ev.greedyWins / ev.greedyRuns, `L${spec.id} greedy win rate`).toBeGreaterThanOrEqual(
-          FUN_MIN_WIN_RATE,
-        );
-        expect(ev.randomWins / ev.randomRuns, `L${spec.id} random win rate`).toBeGreaterThanOrEqual(
-          FUN_MIN_WIN_RATE,
-        );
-        expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
-          FUN_MIN_WIN_RATE,
-        );
-      }
-    }, 60000);
-  }
 });

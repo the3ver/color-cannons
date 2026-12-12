@@ -3,12 +3,16 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
 import { shapeAngle } from '../core/game';
+import type { ItemId } from '../core/items';
 import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, type PixelRatioState } from './pixel-ratio';
-import { CubeInstances } from './cube-instances';
+import { CubeInstances, infectedHex } from './cube-instances';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
+
+/** Start point (world) of item projectiles per item slot. */
+export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
 
 const MAX_PROJECTILES = 128;
 /** Share of the screen height the shape centre is moved up from the middle. */
@@ -22,6 +26,10 @@ const SHAKE_AMPLITUDE = 0.22;
 const FIZZLE_COLOR = 0xd8d2e8;
 const FIRE_COLORS = [0xff9f1c, 0xffd60a, 0xff4d6d] as const;
 const FALLBACK_ORIGIN: Vec3 = { x: 0, y: -5, z: 5 };
+/** Thrown decay item in flight. */
+const DECAY_COLOR = 0x5a8a2a;
+/** Crumbs of decayed cubes come from their own small pool, so a big decay never costs more instances. */
+export const CRUMB_CAPACITY = 96;
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 /**
  * Height of the shadow-catching ground: just below the lowest point of the shape's bounding box when
@@ -120,6 +128,8 @@ export class GameView {
   private groundTilt = 0;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   readonly particles: HitParticles;
+  /** Crumbs of decayed cubes. */
+  private readonly crumbs: HitParticles;
   private state: GameState | null = null;
   private instances: CubeInstances | null = null;
   /** Milliseconds the last render() spent updating the cube instances, 0 if unchanged (`?perf=1`). */
@@ -169,7 +179,8 @@ export class GameView {
     this.scene.add(this.projectiles);
 
     this.particles = createHitParticles();
-    this.scene.add(this.particles.object, this.rockets.group, this.flashes.group);
+    this.crumbs = createHitParticles(CRUMB_CAPACITY);
+    this.scene.add(this.particles.object, this.crumbs.object, this.rockets.group, this.flashes.group);
 
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault(); // allow restore
@@ -232,6 +243,7 @@ export class GameView {
     this.pivot.add(this.markerMesh);
     this.flashes.clear();
     this.particles.clear();
+    this.crumbs.clear();
     this.setAim(null);
     this.pivot.rotation.set(state.tilt, state.angle, 0);
     this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh);
@@ -337,6 +349,20 @@ export class GameView {
     this.shake = SHAKE_SECONDS;
   }
 
+  /** Decay item: these cubes got infected and turn dark green. */
+  cubesInfected(cells: readonly Vec3[]): void {
+    this.instances?.recolor(cells);
+  }
+
+  /** Decay item: infected cubes crumbled; small crumbs in their darkened color from the crumb pool. */
+  decay(removed: readonly Voxel[], angle: number, tilt = 0): void {
+    for (const v of removed) {
+      const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
+      this.crumbs.burst(p.x, p.y, p.z, infectedHex(colorHex(v.color)));
+    }
+    this.cubesRemoved(removed);
+  }
+
   /** A shot whose cube was already blown away: small grey puff. */
   fizzle(v: Voxel, angle: number, tilt = 0): void {
     const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
@@ -354,9 +380,9 @@ export class GameView {
 
   /**
    * Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds.
-   * Shots start at their slot (`slotOrigins`), rockets at `rocketOrigin` (item bar).
+   * Shots start at their slot (`slotOrigins`), item projectiles at their item slot (`itemOrigins`, item bar).
    */
-  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], rocketOrigin: Vec3 | null = null): void {
+  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], itemOrigins: ItemOrigins = {}): void {
     const state = this.state;
     if (!state || this.contextLost) return;
     const t0 = performance.now();
@@ -375,11 +401,12 @@ export class GameView {
     this.rockets.begin(dt);
     for (const p of state.projectiles) {
       if (p.kind === 'rocket') {
-        this.placeRocket(p, t, angle, tilt, rocketOrigin ?? FALLBACK_ORIGIN);
+        this.placeRocket(p, t, angle, tilt, itemOrigins.rocket ?? FALLBACK_ORIGIN);
         continue;
       }
       if (n >= MAX_PROJECTILES) continue;
-      this.placeProjectile(n++, p, t, angle, tilt, slotOrigins);
+      if (p.kind === 'decay') this.placeProjectile(n++, p, t, angle, tilt, itemOrigins.decay ?? FALLBACK_ORIGIN, DECAY_COLOR);
+      else this.placeProjectile(n++, p, t, angle, tilt, slotOrigins[p.slot] ?? FALLBACK_ORIGIN, colorHex(p.color));
     }
     this.rockets.end();
     this.projectiles.count = n;
@@ -387,6 +414,7 @@ export class GameView {
     if (this.projectiles.instanceColor) this.projectiles.instanceColor.needsUpdate = true;
 
     this.particles.update(dt);
+    this.crumbs.update(dt);
     this.markers.update(dt);
     this.flashes.update(dt);
     if (this.aimFill.visible) {
@@ -397,14 +425,13 @@ export class GameView {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private placeProjectile(i: number, p: Projectile, t: number, angle: number, tilt: number, origins: readonly Vec3[]): void {
-    const from = origins[p.slot] ?? FALLBACK_ORIGIN;
+  private placeProjectile(i: number, p: Projectile, t: number, angle: number, tilt: number, from: Vec3, hex: number): void {
     const to = this.cubeWorld(p.target, angle, this.tmpVec, tilt);
     const k = flightProgress(p, t);
     flightPoint(from, to, k, SHOT_ARC, this.tmpVec);
     this.tmpMatrix.makeTranslation(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z);
     this.projectiles.setMatrixAt(i, this.tmpMatrix);
-    this.projectiles.setColorAt(i, this.tmpColor.setHex(colorHex(p.color)));
+    this.projectiles.setColorAt(i, this.tmpColor.setHex(hex));
   }
 
   private placeRocket(p: Projectile, t: number, angle: number, tilt: number, from: Vec3): void {
@@ -435,6 +462,7 @@ export class GameView {
 
   dispose(): void {
     this.particles.dispose();
+    this.crumbs.dispose();
     this.markers.dispose();
     this.markerMesh?.dispose();
     this.rockets.dispose();

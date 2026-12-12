@@ -3,6 +3,21 @@ import type { GameState } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { ColorId, Vec3 } from '../core/types';
 
+/** Decay item: infected cubes turn this dark green... */
+export const DECAY_TINT = 0x2e6b0f;
+/** ...by this share. */
+export const DECAY_TINT_MIX = 0.6;
+
+/** Color of an infected cube: its own color, darkened towards green. */
+export function infectedHex(hex: number): number {
+  const mix = (shift: number) => {
+    const a = (hex >> shift) & 0xff;
+    const b = (DECAY_TINT >> shift) & 0xff;
+    return Math.round(a + (b - a) * DECAY_TINT_MIX);
+  };
+  return (mix(16) << 16) | (mix(8) << 8) | mix(0);
+}
+
 /** Face neighbours: a removed cube can only expose these. */
 const NEIGHBOURS: readonly (readonly [number, number, number])[] = [
   [0, 0, 0],
@@ -28,6 +43,8 @@ export class CubeInstances {
   /** Cells whose surface state may have changed since the last update. */
   private readonly pending: number[] = [];
   private markersDirty = false;
+  /** Cells whose color may have changed (decay infection). */
+  private readonly recolorPending: number[] = [];
   /** Instance slot per grid cell, -1 if none. */
   private readonly instanceOf: Int32Array;
   /** Grid cell per instance slot. */
@@ -61,6 +78,12 @@ export class CubeInstances {
     this.markersDirty = true;
   }
 
+  /** Cubes at these cells got infected: their color changes on the next update. */
+  recolor(cells: readonly Vec3[]): void {
+    const { grid } = this.state;
+    for (const c of cells) this.recolorPending.push(grid.index(c.x, c.y, c.z));
+  }
+
   /** Rebuild everything on the next `update` (e.g. after a WebGL context restore). */
   invalidate(): void {
     this.full = true;
@@ -73,11 +96,13 @@ export class CubeInstances {
       this.rebuildMarkers();
       this.full = false;
       this.pending.length = 0;
+      this.recolorPending.length = 0;
       this.markersDirty = false;
       return true;
     }
-    if (this.pending.length === 0 && !this.markersDirty) return false;
+    if (this.pending.length === 0 && this.recolorPending.length === 0 && !this.markersDirty) return false;
     this.applyPending();
+    this.applyRecolor();
     if (this.markersDirty) this.rebuildMarkers();
     this.markersDirty = false;
     return true;
@@ -120,6 +145,22 @@ export class CubeInstances {
     this.setCount();
   }
 
+  private applyRecolor(): void {
+    for (const i of this.recolorPending) {
+      const slot = this.instanceOf[i]!;
+      const inf = this.state.infected.get(i);
+      if (slot < 0 || !inf) continue;
+      this.cubes.setColorAt(slot, this.tmpColor.setHex(this.cellHex(i, inf.voxel.color)));
+      this.touched(slot);
+    }
+    this.recolorPending.length = 0;
+  }
+
+  private cellHex(cell: number, color: ColorId): number {
+    const hex = colorHex(color);
+    return this.state.infected.has(cell) ? infectedHex(hex) : hex;
+  }
+
   /** Removes the instance of cell `i`; the last instance moves into its slot. */
   private drop(i: number): void {
     const { cubes } = this;
@@ -140,7 +181,7 @@ export class CubeInstances {
   private write(slot: number, cell: number, x: number, y: number, z: number, color: ColorId): void {
     this.tmpMatrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
     this.cubes.setMatrixAt(slot, this.tmpMatrix);
-    this.cubes.setColorAt(slot, this.tmpColor.setHex(colorHex(color)));
+    this.cubes.setColorAt(slot, this.tmpColor.setHex(this.cellHex(cell, color)));
     this.cellOf[slot] = cell;
     this.instanceOf[cell] = slot;
   }

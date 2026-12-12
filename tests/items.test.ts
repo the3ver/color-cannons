@@ -48,19 +48,21 @@ function runTicks(state: GameState, n: number): number {
 }
 
 describe('items catalog', () => {
-  it('defines rocket (60), turbo (50), and joker (70)', () => {
-    expect(ITEM_IDS).toEqual(['rocket', 'turbo', 'joker']);
+  it('defines rocket (60), turbo (50), joker (70), and decay (80)', () => {
+    expect(ITEM_IDS).toEqual(['rocket', 'turbo', 'joker', 'decay']);
+    expect(ITEMS.decay).toMatchObject({ name: 'Verfall', price: 80, targeting: 'cube' });
     expect(ITEMS.rocket.price).toBe(60);
     expect(ITEMS.turbo.price).toBe(50);
     expect(ITEMS.joker.price).toBe(70);
-    expect(emptyInventory()).toEqual({ rocket: 0, turbo: 0, joker: 0 });
+    expect(emptyInventory()).toEqual({ rocket: 0, turbo: 0, joker: 0, decay: 0 });
   });
 
   it('parses all item ids and ignores unknown or invalid entries', () => {
-    expect(parseInventory('rocket:2,turbo:1,joker:3,bogus:5,turbo:-1')).toEqual({
+    expect(parseInventory('rocket:2,turbo:1,joker:3,decay:4,bogus:5,turbo:-1')).toEqual({
       rocket: 2,
       turbo: 1,
       joker: 3,
+      decay: 4,
     });
   });
 

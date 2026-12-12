@@ -63,6 +63,8 @@ vi.mock('../src/render/view', () => ({
     explosion() {}
     fizzle() {}
     cubesRemoved() {}
+    cubesInfected() {}
+    decay() {}
     pickCube() {
       return pickResult;
     }
@@ -472,13 +474,35 @@ describe('App (jsdom)', () => {
       flushFrames(1016);
       expect(rocketSlot().classList.contains('empty')).toBe(false);
       expect(rocketSlot().textContent).toBe('2');
-      expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:0');
+      expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:0,decay:0');
     });
 
     it('start inventory from options (proof helper ?items=)', () => {
       new App(root, { level: 1, items: { rocket: 3 } });
       flushFrames(1000);
-      expect(root.dataset.items).toBe('rocket:3,turbo:0,joker:0');
+      expect(root.dataset.items).toBe('rocket:3,turbo:0,joker:0,decay:0');
+    });
+
+    it('decay: drag from the Verfall slot onto a cube throws it, writes consumption back, infects on impact', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { rocket: 1, decay: 1 } }));
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      expect(root.dataset.items).toBe('rocket:1,turbo:0,joker:0,decay:1');
+      const slot = root.querySelector<HTMLElement>('.item-slot[data-item="decay"]')!;
+      expect(slot.getAttribute('aria-label')).toBe('Verfall');
+      const cell = someCube(app.state);
+      pointer(slot, 'pointerdown', 20, 120);
+      expect(app.state.aiming).toBe(true);
+      pickResult = cell;
+      pointer(slot, 'pointermove', 200, 300);
+      pointer(slot, 'pointerup', 200, 300);
+      flushFrames(1016);
+      expect(root.dataset.items).toBe('rocket:1,turbo:0,joker:0,decay:0');
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({ coins: 0, items: { rocket: 1, decay: 0 } });
+      const thrown = app.state.projectiles.find((p) => p.kind === 'decay');
+      expect(thrown?.target).toMatchObject(cell);
+      for (let t = 1032; t <= 2000; t += 16) flushFrames(t);
+      expect(Number(root.dataset.infected)).toBeGreaterThan(0);
     });
 
     it('drag over a cube: crosshair follows, cube highlighted, spin paused; release fires at that cube', () => {
@@ -833,12 +857,12 @@ describe('App (jsdom)', () => {
       root.querySelector<HTMLButtonElement>('.shop-start')!.click();
       expect(root.dataset.screen).toBe('game');
       flushFrames(1000);
-      expect(root.dataset.items).toBe('rocket:1,turbo:1,joker:0');
+      expect(root.dataset.items).toBe('rocket:1,turbo:1,joker:0,decay:0');
 
       // Using Turbo in level decrements inventory and writes back to wallet.v1.items.
       root.querySelector<HTMLElement>('.item-slot[data-item="turbo"]')!.click();
       flushFrames(1016);
-      expect(root.dataset.items).toBe('rocket:1,turbo:0,joker:0');
+      expect(root.dataset.items).toBe('rocket:1,turbo:0,joker:0,decay:0');
       expect(Number(root.dataset.turbo)).toBeGreaterThan(0);
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
         coins: 40,
@@ -865,18 +889,18 @@ describe('App (jsdom)', () => {
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('1');
       flushFrames(2000);
-      expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:0');
+      expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:0,decay:0');
     });
 
     it('uses joker cannon from item bar, places it in a slot, and writes consumption back', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 100, items: { joker: 1 } }));
       new App(root, { level: 1 });
       flushFrames(1000);
-      expect(root.dataset.items).toBe('rocket:0,turbo:0,joker:1');
+      expect(root.dataset.items).toBe('rocket:0,turbo:0,joker:1,decay:0');
 
       root.querySelector<HTMLElement>('.item-slot[data-item="joker"]')!.click();
       flushFrames(1016);
-      expect(root.dataset.items).toBe('rocket:0,turbo:0,joker:0');
+      expect(root.dataset.items).toBe('rocket:0,turbo:0,joker:0,decay:0');
       expect(root.dataset.slots?.split(',')[0]).toBe('joker');
       expect(root.querySelector('.slot[data-slot="0"] .cannon.joker')).not.toBeNull();
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
@@ -906,7 +930,7 @@ describe('App (jsdom)', () => {
         expect(root.dataset.screen).toBe('game');
         expect(root.dataset.level).toBe('1');
         flushFrames(1000);
-        expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:1');
+        expect(root.dataset.items).toBe('rocket:2,turbo:0,joker:1,decay:0');
         expect(root.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent).toBe('2');
         expect(root.querySelector('.item-slot[data-item="joker"] .item-count')?.textContent).toBe('1');
       }
@@ -944,7 +968,7 @@ describe('App (jsdom)', () => {
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('2');
       flushFrames(t + 50);
-      expect(root.dataset.items).toBe('rocket:1,turbo:2,joker:0');
+      expect(root.dataset.items).toBe('rocket:1,turbo:2,joker:0,decay:0');
     });
 
     it('opens shop on Weiter at the exact post-win boundary of 50 coins', () => {

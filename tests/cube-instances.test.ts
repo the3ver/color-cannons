@@ -4,7 +4,7 @@ import { botAct, newBotMemory } from '../src/core/bot';
 import { createGame, step, useItem, type GameState } from '../src/core/game';
 import { colorHex } from '../src/core/palette';
 import { LEVELS } from '../src/levels';
-import { CubeInstances } from '../src/render/cube-instances';
+import { CubeInstances, infectedHex } from '../src/render/cube-instances';
 
 function meshes(state: GameState) {
   const geo = new THREE.BoxGeometry();
@@ -35,7 +35,10 @@ function instanceSet(mesh: THREE.InstancedMesh, withColor: boolean): string[] {
 function expectedCubes(state: GameState): string[] {
   const out: string[] = [];
   for (const v of state.grid.voxels()) {
-    if (state.grid.isSurface(v.x, v.y, v.z)) out.push(`${v.x},${v.y},${v.z}:${new THREE.Color(colorHex(v.color)).getHex()}`);
+    if (!state.grid.isSurface(v.x, v.y, v.z)) continue;
+    const hex = colorHex(v.color);
+    const shown = state.infected.has(state.grid.index(v.x, v.y, v.z)) ? infectedHex(hex) : hex;
+    out.push(`${v.x},${v.y},${v.z}:${new THREE.Color(shown).getHex()}`);
   }
   return out.sort();
 }
@@ -98,6 +101,37 @@ describe('CubeInstances', () => {
       expect(partial).toBeGreaterThan(checks / 2);
     }, 180000);
   }
+
+  it('decay: infected cubes turn dark green, crumbled ones leave, equal to a full rebuild', () => {
+    const state = createGame(LEVELS[5]!);
+    const { cubes, shadow, markers } = meshes(state);
+    const inst = new CubeInstances(state, cubes, shadow, markers);
+    inst.update();
+    state.inventory.decay = 1;
+    const target = state.grid.voxels().find((v) => state.grid.isSurface(v.x, v.y, v.z) && v.y === state.level.size.y - 1)!;
+    expect(useItem(state, 'decay', target)).toBe(true);
+    let tinted = 0;
+    let crumbled = 0;
+    for (let t = 0; t < 2000 && (state.tick < 40 || state.infected.size > 0); t++) {
+      step(state);
+      for (const e of state.events) {
+        if (e.type === 'infect') inst.recolor(e.voxels);
+        if (e.type === 'decay') {
+          inst.removed(e.removed);
+          crumbled += e.removed.length;
+        }
+      }
+      if (state.events.some((e) => e.type === 'infect' || e.type === 'decay')) {
+        inst.update();
+        expect(instanceSet(cubes, true)).toEqual(expectedCubes(state));
+        tinted = Math.max(tinted, state.infected.size);
+      }
+      state.events.length = 0;
+    }
+    expect(tinted).toBeGreaterThan(1);
+    expect(crumbled).toBeGreaterThan(1);
+    expect(infectedHex(0xffffff)).not.toBe(0xffffff);
+  });
 
   it('does nothing without changes and rebuilds fully after invalidate', () => {
     const state = createGame(LEVELS[2]!);

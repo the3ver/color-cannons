@@ -2,15 +2,30 @@ import type { ColorId, Level, Size3, Voxel } from './types';
 
 const EMPTY = 0;
 
-/** Dense voxel occupancy grid. Cell value 0 = empty, color + 1 otherwise. */
+const COLORS = 6;
+
+/**
+ * Dense voxel occupancy grid. Cell value 0 = empty, color + 1 otherwise.
+ * Keeps a surface index: per color the list of filled cells with an empty or outside face
+ * neighbour, updated incrementally by `set` and `remove` (the cell and its 6 neighbours).
+ */
 export class VoxelGrid {
   readonly size: Readonly<Size3>;
   private readonly cells: Uint8Array;
   private filled = 0;
+  /** Per color: surface cell indices, unordered (swap-remove). */
+  private readonly surface: number[][] = Array.from({ length: COLORS }, () => []);
+  /** Position of a cell in its color's surface list, -1 if not on the surface. */
+  private readonly surfacePos: Int32Array;
+  /** Color + 1 of the surface list a cell sits in, 0 if none. */
+  private readonly surfaceList: Uint8Array;
 
   constructor(size: Size3) {
     this.size = { ...size };
-    this.cells = new Uint8Array(size.x * size.y * size.z);
+    const n = size.x * size.y * size.z;
+    this.cells = new Uint8Array(n);
+    this.surfacePos = new Int32Array(n).fill(-1);
+    this.surfaceList = new Uint8Array(n);
   }
 
   static fromLevel(level: Level): VoxelGrid {
@@ -47,6 +62,7 @@ export class VoxelGrid {
     const i = this.index(x, y, z);
     if (this.cells[i] === EMPTY) this.filled++;
     this.cells[i] = color + 1;
+    this.refreshAround(x, y, z);
   }
 
   remove(x: number, y: number, z: number): void {
@@ -54,6 +70,55 @@ export class VoxelGrid {
     const i = this.index(x, y, z);
     if (this.cells[i] !== EMPTY) this.filled--;
     this.cells[i] = EMPTY;
+    this.refreshAround(x, y, z);
+  }
+
+  /** True if the cell with this index is filled and on the surface (index lookup, O(1)). */
+  isSurfaceIndex(index: number): boolean {
+    return this.surfacePos[index]! >= 0;
+  }
+
+  /** Number of filled surface cells. */
+  get surfaceCount(): number {
+    let n = 0;
+    for (const list of this.surface) n += list.length;
+    return n;
+  }
+
+  private refreshAround(x: number, y: number, z: number): void {
+    this.refresh(x, y, z);
+    this.refresh(x + 1, y, z);
+    this.refresh(x - 1, y, z);
+    this.refresh(x, y + 1, z);
+    this.refresh(x, y - 1, z);
+    this.refresh(x, y, z + 1);
+    this.refresh(x, y, z - 1);
+  }
+
+  /** Puts the cell into, or takes it out of, the surface list matching its current state. */
+  private refresh(x: number, y: number, z: number): void {
+    if (!this.inBounds(x, y, z)) return;
+    const i = this.index(x, y, z);
+    const value = this.cells[i]!;
+    const want = value !== EMPTY && this.isSurface(x, y, z) ? value : 0;
+    const have = this.surfaceList[i]!;
+    if (want === have) return;
+    if (have !== 0) {
+      const list = this.surface[have - 1]!;
+      const pos = this.surfacePos[i]!;
+      const last = list.pop()!;
+      if (last !== i) {
+        list[pos] = last;
+        this.surfacePos[last] = pos;
+      }
+      this.surfacePos[i] = -1;
+    }
+    if (want !== 0) {
+      const list = this.surface[want - 1]!;
+      this.surfacePos[i] = list.length;
+      list.push(i);
+    }
+    this.surfaceList[i] = want;
   }
 
   /** True if at least one of the 6 face neighbours is empty or outside the grid. */
@@ -74,14 +139,21 @@ export class VoxelGrid {
     color: ColorId | null,
     fn: (index: number, x: number, y: number, z: number, color: ColorId) => boolean | void,
   ): boolean {
-    const { size } = this;
-    for (let y = 0; y < size.y; y++)
-      for (let z = 0; z < size.z; z++)
-        for (let x = 0; x < size.x; x++) {
-          const c = this.color(x, y, z);
-          if (c === undefined || (color !== null && c !== color) || !this.isSurface(x, y, z)) continue;
-          if (fn(this.index(x, y, z), x, y, z, c) === true) return true;
-        }
+    const sx = this.size.x;
+    const sxz = sx * this.size.z;
+    const from = color === null ? 0 : color;
+    const to = color === null ? COLORS - 1 : color;
+    for (let c = from; c <= to; c++) {
+      const list = this.surface[c];
+      if (!list) continue;
+      for (let k = 0; k < list.length; k++) {
+        const i = list[k]!;
+        const y = Math.floor(i / sxz);
+        const rest = i - y * sxz;
+        const z = Math.floor(rest / sx);
+        if (fn(i, rest - z * sx, y, z, c as ColorId) === true) return true;
+      }
+    }
     return false;
   }
 

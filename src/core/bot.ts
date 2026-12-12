@@ -122,16 +122,32 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       return;
     }
     // Full rotation with no visible front cannon: pull one out of the way to expose a useful back item.
+    // Prefer columns whose back item is a rocket or has visible targets, and break ties by smallest
+    // front cannon (easiest to clear later) and colors not already clogging a slot.
     if (best < 0 && stalled) {
       let dig = -1;
+      let digScore = -Infinity;
       for (let c = 0; c < SLOT_COUNT; c++) {
-        if (!state.rows[0][c]) continue;
+        const front = state.rows[0][c];
+        if (!front) continue;
         const back = state.rows[1][c];
-        if (back && (isRocket(back) ? (anyVisible ??= hasAnyVisible(state)) : counts[back.color]! > 0)) {
-          dig = c;
-          break;
+        let score = 0;
+        if (back) {
+          if (isRocket(back)) {
+            if ((anyVisible ??= hasAnyVisible(state))) score += 1000;
+          } else if (counts[back.color]! > 0) {
+            const backFree = counts[back.color]! - slotShots(state, back.color);
+            score += backFree >= back.shots ? 800 : 400 + Math.min(300, backFree * 5);
+          }
         }
-        if (dig < 0) dig = c;
+        if (!isRocket(front)) {
+          score -= front.shots;
+          if (slotShots(state, front.color) > 0) score -= 200;
+        }
+        if (score > digScore) {
+          digScore = score;
+          dig = c;
+        }
       }
       if (dig >= 0) {
         tapFront(state, dig);
@@ -143,9 +159,15 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
 
   if (!opts.allowDiscard) return;
   let usefulFront: boolean | null = null;
+  let longestIdleSlot = -1;
+  let longestIdleSince = Infinity;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const since = mem.idleSince[i] ?? null;
     if (since === null || state.tick - since < STALL_TICKS) continue;
+    if (since < longestIdleSince) {
+      longestIdleSince = since;
+      longestIdleSlot = i;
+    }
     usefulFront ??= state.rows[0].some(
       (front) => front !== null && (isRocket(front) ? (anyVisible ??= hasAnyVisible(state)) : counts[front.color]! > 0),
     );
@@ -154,6 +176,12 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       mem.idleSince[i] = null;
       return;
     }
+  }
+  // All slots full and no front cannon can fire after a full turn: discard the longest-idle slot
+  // so the next decision can dig through the waiting rows for a surface color or rocket.
+  if (freeSlot < 0 && stalled && longestIdleSlot >= 0 && state.rows[0].some((front) => front !== null)) {
+    discard(state, longestIdleSlot);
+    mem.idleSince[longestIdleSlot] = null;
   }
 }
 
@@ -204,13 +232,19 @@ export interface BotResult {
 }
 
 /** Plays a level from start to win or `maxTicks`. Deterministic. */
-export function playLevel(level: Level, opts: BotOptions, maxTicks = 60 * 60 * TICK_HZ): BotResult {
+export function playLevel(
+  level: Level,
+  opts: BotOptions,
+  maxTicks = 60 * 60 * TICK_HZ,
+  onTick?: (state: GameState) => void,
+): BotResult {
   const state = createGame(level);
   const mem = newBotMemory();
   let discards = 0;
   let shots = 0;
   let rockets = 0;
   while (state.status === 'playing' && state.tick < maxTicks) {
+    onTick?.(state);
     botAct(state, opts, mem);
     step(state);
     for (const e of state.events) {

@@ -110,8 +110,8 @@ describe('deck', () => {
     expect(odd.slice(0, -1).every((s) => s % 5 === 0)).toBe(true);
   });
 
-  it('produces the exact same cannons as before for Levels 1..10 (existing games stay valid)', () => {
-    const hashes = LEVELS.slice(0, 10).map((lvl) => {
+  it('produces the exact same cannons as before for Levels 1..9 (existing games stay valid)', () => {
+    const hashes = LEVELS.slice(0, 9).map((lvl) => {
       const g = createGame(lvl);
       const all = [...g.rows[0], ...g.rows[1], ...g.deck].filter((c) => c?.kind === 'cannon');
       const payload = all.map((c) => `${c.color}:${c.shots}`).join(',');
@@ -127,8 +127,73 @@ describe('deck', () => {
       '7:0858655e725a71a0',
       '8:b2a8451dde83771d',
       '9:369e29d8706cd3aa',
-      '10:0ed284ad8bb5b802',
     ]);
+  });
+
+  it('delays cannons of completely buried colors behind exposed outer-shell cannons', () => {
+    // 5x5x5 cube: color 0 outer shell, color 1 completely buried 3x3x3 core, color 2 corner accent.
+    const v: Voxel[] = [];
+    for (let y = 0; y < 5; y++)
+      for (let z = 0; z < 5; z++)
+        for (let x = 0; x < 5; x++) {
+          const buried = x >= 1 && x <= 3 && z >= 1 && z <= 3 && y <= 3;
+          const color: ColorId = buried ? 1 : x === 0 && y === 4 ? 2 : 0;
+          v.push({ x, y, z, color });
+        }
+    const s = createGame(level(v, { x: 5, y: 5, z: 5 }));
+    const queue = [...s.rows[0], ...s.rows[1], ...s.deck].filter((c) => c?.kind === 'cannon');
+    const firstHidden = queue.findIndex((c) => c.color === 1);
+    const outerCount = queue.filter((c) => c.color !== 1).length;
+    expect(firstHidden).toBeGreaterThanOrEqual(Math.ceil(outerCount * 0.65));
+  });
+
+  it('never deals a buried-color cannon into waiting rows until a cube of that color is visible, and refills outer colors if needed', () => {
+    // 3x3x3 cube: color 0 outer shell, color 1 single buried cube at (1,1,1).
+    const v: Voxel[] = [];
+    for (let y = 0; y < 3; y++)
+      for (let z = 0; z < 3; z++)
+        for (let x = 0; x < 3; x++) {
+          const buried = x === 1 && y === 1 && z === 1;
+          v.push({ x, y, z, color: buried ? 1 : 0 });
+        }
+    const s = createGame(level(v, { x: 3, y: 3, z: 3 }));
+    const rowItems = () => [...s.rows[0], ...s.rows[1]].filter((c) => c?.kind === 'cannon');
+    expect(rowItems().some((c) => c.color === 1)).toBe(false);
+
+    // Drain every outer cannon by tapping and discarding: buried color 1 must never enter either row.
+    while (s.rows[0].some(Boolean)) {
+      const col = s.rows[0].findIndex(Boolean);
+      expect(tapFront(s, col)).toBe(true);
+      expect(discard(s, 0)).toBe(true);
+      expect(rowItems().some((c) => c.color === 1)).toBe(false);
+    }
+    expect(s.deck.every((c) => c.color === 1)).toBe(true);
+    expect(s.deck.length).toBeGreaterThan(0);
+
+    // Stepping triggers refill for outer color 0 even though buried color 1 is still in the deck.
+    s.events.length = 0;
+    step(s);
+    expect(s.events.some((e) => e.type === 'refill')).toBe(true);
+    expect(rowItems().some((c) => c.color === 0)).toBe(true);
+    expect(rowItems().some((c) => c.color === 1)).toBe(false);
+
+    // Open a line of sight to (1,1,1) via a projectile hit -> buried color 1 enters the empty waiting cell.
+    s.grid.remove(1, 2, 1);
+    s.grid.remove(1, 2, 2);
+    s.remaining[0]! -= 2;
+    s.rows[1][3] = null;
+    s.deckDeferred = true;
+    s.projectiles.push({
+      kind: 'shot',
+      id: s.nextId++,
+      slot: 0,
+      color: 0,
+      target: { x: 1, y: 1, z: 2, color: 0 },
+      firedTick: s.tick,
+      hitTick: s.tick + 1,
+    });
+    step(s);
+    expect(rowItems().some((c) => c.color === 1)).toBe(true);
   });
 });
 
@@ -345,8 +410,9 @@ describe('firing', () => {
         for (let z = 0; z < 3; z++) v.push({ x, y, z, color: (x === 1 && y === 1 && z === 1 ? 1 : 0) as ColorId });
     v.push({ x: 3, y: 0, z: 0, color: 2 });
     const s = createGame(level(v));
-    const col = columnWith(s, 1);
-    tapFront(s, col);
+    // Buried-color cannons are delayed behind exposed colors; place one at the front to test hold-fire.
+    s.rows[0][0] = { kind: 'cannon', id: 9001, color: 1, shots: 5 };
+    tapFront(s, 0);
     const shots = cannonAt(s, 0).shots;
     for (let t = 0; t < 200; t++) step(s);
     expect(s.events.some((e) => e.type === 'shot')).toBe(false);

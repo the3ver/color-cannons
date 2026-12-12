@@ -11,17 +11,66 @@ export const LEVEL_SPECS: readonly LevelSpec[] = [
   { id: 7, name: 'Ringkugel', shape: 'sphere', pattern: 'rings', size: { x: 11, y: 11, z: 11 }, colors: 5, seed: 707, bufferPct: 0.14 },
   { id: 8, name: 'Pagode', shape: 'layers', pattern: 'sectors', size: { x: 13, y: 10, z: 13 }, colors: 5, seed: 808, bufferPct: 0.13 },
   { id: 9, name: 'Musterkugel', shape: 'sphere', pattern: 'checker', size: { x: 13, y: 12, z: 13 }, colors: 6, seed: 909, bufferPct: 0.12 },
-  { id: 10, name: 'Zitadelle', shape: 'layers', pattern: 'sectors', size: { x: 16, y: 12, z: 16 }, colors: 6, seed: 1010, bufferPct: 0.1 },
-  { id: 11, name: 'Kreuzturm', shape: 'cross', pattern: 'stripes', size: { x: 16, y: 11, z: 16 }, colors: 6, seed: 1111, bufferPct: 0.1 },
-  { id: 12, name: 'Vulkankegel', shape: 'cone', pattern: 'rings', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 1212, bufferPct: 0.1 },
-  { id: 13, name: 'Sternwarte', shape: 'dome', pattern: 'sectors', size: { x: 17, y: 12, z: 17 }, colors: 6, seed: 1313, bufferPct: 0.1 },
-  { id: 14, name: 'Kristall', shape: 'diamond', pattern: 'stripes', size: { x: 20, y: 20, z: 20 }, colors: 6, seed: 1414, bufferPct: 0.1 },
-  { id: 15, name: 'Sternenturm', shape: 'star', pattern: 'checker', size: { x: 21, y: 16, z: 21 }, colors: 6, seed: 1515, bufferPct: 0.1 },
-  { id: 16, name: 'Achteckturm', shape: 'octagon', pattern: 'rings', size: { x: 18, y: 11, z: 18 }, colors: 6, seed: 1616, bufferPct: 0.1 },
-  { id: 17, name: 'Tempel', shape: 'ziggurat', pattern: 'sectors', size: { x: 20, y: 13, z: 20 }, colors: 6, seed: 1717, bufferPct: 0.1 },
-  { id: 18, name: 'Obelisk', shape: 'obelisk', pattern: 'checker', size: { x: 16, y: 22, z: 16 }, colors: 6, seed: 1818, bufferPct: 0.1 },
-  { id: 19, name: 'Festung', shape: 'castle', pattern: 'stripes', size: { x: 22, y: 12, z: 22 }, colors: 6, seed: 1919, bufferPct: 0.1 },
-  { id: 20, name: 'Koloss', shape: 'layers', pattern: 'rings', size: { x: 24, y: 14, z: 24 }, colors: 6, seed: 2020, bufferPct: 0.1 },
+  { id: 10, name: 'Zitadelle', shape: 'layers', pattern: 'cap-shells', size: { x: 16, y: 12, z: 16 }, colors: 6, seed: 1010, bufferPct: 0.11 },
+  { id: 11, name: 'Kreuzturm', shape: 'cross', pattern: 'band-shells', size: { x: 16, y: 11, z: 16 }, colors: 6, seed: 1111, bufferPct: 0.11 },
+  { id: 12, name: 'Vulkankegel', shape: 'cone', pattern: 'cap-shells', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 1212, bufferPct: 0.11 },
+  { id: 13, name: 'Sternwarte', shape: 'dome', pattern: 'shells', size: { x: 17, y: 12, z: 17 }, colors: 6, seed: 1313, bufferPct: 0.11 },
+  { id: 14, name: 'Kristall', shape: 'diamond', pattern: 'cap-shells', size: { x: 20, y: 20, z: 20 }, colors: 6, seed: 1414, bufferPct: 0.11 },
+  { id: 15, name: 'Sternenturm', shape: 'star', pattern: 'band-shells', size: { x: 21, y: 16, z: 21 }, colors: 6, seed: 1515, bufferPct: 0.11 },
+  { id: 16, name: 'Achteckturm', shape: 'octagon', pattern: 'shells', size: { x: 18, y: 11, z: 18 }, colors: 6, seed: 1616, bufferPct: 0.11 },
+  { id: 17, name: 'Tempel', shape: 'ziggurat', pattern: 'cap-shells', size: { x: 20, y: 13, z: 20 }, colors: 6, seed: 1717, bufferPct: 0.11 },
+  { id: 18, name: 'Obelisk', shape: 'obelisk', pattern: 'band-shells', size: { x: 16, y: 22, z: 16 }, colors: 6, seed: 1818, bufferPct: 0.11 },
+  { id: 19, name: 'Festung', shape: 'castle', pattern: 'cap-shells', size: { x: 22, y: 12, z: 22 }, colors: 6, seed: 1919, bufferPct: 0.11 },
+  { id: 20, name: 'Koloss', shape: 'layers', pattern: 'shells', size: { x: 24, y: 14, z: 24 }, colors: 6, seed: 2020, bufferPct: 0.1 },
+  { id: 21, name: 'Sternenkrone', shape: 'star', pattern: 'band-shells', size: { x: 24, y: 20, z: 24 }, colors: 6, seed: 2121, bufferPct: 0.1 },
+  { id: 22, name: 'Große Pyramide', shape: 'pyramid', pattern: 'shells', size: { x: 24, y: 18, z: 24 }, colors: 6, seed: 2222, bufferPct: 0.1 },
+  { id: 23, name: 'Stufentempel', shape: 'ziggurat', pattern: 'cap-shells', size: { x: 22, y: 16, z: 22 }, colors: 6, seed: 2323, bufferPct: 0.1 },
+  { id: 24, name: 'Kuppelhalle', shape: 'dome', pattern: 'shells', size: { x: 22, y: 16, z: 22 }, colors: 6, seed: 2424, bufferPct: 0.1 },
+  { id: 25, name: 'Himmelsturm', shape: 'layers', pattern: 'band-shells', size: { x: 24, y: 20, z: 24 }, colors: 6, seed: 2525, bufferPct: 0.1 },
+  { id: 26, name: 'Kernkugel', shape: 'sphere', pattern: 'shells', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 2626, bufferPct: 0.1 },
+  { id: 27, name: 'Zitadellenburg', shape: 'castle', pattern: 'cap-shells', size: { x: 24, y: 16, z: 24 }, colors: 6, seed: 2727, bufferPct: 0.1 },
+  { id: 28, name: 'Monolith', shape: 'obelisk', pattern: 'band-shells', size: { x: 20, y: 24, z: 20 }, colors: 6, seed: 2828, bufferPct: 0.1 },
+  { id: 29, name: 'Schatzkammer', shape: 'sphere', pattern: 'cap-shells', size: { x: 24, y: 22, z: 24 }, colors: 6, seed: 2929, bufferPct: 0.1 },
+  { id: 30, name: 'Titanenkuppel', shape: 'dome', pattern: 'shells', size: { x: 24, y: 20, z: 23 }, colors: 6, seed: 3030, bufferPct: 0.1 },
 ];
 
-export const LEVELS: readonly Level[] = LEVEL_SPECS.map(generateLevel);
+const levelCache = new Map<number, Level>();
+
+/** Lazily generates and caches the level for 1-based `id`. */
+export function getLevel(id: number): Level | undefined {
+  const spec = LEVEL_SPECS[id - 1];
+  if (!spec) return undefined;
+  let level = levelCache.get(id);
+  if (!level) {
+    level = generateLevel(spec);
+    levelCache.set(id, level);
+  }
+  return level;
+}
+
+function parseIndex(prop: string | symbol): number {
+  if (typeof prop !== 'string') return -1;
+  const i = Number(prop);
+  return Number.isInteger(i) && i >= 0 && i < LEVEL_SPECS.length && String(i) === prop ? i : -1;
+}
+
+/** Lazily populated view of all shipped levels (generates each level on first index access). */
+export const LEVELS: readonly Level[] = new Proxy(new Array<Level>(LEVEL_SPECS.length), {
+  get(target, prop, receiver) {
+    const i = parseIndex(prop);
+    if (i >= 0) return getLevel(i + 1);
+    return Reflect.get(target, prop, receiver);
+  },
+  has(target, prop) {
+    if (parseIndex(prop) >= 0) return true;
+    return Reflect.has(target, prop);
+  },
+  ownKeys() {
+    return [...Array.from({ length: LEVEL_SPECS.length }, (_, i) => String(i)), 'length'];
+  },
+  getOwnPropertyDescriptor(target, prop) {
+    const i = parseIndex(prop);
+    if (i >= 0) return { value: getLevel(i + 1), writable: false, enumerable: true, configurable: true };
+    return Reflect.getOwnPropertyDescriptor(target, prop);
+  },
+});

@@ -24,7 +24,7 @@ export interface Voxel {
 export const MAX_SIZE = 24;
 export const MIN_COLORS = 3;
 export const MAX_COLORS = 6;
-export const LEVEL_COUNT = 20;
+export const LEVEL_COUNT = 30;
 export const MIN_BUFFER_PCT = 0.1;
 export const MAX_BUFFER_PCT = 0.2;
 

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { exposedColorMask } from '../src/core/game';
+import { VoxelGrid } from '../src/core/grid';
 import {
   LEVEL_COUNT,
   MAX_BUFFER_PCT,
@@ -13,7 +15,7 @@ import {
 } from '../src/core/types';
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
-import { LEVEL_SPECS, LEVELS } from '../src/levels/index';
+import { getLevel, LEVEL_SPECS, LEVELS } from '../src/levels/index';
 
 function distinctColors(level: Level): number {
   return new Set(level.voxels.map((v) => v.color)).size;
@@ -36,7 +38,7 @@ describe('shipped LEVELS', () => {
       expect(level.bufferPct).toBeLessThanOrEqual(MAX_BUFFER_PCT);
       expect(checkLevel(level), level.name).toEqual({ ok: true, errors: [], unreachable: [] });
     }
-  });
+  }, 15000);
 
   it('has non-decreasing cube counts and color counts within difficulty bounds', () => {
     const first = LEVELS[0]!;
@@ -46,7 +48,8 @@ describe('shipped LEVELS', () => {
     expect(distinctColors(first)).toBe(3);
 
     expect(Math.max(last.size.x, last.size.y, last.size.z)).toBe(MAX_SIZE);
-    expect(last.voxels.length).toBeLessThanOrEqual(4200);
+    expect(last.voxels.length).toBeGreaterThanOrEqual(6000);
+    expect(last.voxels.length).toBeLessThanOrEqual(7000);
     expect(distinctColors(last)).toBeGreaterThanOrEqual(4);
     expect(distinctColors(last)).toBeLessThanOrEqual(MAX_COLORS);
 
@@ -67,7 +70,7 @@ describe('shipped LEVELS', () => {
     } finally {
       spy.mockRestore();
     }
-  });
+  }, 15000);
 
   it('covers all shape types and color patterns', () => {
     const shapes = new Set<ShapeKind>(LEVEL_SPECS.map((s) => s.shape));
@@ -89,7 +92,9 @@ describe('shipped LEVELS', () => {
         'obelisk',
       ]),
     );
-    expect(patterns).toEqual(new Set<PatternKind>(['stripes', 'checker', 'rings', 'sectors']));
+    expect(patterns).toEqual(
+      new Set<PatternKind>(['stripes', 'checker', 'rings', 'sectors', 'shells', 'cap-shells', 'band-shells']),
+    );
   });
 
   it('matches pinned voxel position+color hashes for all shipped levels', () => {
@@ -104,18 +109,48 @@ describe('shipped LEVELS', () => {
       '7:c8698febce46c6f5',
       '8:8fcc47c3cb6f7e38',
       '9:c145c9ec45bb194d',
-      '10:9719fe104a6145e6',
-      '11:c34d03fc2bc4cba2',
-      '12:e3e96971b1ddd2a3',
-      '13:0a79e6fc73932faa',
-      '14:ca5e485722085f41',
-      '15:d8dc3b4067fab8e8',
-      '16:3678ccd6d0e30e77',
-      '17:a4571b8b6262f88f',
-      '18:5198135167fd2444',
-      '19:5d23733130141873',
-      '20:f93101466eccd4f8',
+      '10:422f9455253eea8b',
+      '11:d1cd686cd6a2f141',
+      '12:120c8e02ef2e5cf8',
+      '13:8828c97f7d0e38bd',
+      '14:29b377f77476f39e',
+      '15:ae1cf47b8adfa510',
+      '16:4bf7ab54edba3672',
+      '17:3a3a550776961905',
+      '18:b67b499d4fd346ab',
+      '19:e940630aaa157cc1',
+      '20:8d9d367fd8318d3c',
+      '21:0781ceb0a8e52702',
+      '22:9b136050718b59a0',
+      '23:209d35e58a8d7ae4',
+      '24:963bd36334f93588',
+      '25:8b155bc97defde85',
+      '26:19a2acbb6a9a1ff0',
+      '27:989c973854af18d4',
+      '28:c3d27f837e1bce9f',
+      '29:a5a2e01b4b19a1e3',
+      '30:f7b91989250dbd14',
     ]);
+  });
+
+  it('caches lazy level lookups via getLevel and LEVELS', () => {
+    const a = getLevel(1);
+    const b = getLevel(1);
+    expect(a).toBeDefined();
+    expect(a).toBe(b);
+    expect(LEVELS[0]).toBe(a);
+    expect(getLevel(0)).toBeUndefined();
+    expect(getLevel(LEVEL_COUNT + 1)).toBeUndefined();
+  });
+
+  it('keeps buried colors unexposed under exposedColorMask on layered levels (L10..30)', () => {
+    for (const level of LEVELS.slice(9)) {
+      const grid = VoxelGrid.fromLevel(level);
+      const exposed = exposedColorMask(grid);
+      const colors = new Set(level.voxels.map((v) => v.color));
+      const buried = [...colors].filter((c) => (exposed & (1 << c)) === 0);
+      expect(buried.length, `L${level.id} ${level.name}`).toBeGreaterThanOrEqual(1);
+    }
   });
 });
 

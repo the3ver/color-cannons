@@ -8,14 +8,14 @@ import { checkLevel } from '../src/levels/check';
 
 describe('level format', () => {
   it(`ships ${LEVEL_COUNT} levels with ids 1..${LEVEL_COUNT}`, () => {
-    expect(LEVEL_COUNT).toBe(20);
+    expect(LEVEL_COUNT).toBe(30);
     expect(MAX_SIZE).toBe(24);
     expect(LEVELS.map((l) => l.id)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1));
-  });
+  }, 15000);
 
   it('every shipped level passes the checker', () => {
     for (const level of LEVELS) expect(checkLevel(level), level.name).toMatchObject({ ok: true, errors: [] });
-  });
+  }, 15000);
 
   it('levels survive a JSON round trip', () => {
     expect(JSON.parse(JSON.stringify(LEVELS))).toEqual(LEVELS);

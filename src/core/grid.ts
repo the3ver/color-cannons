@@ -2,6 +2,15 @@ import type { ColorId, Level, Size3, Voxel } from './types';
 
 const EMPTY = 0;
 
+/** 5 face directions that count as open air (bottom y=0 is not exposed air). */
+export const TOP_SIDE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
 /** Dense voxel occupancy grid. Cell value 0 = empty, color + 1 otherwise. */
 export class VoxelGrid {
   readonly size: Readonly<Size3>;
@@ -63,6 +72,14 @@ export class VoxelGrid {
       !this.has(x, y + 1, z) || !this.has(x, y - 1, z) ||
       !this.has(x, y, z + 1) || !this.has(x, y, z - 1)
     );
+  }
+
+  /** True if at least one top or side face neighbour is empty or outside the grid (bottom is not air). */
+  isExposed(x: number, y: number, z: number): boolean {
+    for (const [dx, dy, dz] of TOP_SIDE_NEIGHBORS) {
+      if (!this.has(x + dx, y + dy, z + dz)) return true;
+    }
+    return false;
   }
 
   /** All filled cells as voxels, in index order (deterministic). */

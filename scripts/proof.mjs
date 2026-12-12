@@ -385,10 +385,13 @@ try {
   await page.goto(BASE);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page.waitForSelector('.level-btn[data-level="20"].locked');
-  await page.locator('.level-btn[data-level="20"]').scrollIntoViewIfNeeded();
+  await page.waitForSelector('.level-btn');
+  const lastLevel = await page.locator('.level-btn').count();
+  const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
+  await page.waitForSelector(`${lastBtn}.locked`);
+  await page.locator(lastBtn).scrollIntoViewIfNeeded();
   for (let i = 0; i < 11; i++) {
-    await page.tap('.level-btn[data-level="20"]', { force: true });
+    await page.tap(lastBtn, { force: true });
   }
   await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
   await page.screenshot({ path: `${OUT}/10-unlocked.png` });

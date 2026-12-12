@@ -4,17 +4,17 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 
 ## Befehle
 - `npm run dev`: Dev-Server
-- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 20 Level)
+- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 30 Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915)
-- `npm run bench`: Build + Bot spielt Level 1, 19, 20 je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Tabelle mit Frame-ms p50/p95, CPU-ms je Frame, Dreiecken, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
+- `npm run bench`: Build + Bot spielt Level 1, 20, 30 je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Tabelle mit Frame-ms p50/p95, CPU-ms je Frame, Dreiecken, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau
 ```
 src/core/    reine Logik ohne Three.js/DOM: Typen, Palette, Grid, Kamera-Geometrie, Sichtbarkeit (3D-DDA), Rng
-src/levels/  Level-Generator, Level-Prüfer, LEVELS (20 Level)
+src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS (30 Level)
 src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/tapSlot/discard, Ereignisse
@@ -37,7 +37,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/core/level.ts`: `validateLevelFormat` (strukturelle Invarianten).
 - `src/core/palette.ts`: 6 Farben, `ColorId` = Index.
 - `src/core/camera.ts`, `src/core/visibility.ts`: Kamera-Geometrie und Sichtbarkeit.
-- `src/levels/index.ts`: `LEVELS: readonly Level[]`, genau 20, `id` 1..20, steigende Schwierigkeit.
+- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau 30, `id` 1..30, steigende Schwierigkeit.
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.
@@ -70,7 +70,7 @@ Version steht synchron in `package.json`, `index.html` (`meta app-version`) und 
 - Kanone im Platz: wird nach der Landezeit (ca. 0,35 s, `PLACE_TICKS`) automatisch aktiv, 4,4 Schuss/s auf den nächsten sichtbaren, nicht reservierten Würfel ihrer Farbe, Flugzeit 0,3 s, Treffer sicher. Bei 0 Schuss verschwindet sie. Tipp oder Hochwischen auf eine Kanone im Platz hat keine Wirkung (kein `blocked`).
 - Form mit dem Finger drehen (waagerecht wischen auf der freien Fläche, `dragShape`): Auto-Drehung pausiert, Zielwahl nutzt den gedrehten Winkel. Loslassen (`releaseShape`): Form kehrt auf kurzem Weg in ca. 0,5 s in die Lage beim Greifen zurück und dreht normal weiter.
 - Wischen nach unten oder lang drücken auf einen Platz: Kanone verwerfen, kostet 1 Stern (min. 0).
-- Deck: je Farbe Würfelzahl + bufferPct Schüsse, gemischt per Level-Seed. Deck leer und Würfel übrig: Nachschub exakt für die nicht gedeckten Würfel.
+- Deck: je Farbe Würfelzahl + bufferPct Schüsse, gemischt per Level-Seed. Bei geschichteten Formen mit anfangs komplett verdeckten Farben rücken deren Kanonen erst nach den ersten 65 % der Oberflächen-Kanonen gleichmäßig verteilt ins Deck (`orderDeckBySurface`); Level ohne komplett verdeckte Farben (1–9) bleiben unverändert. Deck leer und Würfel übrig: Nachschub exakt für die nicht gedeckten Würfel.
 - Farbe fertig: alle Kanonen dieser Farbe verschwinden (Platz, Reihen, Deck).
 - Raketen: `max(1, round(Würfel / 80))` Würfel je Form enthalten eine Rakete (`rocketCells`, eigener Rng aus `seed ^ 0x5eed`, Deck bleibt unverändert). Wird so ein Würfel zerstört (Treffer oder Explosion), reiht sich die Rakete hinten in die Lane mit der kürzesten Schlange ein (belegte Reihenplätze + `pendingRockets`, Gleichstand: links). Hintere Reihe belegt: sie wartet in `pendingRockets[lane]` und rückt vor dem Deck nach.
 - Rakete in der vorderen Reihe antippen oder hochwischen: fliegt wie Kanonen auf den ersten freien Platz von links (`rocketPlace`), startet dort aber nicht automatisch. Rakete im Platz antippen oder hochwischen (Wischen nach oben, >= 40 px, `SWIPE_UP_PX`): fliegt 0,6 s zum sichtbaren Würfel beliebiger Farbe, der aus Kamerasicht der Formmitte am nächsten liegt (`rocketLaunch`), Platz wird frei; ohne sichtbaren Würfel `blocked`. Verwerfen kostet wie bei Kanonen 1 Stern.

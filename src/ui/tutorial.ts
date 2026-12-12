@@ -1,0 +1,286 @@
+import { emptyInventory, ITEMS, type Inventory, type ItemId } from '../core/items';
+import type { TutorialStage } from '../levels/tutorial';
+
+export type TutorialStepId =
+  | 't1-tap-first'
+  | 't1-explain-color'
+  | 't1-free'
+  | 't2-drag-shape'
+  | 't2-free'
+  | 'shop-buy-rocket'
+  | 'shop-start'
+  | 't3-use-rocket'
+  | 't3-free'
+  | 'done';
+
+export type TutorialTarget =
+  | { kind: 'front-cell'; column: number }
+  | { kind: 'shape' }
+  | { kind: 'shop-buy'; item: ItemId }
+  | { kind: 'shop-start' }
+  | { kind: 'item-slot'; item: ItemId };
+
+export type TutorialMotion = 'tap' | 'drag-shape' | 'drag-rocket';
+
+export interface TutorialStepSpec {
+  readonly id: TutorialStepId;
+  readonly screen: 'game' | 'shop' | 'done';
+  readonly stage: TutorialStage | null;
+  readonly target: TutorialTarget | null;
+  readonly motion: TutorialMotion | null;
+  readonly text: string | null;
+}
+
+export interface TutorialWallet {
+  readonly coins: number;
+  readonly items: Inventory;
+}
+
+export type TutorialOutcome = 'completed' | 'skipped' | null;
+
+export interface TutorialState {
+  readonly step: TutorialStepId;
+  readonly stage: TutorialStage;
+  /** Cumulative radians dragged/tilted during `t2-drag-shape`. */
+  readonly dragAccumRad: number;
+  /** Isolated in-memory wallet used only inside the tutorial; never touches localStorage. */
+  readonly wallet: TutorialWallet;
+  readonly outcome: TutorialOutcome;
+}
+
+export type TutorialAction =
+  | { type: 'tapFront'; column: number }
+  | { type: 'discard'; slot: number }
+  | { type: 'dragShape'; deltaRad: number }
+  | { type: 'aimItem'; item: ItemId }
+  | { type: 'useItem'; item: ItemId }
+  | { type: 'winNext' }
+  | { type: 'shopBuy'; item: ItemId }
+  | { type: 'shopStart' }
+  | { type: 'skip' };
+
+/** Exact coin grant for the guided tutorial shop step (always equals rocket price). */
+export const TUTORIAL_SHOP_COINS = ITEMS.rocket.price;
+
+/** Cumulative shape rotation/tilt (rad) required to complete `t2-drag-shape`. */
+export const TUTORIAL_DRAG_THRESHOLD_RAD = 0.35;
+
+export const TUTORIAL_STEPS: Readonly<Record<TutorialStepId, TutorialStepSpec>> = {
+  't1-tap-first': {
+    id: 't1-tap-first',
+    screen: 'game',
+    stage: 1,
+    target: { kind: 'front-cell', column: 0 },
+    motion: 'tap',
+    text: 'Hier tippen, um die Kanone zu aktivieren.',
+  },
+  't1-explain-color': {
+    id: 't1-explain-color',
+    screen: 'game',
+    stage: 1,
+    target: { kind: 'front-cell', column: 1 },
+    motion: 'tap',
+    text: 'Kanonen schießen nur auf Würfel derselben Farbe. Tippe die nächste Kanone an!',
+  },
+  't1-free': {
+    id: 't1-free',
+    screen: 'game',
+    stage: 1,
+    target: null,
+    motion: null,
+    text: null,
+  },
+  't2-drag-shape': {
+    id: 't2-drag-shape',
+    screen: 'game',
+    stage: 2,
+    target: { kind: 'shape' },
+    motion: 'drag-shape',
+    text: 'Ziehe über die Form, um sie frei zu drehen und zu kippen.',
+  },
+  't2-free': {
+    id: 't2-free',
+    screen: 'game',
+    stage: 2,
+    target: null,
+    motion: null,
+    text: null,
+  },
+  'shop-buy-rocket': {
+    id: 'shop-buy-rocket',
+    screen: 'shop',
+    stage: 2,
+    target: { kind: 'shop-buy', item: 'rocket' },
+    motion: 'tap',
+    text: 'Hier kannst du für Münzen eine Rakete kaufen. Tippe zum Kaufen!',
+  },
+  'shop-start': {
+    id: 'shop-start',
+    screen: 'shop',
+    stage: 2,
+    target: { kind: 'shop-start' },
+    motion: 'tap',
+    text: 'Tippe auf Start, um die Rakete auszuprobieren.',
+  },
+  't3-use-rocket': {
+    id: 't3-use-rocket',
+    screen: 'game',
+    stage: 3,
+    target: { kind: 'item-slot', item: 'rocket' },
+    motion: 'drag-rocket',
+    text: 'Ziehe die Rakete auf die Form und lass über einem Würfel los!',
+  },
+  't3-free': {
+    id: 't3-free',
+    screen: 'game',
+    stage: 3,
+    target: null,
+    motion: null,
+    text: null,
+  },
+  done: {
+    id: 'done',
+    screen: 'done',
+    stage: null,
+    target: null,
+    motion: null,
+    text: null,
+  },
+};
+
+export function createTutorial(): TutorialState {
+  return {
+    step: 't1-tap-first',
+    stage: 1,
+    dragAccumRad: 0,
+    wallet: { coins: 0, items: emptyInventory() },
+    outcome: null,
+  };
+}
+
+export function getTutorialStepSpec(step: TutorialStepId): TutorialStepSpec {
+  return TUTORIAL_STEPS[step];
+}
+
+export function isTutorialActive(state: TutorialState): boolean {
+  return state.step !== 'done';
+}
+
+/** Whether `action` is permitted in the current tutorial step. */
+export function isTutorialActionAllowed(state: TutorialState, action: TutorialAction): boolean {
+  if (action.type === 'skip') return true;
+  switch (state.step) {
+    case 't1-tap-first':
+      return action.type === 'tapFront' && action.column === 0;
+    case 't1-explain-color':
+      return action.type === 'tapFront' && action.column === 1;
+    case 't2-drag-shape':
+      return action.type === 'dragShape';
+    case 'shop-buy-rocket':
+      return action.type === 'shopBuy' && action.item === 'rocket';
+    case 'shop-start':
+      return action.type === 'shopStart';
+    case 't3-use-rocket':
+      return (action.type === 'aimItem' || action.type === 'useItem') && action.item === 'rocket';
+    case 't1-free':
+    case 't2-free':
+    case 't3-free':
+      return action.type !== 'shopBuy' && action.type !== 'shopStart';
+    case 'done':
+      return true;
+    default: {
+      const unhandled: never = state.step;
+      return unhandled;
+    }
+  }
+}
+
+/**
+ * Advances the tutorial state machine for `action`.
+ * Blocked actions return the exact same `state` reference unchanged.
+ */
+export function advanceTutorial(state: TutorialState, action: TutorialAction): TutorialState {
+  if (state.step === 'done') return state;
+  if (action.type === 'skip') {
+    return { ...state, step: 'done', outcome: 'skipped' };
+  }
+  if (!isTutorialActionAllowed(state, action)) return state;
+
+  switch (state.step) {
+    case 't1-tap-first':
+      return { ...state, step: 't1-explain-color' };
+
+    case 't1-explain-color':
+      return { ...state, step: 't1-free' };
+
+    case 't1-free':
+      if (action.type === 'winNext') {
+        return { ...state, step: 't2-drag-shape', stage: 2, dragAccumRad: 0 };
+      }
+      return state;
+
+    case 't2-drag-shape': {
+      if (action.type !== 'dragShape') return state;
+      const delta = Number.isFinite(action.deltaRad) ? Math.abs(action.deltaRad) : 0;
+      const dragAccumRad = state.dragAccumRad + delta;
+      if (dragAccumRad >= TUTORIAL_DRAG_THRESHOLD_RAD) {
+        return { ...state, step: 't2-free', dragAccumRad };
+      }
+      return { ...state, dragAccumRad };
+    }
+
+    case 't2-free':
+      if (action.type === 'winNext') {
+        return {
+          ...state,
+          step: 'shop-buy-rocket',
+          wallet: { coins: TUTORIAL_SHOP_COINS, items: emptyInventory() },
+        };
+      }
+      return state;
+
+    case 'shop-buy-rocket': {
+      if (action.type !== 'shopBuy' || action.item !== 'rocket') return state;
+      const price = ITEMS.rocket.price;
+      if (state.wallet.coins < price) return state;
+      return {
+        ...state,
+        step: 'shop-start',
+        wallet: {
+          coins: state.wallet.coins - price,
+          items: { ...state.wallet.items, rocket: state.wallet.items.rocket + 1 },
+        },
+      };
+    }
+
+    case 'shop-start':
+      if (action.type === 'shopStart') {
+        return { ...state, step: 't3-use-rocket', stage: 3 };
+      }
+      return state;
+
+    case 't3-use-rocket':
+      if (action.type === 'useItem' && action.item === 'rocket') {
+        return {
+          ...state,
+          step: 't3-free',
+          wallet: {
+            coins: state.wallet.coins,
+            items: { ...state.wallet.items, rocket: Math.max(0, state.wallet.items.rocket - 1) },
+          },
+        };
+      }
+      return state;
+
+    case 't3-free':
+      if (action.type === 'winNext') {
+        return { ...state, step: 'done', outcome: 'completed' };
+      }
+      return state;
+
+    default: {
+      const unhandled: never = state.step;
+      return unhandled;
+    }
+  }
+}

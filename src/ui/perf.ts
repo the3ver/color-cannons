@@ -1,6 +1,8 @@
 /** Frame-time statistics and the `?perf=1` overlay. */
 
 export const PERF_WINDOW_MS = 2000;
+/** Upper bound of `cpuLog` (about 5 min at 60 fps). */
+export const CPU_LOG_MAX = 20000;
 
 /** p-quantile (0..1) of the samples by nearest rank; NaN for none. */
 export function percentile(samples: readonly number[], p: number): number {
@@ -58,8 +60,10 @@ export class PerfOverlay {
   readonly el: HTMLElement;
   private readonly frames = new FrameWindow();
   private readonly cpu = new FrameWindow();
-  /** Every CPU sample since start, read by scripts/bench.mjs via `window.__perf`. */
+  /** The latest CPU samples (trimmed in batches, at most 1.25 * CPU_LOG_MAX), read by scripts/bench.mjs via `window.__perf`. */
   readonly cpuLog: number[] = [];
+  /** Total number of CPU samples since start; lets readers find their start in the trimmed `cpuLog`. */
+  cpuCount = 0;
   private lastPaint = 0;
 
   constructor(parent: HTMLElement) {
@@ -80,15 +84,18 @@ export class PerfOverlay {
     if (frameMs > 0) this.frames.add(now, frameMs);
     this.cpu.add(now, cpuMs);
     this.cpuLog.push(cpuMs);
+    this.cpuCount++;
+    if (this.cpuLog.length > CPU_LOG_MAX * 1.25) this.cpuLog.splice(0, this.cpuLog.length - CPU_LOG_MAX);
     if (now - this.lastPaint < 250) return;
     this.lastPaint = now;
     const s = this.frames.samples;
+    const num = (v: number) => (Number.isFinite(v) ? v : 0);
     const snap: PerfSnapshot = {
       fps: this.frames.fps(),
-      p50: percentile(s, 0.5),
-      p95: percentile(s, 0.95),
-      cpuP50: percentile(this.cpu.samples, 0.5),
-      cpuP95: percentile(this.cpu.samples, 0.95),
+      p50: num(percentile(s, 0.5)),
+      p95: num(percentile(s, 0.95)),
+      cpuP50: num(percentile(this.cpu.samples, 0.5)),
+      cpuP95: num(percentile(this.cpu.samples, 0.95)),
       calls: info.calls,
       triangles: info.triangles,
       pixelRatio,

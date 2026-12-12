@@ -611,8 +611,9 @@ export class App {
     this.renderDom(state);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
     this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
-    this.view.adaptPixelRatio(frameMs);
-    this.perf?.frame(now, frameMs, performance.now() - t0, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
+    const cpuMs = performance.now() - t0;
+    this.view.adaptPixelRatio(frameMs, cpuMs);
+    this.perf?.frame(now, frameMs, cpuMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
 
   private renderDom(state: GameState): void {

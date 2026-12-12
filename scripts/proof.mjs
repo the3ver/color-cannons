@@ -28,6 +28,15 @@ try {
     p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     return p;
   };
+  // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the level list.
+  const resetStorageTutorialSeen = async (p) => {
+    await p.goto(BASE);
+    await p.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
+    });
+    await p.reload();
+  };
   const context = await browser.newContext(phone);
   const page = watch(await context.newPage());
 
@@ -648,9 +657,7 @@ try {
   if (stale) throw new Error('old win overlay shown over a running level');
   console.log('no stale win overlay');
 
-  await page.goto(BASE);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await resetStorageTutorialSeen(page);
   await page.waitForSelector('.level-btn');
   const lastLevel = await page.locator('.level-btn').count();
   const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
@@ -664,9 +671,7 @@ try {
 
   // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in level list,
   // persists across reload, and a second win awards the repeat amount (+25 on L1 with 3 stars -> 150).
-  await page.goto(BASE);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await resetStorageTutorialSeen(page);
   await page.waitForSelector('.level-btn');
   if ((await page.textContent('.coin-balance .coin-amount')) !== '0') {
     throw new Error(`expected initial coin balance 0, got ${await page.textContent('.coin-balance .coin-amount')}`);
@@ -975,7 +980,17 @@ try {
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${OUT}/16f-tutorial-skip.png` });
 
-  // 16g: Replay from Settings -> tap col 0 -> Abort ("Abbrechen") -> Level 1 directly.
+  // 16g: Existing player replays from Settings -> tap col 0 -> Abort ("Abbrechen") -> Level 1 directly.
+  // Wallet and progress of the existing player stay byte-identical.
+  const existingWallet = JSON.stringify({ coins: 210, items: { rocket: 2, turbo: 1, joker: 0 } });
+  const existingProgress = JSON.stringify({ stars: { 1: 3, 2: 1 } });
+  await page.evaluate(
+    ([w, p]) => {
+      localStorage.setItem('color-cannons.wallet.v1', w);
+      localStorage.setItem('color-cannons.progress.v1', p);
+    },
+    [existingWallet, existingProgress],
+  );
   await page.click('.game .settings-btn');
   await page.waitForSelector('.settings-dialog');
   await page.click('.settings-tutorial');
@@ -986,7 +1001,29 @@ try {
   await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${OUT}/16g-tutorial-abort-settings.png` });
-  console.log('tutorial 16a-16g: T1->T2->Shop(isolated 60)->T3(rocket)->L1, skip->L1, settings replay+abort->L1 ok');
+  const afterAbort = await page.evaluate(() => [
+    localStorage.getItem('color-cannons.tutorial.v1'),
+    localStorage.getItem('color-cannons.wallet.v1'),
+    localStorage.getItem('color-cannons.progress.v1'),
+  ]);
+  if (afterAbort[0] !== '{"status":"skipped"}' || afterAbort[1] !== existingWallet || afterAbort[2] !== existingProgress) {
+    throw new Error(`storage changed by tutorial abort: ${JSON.stringify(afterAbort)}`);
+  }
+  // Reload after abort: no tutorial, level list.
+  await page.goto(BASE);
+  await page.waitForSelector('#app[data-screen="list"] .level-btn');
+  if ((await page.getAttribute('#app', 'data-tutorial')) || (await page.$('.tutorial-layer:not([hidden])'))) {
+    throw new Error('tutorial shown again after abort + reload');
+  }
+  // Existing player without a tutorial record (progress only) gets no auto-start.
+  await page.evaluate((p) => {
+    localStorage.clear();
+    localStorage.setItem('color-cannons.progress.v1', p);
+  }, existingProgress);
+  await page.reload();
+  await page.waitForSelector('#app[data-screen="list"] .level-btn');
+  if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
+  console.log('tutorial 16a-16g: T1->T2->Shop(isolated 60)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);

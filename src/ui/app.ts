@@ -21,7 +21,7 @@ import {
   laneArc,
   laneTiltDeg,
 } from '../core/game';
-import { emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
+import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
 import { colorHex, PALETTE } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
@@ -398,7 +398,7 @@ export class App {
         if (open) {
           tapCounter = createTapCounter();
           this.audio.play('tap');
-          this.showShop(spec.id);
+          this.openLevel(spec.id);
           return;
         }
         const res = stepTapCounter(tapCounter, spec.id === lastLevelId, performance.now());
@@ -416,6 +416,17 @@ export class App {
   }
 
   // ---------- shop screen ----------
+
+  /** Opens the shop if the player can afford at least one item; otherwise starts the level directly. */
+  private openLevel(levelId: number): void {
+    const wallet = loadWallet(localStorage);
+    if (canAffordAnyItem(wallet.coins)) {
+      this.showShop(levelId);
+      return;
+    }
+    const level = getLevel(levelId);
+    if (level) this.startLevel(level);
+  }
 
   private showShop(levelId: number): void {
     const spec = LEVEL_SPECS.find((s) => s.id === levelId);
@@ -738,6 +749,7 @@ export class App {
   }
 
   private startLevel(level: Level): void {
+    this.closeSettings();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
     this.winAwarded = false;
@@ -923,7 +935,7 @@ export class App {
       const go = el('button', 'btn', 'Weiter');
       go.addEventListener('click', () => {
         this.audio.play('tap');
-        this.showShop(nextSpec.id);
+        this.openLevel(nextSpec.id);
       });
       buttons.append(go);
     }

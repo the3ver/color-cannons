@@ -744,17 +744,16 @@ try {
   if ((await page.textContent('.list .coin-balance .coin-amount')) !== '40') {
     throw new Error(`shop coin balance 40 did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`);
   }
+  // With 40 coins (< cheapest item 50), tapping Level 1 skips the shop and starts directly
+  // with the persisted inventory (rocket:1, turbo:0, joker:0) loaded into the item bar.
   await page.click('.level-btn[data-level="1"]');
-  await page.waitForSelector('#app[data-screen="shop"]');
-  const persistedRocket = await page.textContent('.shop-item[data-item="rocket"] .shop-item-owned');
-  const persistedTurbo = await page.textContent('.shop-item[data-item="turbo"] .shop-item-owned');
-  const persistedJoker = await page.textContent('.shop-item[data-item="joker"] .shop-item-owned');
-  if (persistedRocket !== '1×' || persistedTurbo !== '0×' || persistedJoker !== '0×') {
-    throw new Error(`persisted items mismatch after reload: rocket=${persistedRocket} turbo=${persistedTurbo} joker=${persistedJoker}`);
-  }
-  console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, persists across reload');
+  await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
+  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0');
+  await page.screenshot({ path: `${OUT}/13d-shop-skip-direct.png` });
+  console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, reload + 40 coins skips shop directly with persisted items');
 
-  // 14. Issue #13: after winning a level, "Weiter" opens the shop for the next level, and "Start" launches it.
+  // 14. Issue #13 & shop-skip: after winning a level, "Weiter" opens the shop when >= 50 coins (40 + 25 = 65)
+  // and skips directly to Level 2 when < 50 coins (0 + 25 = 25), keeping owned items in the item bar.
   await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
   await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
   await page.waitForSelector('.overlay:not([hidden]) .win-card');
@@ -767,7 +766,18 @@ try {
   await page.screenshot({ path: `${OUT}/14-next-level-shop.png` });
   await page.click('.shop-start');
   await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-  console.log('next-level shop: win -> Weiter -> shop for Level 2 -> Start launches Level 2');
+
+  await page.evaluate(() => {
+    localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 0, items: { rocket: 1 } }));
+  });
+  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+  await page.waitForSelector('.overlay:not([hidden]) .win-card');
+  await page.click('.win-card .btn:not(.secondary)');
+  await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
+  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0');
+  await page.screenshot({ path: `${OUT}/14b-next-level-shop-skip.png` });
+  console.log('next-level shop: win (65 coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items');
 
   // 15. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
   for (const puzzleId of [4, 7, 10]) {

@@ -22,7 +22,7 @@ src/core/balance.ts Zentrale Balancing-Konfiguration (`BALANCE`: Timings, Feuerr
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/discard/useItem/setAiming, Ereignisse
 src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung), `Inventory`, `parseInventory`
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
-src/pvp/     Online-PvP-Kern: Protokoll, Raumcodes, STUN-ICE-Config, Transport-Interface, Session-Zustandsautomat (rein, ohne Three.js/DOM)
+src/pvp/     Online-PvP: Protokoll, Raumcodes, STUN-ICE-Config, Transport-Interface + Trystero-/BroadcastChannel-Transports (`?pvpTransport=broadcast`), Session-Zustandsautomat (ohne Three.js/DOM)
 src/render/  Three.js-Ansicht (GameView), liest GameState
 src/ui/      DOM-Oberfläche, Level-Liste, Fortschritt & Einstellungen (localStorage), Gesten
 src/platform.ts  Capacitor-Lebenszyklus, Vibration, Zurück-Taste

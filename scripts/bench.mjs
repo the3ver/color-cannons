@@ -1,13 +1,13 @@
 // Frame-time benchmark: run via `npm run bench` (vite build first).
 // Serves dist/ with `vite preview`, lets the bot play selected levels in Chromium (412x915, dpr 2,
 // SwiftShader like the proof) with ?perf=1 and prints p50/p95 frame times and triangle counts.
-// Env: BENCH_PORT (default 4212), BENCH_LEVELS (comma list, default "1,19,20"), BENCH_SECONDS (default 8).
+// Env: BENCH_PORT (default 4212), BENCH_LEVELS (comma list, default "1,20,30"), BENCH_SECONDS (default 8).
 import { spawn } from 'node:child_process';
 import { chromium } from '@playwright/test';
 
 const PORT = Number(process.env.BENCH_PORT ?? 4212);
 const BASE = `http://127.0.0.1:${PORT}/`;
-const LEVELS = (process.env.BENCH_LEVELS ?? '1,19,20').split(',').map(Number);
+const LEVELS = (process.env.BENCH_LEVELS ?? '1,20,30').split(',').map(Number);
 const SECONDS = Number(process.env.BENCH_SECONDS ?? 8);
 const WARMUP_MS = 1000;
 

@@ -8,7 +8,7 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915)
-- `npm run bench`: Build + Bot spielt Level 1, 19, 20 je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Tabelle mit Frame-ms p50/p95, CPU-ms je Frame, Dreiecken, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
+- `npm run bench`: Build + Bot spielt Level 1, 20, 30 je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Tabelle mit Frame-ms p50/p95, CPU-ms je Frame, Dreiecken, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau
@@ -37,7 +37,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/core/level.ts`: `validateLevelFormat` (strukturelle Invarianten).
 - `src/core/palette.ts`: 6 Farben, `ColorId` = Index.
 - `src/core/camera.ts`, `src/core/visibility.ts`: Kamera-Geometrie und Sichtbarkeit.
-- `src/levels/index.ts`: `LEVELS: readonly Level[]`, genau 30, `id` 1..30, steigende Schwierigkeit.
+- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau 30, `id` 1..30, steigende Schwierigkeit.
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.

@@ -31,7 +31,46 @@ export const LEVEL_SPECS: readonly LevelSpec[] = [
   { id: 27, name: 'Zitadellenburg', shape: 'castle', pattern: 'cap-shells', size: { x: 24, y: 16, z: 24 }, colors: 6, seed: 2727, bufferPct: 0.1 },
   { id: 28, name: 'Monolith', shape: 'obelisk', pattern: 'band-shells', size: { x: 20, y: 24, z: 20 }, colors: 6, seed: 2828, bufferPct: 0.1 },
   { id: 29, name: 'Schatzkammer', shape: 'sphere', pattern: 'cap-shells', size: { x: 24, y: 22, z: 24 }, colors: 6, seed: 2929, bufferPct: 0.1 },
-  { id: 30, name: 'Titanenkuppel', shape: 'dome', pattern: 'shells', size: { x: 24, y: 20, z: 24 }, colors: 6, seed: 3030, bufferPct: 0.1 },
+  { id: 30, name: 'Titanenkuppel', shape: 'dome', pattern: 'shells', size: { x: 24, y: 20, z: 23 }, colors: 6, seed: 3030, bufferPct: 0.1 },
 ];
 
-export const LEVELS: readonly Level[] = LEVEL_SPECS.map(generateLevel);
+const levelCache = new Map<number, Level>();
+
+/** Lazily generates and caches the level for 1-based `id`. */
+export function getLevel(id: number): Level | undefined {
+  const spec = LEVEL_SPECS[id - 1];
+  if (!spec) return undefined;
+  let level = levelCache.get(id);
+  if (!level) {
+    level = generateLevel(spec);
+    levelCache.set(id, level);
+  }
+  return level;
+}
+
+function parseIndex(prop: string | symbol): number {
+  if (typeof prop !== 'string') return -1;
+  const i = Number(prop);
+  return Number.isInteger(i) && i >= 0 && i < LEVEL_SPECS.length && String(i) === prop ? i : -1;
+}
+
+/** Lazily populated view of all shipped levels (generates each level on first index access). */
+export const LEVELS: readonly Level[] = new Proxy(new Array<Level>(LEVEL_SPECS.length), {
+  get(target, prop, receiver) {
+    const i = parseIndex(prop);
+    if (i >= 0) return getLevel(i + 1);
+    return Reflect.get(target, prop, receiver);
+  },
+  has(target, prop) {
+    if (parseIndex(prop) >= 0) return true;
+    return Reflect.has(target, prop);
+  },
+  ownKeys() {
+    return [...Array.from({ length: LEVEL_SPECS.length }, (_, i) => String(i)), 'length'];
+  },
+  getOwnPropertyDescriptor(target, prop) {
+    const i = parseIndex(prop);
+    if (i >= 0) return { value: getLevel(i + 1), writable: false, enumerable: true, configurable: true };
+    return Reflect.getOwnPropertyDescriptor(target, prop);
+  },
+});

@@ -199,7 +199,7 @@ function makeCannons(state: GameState, shotsPerColor: number[]): Cannon[] {
 }
 
 /** Bitmask of colors with at least one cube exposed to top or side air (y=0 bottom is not air). */
-function exposedColorMask(grid: VoxelGrid): number {
+export function exposedColorMask(grid: VoxelGrid): number {
   const { x: sx, y: sy, z: sz } = grid.size;
   let mask = 0;
   for (let y = 0; y < sy; y++) {
@@ -207,15 +207,7 @@ function exposedColorMask(grid: VoxelGrid): number {
       for (let x = 0; x < sx; x++) {
         const color = grid.color(x, y, z);
         if (color === undefined || (mask & (1 << color)) !== 0) continue;
-        if (
-          !grid.has(x + 1, y, z) ||
-          !grid.has(x - 1, y, z) ||
-          !grid.has(x, y + 1, z) ||
-          !grid.has(x, y, z + 1) ||
-          !grid.has(x, y, z - 1)
-        ) {
-          mask |= 1 << color;
-        }
+        if (grid.isExposed(x, y, z)) mask |= 1 << color;
       }
     }
   }

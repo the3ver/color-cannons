@@ -3,12 +3,16 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
 import { shapeAngle } from '../core/game';
+import type { ItemId } from '../core/items';
 import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances } from './cube-instances';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
+
+/** Start point (world) of item projectiles per item slot. */
+export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
 
 const MAX_PROJECTILES = 128;
 /** Share of the screen height the shape centre is moved up from the middle. */
@@ -336,9 +340,9 @@ export class GameView {
 
   /**
    * Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds.
-   * Shots start at their slot (`slotOrigins`), rockets at `rocketOrigin` (item bar).
+   * Shots start at their slot (`slotOrigins`), item projectiles at their item slot (`itemOrigins`, item bar).
    */
-  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], rocketOrigin: Vec3 | null = null): void {
+  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], itemOrigins: ItemOrigins = {}): void {
     const state = this.state;
     if (!state || this.contextLost) return;
     const t0 = performance.now();
@@ -357,7 +361,7 @@ export class GameView {
     this.rockets.begin(dt);
     for (const p of state.projectiles) {
       if (p.kind === 'rocket') {
-        this.placeRocket(p, t, angle, tilt, rocketOrigin ?? FALLBACK_ORIGIN);
+        this.placeRocket(p, t, angle, tilt, itemOrigins.rocket ?? FALLBACK_ORIGIN);
         continue;
       }
       if (n >= MAX_PROJECTILES) continue;

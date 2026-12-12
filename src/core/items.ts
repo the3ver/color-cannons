@@ -55,7 +55,7 @@ export function canAffordAnyItem(coins: number): boolean {
 export type Inventory = Record<ItemId, number>;
 
 export function emptyInventory(): Inventory {
-  return { rocket: 0, turbo: 0, joker: 0 };
+  return Object.fromEntries(ITEM_IDS.map((id) => [id, 0])) as Inventory;
 }
 
 

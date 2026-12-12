@@ -38,7 +38,7 @@ import {
   type Box,
   type CellPose,
 } from './card-motion';
-import { GameView } from '../render/view';
+import { GameView, type ItemOrigins } from '../render/view';
 import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
@@ -138,8 +138,8 @@ export class App {
   private readonly crosshair = el('div', 'crosshair');
   /** Item being aimed: the cell under the crosshair, or null beside the shape. */
   private aim: { item: ItemId; pointerId: number; cell: Vec3 | null } | null = null;
-  /** Rockets start from the rocket's item slot (world point on the screen plane). */
-  private rocketOrigin: Vec3 | null = null;
+  /** Item projectiles start from their item slot (world point on the screen plane). */
+  private itemOrigins: ItemOrigins = {};
   /** Event counters for the proof (root dataset). */
   private found = 0;
   private explosions = 0;
@@ -380,8 +380,11 @@ export class App {
       const r = s.getBoundingClientRect();
       return this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3);
     });
-    const rocket = this.itemEls.get('rocket')?.slot.getBoundingClientRect();
-    this.rocketOrigin = rocket ? this.view.screenToWorld(rocket.left + rocket.width / 2, rocket.top + rocket.height / 2) : null;
+    this.itemOrigins = {};
+    for (const [id, { slot }] of this.itemEls) {
+      const r = slot.getBoundingClientRect();
+      this.itemOrigins[id] = this.view.screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
+    }
     // Screen position of each projectile start, checked by the proof against the cannon's slot.
     this.root.dataset.origins = JSON.stringify(
       this.slotOrigins.map((o) => {
@@ -1114,7 +1117,7 @@ export class App {
     }
     this.renderDom(state);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
-    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.rocketOrigin);
+    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.itemOrigins);
     const cpuMs = performance.now() - t0;
     this.view.adaptPixelRatio(frameMs, cpuMs);
     if (this.perf && this.view.lastShapeMs > 0) this.perf.logShape(this.view.lastShapeMs);

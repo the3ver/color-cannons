@@ -590,9 +590,11 @@ export class App {
     const coinsEl = el('div', `win-coins${firstClear ? ' first-clear' : ''}`);
     coinsEl.dataset.firstClear = String(firstClear);
     coinsEl.dataset.reward = String(reward);
+    const coinRow = el('span', 'win-coins-row');
     const coinIcon = el('span', 'coin-icon');
     coinIcon.innerHTML = coinSvg();
-    coinsEl.append(coinIcon, el('span', 'win-coins-text', `+${reward} Münzen`));
+    coinRow.append(coinIcon, el('span', 'win-coins-text', `+${reward} Münzen`));
+    coinsEl.append(coinRow);
     if (firstClear) {
       coinsEl.append(el('span', 'win-coins-badge', 'Erstlösung'));
     }

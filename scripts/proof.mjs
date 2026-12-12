@@ -405,6 +405,29 @@ try {
   if ((await page.textContent('.coin-balance .coin-amount')) !== '0') {
     throw new Error(`expected initial coin balance 0, got ${await page.textContent('.coin-balance .coin-amount')}`);
   }
+  const assertWinCoinsSingleLine = async (label) => {
+    const { height, lineHeight, overflowsCard } = await page.evaluate(() => {
+      const text = document.querySelector('.win-coins-text');
+      const card = document.querySelector('.win-card');
+      if (!text || !card) throw new Error('missing .win-coins-text or .win-card');
+      const style = getComputedStyle(text);
+      const lh = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.25;
+      const textRect = text.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      return {
+        height: textRect.height,
+        lineHeight: lh,
+        overflowsCard: textRect.right > cardRect.right + 0.5 || textRect.left < cardRect.left - 0.5,
+      };
+    });
+    if (height >= 1.5 * lineHeight) {
+      throw new Error(`.win-coins-text wrapped (${label}): height=${height}, lineHeight=${lineHeight}`);
+    }
+    if (overflowsCard) {
+      throw new Error(`.win-coins-text overflows .win-card (${label})`);
+    }
+  };
+
   await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
   await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
   await page.waitForSelector('.overlay:not([hidden]) .win-card');
@@ -413,7 +436,11 @@ try {
     throw new Error(`expected highlighted +125 Münzen on first clear, got "${firstCoins}"`);
   }
   await page.waitForTimeout(500);
+  await assertWinCoinsSingleLine('412px first-clear');
   await page.screenshot({ path: `${OUT}/12a-coins-first-win.png` });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await assertWinCoinsSingleLine('360px first-clear');
+  await page.setViewportSize(phone.viewport);
 
   await page.click('.win-card .btn.secondary');
   await page.waitForSelector('#app[data-screen="list"]');
@@ -422,6 +449,7 @@ try {
   }
   await page.screenshot({ path: `${OUT}/12b-coins-list.png` });
 
+  await page.goto(BASE);
   await page.reload();
   await page.waitForSelector('.level-btn');
   if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
@@ -436,6 +464,7 @@ try {
     throw new Error(`expected non-highlighted +25 Münzen on repeat clear, got "${repeatCoins}"`);
   }
   await page.waitForTimeout(500);
+  await assertWinCoinsSingleLine('412px repeat-clear');
   await page.screenshot({ path: `${OUT}/12c-coins-repeat-win.png` });
 
   await page.click('.win-card .btn.secondary');
@@ -443,6 +472,7 @@ try {
   if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
     throw new Error(`expected coin balance 150 after repeat win, got ${await page.textContent('.coin-balance .coin-amount')}`);
   }
+  await page.goto(BASE);
   await page.reload();
   await page.waitForSelector('.level-btn');
   if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {

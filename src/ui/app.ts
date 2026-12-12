@@ -923,6 +923,14 @@ export class App {
     this.consumeEvents();
   }
 
+  /**
+   * Whether item use and finds write back to `wallet.v1.items`. Not with a proof start inventory
+   * (`?items=`), in the tutorial (isolated wallet) or in rockets-only (infinite rockets).
+   */
+  private persistsItems(state: GameState): boolean {
+    return !this.opts.items && !this.tutorial && state.mode !== 'rockets-only';
+  }
+
   private syncItemBarMode(mode: 'normal' | 'rockets-only'): void {
     const rocketsOnly = mode === 'rockets-only';
     this.boardEl.hidden = rocketsOnly;
@@ -1059,18 +1067,18 @@ export class App {
         break;
       case 'itemFound':
         this.found++;
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, e.item, 1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, e.item, 1);
         this.audio.play('rocketFound');
         vibrate(HAPTICS.rocketFound);
         this.flyFoundIcon(state, e.voxel, e.item);
         break;
       case 'rocketLaunch':
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'rocket', -1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
       case 'decayLaunch':
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'decay', -1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'decay', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
@@ -1084,12 +1092,12 @@ export class App {
         this.view.decay(e.removed, state.angle, state.tilt);
         break;
       case 'turboStart':
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'turbo', -1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'jokerPlace':
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'joker', -1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'joker', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;

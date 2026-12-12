@@ -33,6 +33,8 @@ vi.mock('@capacitor/app', () => ({
 /** Cell the mocked raycast returns (null = beside the shape) and the last highlighted cell. */
 let pickResult: { x: number; y: number; z: number } | null = null;
 let aimShown: { x: number; y: number; z: number } | null = null;
+/** Cells passed to the mocked cubeScreen (proof helper projection). */
+const projectedCells: Array<{ x: number; y: number; z: number }> = [];
 vi.mock('../src/render/view', () => ({
   GameView: class {
     contextLost = false;
@@ -47,7 +49,8 @@ vi.mock('../src/render/view', () => ({
     worldToScreen() {
       return { x: 0, y: 0 };
     }
-    cubeScreen() {
+    cubeScreen(v: { x: number; y: number; z: number }) {
+      projectedCells.push({ ...v });
       return { x: 100, y: 100 };
     }
     burst() {}
@@ -1301,6 +1304,26 @@ describe('App (jsdom)', () => {
       expect(root2.dataset.screen).toBe('game');
       expect(root2.dataset.level).toBe('201');
       expect(root2.dataset.mode).toBe('rockets-only');
+    });
+
+    it('__pickableCubeScreen projects real grid coordinates of surface cubes', () => {
+      const app = new App(root, { special: 'rockets-only' }) as unknown as {
+        state: { level: { size: { x: number; y: number; z: number }; voxels: Array<{ x: number; y: number; z: number }> } };
+      };
+      flushFrames(1000);
+      const { size, voxels } = app.state.level;
+      pickResult = { ...voxels[0]! };
+      projectedCells.length = 0;
+      const hit = (window as unknown as { __pickableCubeScreen: () => { x: number; y: number } | null }).__pickableCubeScreen();
+      expect(hit).toEqual({ x: 100, y: 100 });
+      expect(projectedCells.length).toBeGreaterThan(0);
+      const occupied = new Set(voxels.map((v) => `${v.x},${v.y},${v.z}`));
+      for (const c of projectedCells) {
+        expect(c.x).toBeLessThan(size.x);
+        expect(c.y).toBeLessThan(size.y);
+        expect(c.z).toBeLessThan(size.z);
+        expect(occupied.has(`${c.x},${c.y},${c.z}`)).toBe(true);
+      }
     });
 
     it('hides board/turbo/joker, shows ∞ on rocket, launches without touching wallet.v1.items, and restores normal UI afterwards', () => {

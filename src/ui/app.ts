@@ -346,7 +346,7 @@ export class App {
     const cy = window.innerHeight * 0.37;
     let best: { x: number; y: number; dist: number } | null = null;
     for (const entry of PALETTE) {
-      state.grid.forEachSurfaceCell(entry.id, (x, y, z) => {
+      state.grid.forEachSurfaceCell(entry.id, (_i, x, y, z) => {
         const p = this.view.cubeScreen({ x, y, z }, state.angle, state.tilt);
         if (p.x < 16 || p.x > window.innerWidth - 16 || p.y < 60 || p.y > window.innerHeight - 160) return;
         const dist = Math.hypot(p.x - cx, p.y - cy);

@@ -18,6 +18,11 @@ await new Promise((resolve, reject) => {
   server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
 });
 
+/** Proof sections in run order. `id` is the number in comments and screenshot names; one id may have several entries. */
+const sections = [];
+/** `ctx`: 'page' (real clock, shared `page`) or 'game' (fake clock, `gp`). */
+const section = (id, name, ctx, fn) => sections.push({ id, name, ctx, fn });
+
 let browser;
 try {
   browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -39,127 +44,139 @@ try {
   };
   const context = await browser.newContext(phone);
   const page = watch(await context.newPage());
-
-  // 1. Level list with some progress.
-  await page.goto(BASE);
-  await page.evaluate(() =>
-    localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3, 4: 1 } })),
-  );
-  await page.reload();
-  await page.waitForSelector('.level-btn');
-  await page.screenshot({ path: `${OUT}/1-level-list.png` });
-
-  // 11. Settings dialog from the level list: screenshot, toggle Vibration off and Leistungsanzeige on, reload, persists, toggle off removes overlay.
-  await page.tap('.list .settings-btn');
-  await page.waitForSelector('.settings-dialog');
-  const soundInitial = await page.getAttribute('.settings-toggle[data-setting="sound"]', 'aria-checked');
-  const vibInitial = await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked');
-  const perfInitial = await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked');
-  if (soundInitial !== 'true' || vibInitial !== 'true' || perfInitial !== 'false') {
-    throw new Error(
-      `expected settings defaults true/true/false, got sound=${soundInitial} vibration=${vibInitial} perf=${perfInitial}`,
+  section('1', 'level-list', 'page', async () => {
+    // 1. Level list with some progress.
+    await page.goto(BASE);
+    await page.evaluate(() =>
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3, 4: 1 } })),
     );
-  }
-  if (await page.$('.perf-overlay')) throw new Error('perf overlay should be off by default');
-  await page.screenshot({ path: `${OUT}/11-settings.png` });
-  await page.tap('.settings-toggle[data-setting="vibration"]');
-  if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
-    throw new Error('vibration toggle did not switch off');
-  }
-  await page.tap('.settings-toggle[data-setting="perf"]');
-  if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'true') {
-    throw new Error('perf toggle did not switch on');
-  }
-  if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not appear immediately');
-  const perfCheck = await page.evaluate(() => {
-    const vpMeta = document.querySelector('meta[name="viewport"]')?.getAttribute('content') ?? '';
-    const el = document.querySelector('.perf-overlay');
-    const r = el.getBoundingClientRect();
-    let usesSafeArea = false;
-    for (const sheet of document.styleSheets) {
-      let rules;
-      try {
-        rules = sheet.cssRules;
-      } catch {
-        continue;
-      }
-      for (const rule of rules) {
-        if (rule instanceof CSSStyleRule && rule.selectorText === '.perf-overlay') {
-          usesSafeArea = rule.style.bottom.includes('safe-area-inset-bottom');
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    await page.screenshot({ path: `${OUT}/1-level-list.png` });
+  });
+
+  section('11', 'settings', 'page', async () => {
+    // 11. Settings dialog from the level list: screenshot, toggle Vibration off and Leistungsanzeige on, reload, persists, toggle off removes overlay.
+    await page.tap('.list .settings-btn');
+    await page.waitForSelector('.settings-dialog');
+    const soundInitial = await page.getAttribute('.settings-toggle[data-setting="sound"]', 'aria-checked');
+    const vibInitial = await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked');
+    const perfInitial = await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked');
+    if (soundInitial !== 'true' || vibInitial !== 'true' || perfInitial !== 'false') {
+      throw new Error(
+        `expected settings defaults true/true/false, got sound=${soundInitial} vibration=${vibInitial} perf=${perfInitial}`,
+      );
+    }
+    if (await page.$('.perf-overlay')) throw new Error('perf overlay should be off by default');
+    await page.screenshot({ path: `${OUT}/11-settings.png` });
+    await page.tap('.settings-toggle[data-setting="vibration"]');
+    if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
+      throw new Error('vibration toggle did not switch off');
+    }
+    await page.tap('.settings-toggle[data-setting="perf"]');
+    if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'true') {
+      throw new Error('perf toggle did not switch on');
+    }
+    if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not appear immediately');
+    const perfCheck = await page.evaluate(() => {
+      const vpMeta = document.querySelector('meta[name="viewport"]')?.getAttribute('content') ?? '';
+      const el = document.querySelector('.perf-overlay');
+      const r = el.getBoundingClientRect();
+      let usesSafeArea = false;
+      for (const sheet of document.styleSheets) {
+        let rules;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue;
+        }
+        for (const rule of rules) {
+          if (rule instanceof CSSStyleRule && rule.selectorText === '.perf-overlay') {
+            usesSafeArea = rule.style.bottom.includes('safe-area-inset-bottom');
+          }
         }
       }
+      return {
+        viewportFitCover: vpMeta.includes('viewport-fit=cover'),
+        usesSafeArea,
+        inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
+        rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
+      };
+    });
+    if (!perfCheck.viewportFitCover || !perfCheck.usesSafeArea || !perfCheck.inViewport) {
+      throw new Error(`perf overlay safe-area/viewport check failed: ${JSON.stringify(perfCheck)}`);
     }
-    return {
-      viewportFitCover: vpMeta.includes('viewport-fit=cover'),
-      usesSafeArea,
-      inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
-      rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
-    };
-  });
-  if (!perfCheck.viewportFitCover || !perfCheck.usesSafeArea || !perfCheck.inViewport) {
-    throw new Error(`perf overlay safe-area/viewport check failed: ${JSON.stringify(perfCheck)}`);
-  }
-  await page.reload();
-  await page.waitForSelector('.level-btn');
-  if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not persist across reload');
-  await page.tap('.list .settings-btn');
-  await page.waitForSelector('.settings-dialog');
-  if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
-    throw new Error('vibration setting did not persist across reload');
-  }
-  if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'true') {
-    throw new Error('perf setting did not persist across reload');
-  }
-  await page.tap('.settings-toggle[data-setting="perf"]');
-  if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'false') {
-    throw new Error('perf toggle did not switch off');
-  }
-  if (await page.$('.perf-overlay')) throw new Error('perf overlay did not disappear immediately');
-  await page.tap('.settings-close');
-  if (await page.$('.settings-dialog')) throw new Error('settings dialog did not close');
-  console.log('settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately');
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not persist across reload');
+    await page.tap('.list .settings-btn');
+    await page.waitForSelector('.settings-dialog');
+    if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
+      throw new Error('vibration setting did not persist across reload');
+    }
+    if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'true') {
+      throw new Error('perf setting did not persist across reload');
+    }
+    await page.tap('.settings-toggle[data-setting="perf"]');
+    if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'false') {
+      throw new Error('perf toggle did not switch off');
+    }
+    if (await page.$('.perf-overlay')) throw new Error('perf overlay did not disappear immediately');
+    await page.tap('.settings-close');
+    if (await page.$('.settings-dialog')) throw new Error('settings dialog did not close');
+    console.log('settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately');
 
-  // Game page at level 5 on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
-  await page.goto(`${BASE}?level=5&perf=1`);
-  await page.waitForSelector('#app[data-screen="game"]');
-  await page.waitForFunction(() => (document.querySelector('.perf-overlay')?.textContent?.trim().length ?? 0) > 0, null, {
-    timeout: 5000,
+    // Game page at level 5 on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
+    await page.goto(`${BASE}?level=5&perf=1`);
+    await page.waitForSelector('#app[data-screen="game"]');
+    await page.waitForFunction(() => (document.querySelector('.perf-overlay')?.textContent?.trim().length ?? 0) > 0, null, {
+      timeout: 5000,
+    });
+    const gamePerfRect = await page.evaluate(() => {
+      const r = document.querySelector('.perf-overlay').getBoundingClientRect();
+      return {
+        inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
+        rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
+      };
+    });
+    if (!gamePerfRect.inViewport) {
+      throw new Error(`in-game perf overlay outside viewport: ${JSON.stringify(gamePerfRect)}`);
+    }
+    // Check 360 px HUD layout (stars left of gear, no overlap) and pause/resume via settings dialog.
+    await page.setViewportSize({ width: 360, height: 800 });
+    const hudLayout = await page.evaluate(() => {
+      const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+      const stars = document.querySelector('.hud-stars').getBoundingClientRect();
+      const gear = document.querySelector('.hud .settings-btn').getBoundingClientRect();
+      return { midRight: mid.right, starsLeft: stars.left, starsRight: stars.right, gearLeft: gear.left, gearRight: gear.right, w: window.innerWidth };
+    });
+    if (hudLayout.midRight > hudLayout.starsLeft + 1 || hudLayout.starsRight > hudLayout.gearLeft + 1 || hudLayout.gearRight > hudLayout.w) {
+      throw new Error(`HUD overlap at 360px: ${JSON.stringify(hudLayout)}`);
+    }
+    await page.tap('.hud .settings-btn');
+    await page.waitForSelector('.settings-dialog');
+    if ((await page.getAttribute('#app', 'data-paused')) !== 'true') throw new Error('opening settings in-game did not pause');
+    await page.tap('.settings-close');
+    if ((await page.getAttribute('#app', 'data-paused')) !== 'false') throw new Error('closing settings in-game did not resume');
+    await page.setViewportSize(phone.viewport);
+    console.log('in-game settings: 360px HUD non-overlapping, open pauses and close resumes');
   });
-  const gamePerfRect = await page.evaluate(() => {
-    const r = document.querySelector('.perf-overlay').getBoundingClientRect();
-    return {
-      inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
-      rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
-    };
-  });
-  if (!gamePerfRect.inViewport) {
-    throw new Error(`in-game perf overlay outside viewport: ${JSON.stringify(gamePerfRect)}`);
-  }
-  // Check 360 px HUD layout (stars left of gear, no overlap) and pause/resume via settings dialog.
-  await page.setViewportSize({ width: 360, height: 800 });
-  const hudLayout = await page.evaluate(() => {
-    const mid = document.querySelector('.hud-mid').getBoundingClientRect();
-    const stars = document.querySelector('.hud-stars').getBoundingClientRect();
-    const gear = document.querySelector('.hud .settings-btn').getBoundingClientRect();
-    return { midRight: mid.right, starsLeft: stars.left, starsRight: stars.right, gearLeft: gear.left, gearRight: gear.right, w: window.innerWidth };
-  });
-  if (hudLayout.midRight > hudLayout.starsLeft + 1 || hudLayout.starsRight > hudLayout.gearLeft + 1 || hudLayout.gearRight > hudLayout.w) {
-    throw new Error(`HUD overlap at 360px: ${JSON.stringify(hudLayout)}`);
-  }
-  await page.tap('.hud .settings-btn');
-  await page.waitForSelector('.settings-dialog');
-  if ((await page.getAttribute('#app', 'data-paused')) !== 'true') throw new Error('opening settings in-game did not pause');
-  await page.tap('.settings-close');
-  if ((await page.getAttribute('#app', 'data-paused')) !== 'false') throw new Error('closing settings in-game did not resume');
-  await page.setViewportSize(phone.viewport);
-  console.log('in-game settings: 360px HUD non-overlapping, open pauses and close resumes');
 
   // Game sections run on a fake clock (own context). The game, its long-press timers and the
   // rAF loop only advance when the proof calls `run`/`until`, so gestures never race the simulation
   // and load (SwiftShader) cannot change what a gesture sees. Waiting is on state, not on wall time.
-  const gameContext = await browser.newContext(phone);
-  const gp = watch(await gameContext.newPage());
-  await gp.clock.install({ time: 0 });
+  let gameContext;
+  let gp;
+  const openGame = async () => {
+    gameContext = await browser.newContext(phone);
+    gp = watch(await gameContext.newPage());
+    await gp.clock.install({ time: 0 });
+  };
+  const closeGame = async () => {
+    await gameContext?.close();
+    gameContext = undefined;
+    gp = undefined;
+  };
   const load = async (query) => {
     await gp.goto(`${BASE}${query}`);
     await gp.waitForSelector('#app[data-screen="game"]');
@@ -200,137 +217,7 @@ try {
     await gp.mouse.move(x, y + dy, { steps: 6 });
     await gp.mouse.up();
   };
-
-  // 2. Running game: real taps on the first front cannons, then the bot keeps going.
-  await load('?level=6');
-  const lanes = await gp.locator('.row-front .cell').count();
-  for (let c = 0; c < lanes; c++) {
-    await gp.tap(`.row-front .cell[data-col="${c}"]`);
-  }
-  await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');
-  await run(150);
-  await shot({ path: `${OUT}/2-game-projectiles.png` });
-
-  // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
-  // Slow motion so a projectile is mid-flight when the screenshot is taken.
-  await load('?level=6&speed=0.25');
-  for (let c = 0; c < lanes; c++) {
-    await gp.tap(`.row-front .cell[data-col="${c}"]`);
-  }
-  for (let s = 1; s < lanes - 1; s++) await swipeOn(`.slot[data-slot="${s}"]`, 70);
-  await until(() => Number(document.getElementById('app').dataset.projectiles) >= 2, '2 projectiles');
-  await run(300);
-  await shot({ path: `${OUT}/5-outer-lanes.png` });
-  // Projectiles must leave from their cannon: each start point lies inside its slot on screen.
-  const origins = await gp.evaluate(() => {
-    const starts = JSON.parse(document.getElementById('app').dataset.origins);
-    return [...document.querySelectorAll('.slot')].map((s, i) => {
-      const r = s.getBoundingClientRect();
-      const [x, y] = starts[i];
-      return { i, x, y, inside: x >= r.left && x <= r.right && y >= r.top && y <= r.bottom };
-    });
-  });
-  const outside = origins.filter((o) => !o.inside);
-  if (outside.length) throw new Error(`projectile starts outside their cannon: ${JSON.stringify(outside)}`);
-  console.log('projectile starts inside their cannons');
-
-  // 6. Free 2D drag (rotate + tilt without axis lock): stays at dragged pose for 2 s after release,
-  //    then carousel auto-spin resumes while tilt persists until changed again.
-  await load('?level=8');
-  const drag = async () => Number(await app('drag'));
-  const tilt = async () => Number(await app('tilt'));
-  const dragPause = async () => Number(await app('dragPause'));
-  const spin = async () => Number(await app('spin'));
-  await shot({ path: `${OUT}/6a-drag-before.png` });
-  await gp.mouse.move(110, 300);
-  await gp.mouse.down();
-  for (let i = 1; i <= 10; i++) await gp.mouse.move(110 + i * 20, 300 + i * 12);
-  const spinWhileHeld = await spin();
-  await run(400);
-  if ((await spin()) !== spinWhileHeld) throw new Error('shape drag: auto-spin advanced while held');
-  const heldDrag = await drag();
-  const heldTilt = await tilt();
-  if (heldDrag < 1) throw new Error(`shape drag: expected about 1.5 rad horizontal while held, got ${heldDrag}`);
-  if (heldTilt < 0.5 || heldTilt > 0.75) {
-    throw new Error(`shape drag: expected positive tilt clamped near 0.733 rad, got ${heldTilt}`);
-  }
-  const pickTilted = await gp.evaluate(() => window.__pickableCubeScreen?.() ?? null);
-  if (!pickTilted) throw new Error('shape drag: pickCube failed while shape is tilted');
-  await shot({ path: `${OUT}/6b-drag-held.png` });
-  await gp.mouse.up();
-  await run(50);
-  const spinAtRelease = await spin();
-  if ((await dragPause()) <= 0) throw new Error('shape drag: expected 2 s pause after release');
-  await run(1500);
-  if ((await spin()) !== spinAtRelease) throw new Error('shape drag: auto-spin resumed before 2 s pause ended');
-  if (Math.abs((await drag()) - heldDrag) > 0.01) throw new Error('shape drag: angle snapped back after release');
-  if (Math.abs((await tilt()) - heldTilt) > 0.01) throw new Error('shape drag: tilt reset after release');
-  await run(1000);
-  if ((await dragPause()) !== 0) throw new Error('shape drag: pause did not finish after 2.5 s');
-  if ((await spin()) <= spinAtRelease) throw new Error('shape drag: auto-spin did not resume after 2 s pause');
-  if (Math.abs((await tilt()) - heldTilt) > 0.01) throw new Error('shape drag: tilt did not persist after spin resumed');
-  await shot({ path: `${OUT}/6c-drag-released.png` });
-  // Dragging up clamps tilt at MIN_TILT (~ -0.489 rad, 0 deg effective elevation).
-  await gp.mouse.move(200, 420);
-  await gp.mouse.down();
-  for (let i = 1; i <= 10; i++) await gp.mouse.move(200, 420 - i * 24);
-  await run(100);
-  const lowTilt = await tilt();
-  await shot({ path: `${OUT}/6d-drag-min-tilt.png` });
-  await gp.mouse.up();
-  if (lowTilt > -0.45 || lowTilt < -0.5) throw new Error(`shape drag: expected tilt clamped near -0.489 rad, got ${lowTilt}`);
-  // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.
-  await run(2500);
-  const dragBeforeLost = await drag();
-  await gp.evaluate(() => {
-    window.__lost = false;
-    document.querySelector('.game').addEventListener('lostpointercapture', () => (window.__lost = true), { once: true });
-  });
-  await gp.mouse.move(110, 380);
-  await gp.mouse.down();
-  await gp.mouse.move(200, 385);
-  await gp.evaluate(() => document.querySelector('.game').releasePointerCapture(1));
-  // Chromium dispatches lostpointercapture with the next pointer event or real frame, not on the fake clock.
-  // A 1 px move flushes it; without it there is no lost event and the drag never ends.
-  await gp.mouse.move(201, 385);
-  await gp.waitForFunction(() => window.__lost, null, { polling: 25 });
-  await run(50);
-  const dragAfterLost = await drag();
-  if (dragAfterLost - dragBeforeLost < 0.3) {
-    throw new Error(`shape drag before lost capture: expected a turn, got delta ${dragAfterLost - dragBeforeLost}`);
-  }
-  if ((await dragPause()) <= 0) throw new Error('shape drag: lost pointer capture did not release drag');
-  await gp.mouse.up();
-  await gp.mouse.move(110, 380);
-  await gp.mouse.down();
-  await gp.mouse.move(200, 385);
-  await run(200);
-  const afterLostDrag = await drag();
-  await gp.mouse.up();
-  if (afterLostDrag - dragAfterLost < 0.3) {
-    throw new Error(`shape drag after lost capture: expected a new turn, got delta ${afterLostDrag - dragAfterLost}`);
-  }
-  console.log(
-    `shape drag ok (held drag=${heldDrag} tilt=${heldTilt}, 2s pause then spin resumed with tilt persisted, lowTilt=${lowTilt}, lost capture releases)`,
-  );
-
-  // Holding a slot and sliding sideways must not discard (no star lost).
-  // Slow motion so the auto-firing cannon cannot run empty meanwhile.
-  await load('?level=9&speed=0.25');
-  await gp.tap('.row-front .cell[data-col="2"]');
-  const starsBefore = await gp.textContent('.hud-stars');
-  const box = await (await gp.$('.slot[data-slot="0"]')).boundingBox();
-  await gp.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await gp.mouse.down();
-  await gp.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2, { steps: 5 });
-  await run(800); // longer than the long-press time
-  await gp.mouse.up();
-  if ((await gp.textContent('.hud-stars')) !== starsBefore) throw new Error('slide + hold discarded a cannon');
-  if (!(await gp.$('.slot[data-slot="0"] .cannon'))) throw new Error('cannon vanished after slide + hold');
-  console.log('slide + hold keeps the cannon');
-
-  // Losing the pointer capture on a waiting cell or a slot (no pointerup) must not block later gestures.
-  await load('?level=9&speed=0.25');
+  // Losing the pointer capture on an element (no pointerup).
   const lostCapture = async (selector) => {
     const b = await (await gp.$(selector)).boundingBox();
     await gp.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -347,48 +234,10 @@ try {
     await gp.mouse.move(b.x + b.width / 2, 40);
     await gp.mouse.up();
   };
-  await lostCapture('.row-front .cell[data-col="2"]');
-  await gp.tap('.row-front .cell[data-col="2"]');
-  await run(200);
-  if ((await app('slots')).split(',')[0] !== 'cannon') {
-    throw new Error('row gesture blocked after lost pointer capture: tap did not place the cannon');
-  }
-  await lostCapture('.slot[data-slot="0"]');
-  await swipeOn('.slot[data-slot="0"]', 70);
-  await run(200);
-  if ((await app('slots')).split(',')[0] !== '-') {
-    throw new Error('slot gesture blocked after lost pointer capture: swipe down did not discard the cannon');
-  }
-  console.log('lost pointer capture on row cell and slot does not block later gestures');
 
-  // 7. Rockets as items, the real chain on level 6 in slow motion. ?rocketdemo=1 puts rockets into every surface
-  // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
-  await load('?level=6&rocketdemo=1&speed=0.25');
   const ds = app;
   const swipe = swipeOn;
   const ROCKET_SLOT = '.item-slot[data-item="rocket"]';
-  await run(600);
-  if (!(await gp.$(`${ROCKET_SLOT}.empty`))) throw new Error('rocket item slot not greyed out at 0');
-  await shot({ path: `${OUT}/7a-rocket-cubes.png` });
-  await gp.tap('.row-front .cell[data-col="1"]');
-  await until(() => Number(document.getElementById('app').dataset.found) >= 1, 'a found rocket');
-  await run(900);
-  await shot({ path: `${OUT}/7b-rocket-found.png` });
-  // Stop the cannon (swipe down = discard) so only a few rockets come out, let everything land.
-  if ((await ds('slots')).split(',')[0] === 'cannon') await swipe('.slot[data-slot="0"]', 70);
-  await until(() => document.getElementById('app').dataset.projectiles === '0', 'no projectiles');
-  await until(() => !document.querySelector('.found-icon'), 'found icon gone');
-  const found = Number(await ds('found'));
-  const inv = await ds('items');
-  if (inv !== `rocket:${found},turbo:0,joker:0,decay:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
-  if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
-  if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
-  if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found)) throw new Error('item count does not show the found rockets');
-  await run(100);
-  await shot({ path: `${OUT}/7c-item-bar.png` });
-  console.log(`rockets: ${found} found, all in the item bar (${inv}), lanes hold only cannons`);
-
-  // Aim: drag from the rocket slot onto the shape. Crosshair 48 px above the finger, cube under it highlighted.
   /** Press on the rocket slot and wait until it holds the pointer capture (see lostCapture). */
   const pressRocket = async (sel = ROCKET_SLOT) => {
     const b = await (await gp.$(sel)).boundingBox();
@@ -401,938 +250,1155 @@ try {
     await gp.mouse.move(b.x + b.width / 2 + 1, b.y + b.height / 2);
     await gp.waitForFunction(() => window.__got, null, { polling: 25 });
   };
-  const vp = gp.viewportSize();
+
   const findAimPoint = async () => {
     const pt = await gp.evaluate(() => window.__pickableCubeScreen?.());
     if (!pt) throw new Error('no pickable surface cube found on screen');
     return { x: pt.x, y: pt.y + 48 };
   };
-  await pressRocket();
-  const target1 = await findAimPoint();
-  await gp.mouse.move(target1.x, target1.y, { steps: 8 });
-  await run(50);
-  await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
-    timeout: 5000,
-    polling: 25,
+
+  section('2', 'game-projectiles', 'game', async () => {
+    // 2. Running game: real taps on the first front cannons, then the bot keeps going.
+    await load('?level=6');
+    const lanes = await gp.locator('.row-front .cell').count();
+    for (let c = 0; c < lanes; c++) {
+      await gp.tap(`.row-front .cell[data-col="${c}"]`);
+    }
+    await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');
+    await run(150);
+    await shot({ path: `${OUT}/2-game-projectiles.png` });
   });
-  const aimed = await ds('aim');
-  if (!(await gp.$('.crosshair.on-target:not([hidden])'))) throw new Error('crosshair not shown on target');
-  const tickAim = Number(await ds('tick'));
-  const spinAim = await gp.evaluate(() => document.getElementById('app').dataset.spin);
-  await run(400);
-  if (Number(await ds('tick')) <= tickAim) throw new Error('game time stopped while aiming');
-  if ((await gp.evaluate(() => document.getElementById('app').dataset.spin)) !== spinAim) throw new Error('shape kept spinning while aiming');
-  if ((await ds('aim')) !== aimed) throw new Error('aimed cube changed while the finger rested');
-  await shot({ path: `${OUT}/7d-rocket-aim.png` });
-  console.log(`aiming: crosshair on cube ${aimed}, spin paused while aiming`);
 
-  // Release: the rocket flies from the item slot to that cube. Film flight and explosion, 250 ms (game: 62 ms) per frame.
-  const cubesBefore = Number(await ds('cubes'));
-  await gp.mouse.up();
-  await run(20);
-  if ((await ds('items')) !== `rocket:${found - 1},turbo:0,joker:0,decay:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
-  const frames = [];
-  let boomAt = -1;
-  for (let i = 0; i < 24; i++) {
-    await run(250);
-    const f = `${OUT}/seq-${String(i).padStart(2, '0')}-${(i * 0.25).toFixed(2)}s.png`;
-    await shot({ path: f, clip: { x: 0, y: 60, width: vp.width, height: 640 } });
-    frames.push(f);
-    if (i === 3) await shot({ path: `${OUT}/7e-rocket-flight.png` });
-    if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
-    if (boomAt >= 0 && i - boomAt >= 5) break;
-  }
-  if (boomAt < 0) throw new Error('rocket did not explode');
-  if ((await ds('boom')) !== aimed) throw new Error(`explosion at ${await ds('boom')}, aimed at ${aimed}`);
-  const cubesAfter = Number(await ds('cubes'));
-  if (cubesBefore - cubesAfter < 10) throw new Error(`explosion removed only ${cubesBefore - cubesAfter} cubes`);
-  // Crater once the debris settled, before the shape turned it away.
-  await run(1500);
-  await shot({ path: `${OUT}/7f-rocket-crater.png` });
-  console.log(`rocket from the item bar exploded at the aimed cube ${aimed} (frame ${boomAt})`);
-  console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
-  const picked = frames.slice(-16);
-  const montage = spawnSync('python3', ['scripts/montage.py', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });
-  if (montage.status !== 0) throw new Error('montage failed');
-
-  // Release beside the shape: nothing happens, the rocket stays in the inventory.
-  await load('?level=4&items=rocket:3&speed=0.25');
-  await pressRocket();
-  await gp.mouse.move(vp.width - 40, 150, { steps: 8 });
-  await run(50);
-  if ((await ds('aim')) !== '-') throw new Error(`expected no cube beside the shape, aim=${await ds('aim')}`);
-  await shot({ path: `${OUT}/7g-aim-miss.png` });
-  await gp.mouse.up();
-  await run(800);
-  if ((await ds('items')) !== 'rocket:3,turbo:0,joker:0,decay:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
-    throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
-  }
-  await shot({ path: `${OUT}/7h-miss-unchanged.png` });
-  console.log('release beside the shape: no rocket, inventory stays rocket:3');
-  // Lost capture while aiming must end the aim, and a new aim must work.
-  await lostCapture(ROCKET_SLOT);
-  await run(50);
-  if ((await ds('aim')) !== '' || !(await gp.$('.crosshair[hidden]'))) throw new Error('aim not ended by lost pointer capture');
-  await pressRocket();
-  const target2 = await findAimPoint();
-  await gp.mouse.move(target2.x, target2.y, { steps: 8 });
-  await run(50);
-  await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
-    timeout: 5000,
-    polling: 25,
-  });
-  if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
-  await gp.mouse.up();
-  await run(20);
-  if ((await ds('items')) !== 'rocket:2,turbo:0,joker:0,decay:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
-  console.log('lost pointer capture on the item slot ends aiming, next aim fires');
-
-  // Item bar must stay below the back button/HUD and clear of lanes at 412x915 and 360x780,
-  // with safe-area-inset-top emulated at 0 px and 24 px via --safe-top.
-  const itemBarCases = [
-    { width: 412, height: 915, safeTop: 0 },
-    { width: 412, height: 915, safeTop: 24, shotName: '9a-items-412-safe24.png' },
-    { width: 360, height: 780, safeTop: 0 },
-    { width: 360, height: 780, safeTop: 24, shotName: '9-items-360.png' },
-  ];
-  for (const tc of itemBarCases) {
-    await gp.setViewportSize({ width: tc.width, height: tc.height });
-    await load('?level=4&items=rocket:2,turbo:1,joker:1,decay:1');
-    await gp.evaluate((px) => {
-      document.documentElement.style.setProperty('--safe-top', `${px}px`);
-    }, tc.safeTop);
-    await run(100);
-    const overlap = await gp.evaluate(() => {
-      const bar = document.querySelector('.item-bar').getBoundingClientRect();
-      const slots = [...document.querySelectorAll('.item-bar .item-slot')].map((e) => e.getBoundingClientRect());
-      const back = document.querySelector('.hud-back').getBoundingClientRect();
-      const hud = document.querySelector('.hud').getBoundingClientRect();
-      const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
-      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      return {
-        back: hit(bar, back),
-        hud: hit(bar, hud),
-        lanes: lanes.some((l) => hit(bar, l)),
-        slots: slots.length,
-        slotsInBar: slots.every((r) => r.top >= bar.top && r.bottom <= bar.bottom),
-        belowBack: bar.top >= back.bottom,
-        bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)],
-        backBox: [Math.round(back.left), Math.round(back.top), Math.round(back.right), Math.round(back.bottom)],
-      };
+  section('5', 'outer-lanes', 'game', async () => {
+    // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
+    // Slow motion so a projectile is mid-flight when the screenshot is taken.
+    await load('?level=6&speed=0.25');
+    const lanes = await gp.locator('.row-front .cell').count();
+    for (let c = 0; c < lanes; c++) {
+      await gp.tap(`.row-front .cell[data-col="${c}"]`);
+    }
+    for (let s = 1; s < lanes - 1; s++) await swipeOn(`.slot[data-slot="${s}"]`, 70);
+    await until(() => Number(document.getElementById('app').dataset.projectiles) >= 2, '2 projectiles');
+    await run(300);
+    await shot({ path: `${OUT}/5-outer-lanes.png` });
+    // Projectiles must leave from their cannon: each start point lies inside its slot on screen.
+    const origins = await gp.evaluate(() => {
+      const starts = JSON.parse(document.getElementById('app').dataset.origins);
+      return [...document.querySelectorAll('.slot')].map((s, i) => {
+        const r = s.getBoundingClientRect();
+        const [x, y] = starts[i];
+        return { i, x, y, inside: x >= r.left && x <= r.right && y >= r.top && y <= r.bottom };
+      });
     });
-    if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
-    if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 4 || !overlap.slotsInBar) {
-      throw new Error(
-        `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
-      );
+    const outside = origins.filter((o) => !o.inside);
+    if (outside.length) throw new Error(`projectile starts outside their cannon: ${JSON.stringify(outside)}`);
+    console.log('projectile starts inside their cannons');
+  });
+
+  section('6', 'drag-gestures', 'game', async () => {
+    // 6. Free 2D drag (rotate + tilt without axis lock): stays at dragged pose for 2 s after release,
+    //    then carousel auto-spin resumes while tilt persists until changed again.
+    await load('?level=8');
+    const drag = async () => Number(await app('drag'));
+    const tilt = async () => Number(await app('tilt'));
+    const dragPause = async () => Number(await app('dragPause'));
+    const spin = async () => Number(await app('spin'));
+    await shot({ path: `${OUT}/6a-drag-before.png` });
+    await gp.mouse.move(110, 300);
+    await gp.mouse.down();
+    for (let i = 1; i <= 10; i++) await gp.mouse.move(110 + i * 20, 300 + i * 12);
+    const spinWhileHeld = await spin();
+    await run(400);
+    if ((await spin()) !== spinWhileHeld) throw new Error('shape drag: auto-spin advanced while held');
+    const heldDrag = await drag();
+    const heldTilt = await tilt();
+    if (heldDrag < 1) throw new Error(`shape drag: expected about 1.5 rad horizontal while held, got ${heldDrag}`);
+    if (heldTilt < 0.5 || heldTilt > 0.75) {
+      throw new Error(`shape drag: expected positive tilt clamped near 0.733 rad, got ${heldTilt}`);
+    }
+    const pickTilted = await gp.evaluate(() => window.__pickableCubeScreen?.() ?? null);
+    if (!pickTilted) throw new Error('shape drag: pickCube failed while shape is tilted');
+    await shot({ path: `${OUT}/6b-drag-held.png` });
+    await gp.mouse.up();
+    await run(50);
+    const spinAtRelease = await spin();
+    if ((await dragPause()) <= 0) throw new Error('shape drag: expected 2 s pause after release');
+    await run(1500);
+    if ((await spin()) !== spinAtRelease) throw new Error('shape drag: auto-spin resumed before 2 s pause ended');
+    if (Math.abs((await drag()) - heldDrag) > 0.01) throw new Error('shape drag: angle snapped back after release');
+    if (Math.abs((await tilt()) - heldTilt) > 0.01) throw new Error('shape drag: tilt reset after release');
+    await run(1000);
+    if ((await dragPause()) !== 0) throw new Error('shape drag: pause did not finish after 2.5 s');
+    if ((await spin()) <= spinAtRelease) throw new Error('shape drag: auto-spin did not resume after 2 s pause');
+    if (Math.abs((await tilt()) - heldTilt) > 0.01) throw new Error('shape drag: tilt did not persist after spin resumed');
+    await shot({ path: `${OUT}/6c-drag-released.png` });
+    // Dragging up clamps tilt at MIN_TILT (~ -0.489 rad, 0 deg effective elevation).
+    await gp.mouse.move(200, 420);
+    await gp.mouse.down();
+    for (let i = 1; i <= 10; i++) await gp.mouse.move(200, 420 - i * 24);
+    await run(100);
+    const lowTilt = await tilt();
+    await shot({ path: `${OUT}/6d-drag-min-tilt.png` });
+    await gp.mouse.up();
+    if (lowTilt > -0.45 || lowTilt < -0.5) throw new Error(`shape drag: expected tilt clamped near -0.489 rad, got ${lowTilt}`);
+    // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.
+    await run(2500);
+    const dragBeforeLost = await drag();
+    await gp.evaluate(() => {
+      window.__lost = false;
+      document.querySelector('.game').addEventListener('lostpointercapture', () => (window.__lost = true), { once: true });
+    });
+    await gp.mouse.move(110, 380);
+    await gp.mouse.down();
+    await gp.mouse.move(200, 385);
+    await gp.evaluate(() => document.querySelector('.game').releasePointerCapture(1));
+    // Chromium dispatches lostpointercapture with the next pointer event or real frame, not on the fake clock.
+    // A 1 px move flushes it; without it there is no lost event and the drag never ends.
+    await gp.mouse.move(201, 385);
+    await gp.waitForFunction(() => window.__lost, null, { polling: 25 });
+    await run(50);
+    const dragAfterLost = await drag();
+    if (dragAfterLost - dragBeforeLost < 0.3) {
+      throw new Error(`shape drag before lost capture: expected a turn, got delta ${dragAfterLost - dragBeforeLost}`);
+    }
+    if ((await dragPause()) <= 0) throw new Error('shape drag: lost pointer capture did not release drag');
+    await gp.mouse.up();
+    await gp.mouse.move(110, 380);
+    await gp.mouse.down();
+    await gp.mouse.move(200, 385);
+    await run(200);
+    const afterLostDrag = await drag();
+    await gp.mouse.up();
+    if (afterLostDrag - dragAfterLost < 0.3) {
+      throw new Error(`shape drag after lost capture: expected a new turn, got delta ${afterLostDrag - dragAfterLost}`);
     }
     console.log(
-      `${tc.width}x${tc.height} safe-top=${tc.safeTop}px: item bar ${JSON.stringify(overlap.bar)} clear of back ${JSON.stringify(overlap.backBox)}, HUD and lanes`,
+      `shape drag ok (held drag=${heldDrag} tilt=${heldTilt}, 2s pause then spin resumed with tilt persisted, lowTilt=${lowTilt}, lost capture releases)`,
     );
-  }
-  await gp.evaluate(() => document.documentElement.style.removeProperty('--safe-top'));
-  await gp.setViewportSize(phone.viewport);
 
-  // 18. Decay item (Verfall): drag from its slot onto a cube like the rocket, the cube turns dark green,
-  // the infection spreads to neighbours, infected cubes crumble 1.5 s after their infection.
-  await load('?level=6&items=decay:1&speed=0.25');
-  const DECAY_SLOT = '.item-slot[data-item="decay"]';
-  {
-    await pressRocket(DECAY_SLOT);
-    const pt = await findAimPoint();
-    await gp.mouse.move(pt.x, pt.y, { steps: 8 });
+    // Holding a slot and sliding sideways must not discard (no star lost).
+    // Slow motion so the auto-firing cannon cannot run empty meanwhile.
+    await load('?level=9&speed=0.25');
+    await gp.tap('.row-front .cell[data-col="2"]');
+    const starsBefore = await gp.textContent('.hud-stars');
+    const box = await (await gp.$('.slot[data-slot="0"]')).boundingBox();
+    await gp.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await gp.mouse.down();
+    await gp.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2, { steps: 5 });
+    await run(800); // longer than the long-press time
+    await gp.mouse.up();
+    if ((await gp.textContent('.hud-stars')) !== starsBefore) throw new Error('slide + hold discarded a cannon');
+    if (!(await gp.$('.slot[data-slot="0"] .cannon'))) throw new Error('cannon vanished after slide + hold');
+    console.log('slide + hold keeps the cannon');
+
+    // Losing the pointer capture on a waiting cell or a slot (no pointerup) must not block later gestures.
+    await load('?level=9&speed=0.25');
+    await lostCapture('.row-front .cell[data-col="2"]');
+    await gp.tap('.row-front .cell[data-col="2"]');
+    await run(200);
+    if ((await app('slots')).split(',')[0] !== 'cannon') {
+      throw new Error('row gesture blocked after lost pointer capture: tap did not place the cannon');
+    }
+    await lostCapture('.slot[data-slot="0"]');
+    await swipeOn('.slot[data-slot="0"]', 70);
+    await run(200);
+    if ((await app('slots')).split(',')[0] !== '-') {
+      throw new Error('slot gesture blocked after lost pointer capture: swipe down did not discard the cannon');
+    }
+    console.log('lost pointer capture on row cell and slot does not block later gestures');
+  });
+
+  section('7', 'rockets', 'game', async () => {
+    // 7. Rockets as items, the real chain on level 6 in slow motion. ?rocketdemo=1 puts rockets into every surface
+    // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
+    await load('?level=6&rocketdemo=1&speed=0.25');
+    await run(600);
+    if (!(await gp.$(`${ROCKET_SLOT}.empty`))) throw new Error('rocket item slot not greyed out at 0');
+    await shot({ path: `${OUT}/7a-rocket-cubes.png` });
+    await gp.tap('.row-front .cell[data-col="1"]');
+    await until(() => Number(document.getElementById('app').dataset.found) >= 1, 'a found rocket');
+    await run(900);
+    await shot({ path: `${OUT}/7b-rocket-found.png` });
+    // Stop the cannon (swipe down = discard) so only a few rockets come out, let everything land.
+    if ((await ds('slots')).split(',')[0] === 'cannon') await swipe('.slot[data-slot="0"]', 70);
+    await until(() => document.getElementById('app').dataset.projectiles === '0', 'no projectiles');
+    await until(() => !document.querySelector('.found-icon'), 'found icon gone');
+    const found = Number(await ds('found'));
+    const inv = await ds('items');
+    if (inv !== `rocket:${found},turbo:0,joker:0,decay:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
+    if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
+    if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
+    if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found)) throw new Error('item count does not show the found rockets');
+    await run(100);
+    await shot({ path: `${OUT}/7c-item-bar.png` });
+    console.log(`rockets: ${found} found, all in the item bar (${inv}), lanes hold only cannons`);
+
+    // Aim: drag from the rocket slot onto the shape. Crosshair 48 px above the finger, cube under it highlighted.
+    const vp = gp.viewportSize();
+    await pressRocket();
+    const target1 = await findAimPoint();
+    await gp.mouse.move(target1.x, target1.y, { steps: 8 });
     await run(50);
     await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
       timeout: 5000,
       polling: 25,
     });
-  }
-  const decayAimed = await ds('aim');
-  const decayCubesBefore = Number(await ds('cubes'));
-  await gp.mouse.up();
-  await run(200);
-  if ((await ds('items')) !== 'rocket:0,turbo:0,joker:0,decay:0') throw new Error(`throw did not use the decay item: ${await ds('items')}`);
-  if (!(await gp.$(`${DECAY_SLOT}.empty`))) throw new Error('decay slot not greyed out after the throw');
-  await shot({ path: `${OUT}/18b-decay-throw.png` });
-  // Flight 0.6 s game time = 2.4 s at speed 0.25; then wait for the spread (several infected at once).
-  await until(() => Number(document.getElementById('app').dataset.infectedNow) >= 1, 'the first infected cube', undefined, 20000);
-  // Screenshot once many cubes are infected at the same time (spread takes a few 0.5 s beats).
-  let infectedNow = 0;
-  for (let t = 0; t < 12000 && infectedNow < 10; t += 100) {
-    await run(100);
-    infectedNow = Number(await ds('infectedNow'));
-  }
-  if (infectedNow < 4) throw new Error(`only ${infectedNow} cubes infected at once`);
-  await shot({ path: `${OUT}/18c-decay-infected.png` });
-  await until(
-    () => Number(document.getElementById('app').dataset.infectedNow) === 0 && Number(document.getElementById('app').dataset.decayed) > 0,
-    'decay to finish',
-    undefined,
-    60000,
-  );
-  await run(1500);
-  const decayed = Number(await ds('decayed'));
-  const infectedTotal = Number(await ds('infected'));
-  await shot({ path: `${OUT}/18d-decay-crater.png` });
-  if (decayed !== infectedTotal) throw new Error(`infected ${infectedTotal} cubes but ${decayed} crumbled`);
-  if (decayCubesBefore - Number(await ds('cubes')) < decayed) throw new Error('crumbled cubes still in the grid');
-  if (decayed < 5) throw new Error(`decay only took ${decayed} cubes`);
-  console.log(`decay thrown at ${decayAimed}: ${infectedNow} infected at once, ${decayed} cubes crumbled in total`);
+    const aimed = await ds('aim');
+    if (!(await gp.$('.crosshair.on-target:not([hidden])'))) throw new Error('crosshair not shown on target');
+    const tickAim = Number(await ds('tick'));
+    const spinAim = await gp.evaluate(() => document.getElementById('app').dataset.spin);
+    await run(400);
+    if (Number(await ds('tick')) <= tickAim) throw new Error('game time stopped while aiming');
+    if ((await gp.evaluate(() => document.getElementById('app').dataset.spin)) !== spinAim) throw new Error('shape kept spinning while aiming');
+    if ((await ds('aim')) !== aimed) throw new Error('aimed cube changed while the finger rested');
+    await shot({ path: `${OUT}/7d-rocket-aim.png` });
+    console.log(`aiming: crosshair on cube ${aimed}, spin paused while aiming`);
 
-  // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
-  await load('?level=6&items=joker:1&speed=0.25');
-  await gp.click('.item-slot[data-item="joker"]');
-  for (let c = 1; c < lanes; c++) {
-    await gp.tap(`.row-front .cell[data-col="${c}"]`);
-  }
-  await until(() => Boolean(document.querySelector('.slot[data-slot="0"][data-mode="active"]')), 'joker active');
-  await run(100);
-  const cannonDom = await gp.evaluate(() => {
-    const all = [...document.querySelectorAll('.cannon')];
-    const joker = document.querySelector('.slot[data-slot="0"] .cannon.joker');
-    return {
-      count: all.length,
-      allHaveParts: all.every((c) => c.querySelector('.barrel') && c.querySelector('.cannon-carriage') && c.querySelector('.shots')),
-      jokerHasParts: Boolean(joker?.querySelector('.barrel') && joker?.querySelector('.cannon-carriage')),
-    };
+    // Release: the rocket flies from the item slot to that cube. Film flight and explosion, 250 ms (game: 62 ms) per frame.
+    const cubesBefore = Number(await ds('cubes'));
+    await gp.mouse.up();
+    await run(20);
+    if ((await ds('items')) !== `rocket:${found - 1},turbo:0,joker:0,decay:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
+    const frames = [];
+    let boomAt = -1;
+    for (let i = 0; i < 24; i++) {
+      await run(250);
+      const f = `${OUT}/seq-${String(i).padStart(2, '0')}-${(i * 0.25).toFixed(2)}s.png`;
+      await shot({ path: f, clip: { x: 0, y: 60, width: vp.width, height: 640 } });
+      frames.push(f);
+      if (i === 3) await shot({ path: `${OUT}/7e-rocket-flight.png` });
+      if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
+      if (boomAt >= 0 && i - boomAt >= 5) break;
+    }
+    if (boomAt < 0) throw new Error('rocket did not explode');
+    if ((await ds('boom')) !== aimed) throw new Error(`explosion at ${await ds('boom')}, aimed at ${aimed}`);
+    const cubesAfter = Number(await ds('cubes'));
+    if (cubesBefore - cubesAfter < 10) throw new Error(`explosion removed only ${cubesBefore - cubesAfter} cubes`);
+    // Crater once the debris settled, before the shape turned it away.
+    await run(1500);
+    await shot({ path: `${OUT}/7f-rocket-crater.png` });
+    console.log(`rocket from the item bar exploded at the aimed cube ${aimed} (frame ${boomAt})`);
+    console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
+    const picked = frames.slice(-16);
+    const montage = spawnSync('python3', ['scripts/montage.py', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });
+    if (montage.status !== 0) throw new Error('montage failed');
+
+    // Release beside the shape: nothing happens, the rocket stays in the inventory.
+    await load('?level=4&items=rocket:3&speed=0.25');
+    await pressRocket();
+    await gp.mouse.move(vp.width - 40, 150, { steps: 8 });
+    await run(50);
+    if ((await ds('aim')) !== '-') throw new Error(`expected no cube beside the shape, aim=${await ds('aim')}`);
+    await shot({ path: `${OUT}/7g-aim-miss.png` });
+    await gp.mouse.up();
+    await run(800);
+    if ((await ds('items')) !== 'rocket:3,turbo:0,joker:0,decay:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
+      throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
+    }
+    await shot({ path: `${OUT}/7h-miss-unchanged.png` });
+    console.log('release beside the shape: no rocket, inventory stays rocket:3');
+    // Lost capture while aiming must end the aim, and a new aim must work.
+    await lostCapture(ROCKET_SLOT);
+    await run(50);
+    if ((await ds('aim')) !== '' || !(await gp.$('.crosshair[hidden]'))) throw new Error('aim not ended by lost pointer capture');
+    await pressRocket();
+    const target2 = await findAimPoint();
+    await gp.mouse.move(target2.x, target2.y, { steps: 8 });
+    await run(50);
+    await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
+      timeout: 5000,
+      polling: 25,
+    });
+    if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
+    await gp.mouse.up();
+    await run(20);
+    if ((await ds('items')) !== 'rocket:2,turbo:0,joker:0,decay:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
+    console.log('lost pointer capture on the item slot ends aiming, next aim fires');
   });
-  if (!cannonDom.count || !cannonDom.allHaveParts || !cannonDom.jokerHasParts) {
-    throw new Error(`cannon DOM incomplete: ${JSON.stringify(cannonDom)}`);
-  }
-  await shot({ path: `${OUT}/15a-cannons-412.png` });
-  await gp.setViewportSize({ width: 360, height: 800 });
-  await run(50);
-  await shot({ path: `${OUT}/15b-cannons-360.png` });
-  await gp.setViewportSize(phone.viewport);
 
-  // Slow-motion (fake clock, speed=0.1 -> 1200 ms recoil) over 3 frames of a firing cannon.
-  await load('?level=6&speed=0.1');
-  await gp.tap('.row-front .cell[data-col="0"]');
-  await until(() => Boolean(document.querySelector('.slot[data-slot="0"] .cannon.recoiling')), 'recoil started');
-  const boardBox = await (await gp.$('.board')).boundingBox();
-  const boardClip = {
-    x: 0,
-    y: Math.max(0, Math.floor(boardBox.y - 36)),
-    width: phone.viewport.width,
-    height: Math.min(phone.viewport.height - Math.max(0, Math.floor(boardBox.y - 36)), Math.ceil(boardBox.height + 36)),
-  };
-  const seekRecoil = (ms) =>
-    gp.evaluate((t) => {
-      const card = document.querySelector('.slot[data-slot="0"] .cannon');
-      const rig = card.querySelector('.cannon-rig');
-      const barrel = card.querySelector('.barrel');
-      const rigAnims = rig.getAnimations();
-      const barrelAnims = barrel.getAnimations();
-      for (const a of [...rigAnims, ...barrelAnims]) {
-        a.currentTime = t;
-        a.pause();
+  section('9', 'item-bar', 'game', async () => {
+    // Item bar must stay below the back button/HUD and clear of lanes at 412x915 and 360x780,
+    // with safe-area-inset-top emulated at 0 px and 24 px via --safe-top.
+    const itemBarCases = [
+      { width: 412, height: 915, safeTop: 0 },
+      { width: 412, height: 915, safeTop: 24, shotName: '9a-items-412-safe24.png' },
+      { width: 360, height: 780, safeTop: 0 },
+      { width: 360, height: 780, safeTop: 24, shotName: '9-items-360.png' },
+    ];
+    for (const tc of itemBarCases) {
+      await gp.setViewportSize({ width: tc.width, height: tc.height });
+      await load('?level=4&items=rocket:2,turbo:1,joker:1,decay:1');
+      await gp.evaluate((px) => {
+        document.documentElement.style.setProperty('--safe-top', `${px}px`);
+      }, tc.safeTop);
+      await run(100);
+      const overlap = await gp.evaluate(() => {
+        const bar = document.querySelector('.item-bar').getBoundingClientRect();
+        const slots = [...document.querySelectorAll('.item-bar .item-slot')].map((e) => e.getBoundingClientRect());
+        const back = document.querySelector('.hud-back').getBoundingClientRect();
+        const hud = document.querySelector('.hud').getBoundingClientRect();
+        const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
+        const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        return {
+          back: hit(bar, back),
+          hud: hit(bar, hud),
+          lanes: lanes.some((l) => hit(bar, l)),
+          slots: slots.length,
+          slotsInBar: slots.every((r) => r.top >= bar.top && r.bottom <= bar.bottom),
+          belowBack: bar.top >= back.bottom,
+          bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)],
+          backBox: [Math.round(back.left), Math.round(back.top), Math.round(back.right), Math.round(back.bottom)],
+        };
+      });
+      if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
+      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 4 || !overlap.slotsInBar) {
+        throw new Error(
+          `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
+        );
       }
-      return {
-        rigCount: rigAnims.length,
-        barrelCount: barrelAnims.length,
-        rigTransform: getComputedStyle(rig).transform,
-        barrelTransform: getComputedStyle(barrel).transform,
-      };
-    }, ms);
-  const f1 = await seekRecoil(0);
-  await shot({ path: `${OUT}/15c-recoil-1.png`, clip: boardClip });
-  const f2 = await seekRecoil(260);
-  await shot({ path: `${OUT}/15c-recoil-2.png`, clip: boardClip });
-  const f3 = await seekRecoil(670);
-  await shot({ path: `${OUT}/15c-recoil-3.png`, clip: boardClip });
-  if (
-    f2.rigCount !== 1 ||
-    f2.barrelCount !== 1 ||
-    f2.rigTransform === 'none' ||
-    f2.rigTransform === f1.rigTransform ||
-    f2.rigTransform === f3.rigTransform
-  ) {
-    throw new Error(`recoil frames did not animate as expected: f1=${JSON.stringify(f1)} f2=${JSON.stringify(f2)} f3=${JSON.stringify(f3)}`);
-  }
-  const recoilMontage = spawnSync(
-    'python3',
-    ['scripts/montage.py', `${OUT}/15c-recoil-montage.png`, '3', `${OUT}/15c-recoil-1.png`, `${OUT}/15c-recoil-2.png`, `${OUT}/15c-recoil-3.png`],
-    { stdio: 'inherit' },
-  );
-  if (recoilMontage.status !== 0) throw new Error('recoil montage failed');
-  console.log(`cannon look & recoil ok: ${cannonDom.count} cannons, peak transform ${f2.rigTransform}`);
-
-  await gameContext.close();
-
-  // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
-  await page.goto(`${BASE}?level=5`);
-  await page.waitForSelector('#app[data-screen="game"]');
-  await page.evaluate(() => {
-    const gl = document.querySelector('canvas').getContext('webgl2');
-    window.__loseCtx = gl.getExtension('WEBGL_lose_context');
-    window.__loseCtx.loseContext();
-  });
-  await page.waitForSelector('#app[data-gl="lost"]');
-  await page.evaluate(() => window.__loseCtx.restoreContext());
-  await page.waitForSelector('#app[data-gl="ok"]');
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: `${OUT}/4-after-context-restore.png` });
-
-  const setHidden = (hidden) =>
-    page.evaluate((h) => {
-      Object.defineProperty(document, 'hidden', { value: h, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }, hidden);
-  await setHidden(true);
-  const tickPaused = await page.getAttribute('#app', 'data-tick');
-  await page.waitForTimeout(500);
-  if ((await page.getAttribute('#app', 'data-tick')) !== tickPaused) throw new Error('game kept running while hidden');
-  await setHidden(false);
-  await page.waitForFunction((t) => Number(document.getElementById('app').dataset.tick) > Number(t), tickPaused);
-  console.log('context loss + pause/resume ok');
-
-  // 3. Win screen: bot plays level 1 at 8x speed.
-  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-  await page.waitForSelector('.overlay:not([hidden]) .win-card');
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${OUT}/3-win.png` });
-
-  // Leaving right after a win must not show the old win overlay over the next level.
-  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-  await page.click('.hud-back');
-  await page.click('.level-btn[data-level="1"]');
-  await page.waitForSelector('#app[data-screen="shop"]');
-  await page.click('.shop-start');
-  await page.waitForSelector('#app[data-screen="game"]');
-  await page.waitForTimeout(900);
-  const stale = await page.$('#app[data-status="playing"] .overlay:not([hidden])');
-  if (stale) throw new Error('old win overlay shown over a running level');
-  console.log('no stale win overlay');
-
-  await resetStorageTutorialSeen(page);
-  await page.waitForSelector('.level-btn');
-  const lastLevel = await page.locator('.level-btn').count();
-  const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
-  await page.waitForSelector(`${lastBtn}.locked`);
-  await page.locator(lastBtn).scrollIntoViewIfNeeded();
-  for (let i = 0; i < 11; i++) {
-    await page.tap(lastBtn, { force: true });
-  }
-  await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
-  await page.screenshot({ path: `${OUT}/10-unlocked.png` });
-
-  // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in level list,
-  // persists across reload, and a second win awards the repeat amount (+25 on L1 with 3 stars -> 150).
-  await resetStorageTutorialSeen(page);
-  await page.waitForSelector('.level-btn');
-  if ((await page.textContent('.coin-balance .coin-amount')) !== '0') {
-    throw new Error(`expected initial coin balance 0, got ${await page.textContent('.coin-balance .coin-amount')}`);
-  }
-  const assertWinCoinsSingleLine = async (label) => {
-    const { height, lineHeight, overflowsCard } = await page.evaluate(() => {
-      const text = document.querySelector('.win-coins-text');
-      const card = document.querySelector('.win-card');
-      if (!text || !card) throw new Error('missing .win-coins-text or .win-card');
-      const style = getComputedStyle(text);
-      const lh = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.25;
-      const textRect = text.getBoundingClientRect();
-      const cardRect = card.getBoundingClientRect();
-      return {
-        height: textRect.height,
-        lineHeight: lh,
-        overflowsCard: textRect.right > cardRect.right + 0.5 || textRect.left < cardRect.left - 0.5,
-      };
-    });
-    if (height >= 1.5 * lineHeight) {
-      throw new Error(`.win-coins-text wrapped (${label}): height=${height}, lineHeight=${lineHeight}`);
+      console.log(
+        `${tc.width}x${tc.height} safe-top=${tc.safeTop}px: item bar ${JSON.stringify(overlap.bar)} clear of back ${JSON.stringify(overlap.backBox)}, HUD and lanes`,
+      );
     }
-    if (overflowsCard) {
-      throw new Error(`.win-coins-text overflows .win-card (${label})`);
-    }
-  };
-
-  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-  await page.waitForSelector('.overlay:not([hidden]) .win-card');
-  const firstCoins = await page.textContent('.win-coins');
-  if (!firstCoins?.includes('+125 Münzen') || !(await page.$('.win-coins.first-clear'))) {
-    throw new Error(`expected highlighted +125 Münzen on first clear, got "${firstCoins}"`);
-  }
-  await page.waitForTimeout(500);
-  await assertWinCoinsSingleLine('412px first-clear');
-  await page.screenshot({ path: `${OUT}/12a-coins-first-win.png` });
-  await page.setViewportSize({ width: 360, height: 800 });
-  await assertWinCoinsSingleLine('360px first-clear');
-  await page.setViewportSize(phone.viewport);
-
-  await page.click('.win-card .btn.secondary');
-  await page.waitForSelector('#app[data-screen="list"]');
-  if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
-    throw new Error(`expected coin balance 125 after first win, got ${await page.textContent('.coin-balance .coin-amount')}`);
-  }
-  await page.screenshot({ path: `${OUT}/12b-coins-list.png` });
-
-  await page.goto(BASE);
-  await page.reload();
-  await page.waitForSelector('.level-btn');
-  if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
-    throw new Error(`coin balance did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
-  }
-
-  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-  await page.waitForSelector('.overlay:not([hidden]) .win-card');
-  const repeatCoins = await page.textContent('.win-coins');
-  if (!repeatCoins?.includes('+25 Münzen') || (await page.$('.win-coins.first-clear'))) {
-    throw new Error(`expected non-highlighted +25 Münzen on repeat clear, got "${repeatCoins}"`);
-  }
-  await page.waitForTimeout(500);
-  await assertWinCoinsSingleLine('412px repeat-clear');
-  await page.screenshot({ path: `${OUT}/12c-coins-repeat-win.png` });
-
-  await page.click('.win-card .btn.secondary');
-  await page.waitForSelector('#app[data-screen="list"]');
-  if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
-    throw new Error(`expected coin balance 150 after repeat win, got ${await page.textContent('.coin-balance .coin-amount')}`);
-  }
-  await page.goto(BASE);
-  await page.reload();
-  await page.waitForSelector('.level-btn');
-  if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
-    throw new Error(`coin balance 150 did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
-  }
-  console.log('coins: first clear +125 (highlighted), persists across reload, repeat clear +25 -> 150');
-
-  // 13. Shop: level tap -> shop with coin balance (150 from step 12), buy rocket (60) + turbo (50) -> 40 left,
-  // joker (70) rejected without enough coins, Start loads inventory into item bar, using turbo writes back,
-  // balance and remaining inventory persist across reload.
-  await page.click('.level-btn[data-level="1"]');
-  await page.waitForSelector('#app[data-screen="shop"]');
-  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '150') {
-    throw new Error(`expected shop balance 150, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-  }
-  await page.screenshot({ path: `${OUT}/13a-shop-before.png` });
-
-  await page.click('.shop-buy[data-item="rocket"]');
-  await page.click('.shop-buy[data-item="turbo"]');
-  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
-    throw new Error(`expected shop balance 40 after buying rocket+turbo, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-  }
-  // Joker costs 70 > 40: button is marked aria-disabled and click must be rejected without changing balance or owned count.
-  if ((await page.getAttribute('.shop-buy[data-item="joker"]', 'aria-disabled')) !== 'true') {
-    throw new Error('expected unaffordable joker button to have aria-disabled="true"');
-  }
-  await page.click('.shop-buy[data-item="joker"]', { force: true });
-  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
-    throw new Error(`unaffordable joker buy changed balance to ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-  }
-  if ((await page.textContent('.shop-item[data-item="joker"] .shop-item-owned')) !== '0×') {
-    throw new Error('unaffordable joker buy incremented owned count');
-  }
-  await page.screenshot({ path: `${OUT}/13b-shop-after.png` });
-
-  await page.click('.shop-start');
-  await page.waitForSelector('#app[data-screen="game"]');
-  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:1,joker:0,decay:0');
-  await page.screenshot({ path: `${OUT}/13c-shop-in-level.png` });
-
-  // Use turbo in level: consumption writes back to wallet.v1.items.
-  await page.click('.item-slot[data-item="turbo"]');
-  await page.waitForFunction(
-    () =>
-      document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0' &&
-      Number(document.getElementById('app').dataset.turbo) > 0,
-  );
-
-  await page.goto(BASE);
-  await page.reload();
-  await page.waitForSelector('.level-btn');
-  if ((await page.textContent('.list .coin-balance .coin-amount')) !== '40') {
-    throw new Error(`shop coin balance 40 did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`);
-  }
-  // With 40 coins (< cheapest item 50), tapping Level 1 skips the shop and starts directly
-  // with the persisted inventory (rocket:1, turbo:0, joker:0) loaded into the item bar.
-  await page.click('.level-btn[data-level="1"]');
-  await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
-  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
-  await page.screenshot({ path: `${OUT}/13d-shop-skip-direct.png` });
-  console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, reload + 40 coins skips shop directly with persisted items');
-
-  // 14. Issue #13 & shop-skip: after winning a level, "Weiter" opens the shop when >= 50 coins (40 + 25 = 65)
-  // and skips directly to Level 2 when < 50 coins (0 + 25 = 25), keeping owned items in the item bar.
-  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-  await page.waitForSelector('.overlay:not([hidden]) .win-card');
-  await page.click('.win-card .btn:not(.secondary)');
-  await page.waitForSelector('#app[data-screen="shop"][data-level="2"]');
-  const nextShopLevel = await page.textContent('.shop-level');
-  if (!nextShopLevel?.includes('Level 2')) {
-    throw new Error(`expected shop header for Level 2 after Weiter, got "${nextShopLevel}"`);
-  }
-  await page.screenshot({ path: `${OUT}/14-next-level-shop.png` });
-  await page.click('.shop-start');
-  await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-
-  await page.evaluate(() => {
-    localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 0, items: { rocket: 1 } }));
+    await gp.evaluate(() => document.documentElement.style.removeProperty('--safe-top'));
+    await gp.setViewportSize(phone.viewport);
   });
-  await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-  await page.waitForSelector('.overlay:not([hidden]) .win-card');
-  await page.click('.win-card .btn:not(.secondary)');
-  await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
-  await page.screenshot({ path: `${OUT}/14b-next-level-shop-skip.png` });
-  console.log('next-level shop: win (65 coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items');
 
-  // 15. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
-  for (const puzzleId of [4, 7, 10]) {
-    await page.goto(`${BASE}?level=${puzzleId}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
-    const initialCubes = await page.waitForFunction(() => {
-      const n = Number(document.getElementById('app')?.dataset.cubes ?? 0);
-      return n > 0 ? n : null;
-    });
-    const startCount = await initialCubes.jsonValue();
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
-
-    const targetCubes = Math.floor(startCount * 0.55);
-    await page.goto(`${BASE}?level=${puzzleId}&autoplay=1&speed=8`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
-    await page.waitForFunction(
-      (limit) => {
-        const app = document.getElementById('app');
-        const n = Number(app?.dataset.cubes ?? Infinity);
-        return n > 0 && n <= limit;
-      },
-      targetCubes,
-      { timeout: 60000 },
+  section('18', 'decay', 'game', async () => {
+    // 18. Decay item (Verfall): drag from its slot onto a cube like the rocket, the cube turns dark green,
+    // the infection spreads to neighbours, infected cubes crumble 1.5 s after their infection.
+    await load('?level=6&items=decay:1&speed=0.25');
+    const DECAY_SLOT = '.item-slot[data-item="decay"]';
+    {
+      await pressRocket(DECAY_SLOT);
+      const pt = await findAimPoint();
+      await gp.mouse.move(pt.x, pt.y, { steps: 8 });
+      await run(50);
+      await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
+        timeout: 5000,
+        polling: 25,
+      });
+    }
+    const decayAimed = await ds('aim');
+    const decayCubesBefore = Number(await ds('cubes'));
+    await gp.mouse.up();
+    await run(200);
+    if ((await ds('items')) !== 'rocket:0,turbo:0,joker:0,decay:0') throw new Error(`throw did not use the decay item: ${await ds('items')}`);
+    if (!(await gp.$(`${DECAY_SLOT}.empty`))) throw new Error('decay slot not greyed out after the throw');
+    await shot({ path: `${OUT}/18b-decay-throw.png` });
+    // Flight 0.6 s game time = 2.4 s at speed 0.25; then wait for the spread (several infected at once).
+    await until(() => Number(document.getElementById('app').dataset.infectedNow) >= 1, 'the first infected cube', undefined, 20000);
+    // Screenshot once many cubes are infected at the same time (spread takes a few 0.5 s beats).
+    let infectedNow = 0;
+    for (let t = 0; t < 12000 && infectedNow < 10; t += 100) {
+      await run(100);
+      infectedNow = Number(await ds('infectedNow'));
+    }
+    if (infectedNow < 4) throw new Error(`only ${infectedNow} cubes infected at once`);
+    await shot({ path: `${OUT}/18c-decay-infected.png` });
+    await until(
+      () => Number(document.getElementById('app').dataset.infectedNow) === 0 && Number(document.getElementById('app').dataset.decayed) > 0,
+      'decay to finish',
+      undefined,
+      60000,
     );
-    const peeledCount = Number(await page.getAttribute('#app', 'data-cubes'));
-    await page.screenshot({ path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
-    console.log(`puzzle L${puzzleId}: start ${startCount} cubes -> peeled ${peeledCount} cubes`);
-  }
-
-  // Tutorial bubble must stay inside the viewport, off the ring target, and off HUD, item bar, slots and cannons.
-  const assertTutorialBubbleClear = async (label) => {
-    const res = await page.evaluate(() => {
-      const r = (e) => e.getBoundingClientRect();
-      const bubble = r(document.querySelector('.tutorial-bubble'));
-      const ring = r(document.querySelector('.tutorial-ring'));
-      const hit = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      const box = (b) => [b.left, b.top, b.right, b.bottom].map(Math.round);
-      const problems = [];
-      if (bubble.left < 0 || bubble.top < 0 || bubble.right > innerWidth || bubble.bottom > innerHeight) {
-        problems.push(`outside viewport ${innerWidth}x${innerHeight}: ${box(bubble)}`);
-      }
-      if (hit(bubble, ring)) problems.push(`covers ring ${box(ring)}`);
-      const screen = document.getElementById('app').dataset.screen;
-      const sel = screen === 'game' ? '.hud > *, .item-bar, .slot, .cannon' : '.shop-bar > *, .shop-header, .shop-start';
-      for (const e of document.querySelectorAll(sel)) {
-        if (e.closest('[hidden]') || e.closest('.tutorial-layer')) continue;
-        if (hit(bubble, r(e))) problems.push(`overlaps ${e.className} ${box(r(e))}`);
-      }
-      return { bubble: box(bubble), problems };
-    });
-    if (res.problems.length) throw new Error(`tutorial bubble ${label} ${res.bubble}: ${res.problems.join('; ')}`);
-  };
-
-  // 16. Issue #16: Tutorial levels (T1 -> T2 -> Tutorial Shop -> T3 -> Level 1, plus Skip and Settings replay/Abort).
-  // 16a: Fresh player auto-starts T1 at t1-tap-first; wrong tap blocked, col 0 advances to t1-explain-color.
-  await page.goto(BASE);
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${BASE}?speed=4`);
-  await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
-  await page.waitForSelector('.tutorial-layer:not([hidden])');
-  await page.waitForTimeout(200);
-  await assertTutorialBubbleClear('16a');
-  await page.screenshot({ path: `${OUT}/16a-tutorial-t1-step1.png` });
-
-  // Wrong column tap must be blocked.
-  await page.tap('.row-front .cell[data-col="1"]');
-  if ((await page.getAttribute('#app', 'data-tutorial')) !== 't1-tap-first') {
-    throw new Error(`expected col 1 tap blocked in t1-tap-first, got ${await page.getAttribute('#app', 'data-tutorial')}`);
-  }
-  await page.tap('.row-front .cell[data-col="0"]');
-  await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
-  await page.waitForTimeout(200);
-  await assertTutorialBubbleClear('16b');
-  await page.screenshot({ path: `${OUT}/16b-tutorial-t1-step2.png` });
-
-  // Finish T1: tap col 1 -> t1-free, then tap col 2 and wait for T1 win card -> Weiter -> T2.
-  await page.tap('.row-front .cell[data-col="1"]');
-  await page.waitForSelector('#app[data-tutorial="t1-free"]');
-  await page.tap('.row-front .cell[data-col="2"]');
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
-  await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
-  await page.click('.tutorial-win-card .btn:not(.secondary)');
-
-  // 16c: T2 drag shape prompt -> drag diagonally -> t2-free -> finish T2 -> Weiter -> Tutorial Shop.
-  await page.waitForSelector('#app[data-screen="game"][data-level="t2"][data-tutorial="t2-drag-shape"]');
-  await page.waitForSelector('.tutorial-layer:not([hidden])');
-  await page.waitForTimeout(200);
-  await assertTutorialBubbleClear('16c');
-  await page.screenshot({ path: `${OUT}/16c-tutorial-t2-drag.png` });
-
-  await page.mouse.move(phone.viewport.width * 0.35, phone.viewport.height * 0.38);
-  await page.mouse.down();
-  await page.mouse.move(phone.viewport.width * 0.72, phone.viewport.height * 0.28, { steps: 10 });
-  await page.mouse.up();
-  await page.waitForSelector('#app[data-tutorial="t2-free"]');
-  for (const col of [0, 1, 2, 3]) {
-    await page.tap(`.row-front .cell[data-col="${col}"]`);
-  }
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
-  await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
-  await page.click('.tutorial-win-card .btn:not(.secondary)');
-
-  // 16d: Tutorial Shop with isolated 60 coins -> buy rocket -> Start -> T3.
-  await page.waitForSelector('#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-rocket"]');
-  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '60') {
-    throw new Error(`expected tutorial shop coins 60, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-  }
-  await page.waitForTimeout(200);
-  await assertTutorialBubbleClear('16d');
-  await page.screenshot({ path: `${OUT}/16d-tutorial-shop.png` });
-
-  await page.click('.shop-buy[data-item="rocket"]');
-  await page.waitForSelector('#app[data-tutorial="shop-start"]');
-  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '0') {
-    throw new Error(`expected tutorial shop coins 0 after rocket buy, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-  }
-  await page.click('.shop-start');
-
-  // 16e: T3 rocket drag prompt (also check 360px layout non-overlap with HUD & item-bar).
-  await page.waitForSelector('#app[data-screen="game"][data-level="t3"][data-tutorial="t3-use-rocket"]');
-  await page.setViewportSize({ width: 360, height: 780 });
-  await page.waitForTimeout(200);
-  const tutOverlap = await page.evaluate(() => {
-    const bubble = document.querySelector('.tutorial-bubble').getBoundingClientRect();
-    const hud = document.querySelector('.hud').getBoundingClientRect();
-    const bar = document.querySelector('.item-bar').getBoundingClientRect();
-    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    return { hud: hit(bubble, hud), bar: hit(bubble, bar) };
+    await run(1500);
+    const decayed = Number(await ds('decayed'));
+    const infectedTotal = Number(await ds('infected'));
+    await shot({ path: `${OUT}/18d-decay-crater.png` });
+    if (decayed !== infectedTotal) throw new Error(`infected ${infectedTotal} cubes but ${decayed} crumbled`);
+    if (decayCubesBefore - Number(await ds('cubes')) < decayed) throw new Error('crumbled cubes still in the grid');
+    if (decayed < 5) throw new Error(`decay only took ${decayed} cubes`);
+    console.log(`decay thrown at ${decayAimed}: ${infectedNow} infected at once, ${decayed} cubes crumbled in total`);
   });
-  if (tutOverlap.hud || tutOverlap.bar) {
-    throw new Error(`tutorial bubble overlaps HUD or item-bar at 360px: ${JSON.stringify(tutOverlap)}`);
-  }
-  await assertTutorialBubbleClear('16e 360px');
-  await page.screenshot({ path: `${OUT}/16e-tutorial-t3-rocket.png` });
-  await page.setViewportSize(phone.viewport);
-  await page.waitForTimeout(150);
 
-  // Drag rocket from item-slot onto a pickable cube -> explosion -> t3-free -> finish T3 -> Level 1.
-  const rocketSlotBox = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
-  const t3Target = await page.evaluate(() => window.__pickableCubeScreen?.());
-  if (!rocketSlotBox || !t3Target) throw new Error('missing rocket slot or pickable cube in T3');
-  await page.mouse.move(rocketSlotBox.x + rocketSlotBox.width / 2, rocketSlotBox.y + rocketSlotBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(t3Target.x, t3Target.y + 48, { steps: 10 });
-  await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 5000 });
-  await page.mouse.up();
-  await page.waitForSelector('#app[data-tutorial="t3-free"]');
-  for (let round = 0; round < 2; round++) {
-    for (const col of [0, 1, 2, 3]) {
-      if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
-      await page.tap(`.row-front .cell[data-col="${col}"]`);
-      await page.waitForTimeout(120);
+  section('15', 'cannon-look', 'game', async () => {
+    // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
+    await load('?level=6&items=joker:1&speed=0.25');
+    const lanes = await gp.locator('.row-front .cell').count();
+    await gp.click('.item-slot[data-item="joker"]');
+    for (let c = 1; c < lanes; c++) {
+      await gp.tap(`.row-front .cell[data-col="${c}"]`);
     }
-  }
-  await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
-  await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
-  await page.click('.tutorial-win-card .btn:not(.secondary)');
-  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
-  const postTutStorage = await page.evaluate(() => ({
-    tutorial: localStorage.getItem('color-cannons.tutorial.v1'),
-    wallet: localStorage.getItem('color-cannons.wallet.v1'),
-    progress: localStorage.getItem('color-cannons.progress.v1'),
-  }));
-  if (postTutStorage.tutorial !== '{"status":"completed"}' || postTutStorage.wallet !== null || postTutStorage.progress !== null) {
-    throw new Error(`unexpected storage after tutorial completion: ${JSON.stringify(postTutStorage)}`);
-  }
+    await until(() => Boolean(document.querySelector('.slot[data-slot="0"][data-mode="active"]')), 'joker active');
+    await run(100);
+    const cannonDom = await gp.evaluate(() => {
+      const all = [...document.querySelectorAll('.cannon')];
+      const joker = document.querySelector('.slot[data-slot="0"] .cannon.joker');
+      return {
+        count: all.length,
+        allHaveParts: all.every((c) => c.querySelector('.barrel') && c.querySelector('.cannon-carriage') && c.querySelector('.shots')),
+        jokerHasParts: Boolean(joker?.querySelector('.barrel') && joker?.querySelector('.cannon-carriage')),
+      };
+    });
+    if (!cannonDom.count || !cannonDom.allHaveParts || !cannonDom.jokerHasParts) {
+      throw new Error(`cannon DOM incomplete: ${JSON.stringify(cannonDom)}`);
+    }
+    await shot({ path: `${OUT}/15a-cannons-412.png` });
+    await gp.setViewportSize({ width: 360, height: 800 });
+    await run(50);
+    await shot({ path: `${OUT}/15b-cannons-360.png` });
+    await gp.setViewportSize(phone.viewport);
 
-  // 16f: Fresh start -> Skip button ("Überspringen") -> Level 1 directly + tutorial.v1=skipped.
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(BASE);
-  await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
-  await page.click('.tutorial-skip-btn');
-  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: `${OUT}/16f-tutorial-skip.png` });
+    // Slow-motion (fake clock, speed=0.1 -> 1200 ms recoil) over 3 frames of a firing cannon.
+    await load('?level=6&speed=0.1');
+    await gp.tap('.row-front .cell[data-col="0"]');
+    await until(() => Boolean(document.querySelector('.slot[data-slot="0"] .cannon.recoiling')), 'recoil started');
+    const boardBox = await (await gp.$('.board')).boundingBox();
+    const boardClip = {
+      x: 0,
+      y: Math.max(0, Math.floor(boardBox.y - 36)),
+      width: phone.viewport.width,
+      height: Math.min(phone.viewport.height - Math.max(0, Math.floor(boardBox.y - 36)), Math.ceil(boardBox.height + 36)),
+    };
+    const seekRecoil = (ms) =>
+      gp.evaluate((t) => {
+        const card = document.querySelector('.slot[data-slot="0"] .cannon');
+        const rig = card.querySelector('.cannon-rig');
+        const barrel = card.querySelector('.barrel');
+        const rigAnims = rig.getAnimations();
+        const barrelAnims = barrel.getAnimations();
+        for (const a of [...rigAnims, ...barrelAnims]) {
+          a.currentTime = t;
+          a.pause();
+        }
+        return {
+          rigCount: rigAnims.length,
+          barrelCount: barrelAnims.length,
+          rigTransform: getComputedStyle(rig).transform,
+          barrelTransform: getComputedStyle(barrel).transform,
+        };
+      }, ms);
+    const f1 = await seekRecoil(0);
+    await shot({ path: `${OUT}/15c-recoil-1.png`, clip: boardClip });
+    const f2 = await seekRecoil(260);
+    await shot({ path: `${OUT}/15c-recoil-2.png`, clip: boardClip });
+    const f3 = await seekRecoil(670);
+    await shot({ path: `${OUT}/15c-recoil-3.png`, clip: boardClip });
+    if (
+      f2.rigCount !== 1 ||
+      f2.barrelCount !== 1 ||
+      f2.rigTransform === 'none' ||
+      f2.rigTransform === f1.rigTransform ||
+      f2.rigTransform === f3.rigTransform
+    ) {
+      throw new Error(`recoil frames did not animate as expected: f1=${JSON.stringify(f1)} f2=${JSON.stringify(f2)} f3=${JSON.stringify(f3)}`);
+    }
+    const recoilMontage = spawnSync(
+      'python3',
+      ['scripts/montage.py', `${OUT}/15c-recoil-montage.png`, '3', `${OUT}/15c-recoil-1.png`, `${OUT}/15c-recoil-2.png`, `${OUT}/15c-recoil-3.png`],
+      { stdio: 'inherit' },
+    );
+    if (recoilMontage.status !== 0) throw new Error('recoil montage failed');
+    console.log(`cannon look & recoil ok: ${cannonDom.count} cannons, peak transform ${f2.rigTransform}`);
 
-  // 16g: Existing player replays from Settings -> tap col 0 -> Abort ("Abbrechen") -> Level 1 directly.
-  // Wallet and progress of the existing player stay byte-identical.
-  const existingWallet = JSON.stringify({ coins: 210, items: { rocket: 2, turbo: 1, joker: 0 } });
-  const existingProgress = JSON.stringify({ stars: { 1: 3, 2: 1 } });
-  await page.evaluate(
-    ([w, p]) => {
-      localStorage.setItem('color-cannons.wallet.v1', w);
-      localStorage.setItem('color-cannons.progress.v1', p);
-    },
-    [existingWallet, existingProgress],
-  );
-  await page.click('.game .settings-btn');
-  await page.waitForSelector('.settings-dialog');
-  await page.click('.settings-tutorial');
-  await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
-  await page.tap('.row-front .cell[data-col="0"]');
-  await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
-  await page.click('.tutorial-skip-btn');
-  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: `${OUT}/16g-tutorial-abort-settings.png` });
-  const afterAbort = await page.evaluate(() => [
-    localStorage.getItem('color-cannons.tutorial.v1'),
-    localStorage.getItem('color-cannons.wallet.v1'),
-    localStorage.getItem('color-cannons.progress.v1'),
-  ]);
-  if (afterAbort[0] !== '{"status":"skipped"}' || afterAbort[1] !== existingWallet || afterAbort[2] !== existingProgress) {
-    throw new Error(`storage changed by tutorial abort: ${JSON.stringify(afterAbort)}`);
-  }
-  // Reload after abort: no tutorial, level list.
-  await page.goto(BASE);
-  await page.waitForSelector('#app[data-screen="list"] .level-btn');
-  if ((await page.getAttribute('#app', 'data-tutorial')) || (await page.$('.tutorial-layer:not([hidden])'))) {
-    throw new Error('tutorial shown again after abort + reload');
-  }
-  // Existing player without a tutorial record (progress only) gets no auto-start.
-  await page.evaluate((p) => {
-    localStorage.clear();
-    localStorage.setItem('color-cannons.progress.v1', p);
-  }, existingProgress);
-  await page.reload();
-  await page.waitForSelector('#app[data-screen="list"] .level-btn');
-  if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
-  console.log('tutorial 16a-16g: T1->T2->Shop(isolated 60)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
-
-  // 17. Issue #15: Special level "Nur Raketen" (locked before L5, unlocked at L5, skips shop,
-  // ∞ rocket badge, hidden board/turbo/joker, no rocket cubes, wallet.v1.items untouched).
-  const specialWallet = JSON.stringify({ coins: 200, items: { rocket: 3, turbo: 1, joker: 0 } });
-  await page.evaluate((w) => {
-    localStorage.clear();
-    localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
-    localStorage.setItem('color-cannons.wallet.v1', w);
-    localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }));
-  }, specialWallet);
-  await page.goto(BASE);
-  await page.waitForSelector('.special-btn[data-special="rockets-only"].locked');
-  await page.click('.special-btn[data-special="rockets-only"]', { force: true });
-  if ((await page.getAttribute('#app', 'data-screen')) !== 'list') {
-    throw new Error('locked special level should not open before Level 5');
-  }
-
-  await page.evaluate(() => {
-    localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 } }));
   });
-  await page.reload();
-  await page.waitForSelector('.special-btn[data-special="rockets-only"]:not(.locked)');
-  await page.screenshot({ path: `${OUT}/17a-special-list.png` });
 
-  // Clicking unlocked special level skips shop even with 200 coins.
-  await page.click('.special-btn[data-special="rockets-only"]');
-  await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"]');
-  await page.waitForTimeout(250);
-  const specialUi = await page.evaluate(() => ({
-    boardHidden: document.querySelector('.board')?.hidden ?? false,
-    turboHidden: document.querySelector('.item-slot[data-item="turbo"]')?.hidden ?? false,
-    jokerHidden: document.querySelector('.item-slot[data-item="joker"]')?.hidden ?? false,
-    decayHidden: document.querySelector('.item-slot[data-item="decay"]')?.hidden ?? false,
-    rocketEmpty: document.querySelector('.item-slot[data-item="rocket"]')?.classList.contains('empty') ?? true,
-    rocketCount: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
-  }));
-  if (!specialUi.boardHidden || !specialUi.turboHidden || !specialUi.jokerHidden || !specialUi.decayHidden || specialUi.rocketEmpty || specialUi.rocketCount !== '∞') {
-    throw new Error(`unexpected rockets-only UI state: ${JSON.stringify(specialUi)}`);
-  }
-  await page.screenshot({ path: `${OUT}/17b-special-start.png` });
+  section('4', 'context-restore', 'page', async () => {
+    // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
+    await page.goto(`${BASE}?level=5`);
+    await page.waitForSelector('#app[data-screen="game"]');
+    await page.evaluate(() => {
+      const gl = document.querySelector('canvas').getContext('webgl2');
+      window.__loseCtx = gl.getExtension('WEBGL_lose_context');
+      window.__loseCtx.loseContext();
+    });
+    await page.waitForSelector('#app[data-gl="lost"]');
+    await page.evaluate(() => window.__loseCtx.restoreContext());
+    await page.waitForSelector('#app[data-gl="ok"]');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${OUT}/4-after-context-restore.png` });
 
-  // Launch two infinite rockets onto pickable cubes -> explosions occur, found=0, wallet untouched.
-  const spRocketSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
-  for (let shot = 1; shot <= 2; shot++) {
-    const spTarget = await page.evaluate(() => window.__pickableCubeScreen?.());
-    if (!spRocketSlot || !spTarget) throw new Error(`missing rocket slot or pickable cube in rockets-only shot ${shot}`);
-    await page.mouse.move(spRocketSlot.x + spRocketSlot.width / 2, spRocketSlot.y + spRocketSlot.height / 2);
+    const setHidden = (hidden) =>
+      page.evaluate((h) => {
+        Object.defineProperty(document, 'hidden', { value: h, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+    await setHidden(true);
+    const tickPaused = await page.getAttribute('#app', 'data-tick');
+    await page.waitForTimeout(500);
+    if ((await page.getAttribute('#app', 'data-tick')) !== tickPaused) throw new Error('game kept running while hidden');
+    await setHidden(false);
+    await page.waitForFunction((t) => Number(document.getElementById('app').dataset.tick) > Number(t), tickPaused);
+    console.log('context loss + pause/resume ok');
+  });
+
+  section('3', 'win', 'page', async () => {
+    // 3. Win screen: bot plays level 1 at 8x speed.
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${OUT}/3-win.png` });
+
+    // Leaving right after a win must not show the old win overlay over the next level.
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+    await page.click('.hud-back');
+    await page.click('.level-btn[data-level="1"]');
+    await page.waitForSelector('#app[data-screen="shop"]');
+    await page.click('.shop-start');
+    await page.waitForSelector('#app[data-screen="game"]');
+    await page.waitForTimeout(900);
+    const stale = await page.$('#app[data-status="playing"] .overlay:not([hidden])');
+    if (stale) throw new Error('old win overlay shown over a running level');
+    console.log('no stale win overlay');
+  });
+
+  section('10', 'list-2', 'page', async () => {
+    await resetStorageTutorialSeen(page);
+    await page.waitForSelector('.level-btn');
+    const lastLevel = await page.locator('.level-btn').count();
+    const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
+    await page.waitForSelector(`${lastBtn}.locked`);
+    await page.locator(lastBtn).scrollIntoViewIfNeeded();
+    for (let i = 0; i < 11; i++) {
+      await page.tap(lastBtn, { force: true });
+    }
+    await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
+    await page.screenshot({ path: `${OUT}/10-unlocked.png` });
+  });
+
+  section('12', 'coins', 'page', async () => {
+    // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in level list,
+    // persists across reload, and a second win awards the repeat amount (+25 on L1 with 3 stars -> 150).
+    await resetStorageTutorialSeen(page);
+    await page.waitForSelector('.level-btn');
+    if ((await page.textContent('.coin-balance .coin-amount')) !== '0') {
+      throw new Error(`expected initial coin balance 0, got ${await page.textContent('.coin-balance .coin-amount')}`);
+    }
+    const assertWinCoinsSingleLine = async (label) => {
+      const { height, lineHeight, overflowsCard } = await page.evaluate(() => {
+        const text = document.querySelector('.win-coins-text');
+        const card = document.querySelector('.win-card');
+        if (!text || !card) throw new Error('missing .win-coins-text or .win-card');
+        const style = getComputedStyle(text);
+        const lh = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.25;
+        const textRect = text.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
+        return {
+          height: textRect.height,
+          lineHeight: lh,
+          overflowsCard: textRect.right > cardRect.right + 0.5 || textRect.left < cardRect.left - 0.5,
+        };
+      });
+      if (height >= 1.5 * lineHeight) {
+        throw new Error(`.win-coins-text wrapped (${label}): height=${height}, lineHeight=${lineHeight}`);
+      }
+      if (overflowsCard) {
+        throw new Error(`.win-coins-text overflows .win-card (${label})`);
+      }
+    };
+
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    const firstCoins = await page.textContent('.win-coins');
+    if (!firstCoins?.includes('+125 Münzen') || !(await page.$('.win-coins.first-clear'))) {
+      throw new Error(`expected highlighted +125 Münzen on first clear, got "${firstCoins}"`);
+    }
+    await page.waitForTimeout(500);
+    await assertWinCoinsSingleLine('412px first-clear');
+    await page.screenshot({ path: `${OUT}/12a-coins-first-win.png` });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await assertWinCoinsSingleLine('360px first-clear');
+    await page.setViewportSize(phone.viewport);
+
+    await page.click('.win-card .btn.secondary');
+    await page.waitForSelector('#app[data-screen="list"]');
+    if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
+      throw new Error(`expected coin balance 125 after first win, got ${await page.textContent('.coin-balance .coin-amount')}`);
+    }
+    await page.screenshot({ path: `${OUT}/12b-coins-list.png` });
+
+    await page.goto(BASE);
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
+      throw new Error(`coin balance did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
+    }
+
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    const repeatCoins = await page.textContent('.win-coins');
+    if (!repeatCoins?.includes('+25 Münzen') || (await page.$('.win-coins.first-clear'))) {
+      throw new Error(`expected non-highlighted +25 Münzen on repeat clear, got "${repeatCoins}"`);
+    }
+    await page.waitForTimeout(500);
+    await assertWinCoinsSingleLine('412px repeat-clear');
+    await page.screenshot({ path: `${OUT}/12c-coins-repeat-win.png` });
+
+    await page.click('.win-card .btn.secondary');
+    await page.waitForSelector('#app[data-screen="list"]');
+    if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
+      throw new Error(`expected coin balance 150 after repeat win, got ${await page.textContent('.coin-balance .coin-amount')}`);
+    }
+    await page.goto(BASE);
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
+      throw new Error(`coin balance 150 did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
+    }
+    console.log('coins: first clear +125 (highlighted), persists across reload, repeat clear +25 -> 150');
+  });
+
+  section('13', 'shop', 'page', async () => {
+    // 13. Shop: level tap -> shop with coin balance (150 from step 12), buy rocket (60) + turbo (50) -> 40 left,
+    // joker (70) rejected without enough coins, Start loads inventory into item bar, using turbo writes back,
+    // balance and remaining inventory persist across reload.
+    await page.click('.level-btn[data-level="1"]');
+    await page.waitForSelector('#app[data-screen="shop"]');
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '150') {
+      throw new Error(`expected shop balance 150, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+    }
+    await page.screenshot({ path: `${OUT}/13a-shop-before.png` });
+
+    await page.click('.shop-buy[data-item="rocket"]');
+    await page.click('.shop-buy[data-item="turbo"]');
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
+      throw new Error(`expected shop balance 40 after buying rocket+turbo, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+    }
+    // Joker costs 70 > 40: button is marked aria-disabled and click must be rejected without changing balance or owned count.
+    if ((await page.getAttribute('.shop-buy[data-item="joker"]', 'aria-disabled')) !== 'true') {
+      throw new Error('expected unaffordable joker button to have aria-disabled="true"');
+    }
+    await page.click('.shop-buy[data-item="joker"]', { force: true });
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
+      throw new Error(`unaffordable joker buy changed balance to ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+    }
+    if ((await page.textContent('.shop-item[data-item="joker"] .shop-item-owned')) !== '0×') {
+      throw new Error('unaffordable joker buy incremented owned count');
+    }
+    await page.screenshot({ path: `${OUT}/13b-shop-after.png` });
+
+    await page.click('.shop-start');
+    await page.waitForSelector('#app[data-screen="game"]');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:1,joker:0,decay:0');
+    await page.screenshot({ path: `${OUT}/13c-shop-in-level.png` });
+
+    // Use turbo in level: consumption writes back to wallet.v1.items.
+    await page.click('.item-slot[data-item="turbo"]');
+    await page.waitForFunction(
+      () =>
+        document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0' &&
+        Number(document.getElementById('app').dataset.turbo) > 0,
+    );
+
+    await page.goto(BASE);
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    if ((await page.textContent('.list .coin-balance .coin-amount')) !== '40') {
+      throw new Error(`shop coin balance 40 did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`);
+    }
+    // With 40 coins (< cheapest item 50), tapping Level 1 skips the shop and starts directly
+    // with the persisted inventory (rocket:1, turbo:0, joker:0) loaded into the item bar.
+    await page.click('.level-btn[data-level="1"]');
+    await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
+    await page.screenshot({ path: `${OUT}/13d-shop-skip-direct.png` });
+    console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, reload + 40 coins skips shop directly with persisted items');
+  });
+
+  section('14', 'next-level-shop', 'page', async () => {
+    // 14. Issue #13 & shop-skip: after winning a level, "Weiter" opens the shop when >= 50 coins (40 + 25 = 65)
+    // and skips directly to Level 2 when < 50 coins (0 + 25 = 25), keeping owned items in the item bar.
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await page.click('.win-card .btn:not(.secondary)');
+    await page.waitForSelector('#app[data-screen="shop"][data-level="2"]');
+    const nextShopLevel = await page.textContent('.shop-level');
+    if (!nextShopLevel?.includes('Level 2')) {
+      throw new Error(`expected shop header for Level 2 after Weiter, got "${nextShopLevel}"`);
+    }
+    await page.screenshot({ path: `${OUT}/14-next-level-shop.png` });
+    await page.click('.shop-start');
+    await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
+
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 0, items: { rocket: 1 } }));
+    });
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await page.click('.win-card .btn:not(.secondary)');
+    await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
+    await page.screenshot({ path: `${OUT}/14b-next-level-shop-skip.png` });
+    console.log('next-level shop: win (65 coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items');
+  });
+
+  section('15', 'puzzle', 'page', async () => {
+    // 15. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
+    for (const puzzleId of [4, 7, 10]) {
+      await page.goto(`${BASE}?level=${puzzleId}`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
+      const initialCubes = await page.waitForFunction(() => {
+        const n = Number(document.getElementById('app')?.dataset.cubes ?? 0);
+        return n > 0 ? n : null;
+      });
+      const startCount = await initialCubes.jsonValue();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
+
+      const targetCubes = Math.floor(startCount * 0.55);
+      await page.goto(`${BASE}?level=${puzzleId}&autoplay=1&speed=8`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
+      await page.waitForFunction(
+        (limit) => {
+          const app = document.getElementById('app');
+          const n = Number(app?.dataset.cubes ?? Infinity);
+          return n > 0 && n <= limit;
+        },
+        targetCubes,
+        { timeout: 60000 },
+      );
+      const peeledCount = Number(await page.getAttribute('#app', 'data-cubes'));
+      await page.screenshot({ path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
+      console.log(`puzzle L${puzzleId}: start ${startCount} cubes -> peeled ${peeledCount} cubes`);
+    }
+  });
+
+  section('16', 'tutorial', 'page', async () => {
+    // Tutorial bubble must stay inside the viewport, off the ring target, and off HUD, item bar, slots and cannons.
+    const assertTutorialBubbleClear = async (label) => {
+      const res = await page.evaluate(() => {
+        const r = (e) => e.getBoundingClientRect();
+        const bubble = r(document.querySelector('.tutorial-bubble'));
+        const ring = r(document.querySelector('.tutorial-ring'));
+        const hit = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const box = (b) => [b.left, b.top, b.right, b.bottom].map(Math.round);
+        const problems = [];
+        if (bubble.left < 0 || bubble.top < 0 || bubble.right > innerWidth || bubble.bottom > innerHeight) {
+          problems.push(`outside viewport ${innerWidth}x${innerHeight}: ${box(bubble)}`);
+        }
+        if (hit(bubble, ring)) problems.push(`covers ring ${box(ring)}`);
+        const screen = document.getElementById('app').dataset.screen;
+        const sel = screen === 'game' ? '.hud > *, .item-bar, .slot, .cannon' : '.shop-bar > *, .shop-header, .shop-start';
+        for (const e of document.querySelectorAll(sel)) {
+          if (e.closest('[hidden]') || e.closest('.tutorial-layer')) continue;
+          if (hit(bubble, r(e))) problems.push(`overlaps ${e.className} ${box(r(e))}`);
+        }
+        return { bubble: box(bubble), problems };
+      });
+      if (res.problems.length) throw new Error(`tutorial bubble ${label} ${res.bubble}: ${res.problems.join('; ')}`);
+    };
+
+    // 16. Issue #16: Tutorial levels (T1 -> T2 -> Tutorial Shop -> T3 -> Level 1, plus Skip and Settings replay/Abort).
+    // 16a: Fresh player auto-starts T1 at t1-tap-first; wrong tap blocked, col 0 advances to t1-explain-color.
+    await page.goto(BASE);
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${BASE}?speed=4`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+    await page.waitForSelector('.tutorial-layer:not([hidden])');
+    await page.waitForTimeout(200);
+    await assertTutorialBubbleClear('16a');
+    await page.screenshot({ path: `${OUT}/16a-tutorial-t1-step1.png` });
+
+    // Wrong column tap must be blocked.
+    await page.tap('.row-front .cell[data-col="1"]');
+    if ((await page.getAttribute('#app', 'data-tutorial')) !== 't1-tap-first') {
+      throw new Error(`expected col 1 tap blocked in t1-tap-first, got ${await page.getAttribute('#app', 'data-tutorial')}`);
+    }
+    await page.tap('.row-front .cell[data-col="0"]');
+    await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
+    await page.waitForTimeout(200);
+    await assertTutorialBubbleClear('16b');
+    await page.screenshot({ path: `${OUT}/16b-tutorial-t1-step2.png` });
+
+    // Finish T1: tap col 1 -> t1-free, then tap col 2 and wait for T1 win card -> Weiter -> T2.
+    await page.tap('.row-front .cell[data-col="1"]');
+    await page.waitForSelector('#app[data-tutorial="t1-free"]');
+    await page.tap('.row-front .cell[data-col="2"]');
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
+    await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+    await page.click('.tutorial-win-card .btn:not(.secondary)');
+
+    // 16c: T2 drag shape prompt -> drag diagonally -> t2-free -> finish T2 -> Weiter -> Tutorial Shop.
+    await page.waitForSelector('#app[data-screen="game"][data-level="t2"][data-tutorial="t2-drag-shape"]');
+    await page.waitForSelector('.tutorial-layer:not([hidden])');
+    await page.waitForTimeout(200);
+    await assertTutorialBubbleClear('16c');
+    await page.screenshot({ path: `${OUT}/16c-tutorial-t2-drag.png` });
+
+    await page.mouse.move(phone.viewport.width * 0.35, phone.viewport.height * 0.38);
     await page.mouse.down();
-    await page.mouse.move(spTarget.x, spTarget.y + 48, { steps: 8 });
+    await page.mouse.move(phone.viewport.width * 0.72, phone.viewport.height * 0.28, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForSelector('#app[data-tutorial="t2-free"]');
+    for (const col of [0, 1, 2, 3]) {
+      await page.tap(`.row-front .cell[data-col="${col}"]`);
+    }
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
+    await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+    await page.click('.tutorial-win-card .btn:not(.secondary)');
+
+    // 16d: Tutorial Shop with isolated 60 coins -> buy rocket -> Start -> T3.
+    await page.waitForSelector('#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-rocket"]');
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '60') {
+      throw new Error(`expected tutorial shop coins 60, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+    }
+    await page.waitForTimeout(200);
+    await assertTutorialBubbleClear('16d');
+    await page.screenshot({ path: `${OUT}/16d-tutorial-shop.png` });
+
+    await page.click('.shop-buy[data-item="rocket"]');
+    await page.waitForSelector('#app[data-tutorial="shop-start"]');
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '0') {
+      throw new Error(`expected tutorial shop coins 0 after rocket buy, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+    }
+    await page.click('.shop-start');
+
+    // 16e: T3 rocket drag prompt (also check 360px layout non-overlap with HUD & item-bar).
+    await page.waitForSelector('#app[data-screen="game"][data-level="t3"][data-tutorial="t3-use-rocket"]');
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.waitForTimeout(200);
+    const tutOverlap = await page.evaluate(() => {
+      const bubble = document.querySelector('.tutorial-bubble').getBoundingClientRect();
+      const hud = document.querySelector('.hud').getBoundingClientRect();
+      const bar = document.querySelector('.item-bar').getBoundingClientRect();
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return { hud: hit(bubble, hud), bar: hit(bubble, bar) };
+    });
+    if (tutOverlap.hud || tutOverlap.bar) {
+      throw new Error(`tutorial bubble overlaps HUD or item-bar at 360px: ${JSON.stringify(tutOverlap)}`);
+    }
+    await assertTutorialBubbleClear('16e 360px');
+    await page.screenshot({ path: `${OUT}/16e-tutorial-t3-rocket.png` });
+    await page.setViewportSize(phone.viewport);
+    await page.waitForTimeout(150);
+
+    // Drag rocket from item-slot onto a pickable cube -> explosion -> t3-free -> finish T3 -> Level 1.
+    const rocketSlotBox = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
+    const t3Target = await page.evaluate(() => window.__pickableCubeScreen?.());
+    if (!rocketSlotBox || !t3Target) throw new Error('missing rocket slot or pickable cube in T3');
+    await page.mouse.move(rocketSlotBox.x + rocketSlotBox.width / 2, rocketSlotBox.y + rocketSlotBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(t3Target.x, t3Target.y + 48, { steps: 10 });
     await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 5000 });
     await page.mouse.up();
-    await page.waitForFunction(
-      (n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n,
-      shot,
-      { timeout: 10000 },
-    );
-    await page.waitForTimeout(300);
-  }
-  const postSpecial = await page.evaluate(() => ({
-    rocketsUsed: Number(document.getElementById('app').dataset.rocketsUsed ?? 0),
-    found: Number(document.getElementById('app').dataset.found ?? -1),
-    count: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
-    wallet: localStorage.getItem('color-cannons.wallet.v1'),
-  }));
-  if (postSpecial.rocketsUsed < 2 || postSpecial.found !== 0 || postSpecial.count !== '∞' || postSpecial.wallet !== specialWallet) {
-    throw new Error(`unexpected state after rockets-only launches: ${JSON.stringify(postSpecial)}`);
-  }
-  await page.screenshot({ path: `${OUT}/17c-special-rocket-boom.png` });
-
-  // 360px layout check in rockets-only mode.
-  await page.setViewportSize({ width: 360, height: 780 });
-  await page.waitForTimeout(150);
-  const spOverlap = await page.evaluate(() => {
-    const hud = document.querySelector('.hud').getBoundingClientRect();
-    const bar = document.querySelector('.item-bar').getBoundingClientRect();
-    return hud.bottom > bar.top;
-  });
-  if (spOverlap) throw new Error('rockets-only item-bar overlaps HUD at 360px');
-  await page.screenshot({ path: `${OUT}/17d-special-360.png` });
-  await page.setViewportSize(phone.viewport);
-
-  // Returning to Level 1 restores board, turbo/joker, and original wallet rocket count (3).
-  await page.goto(`${BASE}?level=1`);
-  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-mode="normal"]');
-  await page.waitForFunction(
-    () =>
-      !document.querySelector('.board')?.hidden &&
-      document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
-  );
-  console.log('special 17a-17d: locked before L5, unlocked at L5, skips shop, ∞ rocket, 2 explosions, found=0, wallet untouched, 360px clean, normal level restored ok');
-
-  // 18a. Shop lists Verfall (80) as fourth card; buying it puts it into the item bar of the level.
-  await resetStorageTutorialSeen(page);
-  await page.evaluate(() =>
-    localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 200, items: { rocket: 1, turbo: 0, joker: 0 } })),
-  );
-  await page.reload();
-  await page.click('.level-btn[data-level="1"]');
-  await page.waitForSelector('#app[data-screen="shop"]');
-  const shopCards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
-  if (shopCards.join(',') !== 'rocket,turbo,joker,decay') throw new Error(`shop cards: ${shopCards}`);
-  if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-name')) !== 'Verfall') throw new Error('decay card not named Verfall');
-  if ((await page.textContent('.shop-buy[data-item="decay"] .shop-buy-price')) !== '80') throw new Error('decay price is not 80');
-  await page.click('.shop-buy[data-item="decay"]');
-  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '120') throw new Error('buying decay did not cost 80');
-  if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-owned')) !== '1×') throw new Error('decay owned count not 1');
-  const decayCard = await page.evaluate(() => {
-    const r = document.querySelector('.shop-item[data-item="decay"]').getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, h: window.innerHeight };
-  });
-  await page.screenshot({ path: `${OUT}/18a-shop-decay.png` });
-  if (decayCard.bottom > decayCard.h) console.log(`note: decay card below the fold (${JSON.stringify(decayCard)})`);
-  await page.click('.shop-start');
-  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:1');
-  console.log('shop 18a: Verfall 80 as 4th card, bought (200 -> 120), old wallet without decay key loads, decay:1 in the item bar');
-  // 19. Issue #19: Online PvP two-browser proof via ?pvpTransport=broadcast.
-  const pvpWallet = JSON.stringify({ coins: 175, items: { rocket: 2, turbo: 1, joker: 0 } });
-  const pvpProgress = JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3 } });
-  await page.evaluate(
-    ([w, p]) => {
-      localStorage.clear();
-      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
-      localStorage.setItem('color-cannons.wallet.v1', w);
-      localStorage.setItem('color-cannons.progress.v1', p);
-    },
-    [pvpWallet, pvpProgress],
-  );
-  await page.goto(`${BASE}?pvpTransport=broadcast&autoplay=1&speed=8`);
-  await page.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
-  await page.click('.pvp-entry-btn[data-pvp-entry="1"]');
-  await page.waitForSelector('#app[data-screen="pvp"][data-pvp-view="entry"]');
-
-  // 19a: Connection tips collapsed by default, readable when expanded at 360px.
-  await page.setViewportSize({ width: 360, height: 780 });
-  await page.waitForTimeout(100);
-  const tipsClosed = await page.evaluate(() => document.querySelector('details.pvp-tips')?.open ?? true);
-  if (tipsClosed) throw new Error('expected connection tips to be collapsed by default');
-  await page.click('details.pvp-tips summary');
-  const tipsCheck = await page.evaluate(() => {
-    const d = document.querySelector('details.pvp-tips');
-    const pvp = document.querySelector('.pvp');
-    return {
-      open: Boolean(d?.open),
-      overflow: (pvp?.scrollWidth ?? 0) > (pvp?.clientWidth ?? 0) + 1,
-    };
-  });
-  if (!tipsCheck.open || tipsCheck.overflow) {
-    throw new Error(`unexpected connection tips state at 360px: ${JSON.stringify(tipsCheck)}`);
-  }
-  await page.screenshot({ path: `${OUT}/19a-pvp-entry-tips-360.png` });
-  await page.setViewportSize(phone.viewport);
-
-  // 19b: Host opens room -> Guest joins in second page -> Host picks Level 1 (auto-ready).
-  await page.click('[data-pvp-create="1"]');
-  await page.waitForSelector('.pvp-room-code');
-  const roomCode = (await page.textContent('.pvp-room-code'))?.trim() ?? '';
-  if (roomCode.length !== 6) throw new Error(`expected 6-char room code, got "${roomCode}"`);
-
-  const guestPage = watch(await context.newPage());
-  try {
-    await guestPage.goto(`${BASE}?pvpTransport=broadcast&speed=8`);
-    await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
-    await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
-    await guestPage.waitForSelector('.pvp-code-input');
-    await guestPage.fill('.pvp-code-input', roomCode);
-    await guestPage.click('[data-pvp-join="1"]');
-
-    await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
-    await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
-
-    // Host proposes Level 1 -> automatically ready; Guest sees Host ready.
-    await page.click('.pvp-level-btn[data-pvp-level="1"]');
-    await page.waitForSelector('[data-pvp-local-ready="true"]');
-    await guestPage.waitForSelector('[data-pvp-remote-ready="true"]');
-    await guestPage.screenshot({ path: `${OUT}/19b-pvp-lobby.png` });
-
-    // 19c: Guest confirms Ready -> both enter 3-2-1 countdown.
-    await guestPage.click('[data-pvp-ready="1"]');
-    await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
-    await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
-    await guestPage.waitForSelector('.pvp-countdown:not([hidden])');
-    await guestPage.screenshot({ path: `${OUT}/19c-pvp-countdown.png` });
-
-    // 19d: Match starts -> Host bot clears cubes -> Guest HUD shows opponent progress cleanly at 360px.
-    await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
-    await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
-    await guestPage.waitForFunction(
-      () => {
-        const opp = document.getElementById('app')?.dataset.pvpOpponent ?? '';
-        const [c, t] = opp.split('/').map(Number);
-        return Number.isFinite(c) && Number.isFinite(t) && t > 0 && c > 0;
-      },
-      null,
-      { timeout: 30000 },
-    );
-    await guestPage.setViewportSize({ width: 360, height: 780 });
-    await guestPage.waitForTimeout(150);
-    const pvpHudCheck = await guestPage.evaluate(() => {
-      const hud = document.querySelector('.hud').getBoundingClientRect();
-      const pvpHud = document.querySelector('.pvp-hud').getBoundingClientRect();
-      const bar = document.querySelector('.item-bar').getBoundingClientRect();
-      const text = document.querySelector('.pvp-hud-text')?.textContent ?? '';
-      return {
-        text,
-        overlapHud: hud.bottom > pvpHud.top + 1,
-        overlapBar: pvpHud.bottom > bar.top + 1,
-      };
-    });
-    if (!/^Gegner: \d+\/\d+ Würfel$/.test(pvpHudCheck.text) || pvpHudCheck.overlapHud || pvpHudCheck.overlapBar) {
-      throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
+    await page.waitForSelector('#app[data-tutorial="t3-free"]');
+    for (let round = 0; round < 2; round++) {
+      for (const col of [0, 1, 2, 3]) {
+        if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
+        await page.tap(`.row-front .cell[data-col="${col}"]`);
+        await page.waitForTimeout(120);
+      }
     }
-    await guestPage.screenshot({ path: `${OUT}/19d-pvp-playing-360.png` });
-    await guestPage.setViewportSize(phone.viewport);
-
-    // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, progress.v1 & wallet.v1 untouched.
-    await page.waitForSelector('.pvp-result-card[data-pvp-outcome="win"]', { timeout: 60000 });
-    await guestPage.waitForSelector('.pvp-result-card[data-pvp-outcome="loss"]', { timeout: 60000 });
-    await page.screenshot({ path: `${OUT}/19e-pvp-result-win.png` });
-    await guestPage.screenshot({ path: `${OUT}/19f-pvp-result-loss.png` });
-
-    const postPvpStorage = await page.evaluate(() => ({
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
+    await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+    await page.click('.tutorial-win-card .btn:not(.secondary)');
+    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+    const postTutStorage = await page.evaluate(() => ({
+      tutorial: localStorage.getItem('color-cannons.tutorial.v1'),
       wallet: localStorage.getItem('color-cannons.wallet.v1'),
       progress: localStorage.getItem('color-cannons.progress.v1'),
     }));
-    if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
-      throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
+    if (postTutStorage.tutorial !== '{"status":"completed"}' || postTutStorage.wallet !== null || postTutStorage.progress !== null) {
+      throw new Error(`unexpected storage after tutorial completion: ${JSON.stringify(postTutStorage)}`);
     }
-    console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), win/loss, storage untouched ok`);
-  } finally {
-    await guestPage.close();
+
+    // 16f: Fresh start -> Skip button ("Überspringen") -> Level 1 directly + tutorial.v1=skipped.
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+    await page.click('.tutorial-skip-btn');
+    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}/16f-tutorial-skip.png` });
+
+    // 16g: Existing player replays from Settings -> tap col 0 -> Abort ("Abbrechen") -> Level 1 directly.
+    // Wallet and progress of the existing player stay byte-identical.
+    const existingWallet = JSON.stringify({ coins: 210, items: { rocket: 2, turbo: 1, joker: 0 } });
+    const existingProgress = JSON.stringify({ stars: { 1: 3, 2: 1 } });
+    await page.evaluate(
+      ([w, p]) => {
+        localStorage.setItem('color-cannons.wallet.v1', w);
+        localStorage.setItem('color-cannons.progress.v1', p);
+      },
+      [existingWallet, existingProgress],
+    );
+    await page.click('.game .settings-btn');
+    await page.waitForSelector('.settings-dialog');
+    await page.click('.settings-tutorial');
+    await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+    await page.tap('.row-front .cell[data-col="0"]');
+    await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
+    await page.click('.tutorial-skip-btn');
+    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}/16g-tutorial-abort-settings.png` });
+    const afterAbort = await page.evaluate(() => [
+      localStorage.getItem('color-cannons.tutorial.v1'),
+      localStorage.getItem('color-cannons.wallet.v1'),
+      localStorage.getItem('color-cannons.progress.v1'),
+    ]);
+    if (afterAbort[0] !== '{"status":"skipped"}' || afterAbort[1] !== existingWallet || afterAbort[2] !== existingProgress) {
+      throw new Error(`storage changed by tutorial abort: ${JSON.stringify(afterAbort)}`);
+    }
+    // Reload after abort: no tutorial, level list.
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"] .level-btn');
+    if ((await page.getAttribute('#app', 'data-tutorial')) || (await page.$('.tutorial-layer:not([hidden])'))) {
+      throw new Error('tutorial shown again after abort + reload');
+    }
+    // Existing player without a tutorial record (progress only) gets no auto-start.
+    await page.evaluate((p) => {
+      localStorage.clear();
+      localStorage.setItem('color-cannons.progress.v1', p);
+    }, existingProgress);
+    await page.reload();
+    await page.waitForSelector('#app[data-screen="list"] .level-btn');
+    if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
+    console.log('tutorial 16a-16g: T1->T2->Shop(isolated 60)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
+  });
+
+  section('17', 'special', 'page', async () => {
+    // 17. Issue #15: Special level "Nur Raketen" (locked before L5, unlocked at L5, skips shop,
+    // ∞ rocket badge, hidden board/turbo/joker, no rocket cubes, wallet.v1.items untouched).
+    const specialWallet = JSON.stringify({ coins: 200, items: { rocket: 3, turbo: 1, joker: 0 } });
+    await page.evaluate((w) => {
+      localStorage.clear();
+      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
+      localStorage.setItem('color-cannons.wallet.v1', w);
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }));
+    }, specialWallet);
+    await page.goto(BASE);
+    await page.waitForSelector('.special-btn[data-special="rockets-only"].locked');
+    await page.click('.special-btn[data-special="rockets-only"]', { force: true });
+    if ((await page.getAttribute('#app', 'data-screen')) !== 'list') {
+      throw new Error('locked special level should not open before Level 5');
+    }
+
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 } }));
+    });
+    await page.reload();
+    await page.waitForSelector('.special-btn[data-special="rockets-only"]:not(.locked)');
+    await page.screenshot({ path: `${OUT}/17a-special-list.png` });
+
+    // Clicking unlocked special level skips shop even with 200 coins.
+    await page.click('.special-btn[data-special="rockets-only"]');
+    await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"]');
+    await page.waitForTimeout(250);
+    const specialUi = await page.evaluate(() => ({
+      boardHidden: document.querySelector('.board')?.hidden ?? false,
+      turboHidden: document.querySelector('.item-slot[data-item="turbo"]')?.hidden ?? false,
+      jokerHidden: document.querySelector('.item-slot[data-item="joker"]')?.hidden ?? false,
+      decayHidden: document.querySelector('.item-slot[data-item="decay"]')?.hidden ?? false,
+      rocketEmpty: document.querySelector('.item-slot[data-item="rocket"]')?.classList.contains('empty') ?? true,
+      rocketCount: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
+    }));
+    if (!specialUi.boardHidden || !specialUi.turboHidden || !specialUi.jokerHidden || !specialUi.decayHidden || specialUi.rocketEmpty || specialUi.rocketCount !== '∞') {
+      throw new Error(`unexpected rockets-only UI state: ${JSON.stringify(specialUi)}`);
+    }
+    await page.screenshot({ path: `${OUT}/17b-special-start.png` });
+
+    // Launch two infinite rockets onto pickable cubes -> explosions occur, found=0, wallet untouched.
+    const spRocketSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
+    for (let shot = 1; shot <= 2; shot++) {
+      const spTarget = await page.evaluate(() => window.__pickableCubeScreen?.());
+      if (!spRocketSlot || !spTarget) throw new Error(`missing rocket slot or pickable cube in rockets-only shot ${shot}`);
+      await page.mouse.move(spRocketSlot.x + spRocketSlot.width / 2, spRocketSlot.y + spRocketSlot.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(spTarget.x, spTarget.y + 48, { steps: 8 });
+      await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 5000 });
+      await page.mouse.up();
+      await page.waitForFunction(
+        (n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n,
+        shot,
+        { timeout: 10000 },
+      );
+      await page.waitForTimeout(300);
+    }
+    const postSpecial = await page.evaluate(() => ({
+      rocketsUsed: Number(document.getElementById('app').dataset.rocketsUsed ?? 0),
+      found: Number(document.getElementById('app').dataset.found ?? -1),
+      count: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
+      wallet: localStorage.getItem('color-cannons.wallet.v1'),
+    }));
+    if (postSpecial.rocketsUsed < 2 || postSpecial.found !== 0 || postSpecial.count !== '∞' || postSpecial.wallet !== specialWallet) {
+      throw new Error(`unexpected state after rockets-only launches: ${JSON.stringify(postSpecial)}`);
+    }
+    await page.screenshot({ path: `${OUT}/17c-special-rocket-boom.png` });
+
+    // 360px layout check in rockets-only mode.
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.waitForTimeout(150);
+    const spOverlap = await page.evaluate(() => {
+      const hud = document.querySelector('.hud').getBoundingClientRect();
+      const bar = document.querySelector('.item-bar').getBoundingClientRect();
+      return hud.bottom > bar.top;
+    });
+    if (spOverlap) throw new Error('rockets-only item-bar overlaps HUD at 360px');
+    await page.screenshot({ path: `${OUT}/17d-special-360.png` });
+    await page.setViewportSize(phone.viewport);
+
+    // Returning to Level 1 restores board, turbo/joker, and original wallet rocket count (3).
+    await page.goto(`${BASE}?level=1`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-mode="normal"]');
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('.board')?.hidden &&
+        document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
+    );
+    console.log('special 17a-17d: locked before L5, unlocked at L5, skips shop, ∞ rocket, 2 explosions, found=0, wallet untouched, 360px clean, normal level restored ok');
+  });
+
+  section('18', 'shop-decay', 'page', async () => {
+    // 18a. Shop lists Verfall (80) as fourth card; buying it puts it into the item bar of the level.
+    await resetStorageTutorialSeen(page);
+    await page.evaluate(() =>
+      localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 200, items: { rocket: 1, turbo: 0, joker: 0 } })),
+    );
+    await page.reload();
+    await page.click('.level-btn[data-level="1"]');
+    await page.waitForSelector('#app[data-screen="shop"]');
+    const shopCards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
+    if (shopCards.join(',') !== 'rocket,turbo,joker,decay') throw new Error(`shop cards: ${shopCards}`);
+    if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-name')) !== 'Verfall') throw new Error('decay card not named Verfall');
+    if ((await page.textContent('.shop-buy[data-item="decay"] .shop-buy-price')) !== '80') throw new Error('decay price is not 80');
+    await page.click('.shop-buy[data-item="decay"]');
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '120') throw new Error('buying decay did not cost 80');
+    if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-owned')) !== '1×') throw new Error('decay owned count not 1');
+    const decayCard = await page.evaluate(() => {
+      const r = document.querySelector('.shop-item[data-item="decay"]').getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, h: window.innerHeight };
+    });
+    await page.screenshot({ path: `${OUT}/18a-shop-decay.png` });
+    if (decayCard.bottom > decayCard.h) console.log(`note: decay card below the fold (${JSON.stringify(decayCard)})`);
+    await page.click('.shop-start');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:1');
+    console.log('shop 18a: Verfall 80 as 4th card, bought (200 -> 120), old wallet without decay key loads, decay:1 in the item bar');
+  });
+
+  section('19', 'pvp', 'page', async () => {
+    // 19. Issue #19: Online PvP two-browser proof via ?pvpTransport=broadcast.
+    const pvpWallet = JSON.stringify({ coins: 175, items: { rocket: 2, turbo: 1, joker: 0 } });
+    const pvpProgress = JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3 } });
+    await page.evaluate(
+      ([w, p]) => {
+        localStorage.clear();
+        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
+        localStorage.setItem('color-cannons.wallet.v1', w);
+        localStorage.setItem('color-cannons.progress.v1', p);
+      },
+      [pvpWallet, pvpProgress],
+    );
+    await page.goto(`${BASE}?pvpTransport=broadcast&autoplay=1&speed=8`);
+    await page.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+    await page.click('.pvp-entry-btn[data-pvp-entry="1"]');
+    await page.waitForSelector('#app[data-screen="pvp"][data-pvp-view="entry"]');
+
+    // 19a: Connection tips collapsed by default, readable when expanded at 360px.
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.waitForTimeout(100);
+    const tipsClosed = await page.evaluate(() => document.querySelector('details.pvp-tips')?.open ?? true);
+    if (tipsClosed) throw new Error('expected connection tips to be collapsed by default');
+    await page.click('details.pvp-tips summary');
+    const tipsCheck = await page.evaluate(() => {
+      const d = document.querySelector('details.pvp-tips');
+      const pvp = document.querySelector('.pvp');
+      return {
+        open: Boolean(d?.open),
+        overflow: (pvp?.scrollWidth ?? 0) > (pvp?.clientWidth ?? 0) + 1,
+      };
+    });
+    if (!tipsCheck.open || tipsCheck.overflow) {
+      throw new Error(`unexpected connection tips state at 360px: ${JSON.stringify(tipsCheck)}`);
+    }
+    await page.screenshot({ path: `${OUT}/19a-pvp-entry-tips-360.png` });
+    await page.setViewportSize(phone.viewport);
+
+    // 19b: Host opens room -> Guest joins in second page -> Host picks Level 1 (auto-ready).
+    await page.click('[data-pvp-create="1"]');
+    await page.waitForSelector('.pvp-room-code');
+    const roomCode = (await page.textContent('.pvp-room-code'))?.trim() ?? '';
+    if (roomCode.length !== 6) throw new Error(`expected 6-char room code, got "${roomCode}"`);
+
+    const guestPage = watch(await context.newPage());
+    try {
+      await guestPage.goto(`${BASE}?pvpTransport=broadcast&speed=8`);
+      await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+      await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
+      await guestPage.waitForSelector('.pvp-code-input');
+      await guestPage.fill('.pvp-code-input', roomCode);
+      await guestPage.click('[data-pvp-join="1"]');
+
+      await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+
+      // Host proposes Level 1 -> automatically ready; Guest sees Host ready.
+      await page.click('.pvp-level-btn[data-pvp-level="1"]');
+      await page.waitForSelector('[data-pvp-local-ready="true"]');
+      await guestPage.waitForSelector('[data-pvp-remote-ready="true"]');
+      await guestPage.screenshot({ path: `${OUT}/19b-pvp-lobby.png` });
+
+      // 19c: Guest confirms Ready -> both enter 3-2-1 countdown.
+      await guestPage.click('[data-pvp-ready="1"]');
+      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
+      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
+      await guestPage.waitForSelector('.pvp-countdown:not([hidden])');
+      await guestPage.screenshot({ path: `${OUT}/19c-pvp-countdown.png` });
+
+      // 19d: Match starts -> Host bot clears cubes -> Guest HUD shows opponent progress cleanly at 360px.
+      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+      await guestPage.waitForFunction(
+        () => {
+          const opp = document.getElementById('app')?.dataset.pvpOpponent ?? '';
+          const [c, t] = opp.split('/').map(Number);
+          return Number.isFinite(c) && Number.isFinite(t) && t > 0 && c > 0;
+        },
+        null,
+        { timeout: 30000 },
+      );
+      await guestPage.setViewportSize({ width: 360, height: 780 });
+      await guestPage.waitForTimeout(150);
+      const pvpHudCheck = await guestPage.evaluate(() => {
+        const hud = document.querySelector('.hud').getBoundingClientRect();
+        const pvpHud = document.querySelector('.pvp-hud').getBoundingClientRect();
+        const bar = document.querySelector('.item-bar').getBoundingClientRect();
+        const text = document.querySelector('.pvp-hud-text')?.textContent ?? '';
+        return {
+          text,
+          overlapHud: hud.bottom > pvpHud.top + 1,
+          overlapBar: pvpHud.bottom > bar.top + 1,
+        };
+      });
+      if (!/^Gegner: \d+\/\d+ Würfel$/.test(pvpHudCheck.text) || pvpHudCheck.overlapHud || pvpHudCheck.overlapBar) {
+        throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
+      }
+      await guestPage.screenshot({ path: `${OUT}/19d-pvp-playing-360.png` });
+      await guestPage.setViewportSize(phone.viewport);
+
+      // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, progress.v1 & wallet.v1 untouched.
+      await page.waitForSelector('.pvp-result-card[data-pvp-outcome="win"]', { timeout: 60000 });
+      await guestPage.waitForSelector('.pvp-result-card[data-pvp-outcome="loss"]', { timeout: 60000 });
+      await page.screenshot({ path: `${OUT}/19e-pvp-result-win.png` });
+      await guestPage.screenshot({ path: `${OUT}/19f-pvp-result-loss.png` });
+
+      const postPvpStorage = await page.evaluate(() => ({
+        wallet: localStorage.getItem('color-cannons.wallet.v1'),
+        progress: localStorage.getItem('color-cannons.progress.v1'),
+      }));
+      if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
+        throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
+      }
+      console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), win/loss, storage untouched ok`);
+    } finally {
+      await guestPage.close();
+    }
+  });
+
+
+  for (const sec of sections) {
+    if (sec.ctx === 'game' && !gp) await openGame();
+    if (sec.ctx === 'page' && gp) await closeGame();
+    await sec.fn();
   }
+  await closeGame();
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);

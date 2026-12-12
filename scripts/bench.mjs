@@ -2,14 +2,33 @@
 // Serves dist/ with `vite preview`, lets the bot play selected levels in Chromium (412x915, dpr 2,
 // SwiftShader like the proof) with ?perf=1 and prints p50/p95 frame times and triangle counts.
 // Env: BENCH_PORT (default 4212), BENCH_LEVELS (comma list, default "1,20,30"), BENCH_SECONDS (default 8).
+// Before the browser run, the core (scripts/bench-core.ts, loaded through Vite SSR) plays the same
+// levels headless and prints CPU time per tick, per destroyed cube and per findTarget call.
 import { spawn } from 'node:child_process';
 import { chromium } from '@playwright/test';
+import { createServer } from 'vite';
 
 const PORT = Number(process.env.BENCH_PORT ?? 4212);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const LEVELS = (process.env.BENCH_LEVELS ?? '1,20,30').split(',').map(Number);
 const SECONDS = Number(process.env.BENCH_SECONDS ?? 8);
 const WARMUP_MS = 1000;
+
+const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+try {
+  const { benchLevel } = await vite.ssrLoadModule('/scripts/bench-core.ts');
+  console.log('| Level | Würfel | Ticks | Treffer | Core ms/Tick | Core µs/Treffer | µs/findTarget |');
+  console.log('|---|---|---|---|---|---|---|');
+  for (const level of LEVELS) {
+    const r = benchLevel(level);
+    console.log(
+      `| ${r.level} | ${r.cubes} | ${r.ticks} | ${r.hits} | ${r.msPerTick.toFixed(3)} | ${r.usPerHit.toFixed(1)} | ${r.usPerFindTarget.toFixed(1)} |`,
+    );
+  }
+  console.log('');
+} finally {
+  await vite.close();
+}
 
 const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
   stdio: ['ignore', 'pipe', 'inherit'],
@@ -45,6 +64,7 @@ try {
           let calls = 0;
           let px = 0;
           const cpuStart = window.__perf.cpuCount;
+          const shapeStart = window.__perf.shapeCount;
           let prev = performance.now();
           const start = prev;
           const tick = (now) => {
@@ -58,7 +78,7 @@ try {
               px = p.pixelRatio;
             }
             if (now - start < ms) requestAnimationFrame(tick);
-            else resolve({ frames, cpu: window.__perf.cpuLog.slice(-(window.__perf.cpuCount - cpuStart)), tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
+            else resolve({ frames, cpu: window.__perf.cpuLog.slice(-(window.__perf.cpuCount - cpuStart)), shape: window.__perf.shapeCount > shapeStart ? window.__perf.shapeLog.slice(-(window.__perf.shapeCount - shapeStart)) : [], tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
           };
           requestAnimationFrame(tick);
         }),
@@ -73,6 +93,9 @@ try {
       p95: pct(result.frames, 0.95),
       cpu50: pct(result.cpu, 0.5),
       cpu95: pct(result.cpu, 0.95),
+      shapeN: result.shape.length,
+      shapeMean: result.shape.reduce((a, b) => a + b, 0) / Math.max(1, result.shape.length),
+      shape95: result.shape.length ? pct(result.shape, 0.95) : 0,
       tris: result.tris,
       calls: result.calls,
       px: result.px,
@@ -85,10 +108,10 @@ try {
   server.kill();
 }
 
-console.log('| Level | Frames | Ø ms | p50 ms | p95 ms | CPU p50 | CPU p95 | Dreiecke max | Draw calls max | Pixelratio | Würfel übrig |');
-console.log('|---|---|---|---|---|---|---|---|---|---|---|');
+console.log('| Level | Frames | Ø ms | p50 ms | p95 ms | CPU p50 | CPU p95 | Shape-Updates | Shape ms Ø | Shape ms p95 | Dreiecke max | Draw calls max | Pixelratio | Würfel übrig |');
+console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 for (const r of rows) {
   console.log(
-    `| ${r.level} | ${r.frames} | ${r.mean.toFixed(1)} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.cpu50.toFixed(2)} | ${r.cpu95.toFixed(2)} | ${r.tris} | ${r.calls} | ${r.px.toFixed(2)} | ${r.cubesLeft} |`,
+    `| ${r.level} | ${r.frames} | ${r.mean.toFixed(1)} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.cpu50.toFixed(2)} | ${r.cpu95.toFixed(2)} | ${r.shapeN} | ${r.shapeMean.toFixed(2)} | ${r.shape95.toFixed(2)} | ${r.tris} | ${r.calls} | ${r.px.toFixed(2)} | ${r.cubesLeft} |`,
   );
 }

@@ -52,7 +52,7 @@ vi.mock('../src/render/view', () => ({
     burst() {}
     explosion() {}
     fizzle() {}
-    invalidateShape() {}
+    cubesRemoved() {}
     pickCube() {
       return pickResult;
     }

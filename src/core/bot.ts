@@ -163,14 +163,9 @@ function visibleCounts(state: GameState, colorMask: number): number[] {
   const eye = cameraInGrid(state.level.size, state.angle);
   const { grid } = state;
   const counts = [0, 0, 0, 0, 0, 0];
-  for (let y = 0; y < grid.size.y; y++)
-    for (let z = 0; z < grid.size.z; z++)
-      for (let x = 0; x < grid.size.x; x++) {
-        const c = grid.color(x, y, z);
-        if (c !== undefined && (colorMask & (1 << c)) !== 0 && !state.reserved.has(grid.index(x, y, z)) && isVisible(grid, x, y, z, eye)) {
-          counts[c]!++;
-        }
-      }
+  grid.forEachSurfaceCell(null, (i, x, y, z, c) => {
+    if ((colorMask & (1 << c)) !== 0 && !state.reserved.has(i) && isVisible(grid, x, y, z, eye)) counts[c]!++;
+  });
   return counts;
 }
 

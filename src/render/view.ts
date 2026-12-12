@@ -7,6 +7,7 @@ import { colorHex } from '../core/palette';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, type PixelRatioState } from './pixel-ratio';
+import { CubeInstances } from './cube-instances';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
 
 const MAX_PROJECTILES = 128;
@@ -85,7 +86,9 @@ export class GameView {
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   readonly particles: HitParticles;
   private state: GameState | null = null;
-  private shapeDirty = true;
+  private instances: CubeInstances | null = null;
+  /** Milliseconds the last render() spent updating the cube instances, 0 if unchanged (`?perf=1`). */
+  lastShapeMs = 0;
   private width = 1;
   private height = 1;
   private readonly tmpMatrix = new THREE.Matrix4();
@@ -138,7 +141,7 @@ export class GameView {
     });
     canvas.addEventListener('webglcontextrestored', () => {
       this.contextLost = false;
-      this.shapeDirty = true;
+      this.instances?.invalidate();
     });
   }
 
@@ -193,16 +196,16 @@ export class GameView {
     this.flashes.clear();
     this.particles.clear();
     this.setAim(null);
-    this.shapeDirty = true;
+    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh);
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
     this.renderer.setPixelRatio(this.pixelRatio.ratio);
     this.resize(this.width, this.height);
   }
 
-  /** Mark the cube mesh for rebuild (after hits). */
-  invalidateShape(): void {
-    this.shapeDirty = true;
+  /** Cubes at these cells left the grid (hit or explosion); instances follow on the next render. */
+  cubesRemoved(cells: readonly Vec3[]): void {
+    this.instances?.removed(cells);
   }
 
   resize(width: number, height: number): void {
@@ -255,7 +258,7 @@ export class GameView {
   pickCube(px: number, py: number): Vec3 | null {
     const cubes = this.cubes;
     if (!this.state || !cubes || cubes.count === 0) return null;
-    if (this.shapeDirty) this.rebuildShape();
+    this.instances?.update();
     this.pivot.rotation.y = this.state.angle;
     this.pivot.updateMatrixWorld(true);
     this.camera.updateMatrixWorld();
@@ -302,39 +305,6 @@ export class GameView {
     this.particles.burst(p.x, p.y, p.z, FIZZLE_COLOR);
   }
 
-  private rebuildShape(): void {
-    const state = this.state;
-    const cubes = this.cubes;
-    if (!state || !cubes) return;
-    const { grid } = state;
-    let n = 0;
-    let m = 0;
-    const markers = this.markerMesh;
-    const { size } = grid;
-    for (let y = 0; y < size.y; y++)
-      for (let z = 0; z < size.z; z++)
-        for (let x = 0; x < size.x; x++) {
-          const c = grid.color(x, y, z);
-          if (c === undefined || !grid.isSurface(x, y, z)) continue;
-          this.tmpMatrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
-          cubes.setMatrixAt(n, this.tmpMatrix);
-          cubes.setColorAt(n, this.tmpColor.setHex(colorHex(c)));
-          n++;
-          if (markers && m < markers.instanceMatrix.count && state.rocketCells.has(grid.index(x, y, z))) {
-            markers.setMatrixAt(m++, this.tmpMatrix);
-          }
-        }
-    cubes.count = n;
-    if (this.shadowCubes) this.shadowCubes.count = n;
-    if (markers) {
-      markers.count = m;
-      markers.instanceMatrix.needsUpdate = true;
-    }
-    cubes.instanceMatrix.needsUpdate = true;
-    if (cubes.instanceColor) cubes.instanceColor.needsUpdate = true;
-    this.shapeDirty = false;
-  }
-
   /** Feed the last frame interval and the JS time of that frame (ms); lowers or raises the render resolution when frames stay slow or fast. */
   adaptPixelRatio(frameMs: number, cpuMs: number): void {
     const prev = this.pixelRatio.ratio;
@@ -351,7 +321,8 @@ export class GameView {
   render(alpha: number, dt: number, slotOrigins: readonly Vec3[], rocketOrigin: Vec3 | null = null): void {
     const state = this.state;
     if (!state || this.contextLost) return;
-    if (this.shapeDirty) this.rebuildShape();
+    const t0 = performance.now();
+    this.lastShapeMs = this.instances?.update() ? performance.now() - t0 : 0;
     const playing = state.status === 'playing';
     const t = state.tick + (playing ? alpha : 0);
     const angle = shapeAngle(state, playing ? alpha : 0);

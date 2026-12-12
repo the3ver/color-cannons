@@ -62,6 +62,10 @@ export class PerfOverlay {
   private readonly cpu = new FrameWindow();
   /** The latest CPU samples (trimmed in batches, at most 1.25 * CPU_LOG_MAX), read by scripts/bench.mjs via `window.__perf`. */
   readonly cpuLog: number[] = [];
+  /** The latest cube-instance update times (ms), trimmed like `cpuLog`, read by scripts/bench.mjs. */
+  readonly shapeLog: number[] = [];
+  /** Total number of cube-instance updates since start. */
+  shapeCount = 0;
   /** Total number of CPU samples since start; lets readers find their start in the trimmed `cpuLog`. */
   cpuCount = 0;
   private lastPaint = 0;
@@ -77,6 +81,13 @@ export class PerfOverlay {
     this.el.remove();
     const win = window as unknown as { __perf?: PerfOverlay };
     if (win.__perf === this) delete win.__perf;
+  }
+
+  /** Call after a render that updated cube instances. */
+  logShape(ms: number): void {
+    this.shapeLog.push(ms);
+    this.shapeCount++;
+    if (this.shapeLog.length > CPU_LOG_MAX * 1.25) this.shapeLog.splice(0, this.shapeLog.length - CPU_LOG_MAX);
   }
 
   /** Call once per animation frame after rendering. */

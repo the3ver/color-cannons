@@ -302,8 +302,11 @@ export class GameView {
     this.renderer.setSize(this.width, this.height, false);
   }
 
-  /** Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds. */
-  render(alpha: number, dt: number, slotOrigins: readonly Vec3[]): void {
+  /**
+   * Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds.
+   * Shots start at their slot (`slotOrigins`), rockets at `rocketOrigin` (item bar) if given.
+   */
+  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], rocketOrigin: Vec3 | null = null): void {
     const state = this.state;
     if (!state || this.contextLost) return;
     if (this.shapeDirty) this.rebuildShape();
@@ -316,7 +319,7 @@ export class GameView {
     this.rockets.begin(dt);
     for (const p of state.projectiles) {
       if (p.kind === 'rocket') {
-        this.placeRocket(p, t, angle, slotOrigins);
+        this.placeRocket(p, t, angle, rocketOrigin ?? slotOrigins[p.slot] ?? FALLBACK_ORIGIN);
         continue;
       }
       if (n >= MAX_PROJECTILES) continue;
@@ -344,9 +347,8 @@ export class GameView {
     this.projectiles.setColorAt(i, this.tmpColor.setHex(colorHex(p.color)));
   }
 
-  private placeRocket(p: Projectile, t: number, angle: number, origins: readonly Vec3[]): void {
+  private placeRocket(p: Projectile, t: number, angle: number, from: Vec3): void {
     if (this.rockets.full) return;
-    const from = origins[p.slot] ?? FALLBACK_ORIGIN;
     const to = this.cubeWorld(p.target, angle, this.tmpTo);
     const k = flightProgress(p, t);
     const at = (kk: number, out: THREE.Vector3) => flightPoint(from, to, kk, ROCKET_ARC, out);

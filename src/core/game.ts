@@ -1,5 +1,6 @@
 import { cameraInGrid, shapeCenter, worldToGridOffset } from './camera';
 import { VoxelGrid } from './grid';
+import { emptyInventory, type Inventory } from './items';
 import { Rng } from './rng';
 import type { ColorId, Level, Vec3, Voxel } from './types';
 import { isVisible, visibleColorMask } from './visibility';
@@ -144,6 +145,8 @@ export interface GameState {
   pendingRockets: Rocket[][];
   /** Grid indices of cubes that release a rocket when destroyed. */
   rocketCells: Set<number>;
+  /** Items held in the item bar (count per item). */
+  inventory: Inventory;
   projectiles: Projectile[];
   /** Grid indices targeted by projectiles in flight. */
   reserved: Set<number>;
@@ -283,6 +286,7 @@ export function createGame(level: Level): GameState {
     deckDeferred: false,
     pendingRockets: Array.from({ length: SLOT_COUNT }, () => []),
     rocketCells: pickRocketCells(level, grid),
+    inventory: emptyInventory(),
     projectiles: [],
     reserved: new Set(),
     stars: START_STARS,

@@ -73,16 +73,16 @@ export function visibleCells(grid: VoxelGrid, eye: Vec3): number[] {
 
 /**
  * Bitmask of colors in `targetMask` that have at least one cube visible from
- * any of the `VISIBILITY_ANGLES` evenly spaced camera angles.
+ * any of the `VISIBILITY_ANGLES` evenly spaced camera angles at the given `tilt`.
  */
-export function visibleColorMask(grid: VoxelGrid, targetMask = 0x3f): number {
+export function visibleColorMask(grid: VoxelGrid, targetMask = 0x3f, tilt = 0): number {
   let remaining = targetMask;
   if (remaining === 0) return 0;
   let found = 0;
   const { x: sx, y: sy, z: sz } = grid.size;
   const eyes: Vec3[] = [];
   for (let k = 0; k < VISIBILITY_ANGLES; k++) {
-    eyes.push(cameraInGrid(grid.size, (k * 2 * Math.PI) / VISIBILITY_ANGLES));
+    eyes.push(cameraInGrid(grid.size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, tilt));
   }
   for (let y = sy - 1; y >= 0; y--) {
     for (let z = 0; z < sz; z++) {

@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { cameraInGrid } from '../src/core/camera';
+import {
+  CAMERA_ELEVATION,
+  cameraDistance,
+  cameraInGrid,
+  clampTilt,
+  MAX_CAMERA_ELEVATION,
+  MAX_TILT,
+  MIN_CAMERA_ELEVATION,
+  MIN_TILT,
+  shapeCenter,
+  worldToGridOffset,
+} from '../src/core/camera';
 import { VoxelGrid } from '../src/core/grid';
-import { isVisible, visibleCells } from '../src/core/visibility';
+import { isVisible, visibleCells, visibleColorMask } from '../src/core/visibility';
 
 const size = { x: 5, y: 5, z: 5 };
 
@@ -79,5 +90,53 @@ describe('VoxelGrid', () => {
     expect(g.isSurface(1, 1, 1)).toBe(false);
     g.remove(1, 0, 1);
     expect(g.isSurface(1, 1, 1)).toBe(true);
+  });
+});
+
+describe('camera tilt and tilted visibility', () => {
+  it('clamps tilt so effective camera elevation stays within 0°..70°', () => {
+    expect(CAMERA_ELEVATION + MIN_TILT).toBeCloseTo(MIN_CAMERA_ELEVATION, 10);
+    expect(CAMERA_ELEVATION + MAX_TILT).toBeCloseTo(MAX_CAMERA_ELEVATION, 10);
+    expect(clampTilt(-10)).toBe(MIN_TILT);
+    expect(clampTilt(10)).toBe(MAX_TILT);
+    expect(clampTilt(0.25)).toBe(0.25);
+  });
+
+  it('cameraInGrid matches effective elevation CAMERA_ELEVATION + tilt at all angles', () => {
+    const c = shapeCenter(size);
+    const d = cameraDistance(size);
+    for (const tilt of [MIN_TILT, 0, 0.3, MAX_TILT]) {
+      const eff = CAMERA_ELEVATION + tilt;
+      for (const angle of [0, 0.7, Math.PI, 4.9]) {
+        const eye = cameraInGrid(size, angle, tilt);
+        expect(eye.y - c.y).toBeCloseTo(d * Math.sin(eff), 10);
+        expect(Math.hypot(eye.x - c.x, eye.z - c.z)).toBeCloseTo(d * Math.cos(eff), 10);
+        // Eye is always strictly outside the grid.
+        expect(Math.hypot(eye.x - c.x, eye.y - c.y, eye.z - c.z)).toBeCloseTo(d, 10);
+      }
+    }
+  });
+
+  it('steep tilt (>45°) makes the center of a flat top face visible, and visibleColorMask respects tilt', () => {
+    const g = solidCube();
+    // Color 2 only at the center of the flat top face (2, 4, 2).
+    g.set(2, 4, 2, 2);
+    // At default 28° (tilt=0), center of flat top is hidden behind its neighbours.
+    expect(isVisible(g, 2, 4, 2, cameraInGrid(size, 0, 0))).toBe(false);
+    expect(visibleColorMask(g, 1 << 2, 0)).toBe(0);
+    // At max tilt (70°), center of flat top is clearly visible.
+    expect(isVisible(g, 2, 4, 2, cameraInGrid(size, 0, MAX_TILT))).toBe(true);
+    expect(visibleColorMask(g, 1 << 2, MAX_TILT)).toBe(1 << 2);
+  });
+
+  it('worldToGridOffset handles arbitrary angle and tilt without altering norm', () => {
+    const v = { x: 1.5, y: -2.3, z: 4.1 };
+    const norm = Math.hypot(v.x, v.y, v.z);
+    for (const tilt of [MIN_TILT, 0, MAX_TILT]) {
+      for (const angle of [0, 1.2, -2.5]) {
+        const g = worldToGridOffset(v, angle, tilt);
+        expect(Math.hypot(g.x, g.y, g.z)).toBeCloseTo(norm, 10);
+      }
+    }
   });
 });

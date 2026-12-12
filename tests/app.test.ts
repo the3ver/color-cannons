@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameAudio } from '../src/audio';
+import { dragRadians } from '../src/ui/gesture';
 
 // --- Capacitor mocks ---
 let nativePlatform = true;
@@ -1089,6 +1090,106 @@ describe('App (jsdom)', () => {
       } finally {
         window.matchMedia = origMatchMedia;
       }
+    });
+  });
+
+  describe('free 2D shape drag', () => {
+    type Inner = { state: import('../src/core/game').GameState };
+    function pointer(target: HTMLElement, type: string, x: number, y: number, pointerId = 1): void {
+      const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true });
+      Object.defineProperty(e, 'pointerId', { value: pointerId });
+      target.dispatchEvent(e);
+    }
+
+    it('rotates and tilts simultaneously without axis lock, pauses 2 s on release, then resumes spin with tilt kept', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      const gameEl = root.querySelector<HTMLElement>('.screen.game')!;
+
+      pointer(gameEl, 'pointerdown', 100, 200, 1);
+      pointer(gameEl, 'pointermove', 200, 280, 1);
+      expect(app.state.dragging).toBe(true);
+      expect(app.state.dragAngle).toBeGreaterThan(0);
+      expect(app.state.tilt).toBeGreaterThan(0);
+      const heldDrag = app.state.dragAngle;
+      const heldTilt = app.state.tilt;
+
+      pointer(gameEl, 'pointerup', 200, 280, 1);
+      expect(app.state.dragging).toBe(false);
+      expect(app.state.dragPauseTicks).toBe(120);
+      flushFrames(1050);
+      expect(Number(root.dataset.drag)).toBeCloseTo(heldDrag, 2);
+      expect(Number(root.dataset.tilt)).toBeCloseTo(heldTilt, 2);
+      expect(Number(root.dataset.dragPause)).toBeGreaterThan(0);
+
+      // Advance 2.5 s of frames: pause finishes, spin resumes, tilt persists.
+      const spinAtRelease = app.state.spinTick;
+      let t = 1050;
+      for (let i = 0; i < 50; i++) {
+        t += 50;
+        flushFrames(t);
+      }
+      expect(app.state.dragPauseTicks).toBe(0);
+      expect(app.state.spinTick).toBeGreaterThan(spinAtRelease);
+      expect(app.state.tilt).toBeCloseTo(heldTilt, 6);
+    });
+
+    it('lostpointercapture releases shape drag and allows subsequent drags', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      const gameEl = root.querySelector<HTMLElement>('.screen.game')!;
+
+      pointer(gameEl, 'pointerdown', 100, 200, 5);
+      pointer(gameEl, 'pointermove', 180, 240, 5);
+      expect(app.state.dragging).toBe(true);
+      const drag1 = app.state.dragAngle;
+      pointer(gameEl, 'lostpointercapture', 180, 240, 5);
+      expect(app.state.dragging).toBe(false);
+      expect(app.state.dragPauseTicks).toBe(120);
+
+      pointer(gameEl, 'pointerdown', 100, 200, 6);
+      pointer(gameEl, 'pointermove', 160, 220, 6);
+      expect(app.state.dragging).toBe(true);
+      expect(app.state.dragAngle).toBeGreaterThan(drag1);
+      pointer(gameEl, 'pointerup', 160, 220, 6);
+    });
+
+    it('jitter under 4 px total does not start dragging; past 4 px the drag applies the full distance', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      const gameEl = root.querySelector<HTMLElement>('.screen.game')!;
+
+      pointer(gameEl, 'pointerdown', 100, 200, 11);
+      pointer(gameEl, 'pointermove', 102, 201, 11);
+      pointer(gameEl, 'pointermove', 99, 202, 11);
+      pointer(gameEl, 'pointermove', 102, 202, 11);
+      expect(app.state.dragging).toBe(false);
+      pointer(gameEl, 'pointerup', 102, 202, 11);
+      expect(app.state.dragging).toBe(false);
+      expect(app.state.dragPauseTicks).toBe(0);
+      expect(app.state.dragAngle).toBe(0);
+      expect(app.state.tilt).toBe(0);
+
+      pointer(gameEl, 'pointerdown', 100, 200, 12);
+      pointer(gameEl, 'pointermove', 103, 200, 12);
+      expect(app.state.dragging).toBe(false);
+      pointer(gameEl, 'pointermove', 105, 200, 12);
+      expect(app.state.dragging).toBe(true);
+      expect(app.state.dragAngle).toBeCloseTo(dragRadians(5, window.innerWidth), 10);
+      pointer(gameEl, 'pointerup', 105, 200, 12);
+      expect(app.state.dragPauseTicks).toBe(120);
+    });
+
+    it('stationary tap on free area does not start dragging or pause spin', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      const gameEl = root.querySelector<HTMLElement>('.screen.game')!;
+
+      pointer(gameEl, 'pointerdown', 100, 200, 9);
+      pointer(gameEl, 'pointermove', 100, 200, 9);
+      pointer(gameEl, 'pointerup', 100, 200, 9);
+      expect(app.state.dragging).toBe(false);
+      expect(app.state.dragPauseTicks).toBe(0);
     });
   });
 });

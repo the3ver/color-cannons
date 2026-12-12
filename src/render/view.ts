@@ -22,6 +22,21 @@ const SHAKE_AMPLITUDE = 0.22;
 const FIZZLE_COLOR = 0xd8d2e8;
 const FIRE_COLORS = [0xff9f1c, 0xffd60a, 0xff4d6d] as const;
 const FALLBACK_ORIGIN: Vec3 = { x: 0, y: -5, z: 5 };
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+/**
+ * Height of the shadow-catching ground: just below the lowest point of the shape's bounding box when
+ * tilted around X (depth extent uses the horizontal diagonal, so any carousel angle fits).
+ */
+export function groundY(size: Vec3, tilt: number): number {
+  return -0.5 * (size.y * Math.cos(tilt) + Math.hypot(size.x, size.z) * Math.abs(Math.sin(tilt))) - 0.02;
+}
+
+/** Applies the shape's Euler XYZ rotation (carousel Y, then horizontal tilt X) in place. */
+export function applyShapeRotation(v: THREE.Vector3, angle: number, tilt = 0): THREE.Vector3 {
+  v.applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle);
+  if (tilt !== 0) v.applyAxisAngle(X_AXIS, tilt);
+  return v;
+}
 /** From this many cubes on, rounded edges use one segment (108 triangles per cube instead of 300). */
 export const LOW_DETAIL_CUBES = 1000;
 /** Layer seen only by the sun's shadow camera: holds the cheap shadow stand-in for the cubes. */
@@ -83,6 +98,8 @@ export class GameView {
   private readonly tmpDir = new THREE.Vector3();
   private readonly projectiles: THREE.InstancedMesh;
   private readonly ground: THREE.Mesh;
+  /** Tilt the ground height was last computed for. */
+  private groundTilt = 0;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   readonly particles: HitParticles;
   private state: GameState | null = null;
@@ -112,6 +129,7 @@ export class GameView {
     this.sun.shadow.bias = -0.0015;
     this.sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(this.sun, this.sun.target);
+    this.pivot.rotation.order = 'XYZ';
     this.scene.add(this.pivot);
     this.aimBox.renderOrder = this.aimFill.renderOrder = 10;
     this.aimBox.visible = this.aimFill.visible = false;
@@ -154,7 +172,8 @@ export class GameView {
     this.cameraHome.copy(this.camera.position);
     this.shake = 0;
     const r = 0.5 * Math.hypot(size.x, size.y, size.z);
-    this.ground.position.y = -size.y / 2 - 0.02;
+    this.groundTilt = state.tilt;
+    this.ground.position.y = groundY(size, state.tilt);
     this.ground.scale.setScalar(r * 1.15);
     this.sun.position.set(-r * 1.2, r * 3, r * 1.6);
     const cam = this.sun.shadow.camera;
@@ -196,6 +215,7 @@ export class GameView {
     this.flashes.clear();
     this.particles.clear();
     this.setAim(null);
+    this.pivot.rotation.set(state.tilt, state.angle, 0);
     this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh);
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
@@ -243,12 +263,12 @@ export class GameView {
     return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
   }
 
-  /** World position of a cube centre at the given shape rotation. */
-  cubeWorld(v: Vec3, angle: number, out: THREE.Vector3): THREE.Vector3 {
+  /** World position of a cube centre at the given shape rotation and tilt. */
+  cubeWorld(v: Vec3, angle: number, out: THREE.Vector3, tilt = 0): THREE.Vector3 {
     if (!this.state) return out.set(0, 0, 0);
     const { size } = this.state.level;
     out.set(v.x + 0.5 - size.x / 2, v.y + 0.5 - size.y / 2, v.z + 0.5 - size.z / 2);
-    return out.applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle);
+    return applyShapeRotation(out, angle, tilt);
   }
 
   /**
@@ -259,7 +279,7 @@ export class GameView {
     const cubes = this.cubes;
     if (!this.state || !cubes || cubes.count === 0) return null;
     this.instances?.update();
-    this.pivot.rotation.y = this.state.angle;
+    this.pivot.rotation.set(this.state.tilt, this.state.angle, 0);
     this.pivot.updateMatrixWorld(true);
     this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(new THREE.Vector2((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1), this.camera);
@@ -280,28 +300,28 @@ export class GameView {
   }
 
   /** Spawn hit particles for a destroyed cube. */
-  burst(v: Voxel, angle: number): void {
-    const p = this.cubeWorld(v, angle, this.tmpVec);
+  burst(v: Voxel, angle: number, tilt = 0): void {
+    const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
     this.particles.burst(p.x, p.y, p.z, colorHex(v.color));
   }
 
-  /** Screen position (CSS px) of a cube centre at the given shape rotation. */
-  cubeScreen(v: Vec3, angle: number): { x: number; y: number } {
-    return this.worldToScreen(this.cubeWorld(v, angle, this.tmpVec));
+  /** Screen position (CSS px) of a cube centre at the given shape rotation and tilt. */
+  cubeScreen(v: Vec3, angle: number, tilt = 0): { x: number; y: number } {
+    return this.worldToScreen(this.cubeWorld(v, angle, this.tmpVec, tilt));
   }
 
   /** Rocket impact: fireball, shake, and debris in the colours of the removed cubes. */
-  explosion(center: Voxel, removed: readonly Voxel[], angle: number, radius: number): void {
-    const p = this.cubeWorld(center, angle, this.tmpVec);
+  explosion(center: Voxel, removed: readonly Voxel[], angle: number, radius: number, tilt = 0): void {
+    const p = this.cubeWorld(center, angle, this.tmpVec, tilt);
     this.flashes.spawn(p, radius + 0.6);
     for (const c of FIRE_COLORS) this.particles.burst(p.x, p.y, p.z, c);
-    for (const v of removed) this.burst(v, angle);
+    for (const v of removed) this.burst(v, angle, tilt);
     this.shake = SHAKE_SECONDS;
   }
 
   /** A shot whose cube was already blown away: small grey puff. */
-  fizzle(v: Voxel, angle: number): void {
-    const p = this.cubeWorld(v, angle, this.tmpVec);
+  fizzle(v: Voxel, angle: number, tilt = 0): void {
+    const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
     this.particles.burst(p.x, p.y, p.z, FIZZLE_COLOR);
   }
 
@@ -326,17 +346,22 @@ export class GameView {
     const playing = state.status === 'playing';
     const t = state.tick + (playing ? alpha : 0);
     const angle = shapeAngle(state, playing ? alpha : 0);
-    this.pivot.rotation.y = angle;
+    const tilt = state.tilt;
+    this.pivot.rotation.set(tilt, angle, 0);
+    if (tilt !== this.groundTilt) {
+      this.groundTilt = tilt;
+      this.ground.position.y = groundY(state.level.size, tilt);
+    }
 
     let n = 0;
     this.rockets.begin(dt);
     for (const p of state.projectiles) {
       if (p.kind === 'rocket') {
-        this.placeRocket(p, t, angle, rocketOrigin ?? FALLBACK_ORIGIN);
+        this.placeRocket(p, t, angle, tilt, rocketOrigin ?? FALLBACK_ORIGIN);
         continue;
       }
       if (n >= MAX_PROJECTILES) continue;
-      this.placeProjectile(n++, p, t, angle, slotOrigins);
+      this.placeProjectile(n++, p, t, angle, tilt, slotOrigins);
     }
     this.rockets.end();
     this.projectiles.count = n;
@@ -354,9 +379,9 @@ export class GameView {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private placeProjectile(i: number, p: Projectile, t: number, angle: number, origins: readonly Vec3[]): void {
+  private placeProjectile(i: number, p: Projectile, t: number, angle: number, tilt: number, origins: readonly Vec3[]): void {
     const from = origins[p.slot] ?? FALLBACK_ORIGIN;
-    const to = this.cubeWorld(p.target, angle, this.tmpVec);
+    const to = this.cubeWorld(p.target, angle, this.tmpVec, tilt);
     const k = flightProgress(p, t);
     flightPoint(from, to, k, SHOT_ARC, this.tmpVec);
     this.tmpMatrix.makeTranslation(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z);
@@ -364,9 +389,9 @@ export class GameView {
     this.projectiles.setColorAt(i, this.tmpColor.setHex(colorHex(p.color)));
   }
 
-  private placeRocket(p: Projectile, t: number, angle: number, from: Vec3): void {
+  private placeRocket(p: Projectile, t: number, angle: number, tilt: number, from: Vec3): void {
     if (this.rockets.full) return;
-    const to = this.cubeWorld(p.target, angle, this.tmpTo);
+    const to = this.cubeWorld(p.target, angle, this.tmpTo, tilt);
     const k = flightProgress(p, t);
     const at = (kk: number, out: THREE.Vector3) => flightPoint(from, to, kk, ROCKET_ARC, out);
     const pos = at(k, this.tmpFrom);

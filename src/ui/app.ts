@@ -612,6 +612,7 @@ export class App {
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
     this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
     this.view.adaptPixelRatio(frameMs);
+    if (this.perf && this.view.lastShapeMs > 0) this.perf.shapeLog.push(this.view.lastShapeMs);
     this.perf?.frame(now, frameMs, performance.now() - t0, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
 

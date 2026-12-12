@@ -76,6 +76,8 @@ export class GameView {
   readonly particles: HitParticles;
   private state: GameState | null = null;
   private shapeDirty = true;
+  /** Milliseconds the last render() spent updating the cube instances, 0 if unchanged (`?perf=1`). */
+  lastShapeMs = 0;
   private width = 1;
   private height = 1;
   private readonly tmpMatrix = new THREE.Matrix4();
@@ -302,7 +304,12 @@ export class GameView {
   render(alpha: number, dt: number, slotOrigins: readonly Vec3[]): void {
     const state = this.state;
     if (!state || this.contextLost) return;
-    if (this.shapeDirty) this.rebuildShape();
+    this.lastShapeMs = 0;
+    if (this.shapeDirty) {
+      const t0 = performance.now();
+      this.rebuildShape();
+      this.lastShapeMs = performance.now() - t0;
+    }
     const playing = state.status === 'playing';
     const t = state.tick + (playing ? alpha : 0);
     const angle = shapeAngle(state, playing ? alpha : 0);

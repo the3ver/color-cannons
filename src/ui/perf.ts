@@ -60,6 +60,8 @@ export class PerfOverlay {
   private readonly cpu = new FrameWindow();
   /** Every CPU sample since start, read by scripts/bench.mjs via `window.__perf`. */
   readonly cpuLog: number[] = [];
+  /** Every cube-instance update (ms), read by scripts/bench.mjs. */
+  readonly shapeLog: number[] = [];
   private lastPaint = 0;
 
   constructor(parent: HTMLElement) {

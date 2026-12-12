@@ -5,11 +5,23 @@ import { spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+import { acquireLock, parseOnly, planSections } from './proof-lib.ts';
 
 const PORT = Number(process.env.PROOF_PORT ?? 4179);
 const BASE = `http://127.0.0.1:${PORT}/`;
 const OUT = 'proof';
 mkdirSync(OUT, { recursive: true });
+// `npm run proof -- --only 17,18` or PROOF_ONLY=17,18: only these sections plus BASE_SECTIONS.
+const only = parseOnly(process.argv.slice(2), process.env.PROOF_ONLY);
+/** Always run: level list loads (1), a level starts and is won (3). */
+const BASE_SECTIONS = ['1', '3'];
+
+// One proof at a time per machine: parallel SwiftShader runs slow each other down until timeouts hit.
+const LOCK = process.env.PROOF_LOCK ?? '/tmp/color-cannons-proof.lock';
+const releaseLock = await acquireLock(LOCK, {
+  onWait: (pid) => console.log(`[proof] wartet auf Proof PID ${pid} (${LOCK})`),
+});
+process.on('exit', releaseLock);
 
 const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
   stdio: ['ignore', 'pipe', 'inherit'],
@@ -18,6 +30,12 @@ await new Promise((resolve, reject) => {
   server.stdout.on('data', (d) => String(d).includes(String(PORT)) && resolve());
   server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
 });
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    server.kill();
+    process.exit(130);
+  });
+}
 
 // Wall-clock durations (node process, not the page's fake clock), printed per section and as a table at the end.
 const startedAt = performance.now();
@@ -43,8 +61,12 @@ const printTimings = () => {
 
 /** Proof sections in run order. `id` is the number in comments and screenshot names; one id may have several entries. */
 const sections = [];
-/** `ctx`: 'page' (real clock, shared `page`) or 'game' (fake clock, `gp`). */
-const section = (id, name, ctx, fn) => sections.push({ id, name, ctx, fn });
+/**
+ * `ctx`: 'page' (real clock, shared `page`) or 'game' (fake clock, `gp`).
+ * `after`/`setup`: the section starts from the end state of section `after`; when that one does not
+ * run (`--only`), `setup` creates the start state instead.
+ */
+const section = (id, name, ctx, fn, { after, setup } = {}) => sections.push({ id, name, ctx, fn, after, setup });
 
 let browser;
 try {
@@ -97,6 +119,21 @@ try {
       localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
     });
     await p.reload();
+  };
+  // Level list with a seen tutorial plus the given wallet/progress: start state of a section whose predecessor did not run.
+  const seedStorage = async (p, { wallet, progress }) => {
+    await p.goto(BASE);
+    await p.evaluate(
+      ([w, pr]) => {
+        localStorage.clear();
+        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
+        localStorage.setItem('color-cannons.wallet.v1', w);
+        localStorage.setItem('color-cannons.progress.v1', pr);
+      },
+      [JSON.stringify(wallet), JSON.stringify(progress)],
+    );
+    await p.reload();
+    await p.waitForSelector('.level-btn');
   };
   const context = await browser.newContext(phone);
   const page = watch(await context.newPage());
@@ -956,6 +993,9 @@ try {
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
     await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
     console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, reload + 40 coins skips shop directly with persisted items');
+  }, {
+    after: '12',
+    setup: () => seedStorage(page, { wallet: { coins: 150, items: {} }, progress: { stars: { 1: 3 } } }),
   });
 
   section('14', 'next-level-shop', 'page', async () => {
@@ -985,6 +1025,9 @@ try {
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
     await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
     console.log('next-level shop: win (65 coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items');
+  }, {
+    after: '13',
+    setup: () => seedStorage(page, { wallet: { coins: 40, items: { rocket: 1, turbo: 0, joker: 0 } }, progress: { stars: { 1: 3 } } }),
   });
 
   section('15', 'puzzle', 'page', async () => {
@@ -1451,10 +1494,15 @@ try {
   });
 
 
-  for (const sec of sections) {
+  const plan = planSections(sections, only, BASE_SECTIONS);
+  if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
+  for (const { section: sec, setup } of plan) {
     if (sec.ctx === 'game' && !gp) await openGame();
     if (sec.ctx === 'page' && gp) await closeGame();
-    await timed(`${sec.id} ${sec.name}`, () => sec.fn());
+    await timed(`${sec.id} ${sec.name}`, async () => {
+      if (setup) await sec.setup();
+      await sec.fn();
+    });
   }
   await closeGame();
 

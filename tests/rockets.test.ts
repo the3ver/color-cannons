@@ -2,21 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   createGame,
   CUBES_PER_ROCKET,
-  discard,
   EXPLOSION_RADIUS,
-  findTarget,
-  isRocket,
-  PLACE_TICKS,
+  MAX_ROCKET_CELLS,
   ROCKET_TICKS,
   SLOT_COUNT,
   step,
   tapFront,
-  tapSlot,
+  setAiming,
+  useItem,
   type GameEvent,
   type GameState,
   type Projectile,
-  type Rocket,
 } from '../src/core/game';
+import { emptyInventory, ITEMS, parseInventory } from '../src/core/items';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { LEVELS } from '../src/levels';
 
@@ -63,19 +61,28 @@ function run(s: GameState, ticks: number): GameEvent[] {
   return out;
 }
 
-const rocket = (id = 9000): Rocket => ({ kind: 'rocket', id });
-
 describe('rocket cubes', () => {
-  it('one rocket per 80 cubes (at least one), all on cubes, deterministic', () => {
+  it('about one per 500 cubes, at most 3 per level, all on cubes, deterministic', () => {
+    let total = 0;
+    let cubes = 0;
     for (const l of LEVELS) {
       const a = createGame(l);
       const b = createGame(l);
       const cells = new Set(l.voxels.map((v) => a.grid.index(v.x, v.y, v.z)));
-      expect(a.rocketCells.size).toBe(Math.max(1, Math.round(l.voxels.length / CUBES_PER_ROCKET)));
+      expect(a.rocketCells.size, `level ${l.id}`).toBe(Math.min(MAX_ROCKET_CELLS, Math.round(l.voxels.length / CUBES_PER_ROCKET)));
+      expect(a.rocketCells.size).toBeLessThanOrEqual(3);
       for (const i of a.rocketCells) expect(cells.has(i)).toBe(true);
       expect([...b.rocketCells]).toEqual([...a.rocketCells]);
+      total += a.rocketCells.size;
+      cubes += l.voxels.length;
     }
-    expect(createGame(level([{ x: 0, y: 0, z: 0, color: 0 }])).rocketCells.size).toBe(1);
+    expect(CUBES_PER_ROCKET).toBe(500);
+    expect(MAX_ROCKET_CELLS).toBe(3);
+    // Rare: well below the old one per 80 cubes, but rockets still turn up in larger levels.
+    expect(total).toBeGreaterThan(0);
+    expect(total).toBeLessThanOrEqual(cubes / 500 + LEVELS.length);
+    // Small shapes (below 250 cubes) hold none.
+    expect(createGame(level([{ x: 0, y: 0, z: 0, color: 0 }])).rocketCells.size).toBe(0);
   });
 
   it('do not change the deck: same cannons as before rockets existed (own Rng)', () => {
@@ -84,160 +91,99 @@ describe('rocket cubes', () => {
     expect(createGame(LEVELS[4]!).deck.map((c) => c.color * 100 + c.shots)).toEqual(deck);
   });
 
-  it('a hit on a rocket cube sends a rocket to a lane and clears the cell', () => {
+  it('a hit on a rocket cube puts a rocket into the inventory, lanes stay cannon-only', () => {
     const s = game(block(), [{ x: 2, y: 2, z: 4, color: 0 }]);
+    const lanes = JSON.stringify([s.rows, s.slots, s.deck]);
+    expect(s.inventory.rocket).toBe(0);
     const target = cube(s, 2, 2, 4);
-    s.rows[1][2] = null; // lane 2 is the shortest
     fly(s, 'shot', target);
     const events = run(s, 1);
-    const found = events.find((e) => e.type === 'rocketFound');
-    expect(found).toMatchObject({ type: 'rocketFound', voxel: target, column: 2 });
-    expect(s.rows[1][2]).toEqual(found?.type === 'rocketFound' && found.rocket);
-    expect(isRocket(s.rows[1][2])).toBe(true);
+    expect(events).toContainEqual({ type: 'itemFound', item: 'rocket', voxel: target });
+    expect(s.inventory.rocket).toBe(1);
     expect(s.rocketCells.size).toBe(0);
+    expect(JSON.stringify([s.rows, s.slots, s.deck])).toBe(lanes);
+  });
+
+  it('the inventory starts empty in every level', () => {
+    for (const l of LEVELS.slice(0, 3)) expect(createGame(l).inventory).toEqual(emptyInventory());
   });
 });
 
-describe('rocket joins a lane', () => {
-  it('goes to the lane with the shortest queue, pulled forward when its front is empty', () => {
-    const s = game(block(), [{ x: 2, y: 2, z: 4, color: 0 }]);
-    s.rows[1][2] = null; // load 1
-    s.rows[0][3] = null; // load 0
-    s.rows[1][3] = null;
-    fly(s, 'shot', cube(s, 2, 2, 4));
-    run(s, 1);
-    expect(isRocket(s.rows[0][3])).toBe(true);
-    expect(s.rows[1][3]).toBeNull();
-    expect(s.rows[1][2]).toBeNull();
-  });
-
-  it('waits in the pending queue behind a full lane, leftmost on ties, and enters before the deck', () => {
-    const s = game(block(), [
-      { x: 0, y: 4, z: 4, color: 2 },
-      { x: 4, y: 4, z: 4, color: 0 },
-    ]);
-    expect(s.rows[0].every(Boolean) && s.rows[1].every(Boolean)).toBe(true);
-    fly(s, 'shot', cube(s, 0, 4, 4));
-    fly(s, 'shot', cube(s, 4, 4, 4));
-    const found = run(s, 1).filter((e) => e.type === 'rocketFound');
-    expect(found.map((e) => e.type === 'rocketFound' && e.column)).toEqual([0, 1]);
-    expect(s.pendingRockets[0]).toHaveLength(1);
-    expect(s.pendingRockets[1]).toHaveLength(1);
-    const pending = s.pendingRockets[0]![0]!;
-    const back = s.rows[1][0];
-    const deckTop = s.deck[0];
-    expect(tapFront(s, 0)).toBe(true);
-    expect(s.rows[0][0]).toBe(back);
-    expect(s.rows[1][0]).toBe(pending);
-    expect(s.pendingRockets[0]).toHaveLength(0);
-    expect(s.deck[0]).toBe(deckTop);
-  });
-});
-
-describe('rocket found with the last cube of its color', () => {
-  it('picks the lane after the finished color is dropped, so it lands in the freed lane', () => {
-    const v: Voxel[] = [];
-    for (let x = 0; x < 5; x++)
-      for (let y = 0; y < 5; y++)
-        for (let z = 0; z < 5; z++) v.push({ x, y, z, color: x === 2 && y === 2 && z === 4 ? 0 : ((1 + ((x + y + z) % 2)) as ColorId) });
-    const s = game(level(v), [{ x: 2, y: 2, z: 4, color: 0 }]);
-    s.deck = [];
-    // Lane 1 holds only cannons of color 0 (about to finish); every other lane is full.
-    s.rows[0][1] = { kind: 'cannon', id: 9001, color: 0, shots: 3 };
-    s.rows[1][1] = { kind: 'cannon', id: 9002, color: 0, shots: 3 };
-    expect(s.remaining[0]).toBe(1);
-    fly(s, 'shot', cube(s, 2, 2, 4));
-    const events = run(s, 1);
-    const found = events.find((e) => e.type === 'rocketFound');
-    expect(found).toMatchObject({ column: 1 });
-    expect(isRocket(s.rows[0][1])).toBe(true);
-    expect(s.pendingRockets.every((q) => q.length === 0)).toBe(true);
-  });
-});
-
-describe('placing and launching a rocket', () => {
-  it('front tap moves the rocket onto the leftmost free slot, the column advances, and it stays until launched', () => {
+describe('useItem rocket', () => {
+  it('flies 0.6 s from the item bar to exactly the aimed cube and explodes there', () => {
     const s = game(block());
-    const r = rocket();
-    s.rows[0][2] = r;
-    const back = s.rows[1][2];
-    expect(tapFront(s, 2)).toBe(true);
-    expect(s.slots[0]).toBe(r);
-    expect(s.slots[2]).toBeNull();
-    expect(s.rows[0][2]).toBe(back);
-    expect(s.events).toContainEqual({ type: 'rocketPlace', column: 2, slot: 0, rocket: r });
-    // Unlike cannons, a rocket does not auto-launch after landing time.
-    const events = run(s, PLACE_TICKS + 20);
-    expect(events.some((e) => e.type === 'rocketLaunch')).toBe(false);
-    expect(s.slots[0]).toBe(r);
-    // Next rocket from another column lands on the next free slot from the left (slot 1).
-    const r2 = rocket(9001);
-    s.rows[0][3] = r2;
-    expect(tapFront(s, 3)).toBe(true);
-    expect(s.slots[1]).toBe(r2);
+    s.inventory.rocket = 2;
+    const aimed = cube(s, 1, 3, 4);
+    expect(useItem(s, 'rocket', { x: 1, y: 3, z: 4 })).toBe(true);
+    expect(s.inventory.rocket).toBe(1);
+    const launch = s.events.find((e) => e.type === 'rocketLaunch');
+    const p = launch?.type === 'rocketLaunch' ? launch.projectile : null;
+    expect(p).toMatchObject({ kind: 'rocket', slot: -1, target: aimed, color: aimed.color, hitTick: s.tick + ROCKET_TICKS });
+    expect(s.reserved.has(s.grid.index(1, 3, 4))).toBe(true);
+    s.events.length = 0;
+    const before = run(s, ROCKET_TICKS - 1);
+    expect(before.some((e) => e.type === 'explosion')).toBe(false);
+    const events = run(s, 1);
+    const ex = events.find((e) => e.type === 'explosion');
+    expect(ex).toMatchObject({ type: 'explosion', center: aimed });
+    expect(s.grid.has(1, 3, 4)).toBe(false);
   });
 
-  it('front tap is blocked while all slots are occupied', () => {
+  it('is rejected without stock: blocked, nothing flies, inventory unchanged', () => {
+    const s = game(block());
+    expect(useItem(s, 'rocket', { x: 2, y: 2, z: 4 })).toBe(false);
+    expect(s.events).toEqual([{ type: 'blocked' }]);
+    expect(s.projectiles).toHaveLength(0);
+    expect(s.inventory.rocket).toBe(0);
+  });
+
+  it('is rejected on an empty cell and after the win, keeping the rocket', () => {
+    const s = game(block());
+    s.inventory.rocket = 1;
+    s.grid.remove(2, 2, 4);
+    expect(useItem(s, 'rocket', { x: 2, y: 2, z: 4 })).toBe(false);
+    expect(useItem(s, 'rocket', { x: 9, y: 0, z: 0 })).toBe(false);
+    s.status = 'won';
+    expect(useItem(s, 'rocket', { x: 2, y: 2, z: 3 })).toBe(false);
+    expect(s.inventory.rocket).toBe(1);
+    expect(s.projectiles).toHaveLength(0);
+  });
+
+  it('tapFront only ever moves cannons', () => {
     const s = game(block());
     for (let i = 0; i < SLOT_COUNT; i++) expect(tapFront(s, i)).toBe(true);
-    s.rows[0][1] = rocket();
-    s.events.length = 0;
-    expect(tapFront(s, 1)).toBe(false);
-    expect(isRocket(s.rows[0][1])).toBe(true);
-    expect(s.events).toEqual([{ type: 'blocked' }]);
+    expect(s.slots.every((c) => c?.kind === 'cannon')).toBe(true);
   });
+});
 
-  it('slot tap launches it at the nearest visible cube of any color and frees the slot', () => {
+describe('aiming pauses the spin', () => {
+  it('spinTick stops while aiming, cannons keep running, spin resumes afterwards', () => {
     const s = game(block());
-    s.slots[2] = rocket();
-    const expected = findTarget(s, 2, null)!;
-    expect(expected).not.toBeNull();
-    expect(tapSlot(s, 2)).toBe(true);
-    expect(s.slots[2]).toBeNull();
-    const launch = s.events.find((e) => e.type === 'rocketLaunch');
-    expect(launch).toMatchObject({ type: 'rocketLaunch', slot: 2 });
-    const p = launch?.type === 'rocketLaunch' ? launch.projectile : null;
-    expect(p).toMatchObject({ kind: 'rocket', slot: 2, target: expected, color: expected.color, hitTick: s.tick + ROCKET_TICKS });
-    expect(s.projectiles).toContain(p);
-    expect(s.reserved.has(s.grid.index(expected.x, expected.y, expected.z))).toBe(true);
-    // Flight takes 0.6 s, then it explodes.
-    const events = run(s, ROCKET_TICKS);
-    expect(events.filter((e) => e.type === 'explosion')).toHaveLength(1);
-    expect(s.grid.has(expected.x, expected.y, expected.z)).toBe(false);
+    run(s, 10);
+    setAiming(s, true);
+    const spin = s.spinTick;
+    const angle = s.angle;
+    const tick = s.tick;
+    run(s, 30);
+    expect(s.spinTick).toBe(spin);
+    expect(s.angle).toBe(angle);
+    expect(s.tick).toBe(tick + 30);
+    setAiming(s, false);
+    run(s, 5);
+    expect(s.spinTick).toBe(spin + 5);
+  });
+});
+
+describe('item registry', () => {
+  it('rocket: name, price, effect', () => {
+    expect(ITEMS.rocket).toMatchObject({ id: 'rocket', name: 'Rakete', price: 60 });
+    expect(ITEMS.rocket.effect).toMatch(/Radius 2/);
   });
 
-  it('flies 0.6 s', () => {
-    expect(ROCKET_TICKS).toBe(36);
-  });
-
-  it('slot tap without any visible unreserved cube is blocked and the rocket stays', () => {
-    const s = game(block());
-    for (const v of s.grid.voxels()) s.reserved.add(s.grid.index(v.x, v.y, v.z));
-    const r = rocket();
-    s.slots[0] = r;
-    expect(tapSlot(s, 0)).toBe(false);
-    expect(s.slots[0]).toBe(r);
-    expect(s.events).toEqual([{ type: 'blocked' }]);
-  });
-
-  it('a rocket on a slot can be discarded for a star', () => {
-    const s = game(block());
-    s.slots[3] = rocket();
-    expect(discard(s, 3)).toBe(true);
-    expect(s.slots[3]).toBeNull();
-    expect(s.stars).toBe(2);
-  });
-
-  it('slot cannons of a finished color are dropped, a rocket on a slot stays', () => {
-    const s = game(level([
-      { x: 0, y: 0, z: 0, color: 0 },
-      { x: 4, y: 0, z: 0, color: 1 },
-      { x: 4, y: 0, z: 4, color: 2 },
-    ]));
-    s.slots[0] = rocket();
-    fly(s, 'shot', cube(s, 0, 0, 0));
-    run(s, 1);
-    expect(isRocket(s.slots[0])).toBe(true);
+  it('parseInventory reads rocket:3 and skips junk', () => {
+    expect(parseInventory('rocket:3')).toEqual({ rocket: 3 });
+    expect(parseInventory('rocket:-1,laser:2,rocket')).toEqual({ rocket: 0 });
+    expect(parseInventory('rocket:1.5')).toEqual({ rocket: 0 });
   });
 });
 
@@ -274,10 +220,11 @@ describe('explosion', () => {
       { x: 0, y: 0, z: 0, color: 0 }, // out of range
     ]);
     fly(s, 'rocket', cube(s, 2, 2, 2));
-    const found = run(s, 1).filter((e) => e.type === 'rocketFound');
+    const found = run(s, 1).filter((e) => e.type === 'itemFound');
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ voxel: { x: 2, y: 2, z: 4 } });
+    expect(found[0]).toMatchObject({ item: 'rocket', voxel: { x: 2, y: 2, z: 4 } });
     expect(s.rocketCells.size).toBe(1);
+    expect(s.inventory.rocket).toBe(1);
   });
 
   it('a shot whose target the explosion destroyed fizzles without counting twice', () => {
@@ -333,22 +280,5 @@ describe('explosion', () => {
     const events = run(s, 1);
     const ex = events.find((e) => e.type === 'explosion');
     expect(ex?.type === 'explosion' && ex.removed.length).toBeGreaterThan(0);
-  });
-});
-
-describe('findTarget for any color', () => {
-  it('null aims at the center visible cube regardless of color or slot', () => {
-    const s = game(block());
-    const target = findTarget(s, 0, null)!;
-    expect(target).not.toBeNull();
-    for (let slot = 1; slot < SLOT_COUNT; slot++) {
-      expect(findTarget(s, slot, null)).toEqual(target);
-    }
-    const recolored = level(
-      block().voxels.map((v) =>
-        v.x === target.x && v.y === target.y && v.z === target.z ? { ...v, color: ((v.color + 1) % 3) as ColorId } : v,
-      ),
-    );
-    expect(findTarget(game(recolored), 0, null)).toEqual({ ...target, color: ((target.color + 1) % 3) as ColorId });
   });
 });

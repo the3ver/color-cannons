@@ -66,6 +66,16 @@ export class GameView {
   private markerMesh: THREE.InstancedMesh | null = null;
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
+  /** Highlight around the cube under the aiming crosshair. */
+  private readonly aimBox = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(1.12, 1.12, 1.12)),
+    new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }),
+  );
+  private readonly aimFill = new THREE.Mesh(
+    new THREE.BoxGeometry(1.08, 1.08, 1.08),
+    new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.45, depthTest: false }),
+  );
+  private readonly raycaster = new THREE.Raycaster();
   private shake = 0;
   private readonly cameraHome = new THREE.Vector3();
   private readonly tmpFrom = new THREE.Vector3();
@@ -103,6 +113,9 @@ export class GameView {
     this.sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.pivot);
+    this.aimBox.renderOrder = this.aimFill.renderOrder = 10;
+    this.aimBox.visible = this.aimFill.visible = false;
+    this.pivot.add(this.aimFill, this.aimBox);
 
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
     this.ground.rotation.x = -Math.PI / 2;
@@ -182,6 +195,7 @@ export class GameView {
     this.pivot.add(this.markerMesh);
     this.flashes.clear();
     this.particles.clear();
+    this.setAim(null);
     this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh);
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
@@ -237,6 +251,34 @@ export class GameView {
     return out.applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle);
   }
 
+  /**
+   * Cube under a screen position (CSS px) at the current shape rotation, by raycast on the cube
+   * instances; null beside the shape. Cell from the hit instance's translation (x+0.5, y+0.5, z+0.5).
+   */
+  pickCube(px: number, py: number): Vec3 | null {
+    const cubes = this.cubes;
+    if (!this.state || !cubes || cubes.count === 0) return null;
+    this.instances?.update();
+    this.pivot.rotation.y = this.state.angle;
+    this.pivot.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld();
+    this.raycaster.setFromCamera(new THREE.Vector2((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1), this.camera);
+    const hit = this.raycaster.intersectObject(cubes, false)[0];
+    if (!hit || hit.instanceId === undefined) return null;
+    cubes.getMatrixAt(hit.instanceId, this.tmpMatrix);
+    this.tmpVec.setFromMatrixPosition(this.tmpMatrix);
+    return { x: Math.floor(this.tmpVec.x), y: Math.floor(this.tmpVec.y), z: Math.floor(this.tmpVec.z) };
+  }
+
+  /** Highlight the aimed cube (grid cell) or hide the highlight (null). */
+  setAim(cell: Vec3 | null): void {
+    this.aimBox.visible = this.aimFill.visible = cell !== null;
+    if (!cell || !this.state) return;
+    const { size } = this.state.level;
+    this.aimBox.position.set(cell.x + 0.5 - size.x / 2, cell.y + 0.5 - size.y / 2, cell.z + 0.5 - size.z / 2);
+    this.aimFill.position.copy(this.aimBox.position);
+  }
+
   /** Spawn hit particles for a destroyed cube. */
   burst(v: Voxel, angle: number): void {
     const p = this.cubeWorld(v, angle, this.tmpVec);
@@ -272,8 +314,11 @@ export class GameView {
     this.renderer.setSize(this.width, this.height, false);
   }
 
-  /** Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds. */
-  render(alpha: number, dt: number, slotOrigins: readonly Vec3[]): void {
+  /**
+   * Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds.
+   * Shots start at their slot (`slotOrigins`), rockets at `rocketOrigin` (item bar).
+   */
+  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], rocketOrigin: Vec3 | null = null): void {
     const state = this.state;
     if (!state || this.contextLost) return;
     const t0 = performance.now();
@@ -287,7 +332,7 @@ export class GameView {
     this.rockets.begin(dt);
     for (const p of state.projectiles) {
       if (p.kind === 'rocket') {
-        this.placeRocket(p, t, angle, slotOrigins);
+        this.placeRocket(p, t, angle, rocketOrigin ?? FALLBACK_ORIGIN);
         continue;
       }
       if (n >= MAX_PROJECTILES) continue;
@@ -301,6 +346,10 @@ export class GameView {
     this.particles.update(dt);
     this.markers.update(dt);
     this.flashes.update(dt);
+    if (this.aimFill.visible) {
+      const m = this.aimFill.material as THREE.MeshBasicMaterial;
+      m.opacity = 0.35 + 0.2 * Math.sin(performance.now() / 90);
+    }
     this.updateShake(dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -315,9 +364,8 @@ export class GameView {
     this.projectiles.setColorAt(i, this.tmpColor.setHex(colorHex(p.color)));
   }
 
-  private placeRocket(p: Projectile, t: number, angle: number, origins: readonly Vec3[]): void {
+  private placeRocket(p: Projectile, t: number, angle: number, from: Vec3): void {
     if (this.rockets.full) return;
-    const from = origins[p.slot] ?? FALLBACK_ORIGIN;
     const to = this.cubeWorld(p.target, angle, this.tmpTo);
     const k = flightProgress(p, t);
     const at = (kk: number, out: THREE.Vector3) => flightPoint(from, to, kk, ROCKET_ARC, out);
@@ -348,6 +396,10 @@ export class GameView {
     this.markerMesh?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();
+    for (const o of [this.aimBox, this.aimFill]) {
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    }
     this.renderer.dispose();
   }
 }

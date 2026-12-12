@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { botAct, newBotMemory } from '../src/core/bot';
-import { createGame, step, type GameState } from '../src/core/game';
+import { createGame, step, useItem, type GameState } from '../src/core/game';
 import { colorHex } from '../src/core/palette';
 import { LEVELS } from '../src/levels';
 import { CubeInstances } from '../src/render/cube-instances';
@@ -57,11 +57,18 @@ describe('CubeInstances', () => {
       expect(inst.update()).toBe(true);
       expect(instanceSet(cubes, true)).toEqual(expectedCubes(state));
       const mem = newBotMemory();
+      // The bot never uses items: fire rockets from the inventory here so explosions are covered.
+      state.inventory.rocket = 2;
       let explosions = 0;
       let partial = 0;
       let checks = 0;
       while (state.status === 'playing' && state.tick < 200000) {
         botAct(state, { allowDiscard: false }, mem);
+        if (state.inventory.rocket > 0 && state.tick % 600 === 300) {
+          for (const v of state.grid.voxels()) {
+            if (state.grid.isSurface(v.x, v.y, v.z) && useItem(state, 'rocket', v)) break;
+          }
+        }
         step(state);
         for (const e of state.events) {
           if (e.type === 'hit') inst.removed([e.voxel]);

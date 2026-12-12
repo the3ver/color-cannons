@@ -1,6 +1,6 @@
 import { cameraInGrid } from './camera';
 import { isVisible } from './visibility';
-import { createGame, discard, firstFreeSlot, isRocket, ROTATION_TICKS, SLOT_COUNT, step, tapFront, tapSlot, TICK_HZ, type GameState } from './game';
+import { createGame, discard, firstFreeSlot, ROTATION_TICKS, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
 import type { ColorId, Level } from './types';
 
 export interface BotOptions {
@@ -28,8 +28,8 @@ export function newBotMemory(): BotMemory {
 
 /**
  * One bot decision; performs at most one input. Call once per tick.
- * Strategy: rockets first (place, then launch as soon as anything is visible).
- * Then place the cannon whose shots the visible cubes of its color cover best, but only if they
+ * Never uses items: every level must be winnable without them.
+ * Places the cannon whose shots the visible cubes of its color cover best, but only if they
  * cover all of them (so it rarely stalls on a slot), or after a full turn without progress.
  */
 export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void {
@@ -41,61 +41,35 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   }
 
   const freeSlot = firstFreeSlot(state);
-  let anyVisible: boolean | null = null;
-  for (let i = 0; i < SLOT_COUNT; i++) {
-    if (isRocket(state.slots[i])) {
-      if ((anyVisible ??= hasAnyVisible(state))) {
-        tapSlot(state, i);
-        mem.lastInput = state.tick;
-        return;
-      }
-      break;
-    }
-    if (freeSlot >= 0 && isRocket(state.rows[0][i])) {
-      if ((anyVisible ??= hasAnyVisible(state))) {
-        tapFront(state, i);
-        mem.lastInput = state.tick;
-        return;
-      }
-      break;
-    }
-  }
-
   if (freeSlot < 0 && !opts.allowDiscard) return;
 
   let colorMask = 0;
-  let hasDiscardRocket = false;
   if (opts.allowDiscard) {
     for (let i = 0; i < SLOT_COUNT; i++) {
       const s = state.slots[i];
-      if (s && !isRocket(s) && s.active) colorMask |= 1 << s.color;
+      if (s?.active) colorMask |= 1 << s.color;
       else mem.idleSince[i] = null;
     }
   }
   for (let c = 0; c < SLOT_COUNT; c++) {
     const front = state.rows[0][c];
-    if (!front) continue;
-    if (isRocket(front)) {
-      if (opts.allowDiscard) hasDiscardRocket = true;
-    } else {
-      colorMask |= 1 << front.color;
-    }
+    if (front) colorMask |= 1 << front.color;
   }
   const stalled = state.tick - mem.lastInput >= ROTATION_TICKS;
   if (freeSlot >= 0 && stalled) {
     for (let c = 0; c < SLOT_COUNT; c++) {
       const back = state.rows[1][c];
-      if (back && !isRocket(back)) colorMask |= 1 << back.color;
+      if (back) colorMask |= 1 << back.color;
     }
   }
-  if (colorMask === 0 && !hasDiscardRocket && !(freeSlot >= 0 && stalled)) return;
+  if (colorMask === 0 && !(freeSlot >= 0 && stalled)) return;
 
   const counts = colorMask !== 0 ? visibleCounts(state, colorMask) : [0, 0, 0, 0, 0, 0];
 
   if (opts.allowDiscard) {
     for (let i = 0; i < SLOT_COUNT; i++) {
       const s = state.slots[i];
-      if (!s || isRocket(s) || !s.active) continue;
+      if (!s?.active) continue;
       if (counts[s.color]! > 0) mem.idleSince[i] = null;
       else mem.idleSince[i] ??= state.tick;
     }
@@ -106,7 +80,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     let bestScore = -Infinity;
     for (let c = 0; c < SLOT_COUNT; c++) {
       const front = state.rows[0][c];
-      if (!front || isRocket(front) || counts[front.color]! === 0) continue;
+      if (!front || counts[front.color]! === 0) continue;
       // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
       const free = counts[front.color]! - slotShots(state, front.color);
       if (free <= 0) continue;
@@ -122,7 +96,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       return;
     }
     // Full rotation with no visible front cannon: pull one out of the way to expose a useful back item.
-    // Prefer columns whose back item is a rocket or has visible targets, and break ties by smallest
+    // Prefer columns whose back cannon has visible targets, and break ties by smallest
     // front cannon (easiest to clear later) and colors not already clogging a slot.
     if (best < 0 && stalled) {
       let dig = -1;
@@ -132,18 +106,12 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
         if (!front) continue;
         const back = state.rows[1][c];
         let score = 0;
-        if (back) {
-          if (isRocket(back)) {
-            if ((anyVisible ??= hasAnyVisible(state))) score += 1000;
-          } else if (counts[back.color]! > 0) {
-            const backFree = counts[back.color]! - slotShots(state, back.color);
-            score += backFree >= back.shots ? 800 : 400 + Math.min(300, backFree * 5);
-          }
+        if (back && counts[back.color]! > 0) {
+          const backFree = counts[back.color]! - slotShots(state, back.color);
+          score += backFree >= back.shots ? 800 : 400 + Math.min(300, backFree * 5);
         }
-        if (!isRocket(front)) {
-          score -= front.shots;
-          if (slotShots(state, front.color) > 0) score -= 200;
-        }
+        score -= front.shots;
+        if (slotShots(state, front.color) > 0) score -= 200;
         if (score > digScore) {
           digScore = score;
           dig = c;
@@ -168,9 +136,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       longestIdleSince = since;
       longestIdleSlot = i;
     }
-    usefulFront ??= state.rows[0].some(
-      (front) => front !== null && (isRocket(front) ? (anyVisible ??= hasAnyVisible(state)) : counts[front.color]! > 0),
-    );
+    usefulFront ??= state.rows[0].some((front) => front !== null && counts[front.color]! > 0);
     if (usefulFront) {
       discard(state, i);
       mem.idleSince[i] = null;
@@ -178,7 +144,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     }
   }
   // All slots full and no front cannon can fire after a full turn: discard the longest-idle slot
-  // so the next decision can dig through the waiting rows for a surface color or rocket.
+  // so the next decision can dig through the waiting rows for a surface color.
   if (freeSlot < 0 && stalled && longestIdleSlot >= 0 && state.rows[0].some((front) => front !== null)) {
     discard(state, longestIdleSlot);
     mem.idleSince[longestIdleSlot] = null;
@@ -188,15 +154,8 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
 /** Shots of this color already sitting on slots. */
 function slotShots(state: GameState, color: ColorId): number {
   let shots = 0;
-  for (const s of state.slots) if (s?.kind === 'cannon' && s.color === color) shots += s.shots;
+  for (const s of state.slots) if (s?.color === color) shots += s.shots;
   return shots;
-}
-
-/** True if at least one unreserved cube of any color is visible at the current rotation. */
-function hasAnyVisible(state: GameState): boolean {
-  const eye = cameraInGrid(state.level.size, state.angle);
-  const { grid } = state;
-  return grid.forEachSurfaceCell(null, (i, x, y, z) => !state.reserved.has(i) && isVisible(grid, x, y, z, eye));
 }
 
 /** Visible, unreserved cubes per color for colors in `colorMask` at the current rotation. */
@@ -216,7 +175,6 @@ export interface BotResult {
   stars: number;
   discards: number;
   shots: number;
-  rockets: number;
 }
 
 /** Plays a level from start to win or `maxTicks`. Deterministic. */
@@ -230,7 +188,6 @@ export function playLevel(
   const mem = newBotMemory();
   let discards = 0;
   let shots = 0;
-  let rockets = 0;
   while (state.status === 'playing' && state.tick < maxTicks) {
     onTick?.(state);
     botAct(state, opts, mem);
@@ -238,9 +195,8 @@ export function playLevel(
     for (const e of state.events) {
       if (e.type === 'discard') discards++;
       if (e.type === 'shot') shots++;
-      if (e.type === 'rocketLaunch') rockets++;
     }
     state.events.length = 0;
   }
-  return { won: state.status === 'won', ticks: state.tick, stars: state.stars, discards, shots, rockets };
+  return { won: state.status === 'won', ticks: state.tick, stars: state.stars, discards, shots };
 }

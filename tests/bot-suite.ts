@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { playLevel, type BotResult } from '../src/core/bot';
-import { isRocket } from '../src/core/game';
 import type { ColorId, Level } from '../src/core/types';
 import { visibleColorMask } from '../src/core/visibility';
 
@@ -37,7 +36,7 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
         if (buriedMask === 0) return;
         for (const row of state.rows) {
           for (const item of row) {
-            if (!item || isRocket(item)) continue;
+            if (!item) continue;
             const bit = 1 << item.color;
             if ((buriedMask & bit) !== 0 && !buriedVisibleOnFirstRow.has(item.color)) {
               const isNowVisible = (visibleColorMask(state.grid, bit) & bit) !== 0;
@@ -58,7 +57,6 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
       it(`wins level ${level.id} (${level.name}) without discarding`, () => {
         const { result: r, buriedVisibleOnFirstRow } = cachedPlay(level, false);
         expect(r).toMatchObject({ won: true, discards: 0, stars: 3 });
-        expect(r.rockets, `level ${level.id}`).toBeGreaterThan(0);
         for (const [color, visible] of buriedVisibleOnFirstRow) {
           expect(visible, `L${level.id} buried color ${color} visible when first cannon enters a waiting row`).toBe(true);
         }

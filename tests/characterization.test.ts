@@ -8,6 +8,7 @@ import { LEVELS } from '../src/levels';
  * Characterization: pins the full sequence of target choices (every shot and rocket launch with
  * its target cell and tick) plus the bot result for several levels and seeds. Any change to
  * target selection or bot decisions changes the hash. Pinned with the full-scan target search (L25/L30 re-pinned on main v0.2.0, whose level changes alter them).
+ * All re-pinned in v0.2.2: rockets are items, rarer, and the bot no longer uses them (more shots, longer games).
  */
 function trace(level: Level, opts: BotOptions): { hash: string; won: boolean; ticks: number; shots: number; discards: number } {
   const state = createGame(level);
@@ -54,14 +55,14 @@ function trace(level: Level, opts: BotOptions): { hash: string; won: boolean; ti
 const byId = (id: number): Level => LEVELS[id - 1]!;
 
 const CASES: { name: string; level: Level; opts: BotOptions; expected: string }[] = [
-  { name: 'L3', level: byId(3), opts: { allowDiscard: false }, expected: 'fb3e4553 ticks=11202 shots=170 discards=0' },
-  { name: 'L3 seed 7', level: { ...byId(3), seed: 7 }, opts: { allowDiscard: false }, expected: '2311b47e ticks=2490 shots=165 discards=0' },
-  { name: 'L8 seed 12345', level: { ...byId(8), seed: 12345 }, opts: { allowDiscard: true }, expected: 'c9d40e87 ticks=23651 shots=708 discards=4' },
-  { name: 'L12', level: byId(12), opts: { allowDiscard: false }, expected: 'ccce8ac0 ticks=39791 shots=1581 discards=0' },
-  { name: 'L20', level: byId(20), opts: { allowDiscard: false }, expected: '72a5e798 ticks=109572 shots=3371 discards=0' },
-  { name: 'L20 discard', level: byId(20), opts: { allowDiscard: true }, expected: '4c61311c ticks=113280 shots=3333 discards=13' },
-  { name: 'L25 seed 99', level: { ...byId(25), seed: 99 }, opts: { allowDiscard: false }, expected: '5874fa9a ticks=127727 shots=4670 discards=0' },
-  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '77dfe74b ticks=124957 shots=5764 discards=0' },
+  { name: 'L3', level: byId(3), opts: { allowDiscard: false }, expected: '873a0f51 ticks=8807 shots=179 discards=0' },
+  { name: 'L3 seed 7', level: { ...byId(3), seed: 7 }, opts: { allowDiscard: false }, expected: 'bcae7c86 ticks=6839 shots=179 discards=0' },
+  { name: 'L8 seed 12345', level: { ...byId(8), seed: 12345 }, opts: { allowDiscard: true }, expected: 'a2c371fe ticks=30360 shots=862 discards=2' },
+  { name: 'L12', level: byId(12), opts: { allowDiscard: false }, expected: 'e20646c9 ticks=51304 shots=1852 discards=0' },
+  { name: 'L20', level: byId(20), opts: { allowDiscard: false }, expected: 'f556a19f ticks=130289 shots=3932 discards=0' },
+  { name: 'L20 discard', level: byId(20), opts: { allowDiscard: true }, expected: '09b8fb67 ticks=140003 shots=3932 discards=25' },
+  { name: 'L25 seed 99', level: { ...byId(25), seed: 99 }, opts: { allowDiscard: false }, expected: '3af04ca2 ticks=153097 shots=5460 discards=0' },
+  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '9eb4ccfb ticks=157901 shots=6822 discards=0' },
 ];
 
 describe('characterization: target sequence and bot result', () => {

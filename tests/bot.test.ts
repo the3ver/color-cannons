@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botAct, newBotMemory } from '../src/core/bot';
-import { createGame, isRocket, ROTATION_TICKS, SLOT_COUNT, step, type Cannon, type Rocket } from '../src/core/game';
+import { createGame, ROTATION_TICKS, SLOT_COUNT, step } from '../src/core/game';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { LEVELS } from '../src/levels';
 import { defineBotLevelSuite } from './bot-suite';
@@ -10,46 +10,18 @@ defineBotLevelSuite('autoplay bot (levels 1..10)', LEVELS.slice(0, 10), {
   determinism: [LEVELS[0]!, LEVELS[9]!],
 });
 
-describe('bot and rockets', () => {
-  it('places a front-row rocket on the leftmost free slot, then launches it on the next decision', () => {
+describe('bot and items', () => {
+  it('never uses items, even with rockets in stock', () => {
     const s = createGame(LEVELS[4]!);
+    s.inventory.rocket = 3;
     const mem = newBotMemory();
-    const r: Rocket = { kind: 'rocket', id: 9000 };
-    s.rows[0][2] = r;
-    botAct(s, { allowDiscard: false }, mem);
-    expect(s.slots[0]).toBe(r);
-    s.events.length = 0;
-    for (let i = 0; i < 6; i++) step(s);
-    s.events.length = 0;
-    botAct(s, { allowDiscard: false }, mem);
-    expect(s.slots[0]).toBeNull();
-    expect(s.events.map((e) => e.type)).toEqual(['rocketLaunch']);
-  });
-});
-
-describe('bot discards for a front-row rocket', () => {
-  it('discards a blocked slot cannon so the rocket can be placed and launched', () => {
-    const s = createGame(LEVELS[4]!);
-    const mem = newBotMemory();
-    // Color 0 has no cubes in this level, so these cannons never find a target.
-    for (let i = 0; i < SLOT_COUNT; i++) {
-      const c: Cannon = { kind: 'cannon', id: 9100 + i, color: 0, shots: 5 };
-      s.slots[i] = { ...c, active: true, landingTicks: 0, cooldown: 0 };
-      s.rows[0][i] = { ...c, id: 9200 + i };
-      s.rows[1][i] = { ...c, id: 9300 + i };
-    }
-    s.deck = [];
-    const r: Rocket = { kind: 'rocket', id: 9000 };
-    s.rows[0][0] = r;
-    let launched = false;
-    for (let i = 0; i < 60 * 10 && !launched; i++) {
+    for (let i = 0; i < 60 * 20; i++) {
       botAct(s, { allowDiscard: true }, mem);
       step(s);
-      launched = s.events.some((e) => e.type === 'rocketLaunch');
+      expect(s.events.some((e) => e.type === 'rocketLaunch')).toBe(false);
       s.events.length = 0;
     }
-    expect(launched).toBe(true);
-    expect(isRocket(s.rows[0][0])).toBe(false);
+    expect(s.inventory.rocket).toBe(3);
   });
 });
 

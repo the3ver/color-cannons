@@ -113,7 +113,7 @@ try {
   const load = async (query) => {
     await gp.goto(`${BASE}${query}`);
     await gp.waitForSelector('#app[data-screen="game"]');
-    await gp.clock.pauseAt((await gp.evaluate(() => Date.now())) + 20);
+    await gp.clock.pauseAt((await gp.evaluate(() => Date.now())) + 250);
   };
   // Fake time runs faster than SwiftShader draws: gl.finish() after every step keeps the GPU queue
   // empty, or later screenshots and pointer events wait behind hundreds of queued frames.
@@ -134,7 +134,7 @@ try {
   const shot = async (opts) => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await gp.screenshot({ ...opts, timeout: 10000 });
+        return await gp.screenshot({ ...opts, timeout: 30000 });
       } catch (e) {
         if (attempt >= 4) throw e;
       }
@@ -262,12 +262,14 @@ try {
   }
   console.log('lost pointer capture on row cell and slot does not block later gestures');
 
-  // 7. Rockets, the real chain on level 4 in slow motion. ?rocketdemo=1 puts rockets into every surface
+  // 7. Rockets as items, the real chain on level 4 in slow motion. ?rocketdemo=1 puts rockets into every surface
   // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
   await load('?level=4&rocketdemo=1&speed=0.25');
   const ds = app;
   const swipe = swipeOn;
+  const ROCKET_SLOT = '.item-slot[data-item="rocket"]';
   await run(600);
+  if (!(await gp.$(`${ROCKET_SLOT}.empty`))) throw new Error('rocket item slot not greyed out at 0');
   await shot({ path: `${OUT}/7a-rocket-cubes.png` });
   await gp.tap('.row-front .cell[data-col="1"]');
   await until(() => Number(document.getElementById('app').dataset.found) >= 1, 'a found rocket');
@@ -278,64 +280,117 @@ try {
   await until(() => document.getElementById('app').dataset.projectiles === '0', 'no projectiles');
   await until(() => !document.querySelector('.found-icon'), 'found icon gone');
   const found = Number(await ds('found'));
-  // The lane holding the first rocket (front row, back row, or pending "+n" badge).
-  const lane = await gp.evaluate(() => {
-    for (const sel of ['.row-front', '.row-back']) {
-      const cell = document.querySelector(`${sel} .cell:has(.rocket-card), ${sel} .cell:has(.pending-badge)`);
-      if (cell) return Number(cell.dataset.col);
-    }
-    return -1;
-  });
-  if (lane < 0) throw new Error('rocket found but no rocket in any lane');
-  // Bring the rocket to the front: clear slot 0 (swipe down) and pull cannons up with swipes on the back row.
-  for (let i = 0; i < 8; i++) {
-    const front = await gp.$(`.row-front .cell[data-col="${lane}"] .rocket-card`);
-    const slotFull = (await ds('slots')).split(',')[0] !== '-';
-    if (front && !slotFull) break;
-    if (slotFull) await swipe('.slot[data-slot="0"]', 70);
-    else await swipe(`.row-back .cell[data-col="${lane}"]`, -70);
-    await run(150);
-    if (i === 7) throw new Error('could not bring the rocket to the front row');
-  }
+  const inv = await ds('items');
+  if (inv !== `rocket:${found}`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
+  if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
+  if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
+  if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found)) throw new Error('item count does not show the found rockets');
   await run(100);
-  await shot({ path: `${OUT}/7c-rocket-card.png` });
-  // Swipe up on the rocket: it moves onto the leftmost free slot (0), it does not launch.
-  await swipe(`.row-front .cell[data-col="${lane}"]`, -70);
-  await run(300);
-  const slotsAfterSwipe = await ds('slots');
-  if (slotsAfterSwipe.split(',')[0] !== 'rocket') throw new Error(`swipe up: slot 0 holds ${slotsAfterSwipe}`);
-  if ((await ds('projectiles')) !== '0') throw new Error('swipe up launched the rocket');
-  await shot({ path: `${OUT}/7d-rocket-slot.png` });
-  console.log(`rockets: ${found} found, swipe up moved the rocket onto slot 0 (slots ${slotsAfterSwipe})`);
+  await shot({ path: `${OUT}/7c-item-bar.png` });
+  console.log(`rockets: ${found} found, all in the item bar (${inv}), lanes hold only cannons`);
 
-  // Swipe up on the slot: launch (a tap does the same, covered by the unit tests). Film the flight and the explosion for the montage, 250 ms (game: 62 ms) per frame.
+  // Aim: drag from the rocket slot onto the shape. Crosshair 48 px above the finger, cube under it highlighted.
+  /** Press on the rocket slot and wait until it holds the pointer capture (see lostCapture). */
+  const pressRocket = async () => {
+    const b = await (await gp.$(ROCKET_SLOT)).boundingBox();
+    await gp.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await gp.evaluate((sel) => {
+      window.__got = false;
+      document.querySelector(sel).addEventListener('gotpointercapture', () => (window.__got = true), { once: true });
+    }, ROCKET_SLOT);
+    await gp.mouse.down();
+    await gp.mouse.move(b.x + b.width / 2 + 1, b.y + b.height / 2);
+    await gp.waitForFunction(() => window.__got, null, { polling: 25 });
+  };
+  await pressRocket();
+  const vp = gp.viewportSize();
+  const aimX = vp.width / 2;
+  const aimY = vp.height * 0.37 + 48;
+  await gp.mouse.move(aimX, aimY, { steps: 8 });
+  await run(50);
+  const aimed = await ds('aim');
+  if (!/^\d+,\d+,\d+$/.test(aimed)) throw new Error(`no cube under the crosshair (aim=${aimed}, crosshair ${await gp.evaluate(() => document.querySelector('.crosshair').style.transform)})`);
+  if (!(await gp.$('.crosshair.on-target:not([hidden])'))) throw new Error('crosshair not shown on target');
+  const tickAim = Number(await ds('tick'));
+  const spinAim = await gp.evaluate(() => document.getElementById('app').dataset.spin);
+  await run(400);
+  if (Number(await ds('tick')) <= tickAim) throw new Error('game time stopped while aiming');
+  if ((await gp.evaluate(() => document.getElementById('app').dataset.spin)) !== spinAim) throw new Error('shape kept spinning while aiming');
+  if ((await ds('aim')) !== aimed) throw new Error('aimed cube changed while the finger rested');
+  await shot({ path: `${OUT}/7d-rocket-aim.png` });
+  console.log(`aiming: crosshair on cube ${aimed}, spin paused while aiming`);
+
+  // Release: the rocket flies from the item slot to that cube. Film flight and explosion, 250 ms (game: 62 ms) per frame.
   const cubesBefore = Number(await ds('cubes'));
-  await swipe('.slot[data-slot="0"]', -70);
+  await gp.mouse.up();
+  await run(20);
+  if ((await ds('items')) !== `rocket:${found - 1}`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
   const frames = [];
   let boomAt = -1;
   for (let i = 0; i < 24; i++) {
     await run(250);
     const f = `${OUT}/seq-${String(i).padStart(2, '0')}-${(i * 0.25).toFixed(2)}s.png`;
-    await shot({ path: f, clip: { x: 0, y: 120, width: 412, height: 580 } });
+    await shot({ path: f, clip: { x: 0, y: 60, width: vp.width, height: 640 } });
     frames.push(f);
-    if (i === 3) {
-      await shot({ path: `${OUT}/7e-rocket-flight.png` });
-      if ((await ds('slots')).split(',')[0] !== '-') throw new Error('rocket still on its slot after the launch swipe up');
-    }
+    if (i === 3) await shot({ path: `${OUT}/7e-rocket-flight.png` });
     if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
     if (boomAt >= 0 && i - boomAt >= 5) break;
   }
   if (boomAt < 0) throw new Error('rocket did not explode');
+  if ((await ds('boom')) !== aimed) throw new Error(`explosion at ${await ds('boom')}, aimed at ${aimed}`);
   const cubesAfter = Number(await ds('cubes'));
   if (cubesBefore - cubesAfter < 10) throw new Error(`explosion removed only ${cubesBefore - cubesAfter} cubes`);
   // Crater once the debris settled, before the shape turned it away.
   await run(1500);
   await shot({ path: `${OUT}/7f-rocket-crater.png` });
-  console.log(`rocket launched by swipe up on slot 0: slot empty, explosion at frame ${boomAt}`);
+  console.log(`rocket from the item bar exploded at the aimed cube ${aimed} (frame ${boomAt})`);
   console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
   const picked = frames.slice(-16);
   const montage = spawnSync('python3', ['scripts/montage.py', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });
   if (montage.status !== 0) throw new Error('montage failed');
+
+  // Release beside the shape: nothing happens, the rocket stays in the inventory.
+  await load('?level=4&items=rocket:3&speed=0.25');
+  await pressRocket();
+  await gp.mouse.move(vp.width - 40, 150, { steps: 8 });
+  await run(50);
+  if ((await ds('aim')) !== '-') throw new Error(`expected no cube beside the shape, aim=${await ds('aim')}`);
+  await shot({ path: `${OUT}/7g-aim-miss.png` });
+  await gp.mouse.up();
+  await run(800);
+  if ((await ds('items')) !== 'rocket:3' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
+    throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
+  }
+  await shot({ path: `${OUT}/7h-miss-unchanged.png` });
+  console.log('release beside the shape: no rocket, inventory stays rocket:3');
+  // Lost capture while aiming must end the aim, and a new aim must work.
+  await lostCapture(ROCKET_SLOT);
+  await run(50);
+  if ((await ds('aim')) !== '' || !(await gp.$('.crosshair[hidden]'))) throw new Error('aim not ended by lost pointer capture');
+  await pressRocket();
+  await gp.mouse.move(aimX, aimY, { steps: 8 });
+  await run(50);
+  if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
+  await gp.mouse.up();
+  await run(20);
+  if ((await ds('items')) !== 'rocket:2') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
+  console.log('lost pointer capture on the item slot ends aiming, next aim fires');
+
+  // 360 px: item bar must not overlap the lanes.
+  await gp.setViewportSize({ width: 360, height: 800 });
+  await load('?level=4&items=rocket:2');
+  await run(100);
+  const overlap = await gp.evaluate(() => {
+    const bar = document.querySelector('.item-bar').getBoundingClientRect();
+    const hud = document.querySelector('.hud').getBoundingClientRect();
+    const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    return { lanes: lanes.some((l) => hit(bar, l)), hud: hit(bar, hud), bar: [bar.left, bar.top, bar.right, bar.bottom] };
+  });
+  if (overlap.lanes || overlap.hud) throw new Error(`item bar overlaps at 360px: ${JSON.stringify(overlap)}`);
+  await shot({ path: `${OUT}/9-items-360.png` });
+  await gp.setViewportSize(phone.viewport);
+  console.log(`360px: item bar ${JSON.stringify(overlap.bar)} clear of HUD and lanes`);
   await gameContext.close();
 
   // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.

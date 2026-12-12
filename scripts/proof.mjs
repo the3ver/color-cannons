@@ -1217,6 +1217,122 @@ try {
   await page.click('.shop-start');
   await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:1');
   console.log('shop 18a: Verfall 80 as 4th card, bought (200 -> 120), old wallet without decay key loads, decay:1 in the item bar');
+  // 19. Issue #19: Online PvP two-browser proof via ?pvpTransport=broadcast.
+  const pvpWallet = JSON.stringify({ coins: 175, items: { rocket: 2, turbo: 1, joker: 0 } });
+  const pvpProgress = JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3 } });
+  await page.evaluate(
+    ([w, p]) => {
+      localStorage.clear();
+      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
+      localStorage.setItem('color-cannons.wallet.v1', w);
+      localStorage.setItem('color-cannons.progress.v1', p);
+    },
+    [pvpWallet, pvpProgress],
+  );
+  await page.goto(`${BASE}?pvpTransport=broadcast&autoplay=1&speed=8`);
+  await page.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+  await page.click('.pvp-entry-btn[data-pvp-entry="1"]');
+  await page.waitForSelector('#app[data-screen="pvp"][data-pvp-view="entry"]');
+
+  // 19a: Connection tips collapsed by default, readable when expanded at 360px.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.waitForTimeout(100);
+  const tipsClosed = await page.evaluate(() => document.querySelector('details.pvp-tips')?.open ?? true);
+  if (tipsClosed) throw new Error('expected connection tips to be collapsed by default');
+  await page.click('details.pvp-tips summary');
+  const tipsCheck = await page.evaluate(() => {
+    const d = document.querySelector('details.pvp-tips');
+    const pvp = document.querySelector('.pvp');
+    return {
+      open: Boolean(d?.open),
+      overflow: (pvp?.scrollWidth ?? 0) > (pvp?.clientWidth ?? 0) + 1,
+    };
+  });
+  if (!tipsCheck.open || tipsCheck.overflow) {
+    throw new Error(`unexpected connection tips state at 360px: ${JSON.stringify(tipsCheck)}`);
+  }
+  await page.screenshot({ path: `${OUT}/19a-pvp-entry-tips-360.png` });
+  await page.setViewportSize(phone.viewport);
+
+  // 19b: Host opens room -> Guest joins in second page -> Host picks Level 1 (auto-ready).
+  await page.click('[data-pvp-create="1"]');
+  await page.waitForSelector('.pvp-room-code');
+  const roomCode = (await page.textContent('.pvp-room-code'))?.trim() ?? '';
+  if (roomCode.length !== 6) throw new Error(`expected 6-char room code, got "${roomCode}"`);
+
+  const guestPage = watch(await context.newPage());
+  try {
+    await guestPage.goto(`${BASE}?pvpTransport=broadcast&speed=8`);
+    await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+    await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
+    await guestPage.waitForSelector('.pvp-code-input');
+    await guestPage.fill('.pvp-code-input', roomCode);
+    await guestPage.click('[data-pvp-join="1"]');
+
+    await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+    await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+
+    // Host proposes Level 1 -> automatically ready; Guest sees Host ready.
+    await page.click('.pvp-level-btn[data-pvp-level="1"]');
+    await page.waitForSelector('[data-pvp-local-ready="true"]');
+    await guestPage.waitForSelector('[data-pvp-remote-ready="true"]');
+    await guestPage.screenshot({ path: `${OUT}/19b-pvp-lobby.png` });
+
+    // 19c: Guest confirms Ready -> both enter 3-2-1 countdown.
+    await guestPage.click('[data-pvp-ready="1"]');
+    await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
+    await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
+    await guestPage.waitForSelector('.pvp-countdown:not([hidden])');
+    await guestPage.screenshot({ path: `${OUT}/19c-pvp-countdown.png` });
+
+    // 19d: Match starts -> Host bot clears cubes -> Guest HUD shows opponent progress cleanly at 360px.
+    await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+    await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+    await guestPage.waitForFunction(
+      () => {
+        const opp = document.getElementById('app')?.dataset.pvpOpponent ?? '';
+        const [c, t] = opp.split('/').map(Number);
+        return Number.isFinite(c) && Number.isFinite(t) && t > 0 && c > 0;
+      },
+      null,
+      { timeout: 30000 },
+    );
+    await guestPage.setViewportSize({ width: 360, height: 780 });
+    await guestPage.waitForTimeout(150);
+    const pvpHudCheck = await guestPage.evaluate(() => {
+      const hud = document.querySelector('.hud').getBoundingClientRect();
+      const pvpHud = document.querySelector('.pvp-hud').getBoundingClientRect();
+      const bar = document.querySelector('.item-bar').getBoundingClientRect();
+      const text = document.querySelector('.pvp-hud-text')?.textContent ?? '';
+      return {
+        text,
+        overlapHud: hud.bottom > pvpHud.top + 1,
+        overlapBar: pvpHud.bottom > bar.top + 1,
+      };
+    });
+    if (!/^Gegner: \d+\/\d+ Würfel$/.test(pvpHudCheck.text) || pvpHudCheck.overlapHud || pvpHudCheck.overlapBar) {
+      throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
+    }
+    await guestPage.screenshot({ path: `${OUT}/19d-pvp-playing-360.png` });
+    await guestPage.setViewportSize(phone.viewport);
+
+    // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, progress.v1 & wallet.v1 untouched.
+    await page.waitForSelector('.pvp-result-card[data-pvp-outcome="win"]', { timeout: 60000 });
+    await guestPage.waitForSelector('.pvp-result-card[data-pvp-outcome="loss"]', { timeout: 60000 });
+    await page.screenshot({ path: `${OUT}/19e-pvp-result-win.png` });
+    await guestPage.screenshot({ path: `${OUT}/19f-pvp-result-loss.png` });
+
+    const postPvpStorage = await page.evaluate(() => ({
+      wallet: localStorage.getItem('color-cannons.wallet.v1'),
+      progress: localStorage.getItem('color-cannons.progress.v1'),
+    }));
+    if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
+      throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
+    }
+    console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), win/loss, storage untouched ok`);
+  } finally {
+    await guestPage.close();
+  }
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);

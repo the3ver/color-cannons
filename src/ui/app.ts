@@ -43,7 +43,25 @@ import { GameView, type ItemOrigins } from '../render/view';
 import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
-import { isSpecialUnlocked, isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
+import { isSpecialUnlocked, isUnlocked, loadProgress, maxUnlockedLevel, recordWin, setUnlockAll } from './progress';
+import {
+  PVP_CONNECTION_FAILED_HINT,
+  PVP_WAIT_HINT_MS,
+  PvpSession,
+  createPvpTransport,
+  generateRoomCode,
+  type PvpRole,
+  type PvpSnapshot,
+} from '../pvp';
+import {
+  buildPvpEntryView,
+  buildPvpLobbyView,
+  buildPvpMatchResultCard,
+  buildPvpOutcomeView,
+  buildPvpWaitingView,
+  formatOpponentProgress,
+  pvpEntryIconSvg,
+} from './pvp-ui';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import {
   advanceTutorial,
@@ -120,10 +138,24 @@ export class App {
   private readonly audio: GameAudio = createAudio();
   private readonly listScreen = el('section', 'screen list');
   private readonly shopScreen = el('section', 'screen shop');
+  private readonly pvpScreen = el('section', 'screen pvp');
   private readonly gameScreen = el('section', 'screen game');
   private readonly hudName = el('div', 'hud-name');
   private readonly hudStars = el('div', 'hud-stars');
   private readonly hudLeft = el('div', 'hud-left');
+  private readonly pvpHud = el('div', 'pvp-hud');
+  private readonly pvpHudText = el('span', 'pvp-hud-text');
+  private readonly pvpHudFill = el('span', 'pvp-hud-fill');
+  private readonly pvpCountdownOverlay = el('div', 'overlay pvp-countdown');
+  private readonly pvpCountdownNum = el('div', 'pvp-countdown-num');
+  private readonly pvpCountdownSub = el('div', 'pvp-countdown-sub');
+  private pvpSession: PvpSession | null = null;
+  private pvpUnsub: (() => void) | null = null;
+  private pvpWaitingSince = 0;
+  private pvpWaitTipsShown = false;
+  private pvpMatchLevelTotal = 0;
+  private pvpResultShown = false;
+  private pvpJoinSeq = 0;
   private readonly tutorialSkipBtn = el('button', 'tutorial-skip-btn', 'Überspringen');
   private readonly tutorialLayer = el('div', 'tutorial-layer');
   private readonly tutorialRing = el('div', 'tutorial-ring');
@@ -180,13 +212,14 @@ export class App {
     this.settings = loadSettings(localStorage);
     this.tutorialLayer.hidden = true;
     this.tutorialLayer.append(this.tutorialRing, this.tutorialBubble);
-    root.append(this.canvas, this.listScreen, this.shopScreen, this.gameScreen, this.tutorialLayer);
+    root.append(this.canvas, this.listScreen, this.shopScreen, this.pvpScreen, this.gameScreen, this.tutorialLayer);
     this.view = new GameView(this.canvas);
     this.applySettings();
     this.buildGameScreen();
     this.showList();
 
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('pagehide', () => this.pvpSession?.leave());
     this.resize();
     // Audio may only start after a user gesture; unlock() is idempotent and retries failed creation.
     window.addEventListener('pointerdown', () => this.audio.unlock(), { capture: true });
@@ -202,8 +235,18 @@ export class App {
     );
     onBackButton(() => {
       if (this.closeSettings()) return true;
+      if (this.root.dataset.screen === 'pvp') {
+        if (this.pvpSession) {
+          this.cleanupPvpSession();
+          this.showPvpEntry();
+        } else {
+          this.showList();
+        }
+        return true;
+      }
       if (this.root.dataset.screen === 'game' || this.root.dataset.screen === 'shop') {
         if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
+        this.cleanupPvpSession();
         this.showList();
         return true;
       }
@@ -225,6 +268,22 @@ export class App {
     } else if (shouldAutoStartTutorial(localStorage, Object.keys(loadProgress(localStorage).stars).length)) {
       this.startTutorial();
     }
+  }
+
+  private get pvpActive(): boolean {
+    return this.pvpSession !== null;
+  }
+
+  /**
+   * Whether item use and finds write back to `wallet.v1.items`. Not with a proof start inventory
+   * (`?items=`), in the tutorial (isolated wallet), in PvP (match-local items) or in rockets-only (infinite rockets).
+   */
+  private persistsItems(state: GameState): boolean {
+    return !this.opts.items && !this.tutorial && !this.pvpActive && state.mode !== 'rockets-only';
+  }
+
+  private isPvpInputBlocked(): boolean {
+    return this.pvpSession !== null && this.pvpSession.snapshot().phase !== 'playing';
   }
 
   private applySettings(): void {
@@ -411,12 +470,15 @@ export class App {
 
   private showList(): void {
     this.closeSettings();
+    this.cleanupPvpSession();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
     this.winAwarded = false;
     this.tutorial = null;
     this.activeSpecial = null;
     this.state = null;
+    this.pvpHud.hidden = true;
+    this.pvpCountdownOverlay.hidden = true;
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
@@ -424,6 +486,9 @@ export class App {
     this.root.dataset.screen = 'list';
     this.root.dataset.mode = '';
     this.root.dataset.status = '';
+    this.root.dataset.pvpPhase = '';
+    this.root.dataset.pvpOpponent = '';
+    this.root.dataset.pvpView = '';
     this.syncTutorialUi();
     const progress = loadProgress(localStorage);
     const wallet = loadWallet(localStorage);
@@ -433,6 +498,20 @@ export class App {
     const listBar = el('div', 'list-bar');
     listBar.append(makeCoinBalanceEl(wallet.coins), this.makeSettingsButton());
     this.listScreen.append(listBar, el('h1', 'title', 'Color Cannons'));
+    const pvpSection = el('div', 'pvp-entry-section');
+    const pvpBtn = el('button', 'pvp-entry-btn');
+    pvpBtn.type = 'button';
+    pvpBtn.dataset.pvpEntry = '1';
+    const pvpIcon = el('span', 'pvp-entry-icon');
+    pvpIcon.innerHTML = pvpEntryIconSvg();
+    pvpBtn.append(pvpIcon, el('span', 'pvp-entry-name', 'Online PvP'), el('span', 'pvp-entry-sub', 'Gegen Freund spielen'));
+    pvpBtn.addEventListener('click', () => {
+      tapCounter = createTapCounter();
+      this.audio.play('tap');
+      this.showPvpEntry();
+    });
+    pvpSection.append(pvpBtn);
+    this.listScreen.append(pvpSection);
     if (SPECIAL_LEVEL_SPECS.length > 0) {
       const specialSection = el('div', 'special-section');
       specialSection.append(el('div', 'special-heading', 'Spezial-Level'));
@@ -508,6 +587,7 @@ export class App {
     const spec = tutorialMode ? null : LEVEL_SPECS.find((s) => s.id === levelId);
     if (!tutorialMode && !spec) return;
     this.closeSettings();
+    this.cleanupPvpSession();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
     this.winOverlay.hidden = true;
@@ -535,6 +615,7 @@ export class App {
     back.addEventListener('click', () => {
       this.audio.play('tap');
       if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
+      this.cleanupPvpSession();
       this.showList();
     });
     const balanceEl = makeCoinBalanceEl(wallet.coins);
@@ -661,6 +742,7 @@ export class App {
     back.addEventListener('click', () => {
       this.audio.play('tap');
       if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
+      this.cleanupPvpSession();
       this.showList();
     });
     const mid = el('div', 'hud-mid');
@@ -730,8 +812,25 @@ export class App {
     }
     this.crosshair.innerHTML = crosshairSvg();
     this.crosshair.hidden = true;
+    this.pvpHud.hidden = true;
+    const pvpBar = el('div', 'pvp-hud-bar');
+    pvpBar.append(this.pvpHudFill);
+    this.pvpHud.append(this.pvpHudText, pvpBar);
+    this.pvpCountdownOverlay.hidden = true;
+    const cdCard = el('div', 'pvp-countdown-card');
+    cdCard.append(this.pvpCountdownNum, this.pvpCountdownSub);
+    this.pvpCountdownOverlay.append(cdCard);
     this.winOverlay.hidden = true;
-    this.gameScreen.append(hud, this.itemBar, board, this.fxLayer, this.crosshair, this.winOverlay);
+    this.gameScreen.append(
+      hud,
+      this.pvpHud,
+      this.itemBar,
+      board,
+      this.fxLayer,
+      this.crosshair,
+      this.pvpCountdownOverlay,
+      this.winOverlay,
+    );
     this.bindShapeDrag();
   }
 
@@ -785,7 +884,7 @@ export class App {
   private bindItemGesture(slotEl: HTMLElement, item: ItemId): void {
     slotEl.addEventListener('pointerdown', (e) => {
       const state = this.state;
-      if (this.aim || !state || this.bot || this.paused || state.status !== 'playing') return;
+      if (this.aim || !state || this.bot || this.paused || this.isPvpInputBlocked() || state.status !== 'playing') return;
       if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'aimItem', item })) {
         this.onTutorialBlocked();
         return;
@@ -918,17 +1017,9 @@ export class App {
 
   /** Apply a player input between ticks, then react to its events. */
   private input(action: (s: GameState) => boolean): void {
-    if (!this.state || this.bot || this.paused) return;
+    if (!this.state || this.bot || this.paused || this.isPvpInputBlocked()) return;
     action(this.state);
     this.consumeEvents();
-  }
-
-  /**
-   * Whether item use and finds write back to `wallet.v1.items`. Not with a proof start inventory
-   * (`?items=`), in the tutorial (isolated wallet) or in rockets-only (infinite rockets).
-   */
-  private persistsItems(state: GameState): boolean {
-    return !this.opts.items && !this.tutorial && state.mode !== 'rockets-only';
   }
 
   private syncItemBarMode(mode: 'normal' | 'rockets-only'): void {
@@ -945,10 +1036,13 @@ export class App {
 
   private startLevel(level: Level, tutorialStage?: TutorialStage): void {
     this.closeSettings();
+    this.cleanupPvpSession();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
     this.winAwarded = false;
     this.activeSpecial = null;
+    this.pvpHud.hidden = true;
+    this.pvpCountdownOverlay.hidden = true;
     if (tutorialStage === undefined) {
       this.tutorial = null;
       this.state = createGame(level);
@@ -992,11 +1086,14 @@ export class App {
 
   private startSpecialLevel(spec: SpecialLevelSpec): void {
     this.closeSettings();
+    this.cleanupPvpSession();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
     this.winAwarded = false;
     this.tutorial = null;
     this.activeSpecial = spec;
+    this.pvpHud.hidden = true;
+    this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
     this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar });
     this.state.inventory = emptyInventory();
@@ -1174,6 +1271,12 @@ export class App {
       this.onTutorialWin(this.tutorial.stage);
       return;
     }
+    if (this.pvpSession) {
+      this.root.dataset.status = 'won';
+      this.pvpSession.reportProgress(state.level.voxels.length, state.level.voxels.length);
+      this.pvpSession.reportWin();
+      return;
+    }
     const special = this.activeSpecial;
     const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
     recordWin(localStorage, state.level.id, state.stars);
@@ -1227,6 +1330,7 @@ export class App {
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
+    this.tickPvp();
     const t0 = performance.now();
     const frameMs = now - this.last;
     const dt = Math.min(0.25, Math.max(0, frameMs / 1000));
@@ -1234,7 +1338,7 @@ export class App {
     const state = this.state;
     if (!state || this.paused) return;
 
-    if (state.status === 'playing') {
+    if (state.status === 'playing' && !this.isPvpInputBlocked()) {
       this.acc += dt * this.speed;
       let steps = 0;
       while (this.acc >= DT && steps < MAX_STEPS_PER_FRAME * this.speed) {
@@ -1243,9 +1347,13 @@ export class App {
         this.consumeEvents();
         this.acc -= DT;
         steps++;
-        if (state.status !== 'playing') break;
+        if (state.status !== 'playing' || this.isPvpInputBlocked()) break;
       }
       if (this.acc > DT * MAX_STEPS_PER_FRAME) this.acc = 0; // drop backlog after stalls
+      if (this.pvpSession && this.pvpSession.snapshot().phase === 'playing') {
+        const total = state.level.voxels.length;
+        this.pvpSession.reportProgress(total - state.grid.count, total);
+      }
     }
     this.renderDom(state);
     // Resize before render: setSize clears the WebGL buffer, so a resize after render would show an empty frame.
@@ -1423,6 +1531,330 @@ export class App {
     for (const child of [...cell.children]) if (child !== card) child.remove();
     if (card && card.parentElement !== cell) cell.prepend(card);
     return card;
+  }
+
+  // ---------- online pvp ----------
+
+  private appVersion(): string {
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.0';
+  }
+
+  private cleanupPvpSession(): void {
+    this.pvpJoinSeq++;
+    this.pvpUnsub?.();
+    this.pvpUnsub = null;
+    const prev = this.pvpSession;
+    this.pvpSession = null;
+    this.pvpWaitingSince = 0;
+    this.pvpWaitTipsShown = false;
+    this.pvpMatchLevelTotal = 0;
+    this.pvpResultShown = false;
+    prev?.leave();
+  }
+
+  private showPvpEntry(): void {
+    this.closeSettings();
+    this.cleanupPvpSession();
+    this.endAim(null);
+    window.clearTimeout(this.winTimer);
+    this.winOverlay.hidden = true;
+    this.pvpHud.hidden = true;
+    this.pvpCountdownOverlay.hidden = true;
+    this.winAwarded = false;
+    this.tutorial = null;
+    this.activeSpecial = null;
+    this.state = null;
+    this.cancelAllAnims();
+    this.itemLoc.clear();
+    this.renderCache = new WeakMap();
+    this.boardReady = false;
+    this.root.dataset.screen = 'pvp';
+    this.root.dataset.mode = 'pvp';
+    this.root.dataset.status = '';
+    this.root.dataset.pvpPhase = '';
+    this.root.dataset.pvpOpponent = '';
+    this.syncTutorialUi();
+
+    const body = buildPvpEntryView({
+      onCreateRoom: () => {
+        this.audio.play('tap');
+        void this.startPvpSession('host', generateRoomCode());
+      },
+      onJoinRoom: (roomCode) => {
+        this.audio.play('tap');
+        void this.startPvpSession('guest', roomCode);
+      },
+    });
+    this.renderPvpScreen(body, 'entry');
+  }
+
+  private renderPvpScreen(body: HTMLElement, viewName: string): void {
+    this.root.dataset.screen = 'pvp';
+    this.root.dataset.pvpView = viewName;
+    this.pvpScreen.replaceChildren();
+    const bar = el('div', 'pvp-bar');
+    const back = el('button', 'hud-back', '‹');
+    back.type = 'button';
+    back.setAttribute('aria-label', 'Zurück zur Level-Liste');
+    back.addEventListener('click', () => {
+      this.audio.play('tap');
+      if (this.pvpSession) {
+        this.cleanupPvpSession();
+        this.showPvpEntry();
+      } else {
+        this.showList();
+      }
+    });
+    const title = el('h1', 'pvp-bar-title', 'Online PvP');
+    bar.append(back, title, this.makeSettingsButton());
+    this.pvpScreen.append(bar, body);
+  }
+
+  private async startPvpSession(role: PvpRole, roomCode: string): Promise<void> {
+    this.cleanupPvpSession();
+    const seq = this.pvpJoinSeq;
+    const progress = loadProgress(localStorage);
+    const unlockedMax = maxUnlockedLevel(progress, this.allOpen, localStorage);
+    this.pvpWaitingSince = performance.now();
+    this.pvpWaitTipsShown = false;
+
+    // Show waiting view immediately while transport initializes (lazy Trystero import).
+    const initialSnap: PvpSnapshot = {
+      role,
+      roomCode,
+      phase: 'waiting',
+      peerConnected: false,
+      remoteAppVersion: null,
+      sharedUnlockedMax: unlockedMax,
+      selectedLevelId: null,
+      localReady: false,
+      remoteReady: false,
+      matchSeed: null,
+      countdownMs: 0,
+      countdownRemainingMs: 0,
+      localCleared: 0,
+      localTotal: 0,
+      opponentCleared: 0,
+      opponentTotal: 0,
+      outcome: null,
+    };
+    this.root.dataset.pvpPhase = 'waiting';
+    this.renderPvpWaiting(initialSnap);
+
+    try {
+      const transport = await createPvpTransport(roomCode, { search: location.search });
+      if (seq !== this.pvpJoinSeq) {
+        transport.close();
+        return;
+      }
+      const session = new PvpSession({
+        role,
+        roomCode,
+        appVersion: this.appVersion(),
+        unlockedMax,
+        transport,
+      });
+      this.pvpSession = session;
+      this.pvpUnsub = session.onChange((snap) => this.onPvpSnapshot(snap));
+      this.onPvpSnapshot(session.snapshot());
+    } catch (err) {
+      if (seq !== this.pvpJoinSeq) return;
+      console.warn('PvP transport setup failed', err);
+      this.root.dataset.pvpPhase = 'finished';
+      this.renderPvpScreen(
+        buildPvpOutcomeView(
+          { kind: 'connect_failed', hint: PVP_CONNECTION_FAILED_HINT },
+          { onBackToOnline: () => this.showPvpEntry(), onBackToList: () => this.showList() },
+        ),
+        'outcome',
+      );
+    }
+  }
+
+  private renderPvpWaiting(snap: PvpSnapshot): void {
+    const body = buildPvpWaitingView(snap, this.pvpWaitTipsShown, {
+      onLeave: () => {
+        this.audio.play('tap');
+        this.cleanupPvpSession();
+        this.showPvpEntry();
+      },
+      onCopyCode: (code) => {
+        this.audio.play('tap');
+        void navigator.clipboard?.writeText?.(code).catch(() => {});
+      },
+    });
+    this.renderPvpScreen(body, 'waiting');
+  }
+
+  private onPvpSnapshot(snap: PvpSnapshot): void {
+    this.root.dataset.pvpPhase = snap.phase;
+    if (snap.phase === 'waiting') {
+      this.renderPvpWaiting(snap);
+      return;
+    }
+    if (snap.phase === 'lobby') {
+      const body = buildPvpLobbyView(snap, {
+        onPickLevel: (levelId) => {
+          this.audio.play('tap');
+          this.pvpSession?.pickLevel(levelId);
+        },
+        onToggleReady: (nextReady) => {
+          this.audio.play('tap');
+          this.pvpSession?.setReady(nextReady);
+        },
+        onLeave: () => {
+          this.audio.play('tap');
+          this.cleanupPvpSession();
+          this.showPvpEntry();
+        },
+      });
+      this.renderPvpScreen(body, 'lobby');
+      return;
+    }
+    if (snap.phase === 'countdown') {
+      if (this.root.dataset.screen !== 'game' || !this.state) {
+        this.startPvpMatch(snap);
+      }
+      this.updatePvpCountdown(snap);
+      this.updatePvpHud(snap);
+      return;
+    }
+    if (snap.phase === 'playing') {
+      if (this.root.dataset.screen !== 'game' || !this.state) {
+        this.startPvpMatch(snap);
+      }
+      if (!this.pvpCountdownOverlay.hidden) {
+        this.pvpCountdownOverlay.hidden = true;
+        this.audio.play('activate');
+        if (this.state) {
+          this.pvpSession?.reportProgress(0, this.state.level.voxels.length);
+        }
+      }
+      this.updatePvpHud(snap);
+      return;
+    }
+    if (snap.phase === 'finished' && snap.outcome) {
+      this.pvpCountdownOverlay.hidden = true;
+      if (this.root.dataset.screen === 'game' && this.state) {
+        if (this.pvpResultShown) return;
+        this.pvpResultShown = true;
+        this.endAim(null);
+        this.root.dataset.status = snap.outcome.kind === 'win' ? 'won' : 'lost';
+        if (snap.outcome.kind !== 'win') {
+          this.audio.play('blocked');
+          vibrate(HAPTICS.blocked);
+        }
+        this.winOverlay.replaceChildren(
+          buildPvpMatchResultCard(snap.outcome, this.pvpMatchLevelTotal, {
+            onBackToOnline: () => {
+              this.audio.play('tap');
+              this.showPvpEntry();
+            },
+            onBackToList: () => {
+              this.audio.play('tap');
+              this.showList();
+            },
+          }),
+        );
+        this.winOverlay.hidden = false;
+      } else {
+        this.renderPvpScreen(
+          buildPvpOutcomeView(snap.outcome, {
+            onBackToOnline: () => {
+              this.audio.play('tap');
+              this.showPvpEntry();
+            },
+            onBackToList: () => {
+              this.audio.play('tap');
+              this.showList();
+            },
+          }),
+          'outcome',
+        );
+      }
+    }
+  }
+
+  private startPvpMatch(snap: PvpSnapshot): void {
+    const levelId = snap.selectedLevelId ?? 1;
+    const level = getLevel(levelId);
+    if (!level) return;
+    this.closeSettings();
+    window.clearTimeout(this.winTimer);
+    this.endAim(null);
+    this.winAwarded = false;
+    this.pvpResultShown = false;
+    this.tutorial = null;
+    this.activeSpecial = null;
+    this.pvpMatchLevelTotal = level.voxels.length;
+    this.state = createGame(level, { seed: snap.matchSeed ?? level.seed });
+    this.state.inventory = emptyInventory();
+    this.syncItemBarMode('normal');
+    this.found = 0;
+    this.explosions = 0;
+    this.cancelAllAnims();
+    this.itemLoc.clear();
+    this.renderCache = new WeakMap();
+    this.boardReady = false;
+    this.fxLayer.replaceChildren();
+    this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
+    this.view.setState(this.state);
+    this.root.dataset.screen = 'game';
+    this.root.dataset.level = String(level.id);
+    this.root.dataset.mode = 'pvp';
+    this.root.dataset.status = 'playing';
+    this.root.dataset.pvpView = '';
+    this.hudName.textContent = `PvP · ${level.id}. ${level.name}`;
+    this.hudStars.hidden = true;
+    this.tutorialSkipBtn.hidden = true;
+    this.pvpHud.hidden = false;
+    this.winOverlay.hidden = true;
+    this.pvpCountdownSub.textContent = `Level ${level.id} · ${level.name}`;
+    this.updatePvpHud(snap);
+    this.updatePvpCountdown(snap);
+    this.acc = 0;
+    this.last = performance.now();
+    requestAnimationFrame(() => {
+      this.updateSlotOrigins();
+      this.syncTutorialUi();
+    });
+  }
+
+  private updatePvpCountdown(snap: PvpSnapshot): void {
+    if (snap.phase !== 'countdown') {
+      this.pvpCountdownOverlay.hidden = true;
+      return;
+    }
+    this.pvpCountdownOverlay.hidden = false;
+    const sec = Math.max(1, Math.ceil(snap.countdownRemainingMs / 1000));
+    const text = String(sec);
+    if (this.pvpCountdownNum.textContent !== text) {
+      this.pvpCountdownNum.textContent = text;
+    }
+  }
+
+  private updatePvpHud(snap: PvpSnapshot): void {
+    const total = snap.opponentTotal > 0 ? snap.opponentTotal : this.pvpMatchLevelTotal;
+    const cleared = snap.opponentCleared;
+    this.pvpHudText.textContent = formatOpponentProgress(cleared, total);
+    const pct = total > 0 ? Math.min(100, Math.round((cleared / total) * 100)) : 0;
+    this.pvpHudFill.style.width = `${pct}%`;
+    this.root.dataset.pvpOpponent = `${cleared}/${total}`;
+  }
+
+  private tickPvp(): void {
+    const session = this.pvpSession;
+    if (!session) return;
+    session.tick();
+    const snap = session.snapshot();
+    if (snap.phase === 'countdown') {
+      this.updatePvpCountdown(snap);
+    } else if (snap.phase === 'waiting' && !this.pvpWaitTipsShown && this.pvpWaitingSince > 0) {
+      if (performance.now() - this.pvpWaitingSince >= PVP_WAIT_HINT_MS) {
+        this.pvpWaitTipsShown = true;
+        this.renderPvpWaiting(snap);
+      }
+    }
   }
 
   // ---------- settings ----------

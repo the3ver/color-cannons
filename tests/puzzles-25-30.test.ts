@@ -1,4 +1,3 @@
-import { LEVEL_SPECS } from '../src/levels';
-import { definePuzzleLevelSuite } from './puzzle-suite';
+import { definePuzzleChunkSuite } from './puzzle-suite';
 
-definePuzzleLevelSuite('shipped LEVELS puzzle/fun thresholds (levels 25..30)', LEVEL_SPECS.slice(24, 30));
+definePuzzleChunkSuite('25-30');

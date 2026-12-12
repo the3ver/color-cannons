@@ -17,6 +17,7 @@ if (speed > 0) opts.speed = Math.min(speed, 16);
 
 if (params.get('rocketdemo') === '1') opts.rocketDemo = true;
 if (params.get('perf') === '1') opts.perf = true;
+if (params.get('tutorial') === '1') opts.tutorial = true;
 // Proof helper: start inventory for every level, e.g. ?items=rocket:3.
 const items = params.get('items');
 if (items) opts.items = parseInventory(items);

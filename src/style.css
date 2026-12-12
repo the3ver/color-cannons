@@ -901,7 +901,7 @@ button {
 /* ---------- settings ---------- */
 
 .settings-dialog {
-  z-index: 3;
+  z-index: 5;
 }
 
 .settings-card {
@@ -972,8 +972,146 @@ button {
   transform: translateX(22px);
 }
 
+.settings-tutorial {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
 .settings-close {
   width: 100%;
+}
+
+/* ---------- tutorial ---------- */
+
+.tutorial-skip-btn {
+  height: 36px;
+  padding: 0 11px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(80, 60, 140, 0.12);
+}
+
+.tutorial-skip-btn[hidden] {
+  display: none;
+}
+
+.tutorial-skip-btn:active {
+  transform: scale(0.96);
+}
+
+.tutorial-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.tutorial-layer[hidden] {
+  display: none;
+}
+
+.tutorial-ring {
+  position: absolute;
+  width: 66px;
+  height: 66px;
+  margin: -33px 0 0 -33px;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.42) 0%, rgba(255, 214, 10, 0.18) 65%, transparent 100%);
+  box-shadow:
+    0 0 0 4px rgba(255, 214, 10, 0.8),
+    0 0 22px 6px rgba(255, 255, 255, 0.9);
+  animation: tutorial-pulse 1.25s ease-in-out infinite;
+}
+
+.tutorial-ring[data-motion='drag-shape'] {
+  animation: tutorial-drag-shape 1.8s ease-in-out infinite;
+}
+
+.tutorial-ring[data-motion='drag-rocket'] {
+  animation: tutorial-drag-rocket 1.7s ease-in-out infinite;
+}
+
+.tutorial-ring.nudge {
+  box-shadow:
+    0 0 0 7px rgba(255, 77, 109, 0.85),
+    0 0 28px 10px rgba(255, 214, 10, 0.95);
+}
+
+.tutorial-bubble {
+  position: absolute;
+  width: max-content;
+  max-width: min(86vw, 310px);
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: center;
+  border: 2px solid #ffd60a;
+  box-shadow: 0 10px 28px rgba(40, 28, 80, 0.25);
+}
+
+.tutorial-win-desc {
+  margin: 0 0 20px;
+  font-size: 15px;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+
+@keyframes tutorial-pulse {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+
+@keyframes tutorial-drag-shape {
+  0% {
+    transform: translate(-54px, 16px) scale(0.95);
+    opacity: 0.35;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    transform: translate(54px, -22px) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(54px, -22px) scale(0.9);
+    opacity: 0.25;
+  }
+}
+
+@keyframes tutorial-drag-rocket {
+  0% {
+    transform: translate(0, 0) scale(0.95);
+    opacity: 0.4;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    transform: translate(118px, -12px) scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(118px, -12px) scale(0.9);
+    opacity: 0.25;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -987,6 +1125,10 @@ button {
   .win-card,
   .settings-card {
     animation-duration: 0.1s;
+  }
+
+  .tutorial-ring {
+    animation: none;
   }
 }
 

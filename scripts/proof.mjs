@@ -28,6 +28,15 @@ try {
     p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     return p;
   };
+  // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the level list.
+  const resetStorageTutorialSeen = async (p) => {
+    await p.goto(BASE);
+    await p.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
+    });
+    await p.reload();
+  };
   const context = await browser.newContext(phone);
   const page = watch(await context.newPage());
 
@@ -648,9 +657,7 @@ try {
   if (stale) throw new Error('old win overlay shown over a running level');
   console.log('no stale win overlay');
 
-  await page.goto(BASE);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await resetStorageTutorialSeen(page);
   await page.waitForSelector('.level-btn');
   const lastLevel = await page.locator('.level-btn').count();
   const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
@@ -664,9 +671,7 @@ try {
 
   // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in level list,
   // persists across reload, and a second win awards the repeat amount (+25 on L1 with 3 stars -> 150).
-  await page.goto(BASE);
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await resetStorageTutorialSeen(page);
   await page.waitForSelector('.level-btn');
   if ((await page.textContent('.coin-balance .coin-amount')) !== '0') {
     throw new Error(`expected initial coin balance 0, got ${await page.textContent('.coin-balance .coin-amount')}`);
@@ -856,6 +861,198 @@ try {
     await page.screenshot({ path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
     console.log(`puzzle L${puzzleId}: start ${startCount} cubes -> peeled ${peeledCount} cubes`);
   }
+
+  // Tutorial bubble must stay inside the viewport, off the ring target, and off HUD, item bar, slots and cannons.
+  const assertTutorialBubbleClear = async (label) => {
+    const res = await page.evaluate(() => {
+      const r = (e) => e.getBoundingClientRect();
+      const bubble = r(document.querySelector('.tutorial-bubble'));
+      const ring = r(document.querySelector('.tutorial-ring'));
+      const hit = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const box = (b) => [b.left, b.top, b.right, b.bottom].map(Math.round);
+      const problems = [];
+      if (bubble.left < 0 || bubble.top < 0 || bubble.right > innerWidth || bubble.bottom > innerHeight) {
+        problems.push(`outside viewport ${innerWidth}x${innerHeight}: ${box(bubble)}`);
+      }
+      if (hit(bubble, ring)) problems.push(`covers ring ${box(ring)}`);
+      const screen = document.getElementById('app').dataset.screen;
+      const sel = screen === 'game' ? '.hud > *, .item-bar, .slot, .cannon' : '.shop-bar > *, .shop-header, .shop-start';
+      for (const e of document.querySelectorAll(sel)) {
+        if (e.closest('[hidden]') || e.closest('.tutorial-layer')) continue;
+        if (hit(bubble, r(e))) problems.push(`overlaps ${e.className} ${box(r(e))}`);
+      }
+      return { bubble: box(bubble), problems };
+    });
+    if (res.problems.length) throw new Error(`tutorial bubble ${label} ${res.bubble}: ${res.problems.join('; ')}`);
+  };
+
+  // 16. Issue #16: Tutorial levels (T1 -> T2 -> Tutorial Shop -> T3 -> Level 1, plus Skip and Settings replay/Abort).
+  // 16a: Fresh player auto-starts T1 at t1-tap-first; wrong tap blocked, col 0 advances to t1-explain-color.
+  await page.goto(BASE);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${BASE}?speed=4`);
+  await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+  await page.waitForSelector('.tutorial-layer:not([hidden])');
+  await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16a');
+  await page.screenshot({ path: `${OUT}/16a-tutorial-t1-step1.png` });
+
+  // Wrong column tap must be blocked.
+  await page.tap('.row-front .cell[data-col="1"]');
+  if ((await page.getAttribute('#app', 'data-tutorial')) !== 't1-tap-first') {
+    throw new Error(`expected col 1 tap blocked in t1-tap-first, got ${await page.getAttribute('#app', 'data-tutorial')}`);
+  }
+  await page.tap('.row-front .cell[data-col="0"]');
+  await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
+  await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16b');
+  await page.screenshot({ path: `${OUT}/16b-tutorial-t1-step2.png` });
+
+  // Finish T1: tap col 1 -> t1-free, then tap col 2 and wait for T1 win card -> Weiter -> T2.
+  await page.tap('.row-front .cell[data-col="1"]');
+  await page.waitForSelector('#app[data-tutorial="t1-free"]');
+  await page.tap('.row-front .cell[data-col="2"]');
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
+  await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+  await page.click('.tutorial-win-card .btn:not(.secondary)');
+
+  // 16c: T2 drag shape prompt -> drag diagonally -> t2-free -> finish T2 -> Weiter -> Tutorial Shop.
+  await page.waitForSelector('#app[data-screen="game"][data-level="t2"][data-tutorial="t2-drag-shape"]');
+  await page.waitForSelector('.tutorial-layer:not([hidden])');
+  await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16c');
+  await page.screenshot({ path: `${OUT}/16c-tutorial-t2-drag.png` });
+
+  await page.mouse.move(phone.viewport.width * 0.35, phone.viewport.height * 0.38);
+  await page.mouse.down();
+  await page.mouse.move(phone.viewport.width * 0.72, phone.viewport.height * 0.28, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForSelector('#app[data-tutorial="t2-free"]');
+  for (const col of [0, 1, 2, 3]) {
+    await page.tap(`.row-front .cell[data-col="${col}"]`);
+  }
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
+  await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+  await page.click('.tutorial-win-card .btn:not(.secondary)');
+
+  // 16d: Tutorial Shop with isolated 60 coins -> buy rocket -> Start -> T3.
+  await page.waitForSelector('#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-rocket"]');
+  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '60') {
+    throw new Error(`expected tutorial shop coins 60, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+  }
+  await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16d');
+  await page.screenshot({ path: `${OUT}/16d-tutorial-shop.png` });
+
+  await page.click('.shop-buy[data-item="rocket"]');
+  await page.waitForSelector('#app[data-tutorial="shop-start"]');
+  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '0') {
+    throw new Error(`expected tutorial shop coins 0 after rocket buy, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+  }
+  await page.click('.shop-start');
+
+  // 16e: T3 rocket drag prompt (also check 360px layout non-overlap with HUD & item-bar).
+  await page.waitForSelector('#app[data-screen="game"][data-level="t3"][data-tutorial="t3-use-rocket"]');
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.waitForTimeout(200);
+  const tutOverlap = await page.evaluate(() => {
+    const bubble = document.querySelector('.tutorial-bubble').getBoundingClientRect();
+    const hud = document.querySelector('.hud').getBoundingClientRect();
+    const bar = document.querySelector('.item-bar').getBoundingClientRect();
+    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    return { hud: hit(bubble, hud), bar: hit(bubble, bar) };
+  });
+  if (tutOverlap.hud || tutOverlap.bar) {
+    throw new Error(`tutorial bubble overlaps HUD or item-bar at 360px: ${JSON.stringify(tutOverlap)}`);
+  }
+  await assertTutorialBubbleClear('16e 360px');
+  await page.screenshot({ path: `${OUT}/16e-tutorial-t3-rocket.png` });
+  await page.setViewportSize(phone.viewport);
+  await page.waitForTimeout(150);
+
+  // Drag rocket from item-slot onto a pickable cube -> explosion -> t3-free -> finish T3 -> Level 1.
+  const rocketSlotBox = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
+  const t3Target = await page.evaluate(() => window.__pickableCubeScreen?.());
+  if (!rocketSlotBox || !t3Target) throw new Error('missing rocket slot or pickable cube in T3');
+  await page.mouse.move(rocketSlotBox.x + rocketSlotBox.width / 2, rocketSlotBox.y + rocketSlotBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(t3Target.x, t3Target.y + 48, { steps: 10 });
+  await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 5000 });
+  await page.mouse.up();
+  await page.waitForSelector('#app[data-tutorial="t3-free"]');
+  for (let round = 0; round < 2; round++) {
+    for (const col of [0, 1, 2, 3]) {
+      if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
+      await page.tap(`.row-front .cell[data-col="${col}"]`);
+      await page.waitForTimeout(120);
+    }
+  }
+  await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
+  await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+  await page.click('.tutorial-win-card .btn:not(.secondary)');
+  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+  const postTutStorage = await page.evaluate(() => ({
+    tutorial: localStorage.getItem('color-cannons.tutorial.v1'),
+    wallet: localStorage.getItem('color-cannons.wallet.v1'),
+    progress: localStorage.getItem('color-cannons.progress.v1'),
+  }));
+  if (postTutStorage.tutorial !== '{"status":"completed"}' || postTutStorage.wallet !== null || postTutStorage.progress !== null) {
+    throw new Error(`unexpected storage after tutorial completion: ${JSON.stringify(postTutStorage)}`);
+  }
+
+  // 16f: Fresh start -> Skip button ("Überspringen") -> Level 1 directly + tutorial.v1=skipped.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(BASE);
+  await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+  await page.click('.tutorial-skip-btn');
+  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/16f-tutorial-skip.png` });
+
+  // 16g: Existing player replays from Settings -> tap col 0 -> Abort ("Abbrechen") -> Level 1 directly.
+  // Wallet and progress of the existing player stay byte-identical.
+  const existingWallet = JSON.stringify({ coins: 210, items: { rocket: 2, turbo: 1, joker: 0 } });
+  const existingProgress = JSON.stringify({ stars: { 1: 3, 2: 1 } });
+  await page.evaluate(
+    ([w, p]) => {
+      localStorage.setItem('color-cannons.wallet.v1', w);
+      localStorage.setItem('color-cannons.progress.v1', p);
+    },
+    [existingWallet, existingProgress],
+  );
+  await page.click('.game .settings-btn');
+  await page.waitForSelector('.settings-dialog');
+  await page.click('.settings-tutorial');
+  await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+  await page.tap('.row-front .cell[data-col="0"]');
+  await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
+  await page.click('.tutorial-skip-btn');
+  await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/16g-tutorial-abort-settings.png` });
+  const afterAbort = await page.evaluate(() => [
+    localStorage.getItem('color-cannons.tutorial.v1'),
+    localStorage.getItem('color-cannons.wallet.v1'),
+    localStorage.getItem('color-cannons.progress.v1'),
+  ]);
+  if (afterAbort[0] !== '{"status":"skipped"}' || afterAbort[1] !== existingWallet || afterAbort[2] !== existingProgress) {
+    throw new Error(`storage changed by tutorial abort: ${JSON.stringify(afterAbort)}`);
+  }
+  // Reload after abort: no tutorial, level list.
+  await page.goto(BASE);
+  await page.waitForSelector('#app[data-screen="list"] .level-btn');
+  if ((await page.getAttribute('#app', 'data-tutorial')) || (await page.$('.tutorial-layer:not([hidden])'))) {
+    throw new Error('tutorial shown again after abort + reload');
+  }
+  // Existing player without a tutorial record (progress only) gets no auto-start.
+  await page.evaluate((p) => {
+    localStorage.clear();
+    localStorage.setItem('color-cannons.progress.v1', p);
+  }, existingProgress);
+  await page.reload();
+  await page.waitForSelector('#app[data-screen="list"] .level-btn');
+  if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
+  console.log('tutorial 16a-16g: T1->T2->Shop(isolated 60)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);

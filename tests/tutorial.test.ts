@@ -12,7 +12,11 @@ import {
   getTutorialStepSpec,
   isTutorialActionAllowed,
   isTutorialActive,
+  loadTutorialRecord,
+  saveTutorialRecord,
+  shouldAutoStartTutorial,
   TUTORIAL_DRAG_THRESHOLD_RAD,
+  TUTORIAL_KEY,
   TUTORIAL_SHOP_COINS,
   type TutorialAction,
   type TutorialStepId,
@@ -173,5 +177,48 @@ describe('tutorial state machine', () => {
       expect(isTutorialActive(skipped)).toBe(false);
       if (entry.next) cur = advanceTutorial(cur, entry.next);
     }
+  });
+});
+
+describe('tutorial persistence (tutorial.v1)', () => {
+  function memoryStorage(init: Record<string, string> = {}) {
+    const data = new Map(Object.entries(init));
+    return {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    };
+  }
+
+  it('auto-starts only when no tutorial record exists and no levels are cleared', () => {
+    const s = memoryStorage();
+    expect(loadTutorialRecord(s)).toBeNull();
+    expect(shouldAutoStartTutorial(s, 0)).toBe(true);
+    expect(shouldAutoStartTutorial(s, 1)).toBe(false);
+
+    saveTutorialRecord(s, 'skipped');
+    expect(s.getItem(TUTORIAL_KEY)).toBe('{"status":"skipped"}');
+    expect(loadTutorialRecord(s)).toEqual({ status: 'skipped' });
+    expect(shouldAutoStartTutorial(s, 0)).toBe(false);
+
+    saveTutorialRecord(s, 'completed');
+    expect(loadTutorialRecord(s)).toEqual({ status: 'completed' });
+    expect(shouldAutoStartTutorial(s, 0)).toBe(false);
+  });
+
+  it('ignores corrupt records and does not throw on broken storage', () => {
+    expect(loadTutorialRecord(memoryStorage({ [TUTORIAL_KEY]: '{bad' }))).toBeNull();
+    expect(loadTutorialRecord(memoryStorage({ [TUTORIAL_KEY]: '{"status":"other"}' }))).toBeNull();
+    expect(loadTutorialRecord(memoryStorage({ [TUTORIAL_KEY]: 'null' }))).toBeNull();
+
+    const broken = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(loadTutorialRecord(broken)).toBeNull();
+    expect(() => saveTutorialRecord(broken, 'completed')).not.toThrow();
   });
 });

@@ -1,0 +1,94 @@
+// Frame-time benchmark: run via `npm run bench` (vite build first).
+// Serves dist/ with `vite preview`, lets the bot play selected levels in Chromium (412x915, dpr 2,
+// SwiftShader like the proof) with ?perf=1 and prints p50/p95 frame times and triangle counts.
+// Env: BENCH_PORT (default 4212), BENCH_LEVELS (comma list, default "1,20,30"), BENCH_SECONDS (default 8).
+import { spawn } from 'node:child_process';
+import { chromium } from '@playwright/test';
+
+const PORT = Number(process.env.BENCH_PORT ?? 4212);
+const BASE = `http://127.0.0.1:${PORT}/`;
+const LEVELS = (process.env.BENCH_LEVELS ?? '1,20,30').split(',').map(Number);
+const SECONDS = Number(process.env.BENCH_SECONDS ?? 8);
+const WARMUP_MS = 1000;
+
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+  stdio: ['ignore', 'pipe', 'inherit'],
+});
+await new Promise((resolve, reject) => {
+  server.stdout.on('data', (d) => String(d).includes(String(PORT)) && resolve());
+  server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
+});
+
+const pct = (s, p) => {
+  const a = [...s].sort((x, y) => x - y);
+  return a[Math.min(a.length - 1, Math.max(0, Math.ceil(p * a.length) - 1))];
+};
+
+let browser;
+const rows = [];
+try {
+  browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  for (const level of LEVELS) {
+    const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(`${BASE}?level=${level}&autoplay=1&perf=1`);
+    await page.waitForSelector('#app[data-screen="game"]');
+    await page.waitForTimeout(WARMUP_MS);
+    // Own rAF recorder over the full run; the overlay only keeps 2 s.
+    const result = await page.evaluate(
+      (ms) =>
+        new Promise((resolve) => {
+          const frames = [];
+          let tris = 0;
+          let calls = 0;
+          let px = 0;
+          const cpuStart = window.__perf.cpuCount;
+          let prev = performance.now();
+          const start = prev;
+          const tick = (now) => {
+            frames.push(now - prev);
+            prev = now;
+            const perf = document.querySelector('.perf-overlay')?.dataset.perf;
+            if (perf) {
+              const p = JSON.parse(perf);
+              tris = Math.max(tris, p.triangles);
+              calls = Math.max(calls, p.calls);
+              px = p.pixelRatio;
+            }
+            if (now - start < ms) requestAnimationFrame(tick);
+            else resolve({ frames, cpu: window.__perf.cpuLog.slice(-(window.__perf.cpuCount - cpuStart)), tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
+          };
+          requestAnimationFrame(tick);
+        }),
+      SECONDS * 1000,
+    );
+    if (errors.length) throw new Error(`level ${level}: ${errors.join('; ')}`);
+    rows.push({
+      level,
+      frames: result.frames.length,
+      mean: (SECONDS * 1000) / result.frames.length,
+      p50: pct(result.frames, 0.5),
+      p95: pct(result.frames, 0.95),
+      cpu50: pct(result.cpu, 0.5),
+      cpu95: pct(result.cpu, 0.95),
+      tris: result.tris,
+      calls: result.calls,
+      px: result.px,
+      cubesLeft: result.cubes,
+    });
+    await context.close();
+  }
+} finally {
+  await browser?.close();
+  server.kill();
+}
+
+console.log('| Level | Frames | Ø ms | p50 ms | p95 ms | CPU p50 | CPU p95 | Dreiecke max | Draw calls max | Pixelratio | Würfel übrig |');
+console.log('|---|---|---|---|---|---|---|---|---|---|---|');
+for (const r of rows) {
+  console.log(
+    `| ${r.level} | ${r.frames} | ${r.mean.toFixed(1)} | ${r.p50.toFixed(1)} | ${r.p95.toFixed(1)} | ${r.cpu50.toFixed(2)} | ${r.cpu95.toFixed(2)} | ${r.tris} | ${r.calls} | ${r.px.toFixed(2)} | ${r.cubesLeft} |`,
+  );
+}

@@ -1,10 +1,31 @@
+import { TOP_SIDE_NEIGHBORS } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
 import type { ColorId, Level, Size3, Voxel } from '../core/types';
 import { checkLevel } from './check';
 
-export type ShapeKind = 'box' | 'sphere' | 'pyramid' | 'layers';
-export type PatternKind = 'stripes' | 'checker' | 'rings' | 'sectors';
+export type ShapeKind =
+  | 'box'
+  | 'sphere'
+  | 'pyramid'
+  | 'layers'
+  | 'cross'
+  | 'dome'
+  | 'ziggurat'
+  | 'diamond'
+  | 'cone'
+  | 'star'
+  | 'octagon'
+  | 'castle'
+  | 'obelisk';
+export type PatternKind =
+  | 'stripes'
+  | 'checker'
+  | 'rings'
+  | 'sectors'
+  | 'shells'
+  | 'cap-shells'
+  | 'band-shells';
 
 export interface LevelSpec {
   id: number;
@@ -54,11 +75,171 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const dz = (z + 0.5 - cz) / (cz * scale);
       return dx * dx + dz * dz <= 1;
     }
+    case 'cross': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      const taper = y >= sy * 0.72 ? 0.78 : 1;
+      const arm = 0.42 * taper;
+      return (dx <= arm && dz <= taper) || (dz <= arm && dx <= taper);
+    }
+    case 'dome': {
+      const baseH = Math.floor(sy * 0.35);
+      const dx = (x + 0.5 - cx) / cx;
+      const dz = (z + 0.5 - cz) / cz;
+      if (y < baseH) return dx * dx + dz * dz <= 1;
+      const dy = (y + 0.5 - baseH) / (sy - baseH);
+      return dx * dx + dy * dy + dz * dz <= 1;
+    }
+    case 'ziggurat': {
+      const steps = 4;
+      const step = Math.min(steps - 1, Math.floor((y * steps) / sy));
+      const scale = 1 - (step / steps) * 0.68;
+      const dx = Math.abs(x + 0.5 - cx) / (cx * scale);
+      const dz = Math.abs(z + 0.5 - cz) / (cz * scale);
+      return dx <= 1 && dz <= 1;
+    }
+    case 'diamond': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dy = Math.abs(y + 0.5 - cy) / cy;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      return dx + dy + dz <= 1.2;
+    }
+    case 'cone': {
+      const scale = 1 - 0.82 * ((y + 0.5) / sy);
+      const dx = (x + 0.5 - cx) / (cx * scale);
+      const dz = (z + 0.5 - cz) / (cz * scale);
+      return dx * dx + dz * dz <= 1;
+    }
+    case 'star': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      return Math.pow(dx, 0.75) + Math.pow(dz, 0.75) <= 1;
+    }
+    case 'octagon': {
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      return dx <= 1 && dz <= 1 && dx + dz <= 1.42;
+    }
+    case 'castle': {
+      const keepH = Math.floor(sy * 0.65);
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      if (y < keepH) return dx <= 0.9 && dz <= 0.9;
+      // Four corner towers rising above the central keep.
+      const inCornerX = dx >= 0.48 && dx <= 1;
+      const inCornerZ = dz >= 0.48 && dz <= 1;
+      return inCornerX && inCornerZ;
+    }
+    case 'obelisk': {
+      const shaftH = Math.floor(sy * 0.72);
+      const scale =
+        y < shaftH
+          ? 1 - 0.25 * (y / Math.max(1, shaftH))
+          : 0.75 * (1 - (y - shaftH + 0.5) / Math.max(1, sy - shaftH));
+      const dx = Math.abs(x + 0.5 - cx) / (cx * scale);
+      const dz = Math.abs(z + 0.5 - cz) / (cz * scale);
+      return dx <= 1 && dz <= 1;
+    }
   }
+}
+
+const ALL_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  ...TOP_SIDE_NEIGHBORS,
+  [0, -1, 0],
+];
+
+/**
+ * Computes BFS depth from the top/side surface of `shape` (bottom y=0 is not exposed air).
+ * Depth 0 = exposed surface cube; depth >= 1 = completely covered from top and sides.
+ */
+function computeSurfaceDepth(
+  shape: ShapeKind,
+  size: Size3,
+): { depth: Int16Array; maxDepth: number } {
+  const { x: sx, y: sy, z: sz } = size;
+  const total = sx * sy * sz;
+  const occupied = new Uint8Array(total);
+  const depth = new Int16Array(total).fill(-1);
+  const index = (x: number, y: number, z: number) => (y * sz + z) * sx + x;
+
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (inShape(shape, x, y, z, size)) occupied[index(x, y, z)] = 1;
+      }
+    }
+  }
+
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        const idx = index(x, y, z);
+        if (!occupied[idx]) continue;
+        let exposed = false;
+        for (const [dx, dy, dz] of TOP_SIDE_NEIGHBORS) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const nz = z + dz;
+          if (nx < 0 || ny < 0 || nz < 0 || nx >= sx || ny >= sy || nz >= sz || !occupied[index(nx, ny, nz)]) {
+            exposed = true;
+            break;
+          }
+        }
+        if (exposed) {
+          depth[idx] = 0;
+          queue[tail++] = idx;
+        }
+      }
+    }
+  }
+
+  let maxDepth = 0;
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const x = cur % sx;
+    const rem = (cur - x) / sx;
+    const z = rem % sz;
+    const y = (rem - z) / sz;
+    const nextD = depth[cur]! + 1;
+    for (const [dx, dy, dz] of ALL_NEIGHBORS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      const nz = z + dz;
+      if (nx < 0 || ny < 0 || nz < 0 || nx >= sx || ny >= sy || nz >= sz) continue;
+      const nIdx = index(nx, ny, nz);
+      if (!occupied[nIdx] || depth[nIdx] !== -1) continue;
+      depth[nIdx] = nextD;
+      if (nextD > maxDepth) maxDepth = nextD;
+      queue[tail++] = nIdx;
+    }
+  }
+
+  return { depth, maxDepth };
+}
+
+/**
+ * Picks shell thickness `t >= 1` so the hidden interior (`depth >= t`) stays substantial
+ * while keeping the outer shell large enough (~65%+) for fair play without discarding.
+ */
+function chooseShellThickness(depth: Int16Array, maxDepth: number): number {
+  let total = 0;
+  for (let i = 0; i < depth.length; i++) if (depth[i]! >= 0) total++;
+  const maxT = Math.max(1, maxDepth);
+  for (let t = 1; t <= maxT; t++) {
+    let inner = 0;
+    for (let i = 0; i < depth.length; i++) if (depth[i]! >= t) inner++;
+    if (inner / total <= 0.1) return t;
+  }
+  return maxT;
 }
 
 function makePatternColor(
   pattern: PatternKind,
+  shape: ShapeKind,
   size: Size3,
   palette: readonly ColorId[],
   rng: Rng,
@@ -106,13 +287,62 @@ function makePatternColor(
         return palette[Math.floor((norm / twoPi) * n) % n]!;
       };
     }
+    case 'shells': {
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const outerN = n - 1;
+      const outerThick = chooseShellThickness(depth, maxDepth);
+      const width = maxDim >= 10 ? 2 : 1;
+      const offset = rng.int(0, outerN - 1);
+      const { x: sx, z: sz } = size;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d < outerThick) {
+          return palette[(Math.floor((x + y + z) / width) + offset) % outerN]!;
+        }
+        return palette[n - 1]!;
+      };
+    }
+    case 'cap-shells': {
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const outerN = n - 1;
+      const capH = Math.max(2, Math.round(size.y * (0.24 + rng.next() * 0.14)));
+      const capY = size.y - capH;
+      const outerThick = chooseShellThickness(depth, maxDepth);
+      const wallN = Math.max(1, outerN - 1);
+      const width = maxDim >= 10 ? 2 : 1;
+      const offset = rng.int(0, wallN - 1);
+      const { x: sx, z: sz } = size;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d < outerThick) {
+          if (y >= capY) return palette[0]!;
+          return palette[1 + ((Math.floor((x + z) / width) + offset) % wallN)]!;
+        }
+        return palette[n - 1]!;
+      };
+    }
+    case 'band-shells': {
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const outerN = n - 1;
+      const outerThick = chooseShellThickness(depth, maxDepth);
+      const bandH = Math.max(2, Math.round(size.y / (outerN + 1)));
+      const offset = rng.int(0, outerN - 1);
+      const { x: sx, z: sz } = size;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d < outerThick) {
+          return palette[(Math.floor(y / bandH) + offset) % outerN]!;
+        }
+        return palette[n - 1]!;
+      };
+    }
   }
 }
 
 function buildCandidate(spec: LevelSpec, seed: number): Level {
   const rng = new Rng(seed);
   const palette = rng.shuffle([...ALL_COLORS]).slice(0, spec.colors);
-  const colorAt = makePatternColor(spec.pattern, spec.size, palette, rng);
+  const colorAt = makePatternColor(spec.pattern, spec.shape, spec.size, palette, rng);
   const voxels: Voxel[] = [];
 
   for (let y = 0; y < spec.size.y; y++) {

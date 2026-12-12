@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   createAudio,
+  type AudioBufferLike,
+  type AudioBufferSourceNodeLike,
   type AudioContextLike,
   type AudioNodeLike,
   type AudioParamLike,
+  type BiquadFilterNodeLike,
   type DynamicsCompressorNodeLike,
   type GainNodeLike,
   type OscillatorNodeLike,
@@ -38,9 +41,23 @@ class FakeAudioParam implements AudioParamLike {
 
 class FakeNode implements AudioNodeLike {
   readonly connections: AudioNodeLike[] = [];
+  disconnected = false;
   connect(destination: AudioNodeLike): AudioNodeLike {
     this.connections.push(destination);
     return destination;
+  }
+  disconnect(): void {
+    this.disconnected = true;
+  }
+}
+
+class FakeAudioBuffer implements AudioBufferLike {
+  readonly channels: Float32Array[];
+  constructor(numberOfChannels: number, length: number, readonly sampleRate: number) {
+    this.channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+  }
+  getChannelData(channel: number): Float32Array {
+    return this.channels[channel]!;
   }
 }
 
@@ -48,9 +65,31 @@ class FakeGainNode extends FakeNode implements GainNodeLike {
   readonly gain = new FakeAudioParam();
 }
 
+class FakeBiquadFilterNode extends FakeNode implements BiquadFilterNodeLike {
+  type: BiquadFilterType = 'lowpass';
+  readonly frequency = new FakeAudioParam();
+  readonly Q = new FakeAudioParam();
+}
+
+class FakeBufferSourceNode extends FakeNode implements AudioBufferSourceNodeLike {
+  buffer: AudioBufferLike | null = null;
+  onended: ((ev: never) => unknown) | null = null;
+  startedAt: number | null = null;
+  stoppedAt: number | null = null;
+
+  start(when = 0): void {
+    this.startedAt = when;
+  }
+
+  stop(when = 0): void {
+    this.stoppedAt = when;
+  }
+}
+
 class FakeOscillatorNode extends FakeNode implements OscillatorNodeLike {
   type: OscillatorType = 'sine';
   readonly frequency = new FakeAudioParam();
+  onended: ((ev: never) => unknown) | null = null;
   startedAt: number | null = null;
   stoppedAt: number | null = null;
 
@@ -73,10 +112,14 @@ class FakeCompressorNode extends FakeNode implements DynamicsCompressorNodeLike 
 
 class FakeAudioContext implements AudioContextLike {
   currentTime = 1.0;
+  sampleRate = 44100;
   state: AudioContextState = 'suspended';
   readonly destination = new FakeNode();
   readonly gains: FakeGainNode[] = [];
   readonly oscillators: FakeOscillatorNode[] = [];
+  readonly buffers: FakeAudioBuffer[] = [];
+  readonly bufferSources: FakeBufferSourceNode[] = [];
+  readonly filters: FakeBiquadFilterNode[] = [];
   readonly compressors: FakeCompressorNode[] = [];
   resumeCalls = 0;
   suspendCalls = 0;
@@ -102,6 +145,24 @@ class FakeAudioContext implements AudioContextLike {
   createOscillator(): OscillatorNodeLike {
     const node = new FakeOscillatorNode();
     this.oscillators.push(node);
+    return node;
+  }
+
+  createBuffer(numberOfChannels: number, length: number, sampleRate: number): AudioBufferLike {
+    const buffer = new FakeAudioBuffer(numberOfChannels, length, sampleRate);
+    this.buffers.push(buffer);
+    return buffer;
+  }
+
+  createBufferSource(): AudioBufferSourceNodeLike {
+    const node = new FakeBufferSourceNode();
+    this.bufferSources.push(node);
+    return node;
+  }
+
+  createBiquadFilter(): BiquadFilterNodeLike {
+    const node = new FakeBiquadFilterNode();
+    this.filters.push(node);
     return node;
   }
 
@@ -138,11 +199,16 @@ describe('createAudio', () => {
 
     audio.play('tap');
     audio.play('shot', 0);
+    audio.play('rocket');
+    audio.play('explosion');
+    audio.play('rocketFound');
     audio.resume();
     audio.suspend();
 
     expect(factoryCalls).toBe(0);
     expect(ctx.oscillators).toHaveLength(0);
+    expect(ctx.bufferSources).toHaveLength(0);
+    expect(ctx.filters).toHaveLength(0);
     expect(ctx.resumeCalls).toBe(0);
     expect(ctx.suspendCalls).toBe(0);
   });
@@ -165,16 +231,40 @@ describe('createAudio', () => {
     expect(ctx.gains[0]!.connections).toContain(ctx.compressors[0]);
     expect(ctx.compressors[0]!.connections).toContain(ctx.destination);
 
-    const allSounds: SoundId[] = ['tap', 'place', 'activate', 'shot', 'hit', 'empty', 'discard', 'blocked', 'win'];
+    const allSounds: SoundId[] = [
+      'tap',
+      'place',
+      'activate',
+      'shot',
+      'hit',
+      'empty',
+      'discard',
+      'blocked',
+      'win',
+      'rocketFound',
+      'rocket',
+      'explosion',
+    ];
     for (const sound of allSounds) {
-      const before = ctx.oscillators.length;
+      const beforeOsc = ctx.oscillators.length;
+      const beforeNoise = ctx.bufferSources.length;
       ctx.currentTime += 1.0;
       audio.play(sound, 2);
-      expect(ctx.oscillators.length, sound).toBeGreaterThan(before);
-      const lastOsc = ctx.oscillators[ctx.oscillators.length - 1]!;
-      expect(lastOsc.startedAt).not.toBeNull();
-      expect(lastOsc.stoppedAt).not.toBeNull();
-      expect(lastOsc.stoppedAt!).toBeGreaterThan(lastOsc.startedAt!);
+      const createdOsc = ctx.oscillators.length > beforeOsc;
+      const createdNoise = ctx.bufferSources.length > beforeNoise;
+      expect(createdOsc || createdNoise, sound).toBe(true);
+      if (createdOsc) {
+        const lastOsc = ctx.oscillators[ctx.oscillators.length - 1]!;
+        expect(lastOsc.startedAt).not.toBeNull();
+        expect(lastOsc.stoppedAt).not.toBeNull();
+        expect(lastOsc.stoppedAt!).toBeGreaterThan(lastOsc.startedAt!);
+      }
+      if (createdNoise) {
+        const lastNoise = ctx.bufferSources[ctx.bufferSources.length - 1]!;
+        expect(lastNoise.startedAt).not.toBeNull();
+        expect(lastNoise.stoppedAt).not.toBeNull();
+        expect(lastNoise.stoppedAt!).toBeGreaterThan(lastNoise.startedAt!);
+      }
     }
   });
 
@@ -214,6 +304,22 @@ describe('createAudio', () => {
     expect(ctx.gains[0]!.gain.value).toBeGreaterThan(0);
 
     audio.play('hit', 1);
+    expect(ctx.oscillators).toHaveLength(1);
+  });
+
+  it('keeps master gain silent when muted before unlock()', () => {
+    const ctx = new FakeAudioContext();
+    const audio = createAudio(() => ctx);
+    audio.muted = true;
+    audio.unlock();
+
+    expect(ctx.gains[0]!.gain.value).toBe(0);
+    audio.play('tap');
+    expect(ctx.oscillators).toHaveLength(0);
+
+    audio.muted = false;
+    expect(ctx.gains[0]!.gain.value).toBeGreaterThan(0);
+    audio.play('tap');
     expect(ctx.oscillators).toHaveLength(1);
   });
 
@@ -260,9 +366,86 @@ describe('createAudio', () => {
     throwingCtx.createOscillator = () => {
       throw new Error('osc failed');
     };
+    throwingCtx.createBufferSource = () => {
+      throw new Error('noise failed');
+    };
     const failingPlay = createAudio(() => throwingCtx);
     failingPlay.unlock();
-    expect(() => failingPlay.play('hit', 1)).not.toThrow();
+    expect(() => {
+      failingPlay.play('hit', 1);
+      failingPlay.play('rocket');
+      failingPlay.play('explosion');
+      failingPlay.play('rocketFound');
+    }).not.toThrow();
+  });
+
+  it('synthesizes rocket launch, explosion, and rocketFound with node cleanup and cached noise buffer', () => {
+    const ctx = new FakeAudioContext();
+    const audio = createAudio(() => ctx);
+    audio.unlock();
+
+    // Baseline 'hit' peak gain for comparison with 'explosion'
+    audio.play('hit', 0);
+    const hitGain = ctx.gains[ctx.gains.length - 1]!;
+    const hitPeak = hitGain.gain.ops.find((op) => op.op === 'linear')!.value;
+
+    // 'rocket': rising filtered noise (~0.5 s) + oscillator, disconnects on ended
+    ctx.currentTime += 1.0;
+    audio.play('rocket');
+    expect(ctx.buffers).toHaveLength(1);
+    expect(ctx.bufferSources).toHaveLength(1);
+    expect(ctx.filters).toHaveLength(1);
+
+    const rocketNoise = ctx.bufferSources[0]!;
+    const rocketFilter = ctx.filters[0]!;
+    const rocketDuration = rocketNoise.stoppedAt! - rocketNoise.startedAt!;
+    expect(rocketDuration).toBeGreaterThanOrEqual(0.45);
+    expect(rocketDuration).toBeLessThanOrEqual(0.55);
+    expect(rocketFilter.frequency.ops[1]!.value).toBeGreaterThan(rocketFilter.frequency.ops[0]!.value);
+    expect(rocketNoise.connections).toContain(rocketFilter);
+
+    // Trigger onended cleanup for rocket noise chain
+    const rocketNoiseGain = rocketFilter.connections[0] as FakeGainNode;
+    rocketNoise.onended?.(undefined as never);
+    expect(rocketNoise.disconnected).toBe(true);
+    expect(rocketFilter.disconnected).toBe(true);
+    expect(rocketNoiseGain.disconnected).toBe(true);
+
+    // 'explosion': low-passed noise + deep downward sine sweep (~0.6-0.8 s), louder than hit, no clipping
+    ctx.currentTime += 1.0;
+    const oscBeforeExplosion = ctx.oscillators.length;
+    const gainsBeforeExplosion = ctx.gains.length;
+    audio.play('explosion');
+    // Reuses the cached noise buffer
+    expect(ctx.buffers).toHaveLength(1);
+    expect(ctx.bufferSources).toHaveLength(2);
+    expect(ctx.filters).toHaveLength(2);
+    expect(ctx.oscillators.length).toBe(oscBeforeExplosion + 1);
+
+    const explosionNoise = ctx.bufferSources[1]!;
+    const explosionFilter = ctx.filters[1]!;
+    const explosionOsc = ctx.oscillators[ctx.oscillators.length - 1]!;
+    const explosionDuration = explosionNoise.stoppedAt! - explosionNoise.startedAt!;
+    expect(explosionDuration).toBeGreaterThanOrEqual(0.6);
+    expect(explosionDuration).toBeLessThanOrEqual(0.8);
+    expect(explosionFilter.type).toBe('lowpass');
+    expect(explosionOsc.type).toBe('sine');
+    expect(explosionOsc.frequency.ops[1]!.value).toBeLessThan(explosionOsc.frequency.ops[0]!.value);
+
+    const explosionGains = ctx.gains.slice(gainsBeforeExplosion);
+    const explosionPeaks = explosionGains.map((g) => g.gain.ops.find((op) => op.op === 'linear')!.value);
+    const maxExplosionPeak = Math.max(...explosionPeaks);
+    const totalExplosionPeak = explosionPeaks.reduce((sum, v) => sum + v, 0);
+    expect(maxExplosionPeak).toBeGreaterThan(hitPeak);
+    expect(totalExplosionPeak).toBeLessThan(1.0);
+
+    // 'rocketFound': short bright signal
+    ctx.currentTime += 1.0;
+    const oscBeforeFound = ctx.oscillators.length;
+    audio.play('rocketFound');
+    expect(ctx.oscillators.length).toBeGreaterThan(oscBeforeFound);
+    const foundOscs = ctx.oscillators.slice(oscBeforeFound);
+    expect(foundOscs[0]!.frequency.ops[0]!.value).toBeGreaterThanOrEqual(800);
   });
 
   it('keeps shot <= 60ms and enforces voice limiting under rapid fire', () => {

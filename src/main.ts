@@ -4,7 +4,7 @@ import { App, type AppOptions } from './ui/app';
 const root = document.getElementById('app');
 if (!root) throw new Error('#app missing');
 
-// URL parameters for tests and proof screenshots: ?level=3&autoplay=1|discard&speed=4
+// URL parameters for tests and proof screenshots: ?level=3&autoplay=1|discard&speed=4&rocketdemo=1&perf=1
 const params = new URLSearchParams(location.search);
 const opts: AppOptions = {};
 const level = Number(params.get('level'));
@@ -13,5 +13,8 @@ const autoplay = params.get('autoplay');
 if (autoplay) opts.autoplay = { allowDiscard: autoplay === 'discard' };
 const speed = Number(params.get('speed'));
 if (speed > 0) opts.speed = Math.min(speed, 16);
+
+if (params.get('rocketdemo') === '1') opts.rocketDemo = true;
+if (params.get('perf') === '1') opts.perf = true;
 
 new App(root, opts);

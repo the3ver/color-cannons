@@ -4,23 +4,25 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 
 ## Befehle
 - `npm run dev`: Dev-Server
-- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 10 Level)
+- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 30 Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915)
+- `npm run bench`: Build + Bot spielt Level 1, 20, 30 je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Tabelle mit Frame-ms p50/p95, CPU-ms je Frame, Dreiecken, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau
 ```
 src/core/    reine Logik ohne Three.js/DOM: Typen, Palette, Grid, Kamera-Geometrie, Sichtbarkeit (3D-DDA), Rng
-src/levels/  Level-Generator, Level-Prüfer, LEVELS (10 Level)
+src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS (30 Level)
 src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/tapSlot/discard, Ereignisse
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
 src/render/  Three.js-Ansicht (GameView), liest GameState
-src/ui/      DOM-Oberfläche, Level-Liste, Fortschritt (localStorage), Gesten
+src/ui/      DOM-Oberfläche, Level-Liste, Fortschritt & Einstellungen (localStorage), Gesten
 src/platform.ts  Capacitor-Lebenszyklus, Vibration, Zurück-Taste
+src/vibrator.ts  JS-Seite des lokalen Android-Plugins GameVibrator (android/app/src/main/java/.../GameVibratorPlugin.java)
 src/main.ts  Einstieg, URL-Parameter
 android/     Capacitor-Projekt (AGP 9.5.3, Gradle 9.9.3)
 scripts/proof.mjs  Screenshots + Context-Loss- und Pause-Prüfung
@@ -35,7 +37,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/core/level.ts`: `validateLevelFormat` (strukturelle Invarianten).
 - `src/core/palette.ts`: 6 Farben, `ColorId` = Index.
 - `src/core/camera.ts`, `src/core/visibility.ts`: Kamera-Geometrie und Sichtbarkeit.
-- `src/levels/index.ts`: `LEVELS: readonly Level[]`, genau 10, `id` 1..10, steigende Schwierigkeit.
+- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau 30, `id` 1..30, steigende Schwierigkeit.
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.
@@ -52,19 +54,35 @@ Ein Level ist gültig, wenn alle drei Regeln gelten:
 ## Versionen
 Version steht synchron in `package.json`, `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName`); `tests/contracts.test.ts` prüft das. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
 
+## Vibration
+- Weg: `vibrate()` in `src/platform.ts`. Android: `GameVibrator.vibrate({ pattern })` mit dem ganzen Muster (lokales Plugin in `MainActivity` per `registerPlugin` vor `super.onCreate` registriert; Fehler landen in `console.warn`). Browser: `navigator.vibrate`.
+- Grund & Attribute: API 33+ `VibrationAttributes.USAGE_MEDIA`, API 24–32 `AudioAttributes.USAGE_GAME`, volle Amplitude (255) bei Amplitudensteuerung. Nie `USAGE_TOUCH`, `performHapticFeedback` oder `HapticFeedbackConstants`.
+- Stolperfalle: Vibrationen ohne Attribute (z. B. `@capacitor/haptics`, `navigator.vibrate` im WebView ist ohnehin wirkungslos) stuft Android 13+ als Touch/Unbekannt ein und verwirft sie still, wenn Touch-Feedback am Gerät aus ist.
+
+## Performance
+- Würfel: `InstancedMesh` nur mit Oberflächenwürfeln. `RoundedBoxGeometry` mit 2 Segmenten (300 Dreiecke), ab 1000 Würfeln 1 Segment (108), `cubeSegments` in `src/render/view.ts`.
+- Schatten: Die runden Würfel werfen keinen Schatten. Ein zweites `InstancedMesh` mit `BoxGeometry` (12 Dreiecke) teilt die Instanzmatrizen und liegt auf `SHADOW_LAYER`, den nur die Schattenkamera sieht.
+- Pixelratio passt sich an (`src/render/pixel-ratio.ts`): gleitender Mittelwert > 20 ms für 1 s senkt um 0,25 bis 1,0, < 12 ms für 3 s hebt bis `min(devicePixelRatio, 2)`.
+- Headless-Messung läuft in SwiftShader (Software) und schwankt stark mit der Rechnerlast; aussagekräftig sind Dreiecke und CPU-ms. Echte Frame-Zeiten nur auf dem Handy.
+
 ## Spielregeln (Kurzfassung, Details in src/core/game.ts)
-- 4 Lanes (`LANES` in src/core/game.ts), je ein Platz, darunter 2 Warte-Reihen. Die 2 mittleren Kanonen stehen vor der Form (x = ±0,2 × Formgröße, yaw 0), die äußeren sind um die Y-Achse zur Seite gedreht (yaw -0,75 und +0,75 rad) und beschießen die Flanken. Zielwahl und Darstellung (`laneTiltDeg`: Außenspalten um 12° zur Form hin gekippt, Rohre zeigen zur Mitte; `laneArc`: Außenspalten 26 px angehoben, Mittelspalten auf 92 % verkleinert, Halbkreis um die Form; `laneGrid`: Lücke `--side-gap` zwischen Außen- und Mittelspalten) nutzen dieselbe Drehung. Geschosse starten immer in ihrer Kanone auf dem Bildschirm (Proof prüft `data-origins`). Tipp auf vordere Kanone: rückt auf den Platz darüber, wenn frei; hintere Reihe und Deck rücken nach.
-- Tipp auf Kanone im Platz: aktiviert sie, 4 Schuss/s auf den nächsten sichtbaren, nicht reservierten Würfel ihrer Farbe, Flugzeit 0,3 s, Treffer sicher. Bei 0 Schuss verschwindet sie.
+- 4 Lanes (`LANES` in src/core/game.ts), je ein Platz (Kanone oder Rakete), darunter 2 Warte-Reihen. Die 2 mittleren Kanonen stehen vor der Form (x = ±0,2 × Formgröße, yaw 0), die äußeren sind um die Y-Achse zur Seite gedreht (yaw -0,75 und +0,75 rad) und beschießen die Flanken. Zielwahl und Darstellung (`laneTiltDeg`: Außenspalten um 12° zur Form hin gekippt, Rohre zeigen zur Mitte; `laneArc`: Außenspalten 26 px angehoben, Mittelspalten auf 92 % verkleinert, Halbkreis um die Form; `laneGrid`: Lücke `--side-gap` zwischen Außen- und Mittelspalten) nutzen dieselbe Drehung. Geschosse starten immer in ihrer Kanone auf dem Bildschirm (Proof prüft `data-origins`). Tipp oder Hochwischen auf die vordere Reihe (`tapFront`): Kanone oder Rakete fliegt auf den ersten freien Platz von links (Slot 0..3), sonst `blocked`; hintere Reihe und Deck rücken in der Spalte animiert nach.
+- Kanone im Platz: wird nach der Landezeit (ca. 0,35 s, `PLACE_TICKS`) automatisch aktiv, 4,4 Schuss/s auf den nächsten sichtbaren, nicht reservierten Würfel ihrer Farbe, Flugzeit 0,3 s, Treffer sicher. Bei 0 Schuss verschwindet sie. Tipp oder Hochwischen auf eine Kanone im Platz hat keine Wirkung (kein `blocked`).
 - Form mit dem Finger drehen (waagerecht wischen auf der freien Fläche, `dragShape`): Auto-Drehung pausiert, Zielwahl nutzt den gedrehten Winkel. Loslassen (`releaseShape`): Form kehrt auf kurzem Weg in ca. 0,5 s in die Lage beim Greifen zurück und dreht normal weiter.
 - Wischen nach unten oder lang drücken auf einen Platz: Kanone verwerfen, kostet 1 Stern (min. 0).
-- Deck: je Farbe Würfelzahl + bufferPct Schüsse, gemischt per Level-Seed. Deck leer und Würfel übrig: Nachschub exakt für die nicht gedeckten Würfel.
+- Deck: je Farbe Würfelzahl + bufferPct Schüsse, gemischt per Level-Seed. Bei geschichteten Formen mit anfangs komplett verdeckten Farben rücken deren Kanonen erst nach den ersten 65 % der Oberflächen-Kanonen gleichmäßig verteilt ins Deck (`orderDeckBySurface`); Level ohne komplett verdeckte Farben (1–9) bleiben unverändert. Deck leer und Würfel übrig: Nachschub exakt für die nicht gedeckten Würfel.
 - Farbe fertig: alle Kanonen dieser Farbe verschwinden (Platz, Reihen, Deck).
+- Raketen: `max(1, round(Würfel / 80))` Würfel je Form enthalten eine Rakete (`rocketCells`, eigener Rng aus `seed ^ 0x5eed`, Deck bleibt unverändert). Wird so ein Würfel zerstört (Treffer oder Explosion), reiht sich die Rakete hinten in die Lane mit der kürzesten Schlange ein (belegte Reihenplätze + `pendingRockets`, Gleichstand: links). Hintere Reihe belegt: sie wartet in `pendingRockets[lane]` und rückt vor dem Deck nach.
+- Rakete in der vorderen Reihe antippen oder hochwischen: fliegt wie Kanonen auf den ersten freien Platz von links (`rocketPlace`), startet dort aber nicht automatisch. Rakete im Platz antippen oder hochwischen (Wischen nach oben, >= 40 px, `SWIPE_UP_PX`): fliegt 0,6 s zum sichtbaren Würfel beliebiger Farbe, der aus Kamerasicht der Formmitte am nächsten liegt (`rocketLaunch`), Platz wird frei; ohne sichtbaren Würfel `blocked`. Verwerfen kostet wie bei Kanonen 1 Stern.
+- Einschlag: alle Würfel mit Mittelpunktabstand <= 2 zur Zielzelle verschwinden, jede Farbe, ein Ereignis `explosion` (keine `hit`-Ereignisse). Getroffene Raketenwürfel geben ihre Rakete frei (Ketten möglich). Schüsse auf schon weggesprengte Würfel landen wirkungslos (`fizzle`). Die Rakete explodiert auch, wenn ihre Zielzelle schon leer ist.
 - Sterne pro Level in `localStorage` (`color-cannons.progress.v1`), Level n offen, wenn n-1 geschafft.
 
 ## Nutzer-Weg
 - Spiel starten: `npm run dev`, Browser auf Handyformat (z. B. 412x915), Level antippen.
-- Ein Level spielen: vordere Kanone antippen (rückt hoch), Kanone im Platz antippen (feuert). Gewonnen, wenn alle Würfel weg sind.
-- URL-Parameter: `?level=3` startet direkt, `&autoplay=1` lässt den Bot spielen (`autoplay=discard` mit Verwerfen), `&speed=8` beschleunigt.
-- Screenshots: `npm run proof` schreibt `proof/1-level-list.png`, `2-game-projectiles.png`, `3-win.png`, `4-after-context-restore.png`, `5-outer-lanes.png` (nur äußere Lanes feuern), `6a/6b/6c-drag-*.png` (Form mit dem Finger drehen: vorher, gehalten, losgelassen) und bricht bei Browser-Fehlern ab.
+- Ein Level spielen: vordere Kanone antippen oder in einer der beiden Warte-Reihen nach oben wischen (vorderes Teil der Spalte fliegt auf den ersten freien Platz von links und feuert nach ca. 0,35 s Landezeit automatisch). Gewonnen, wenn alle Würfel weg sind.
+- Raketen: Würfel mit Raketen-Symbol abschießen, das Symbol steigt auf und fliegt in eine Lane (Raketen-Karte, wartende Raketen als `+n` am hinteren Feld). Rakete hochtippen oder hochwischen (fliegt auf den ersten freien Platz von links, startet dabei nicht), dann im Platz antippen oder hochwischen: sie fliegt zur Form und sprengt alles im Radius 2.
+- URL-Parameter: `?level=3` startet direkt, `&autoplay=1` lässt den Bot spielen (`autoplay=discard` mit Verwerfen), `&speed=8` beschleunigt (`0.25` Zeitlupe, auch für Effekte). `&perf=1` blendet unten links fps, Frame-ms p50/p95 (2 s), CPU-ms, Draw Calls, Dreiecke und Pixelratio ein. `?level=4&rocketdemo=1` legt Raketen in alle Oberflächenwürfel der Farbe der ersten Kanone von Lane 1, damit ihr erster Treffer sicher eine Rakete freigibt (`src/ui/rocket-demo.ts`, nur für Proof und Vorführung).
+- Einstellungen: Zahnrad oben rechts in der Level-Liste und im Spiel (links daneben die Sterne; Öffnen im Spiel pausiert per `setPaused`, Schließen setzt fort; Android-Zurück-Taste schließt zuerst den Dialog). Schalter für "Sound" (`GameAudio.muted`, Standard an), "Vibration" (`setVibrationEnabled`, Standard an) und "Leistungsanzeige" (Standard aus, schaltet das gleiche Overlay wie `?perf=1` sofort ein/aus; `?perf=1` erzwingt weiter an), gespeichert in `localStorage` (`color-cannons.settings.v1`).
+- Screenshots: `npm run proof` schreibt `proof/1-level-list.png`, `2-game-projectiles.png`, `3-win.png`, `4-after-context-restore.png`, `5-outer-lanes.png` (nur äußere Lanes feuern), `6a/6b/6c-drag-*.png` (Form mit dem Finger drehen: vorher, gehalten, losgelassen), `7a-rocket-cubes.png` bis `7f-rocket-crater.png` (Raketenwürfel, aufsteigendes Symbol, Karte in der Lane, nach Hochwischen im Platz, im Flug, Krater; prüft >= 10 entfernte Würfel), `8-rocket-montage.png` (Zeitlupe Start bis Explosion, Python PIL) und `11-settings.png` (Einstellungen-Dialog, Vibration aus und Leistungsanzeige an bleiben nach Reload erhalten, Leistungsanzeige schaltet `.perf-overlay` sofort ein/aus, 360-px-HUD ohne Überlappung, Pause/Fortsetzen im Spiel) und bricht bei Browser-Fehlern ab.
 - Auf dem Handy: `npm run apk`, APK installieren (`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`).
 - APK aus GitHub: Workflow `.github/workflows/apk.yml` baut bei jedem PR (Artifact `color-cannons-apk`) und hängt bei einem Tag `v*` die Datei `color-cannons-<tag>.apk` an das Release. Auf dem Handy: Release-Seite öffnen, APK laden, Installation aus unbekannten Quellen erlauben. Tag-Version muss `package.json` entsprechen. Jeder CI-Build signiert mit einem neuen Debug-Schlüssel: vor einem Update die alte Version deinstallieren (Spielstand geht dabei verloren).

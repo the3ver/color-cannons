@@ -1457,6 +1457,16 @@ export class App {
     this.tutorialNudgeTimer = window.setTimeout(() => this.tutorialRing.classList.remove('nudge'), 420);
   }
 
+  /** Topmost edge of slots and placed cannons; outer slots sit raised and tilted above `.slots`. */
+  private lanesTop(fallback: number): number {
+    let top = Infinity;
+    for (const e of this.gameScreen.querySelectorAll<HTMLElement>('.slots, .slot, .slot .cannon')) {
+      const r = e.getBoundingClientRect();
+      if (r.height > 0) top = Math.min(top, r.top);
+    }
+    return Number.isFinite(top) ? top : fallback;
+  }
+
   private syncTutorialUi(): void {
     const tut = this.tutorial;
     this.root.dataset.tutorial = tut ? tut.step : '';
@@ -1552,17 +1562,15 @@ export class App {
     this.tutorialBubble.style.left = '';
     this.tutorialBubble.style.right = '';
     this.tutorialBubble.style.transform = '';
+    this.tutorialBubble.style.maxWidth = '';
 
     if (spec.target.kind === 'front-cell') {
-      const slotsRect = this.gameScreen.querySelector('.slots')?.getBoundingClientRect();
-      const anchorTop = slotsRect && slotsRect.height > 0 ? slotsRect.top : targetTop;
-      const bottomPx = Math.max(16, vh - anchorTop + 14);
+      const bottomPx = Math.max(16, vh - this.lanesTop(targetTop) + 14);
       this.tutorialBubble.style.left = '50%';
       this.tutorialBubble.style.transform = 'translateX(-50%)';
       this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
     } else if (spec.target.kind === 'shape') {
-      const slotsRect = this.gameScreen.querySelector('.slots')?.getBoundingClientRect();
-      const bottomPx = slotsRect && slotsRect.height > 0 ? Math.max(16, vh - slotsRect.top + 14) : 260;
+      const bottomPx = Math.max(16, vh - this.lanesTop(vh - 260) + 14);
       this.tutorialBubble.style.left = '50%';
       this.tutorialBubble.style.transform = 'translateX(-50%)';
       this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
@@ -1570,7 +1578,7 @@ export class App {
       const leftPx = Math.min(vw - 240, Math.max(82, targetRight + 14));
       const topPx = Math.max(hudBottom + 12, Math.min(vh - 220, targetTop - 4));
       this.tutorialBubble.style.left = `${Math.round(leftPx)}px`;
-      this.tutorialBubble.style.right = '12px';
+      this.tutorialBubble.style.maxWidth = `${Math.round(vw - leftPx - 12)}px`;
       this.tutorialBubble.style.top = `${Math.round(topPx)}px`;
     } else if (spec.target.kind === 'shop-buy') {
       const topPx = Math.max(hudBottom + 12, Math.min(vh - 160, targetBottom + 18));

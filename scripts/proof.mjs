@@ -862,6 +862,30 @@ try {
     console.log(`puzzle L${puzzleId}: start ${startCount} cubes -> peeled ${peeledCount} cubes`);
   }
 
+  // Tutorial bubble must stay inside the viewport, off the ring target, and off HUD, item bar, slots and cannons.
+  const assertTutorialBubbleClear = async (label) => {
+    const res = await page.evaluate(() => {
+      const r = (e) => e.getBoundingClientRect();
+      const bubble = r(document.querySelector('.tutorial-bubble'));
+      const ring = r(document.querySelector('.tutorial-ring'));
+      const hit = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const box = (b) => [b.left, b.top, b.right, b.bottom].map(Math.round);
+      const problems = [];
+      if (bubble.left < 0 || bubble.top < 0 || bubble.right > innerWidth || bubble.bottom > innerHeight) {
+        problems.push(`outside viewport ${innerWidth}x${innerHeight}: ${box(bubble)}`);
+      }
+      if (hit(bubble, ring)) problems.push(`covers ring ${box(ring)}`);
+      const screen = document.getElementById('app').dataset.screen;
+      const sel = screen === 'game' ? '.hud > *, .item-bar, .slot, .cannon' : '.shop-bar > *, .shop-header, .shop-start';
+      for (const e of document.querySelectorAll(sel)) {
+        if (e.closest('[hidden]') || e.closest('.tutorial-layer')) continue;
+        if (hit(bubble, r(e))) problems.push(`overlaps ${e.className} ${box(r(e))}`);
+      }
+      return { bubble: box(bubble), problems };
+    });
+    if (res.problems.length) throw new Error(`tutorial bubble ${label} ${res.bubble}: ${res.problems.join('; ')}`);
+  };
+
   // 16. Issue #16: Tutorial levels (T1 -> T2 -> Tutorial Shop -> T3 -> Level 1, plus Skip and Settings replay/Abort).
   // 16a: Fresh player auto-starts T1 at t1-tap-first; wrong tap blocked, col 0 advances to t1-explain-color.
   await page.goto(BASE);
@@ -870,6 +894,7 @@ try {
   await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
   await page.waitForSelector('.tutorial-layer:not([hidden])');
   await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16a');
   await page.screenshot({ path: `${OUT}/16a-tutorial-t1-step1.png` });
 
   // Wrong column tap must be blocked.
@@ -880,6 +905,7 @@ try {
   await page.tap('.row-front .cell[data-col="0"]');
   await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
   await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16b');
   await page.screenshot({ path: `${OUT}/16b-tutorial-t1-step2.png` });
 
   // Finish T1: tap col 1 -> t1-free, then tap col 2 and wait for T1 win card -> Weiter -> T2.
@@ -894,6 +920,7 @@ try {
   await page.waitForSelector('#app[data-screen="game"][data-level="t2"][data-tutorial="t2-drag-shape"]');
   await page.waitForSelector('.tutorial-layer:not([hidden])');
   await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16c');
   await page.screenshot({ path: `${OUT}/16c-tutorial-t2-drag.png` });
 
   await page.mouse.move(phone.viewport.width * 0.35, phone.viewport.height * 0.38);
@@ -914,6 +941,7 @@ try {
     throw new Error(`expected tutorial shop coins 60, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
   }
   await page.waitForTimeout(200);
+  await assertTutorialBubbleClear('16d');
   await page.screenshot({ path: `${OUT}/16d-tutorial-shop.png` });
 
   await page.click('.shop-buy[data-item="rocket"]');
@@ -937,6 +965,7 @@ try {
   if (tutOverlap.hud || tutOverlap.bar) {
     throw new Error(`tutorial bubble overlaps HUD or item-bar at 360px: ${JSON.stringify(tutOverlap)}`);
   }
+  await assertTutorialBubbleClear('16e 360px');
   await page.screenshot({ path: `${OUT}/16e-tutorial-t3-rocket.png` });
   await page.setViewportSize(phone.viewport);
   await page.waitForTimeout(150);

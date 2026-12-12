@@ -10,6 +10,10 @@ import {
 import { baseLevelCoins, levelReward } from '../src/core/coins';
 import {
   CUBES_PER_ROCKET,
+  DECAY_RADIUS,
+  DECAY_SPREAD_CHANCE,
+  DECAY_SPREAD_TICKS,
+  DECAY_TICKS,
   DRAG_PAUSE_TICKS,
   EXPLOSION_RADIUS,
   FIRE_PERIOD_TICKS,
@@ -43,6 +47,10 @@ describe('centralized balance config', () => {
     expect(DRAG_PAUSE_TICKS).toBe(BALANCE.timing.dragPauseSeconds * BALANCE.timing.tickHz);
     expect(TURBO_TICKS).toBe(BALANCE.items.turbo.durationSeconds * BALANCE.timing.tickHz);
     expect(JOKER_SHOTS).toBe(BALANCE.items.joker.shots);
+    expect(DECAY_TICKS).toBe(Math.round(BALANCE.timing.tickHz * BALANCE.items.decay.crumbleSeconds));
+    expect(DECAY_SPREAD_TICKS).toBe(Math.round(BALANCE.timing.tickHz * BALANCE.items.decay.spreadSeconds));
+    expect(DECAY_RADIUS).toBe(BALANCE.items.decay.radius);
+    expect(DECAY_SPREAD_CHANCE).toBe(BALANCE.items.decay.spreadChance);
     expect(EXPLOSION_RADIUS).toBe(BALANCE.items.rocket.explosionRadius);
     expect(CUBES_PER_ROCKET).toBe(BALANCE.items.rocket.cubesPerRocket);
     expect(MAX_ROCKET_CELLS).toBe(BALANCE.items.rocket.maxRocketCells);

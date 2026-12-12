@@ -1,7 +1,7 @@
 import { BALANCE } from './balance';
 
 /** Extra weapons the player holds outside the lanes (item bar). Pure data, no Three.js/DOM. */
-export type ItemId = 'rocket' | 'turbo' | 'joker';
+export type ItemId = 'rocket' | 'turbo' | 'joker' | 'decay';
 
 /** How an item is activated from the item bar: dragged onto a cube, or tapped for immediate effect. */
 export type ItemTargeting = 'cube' | 'instant';
@@ -19,7 +19,7 @@ export interface ItemDef {
 }
 
 /** Item bar and shop order. */
-export const ITEM_IDS: readonly ItemId[] = ['rocket', 'turbo', 'joker'];
+export const ITEM_IDS: readonly ItemId[] = ['rocket', 'turbo', 'joker', 'decay'];
 
 export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
   rocket: {
@@ -43,6 +43,13 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     effect: `Kanone mit ${BALANCE.items.joker.shots} Schuss, trifft jede Farbe.`,
     targeting: 'instant',
   },
+  decay: {
+    id: 'decay',
+    name: 'Verfall',
+    price: BALANCE.items.prices.decay,
+    effect: 'Würfel zerfällt und steckt Nachbarn an.',
+    targeting: 'cube',
+  },
 };
 
 /** Lowest shop price across all items in `ITEMS`. */
@@ -57,7 +64,7 @@ export function canAffordAnyItem(coins: number): boolean {
 export type Inventory = Record<ItemId, number>;
 
 export function emptyInventory(): Inventory {
-  return { rocket: 0, turbo: 0, joker: 0 };
+  return Object.fromEntries(ITEM_IDS.map((id) => [id, 0])) as Inventory;
 }
 
 

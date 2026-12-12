@@ -148,6 +148,6 @@ describe('wallet storage', () => {
     expect(changeItemCount(s, 'rocket', 1)).toEqual({ coins: 40, items: { rocket: 2, other: 5 } });
     expect(changeItemCount(s, 'rocket', -1)).toEqual({ coins: 40, items: { rocket: 1, other: 5 } });
     expect(changeItemCount(s, 'turbo', -1)).toEqual({ coins: 40, items: { rocket: 1, turbo: 0, other: 5 } });
-    expect(walletInventory(loadWallet(s))).toEqual({ rocket: 1, turbo: 0, joker: 0 });
+    expect(walletInventory(loadWallet(s))).toEqual({ rocket: 1, turbo: 0, joker: 0, decay: 0 });
   });
 });

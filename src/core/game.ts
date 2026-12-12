@@ -35,6 +35,14 @@ export const ROCKET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketC
 export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
 export const JOKER_SHOTS = BALANCE.items.joker.shots;
+/** Decay item: an infected cube crumbles this many ticks after its own infection (1.5 s). */
+export const DECAY_TICKS = Math.round(TICK_HZ * BALANCE.items.decay.crumbleSeconds);
+/** Decay item: every this many ticks after its infection (0.5 s), an infected cube may infect its neighbours. */
+export const DECAY_SPREAD_TICKS = Math.round(TICK_HZ * BALANCE.items.decay.spreadSeconds);
+/** Decay item: infection never reaches cubes farther than this from the impact (Manhattan distance in cubes). */
+export const DECAY_RADIUS = BALANCE.items.decay.radius;
+/** Decay item: chance per spread beat that an infected cube infects one given neighbour. */
+export const DECAY_SPREAD_CHANCE = BALANCE.items.decay.spreadChance;
 /** A rocket removes every cube whose centre lies within this distance (in cubes) of its target. */
 export const EXPLOSION_RADIUS = BALANCE.items.rocket.explosionRadius;
 /** About one rocket cube per this many cubes (rounded), at most MAX_ROCKET_CELLS per level. */
@@ -76,12 +84,12 @@ export function firstFreeSlot(state: GameState): number {
 }
 
 export interface Projectile {
-  /** 'shot' from a slot cannon, 'rocket' launched from the item bar. */
-  kind: 'shot' | 'rocket';
+  /** 'shot' from a slot cannon, 'rocket' or 'decay' thrown from the item bar. */
+  kind: 'shot' | 'rocket' | 'decay';
   id: number;
-  /** Slot of the firing cannon; -1 for rockets. */
+  /** Slot of the firing cannon; -1 for items. */
   slot: number;
-  /** Shot: cannon color. Rocket: color of the target cube at launch. */
+  /** Shot: cannon color. Item: color of the target cube at launch. */
   color: ColorId;
   target: Voxel;
   firedTick: number;
@@ -103,9 +111,23 @@ export type GameEvent =
   | { type: 'turboStart'; ticks: number }
   | { type: 'jokerPlace'; slot: number; cannon: SlotCannon }
   | { type: 'explosion'; center: Voxel; removed: Voxel[] }
-  /** A shot whose target an explosion already destroyed lands without effect. */
+  | { type: 'decayLaunch'; projectile: Projectile }
+  /** Cubes caught the decay infection; they crumble DECAY_TICKS later. */
+  | { type: 'infect'; voxels: Voxel[] }
+  /** Infected cubes crumbled away. */
+  | { type: 'decay'; removed: Voxel[] }
+  /** A shot (or decay throw) whose target is already gone lands without effect. */
   | { type: 'fizzle'; projectile: Projectile }
   | { type: 'win' };
+
+/** A cube infected by the decay item. */
+export interface Infection {
+  voxel: Voxel;
+  /** Impact cell of the decay throw; spread stops at DECAY_RADIUS from here. */
+  origin: Vec3;
+  /** Tick of infection; the cube crumbles at `tick + DECAY_TICKS`. */
+  tick: number;
+}
 
 export type GameMode = 'normal' | 'rockets-only';
 
@@ -149,6 +171,8 @@ export interface GameState {
   inventory: Inventory;
   /** Remaining ticks of double fire rate (Turbo item), 0 when inactive. */
   turboTicks: number;
+  /** Decay item: infected cubes by grid index, in infection order. */
+  infected: Map<number, Infection>;
   /** Total rockets launched during this run. */
   rocketsUsed: number;
   /** Remaining anti-spam cooldown ticks before the next rocket can launch in rockets-only mode. */
@@ -475,6 +499,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rocketCells: mode === 'rockets-only' ? new Set() : pickRocketCells(level, grid, seed),
     inventory: emptyInventory(),
     turboTicks: 0,
+    infected: new Map(),
     rocketsUsed: 0,
     rocketCooldownTicks: 0,
     projectiles: [],
@@ -610,11 +635,12 @@ function claimRocket(state: GameState, voxel: Voxel): void {
 /**
  * Uses an item from the inventory.
  * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
+ * - `decay`: flies to the cube at `target` and infects it (see `updateInfection`).
  *   In `rockets-only` mode, rockets are infinite (inventory untouched) with a short anti-spam cooldown.
  * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
- * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket), when all slots are full (joker),
- * or for non-rocket items / during rocket cooldown in `rockets-only` mode.
+ * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket, decay), when all slots are full (joker),
+ * or for non-rocket items (turbo, joker, decay) / during rocket cooldown in `rockets-only` mode.
  */
 export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean {
   const infiniteRocket = state.mode === 'rockets-only' && item === 'rocket';
@@ -626,7 +652,7 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
     state.events.push({ type: 'blocked' });
     return false;
   }
-  if (item === 'rocket') {
+  if (item === 'rocket' || item === 'decay') {
     if (infiniteRocket && state.rocketCooldownTicks > 0) {
       state.events.push({ type: 'blocked' });
       return false;
@@ -636,15 +662,19 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
       state.events.push({ type: 'blocked' });
       return false;
     }
-    if (!infiniteRocket) state.inventory.rocket--;
-    state.rocketsUsed++;
-    if (infiniteRocket) {
-      state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
-      if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
+    if (item === 'decay') {
+      state.inventory.decay--;
+    } else {
+      if (!infiniteRocket) state.inventory.rocket--;
+      state.rocketsUsed++;
+      if (infiniteRocket) {
+        state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
+        if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
+      }
     }
     const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
     const projectile: Projectile = {
-      kind: 'rocket',
+      kind: item,
       id: state.nextId++,
       slot: -1,
       color,
@@ -654,7 +684,7 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
     };
     state.projectiles.push(projectile);
     state.reserved.add(state.grid.index(voxel.x, voxel.y, voxel.z));
-    state.events.push({ type: 'rocketLaunch', projectile });
+    state.events.push({ type: item === 'rocket' ? 'rocketLaunch' : 'decayLaunch', projectile });
     return true;
   }
   if (item === 'turbo') {
@@ -834,6 +864,71 @@ function explode(state: GameState, center: Voxel): void {
   for (const c of new Set(removed.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
 }
 
+/** Marks `voxels` infected at the current tick; they spread within DECAY_RADIUS of `origin`. */
+function infect(state: GameState, voxels: Voxel[], origin: Vec3): void {
+  const fresh = voxels.filter((v) => !state.infected.has(state.grid.index(v.x, v.y, v.z)));
+  if (fresh.length === 0) return;
+  for (const v of fresh) state.infected.set(state.grid.index(v.x, v.y, v.z), { voxel: v, origin, tick: state.tick });
+  state.events.push({ type: 'infect', voxels: fresh });
+}
+
+const NEIGHBOURS: readonly (readonly [number, number, number])[] = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
+/**
+ * Decay item, once per tick: every DECAY_SPREAD_TICKS after its infection an infected cube infects
+ * each cube in its 6-neighbourhood (any color, within DECAY_RADIUS Manhattan of the impact) with
+ * chance DECAY_SPREAD_CHANCE via `state.rng`; DECAY_TICKS after its infection it crumbles. Cubes
+ * destroyed earlier (shot, explosion) leave the infection without effect.
+ */
+function updateInfection(state: GameState): void {
+  if (state.infected.size === 0) return;
+  const { grid } = state;
+  const removed: Voxel[] = [];
+  // Snapshot: cubes infected during this pass start their own clock next tick.
+  for (const [i, inf] of [...state.infected]) {
+    const v = inf.voxel;
+    if (!grid.has(v.x, v.y, v.z)) {
+      state.infected.delete(i);
+      continue;
+    }
+    const age = state.tick - inf.tick;
+    if (age > 0 && age % DECAY_SPREAD_TICKS === 0) {
+      const caught: Voxel[] = [];
+      for (const [dx, dy, dz] of NEIGHBOURS) {
+        const x = v.x + dx;
+        const y = v.y + dy;
+        const z = v.z + dz;
+        const color = grid.color(x, y, z);
+        if (color === undefined || state.infected.has(grid.index(x, y, z))) continue;
+        const o = inf.origin;
+        if (Math.abs(x - o.x) + Math.abs(y - o.y) + Math.abs(z - o.z) > DECAY_RADIUS) continue;
+        if (state.rng.next() < DECAY_SPREAD_CHANCE) caught.push({ x, y, z, color });
+      }
+      infect(state, caught, inf.origin);
+    }
+    // Stays in `infected` until removed below, so later cubes of this pass cannot re-infect it.
+    if (age >= DECAY_TICKS) removed.push(v);
+  }
+  if (removed.length === 0) return;
+  const beforeCount = grid.count;
+  state.events.push({ type: 'decay', removed });
+  for (const v of removed) {
+    state.infected.delete(grid.index(v.x, v.y, v.z));
+    grid.remove(v.x, v.y, v.z);
+    state.remaining[v.color]!--;
+    claimRocket(state, v);
+  }
+  for (const c of new Set(removed.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
+  if (state.deckDeferred && grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) fillRows(state);
+}
+
 /** Shape angle for rendering, `alpha` = fraction of the next tick (0..1). */
 export function shapeAngle(state: GameState, alpha: number): number {
   const spinning = !state.dragging && !state.aiming && state.dragPauseTicks === 0;
@@ -889,6 +984,8 @@ export function step(state: GameState): void {
       state.reserved.delete(state.grid.index(x, y, z));
       if (p.kind === 'rocket') {
         explode(state, p.target);
+      } else if (p.kind === 'decay' && state.grid.has(x, y, z)) {
+        infect(state, [{ x, y, z, color: state.grid.color(x, y, z)! }], p.target);
       } else if (!state.grid.has(x, y, z)) {
         state.events.push({ type: 'fizzle', projectile: p });
       } else {
@@ -903,6 +1000,7 @@ export function step(state: GameState): void {
       fillRows(state);
     }
   }
+  updateInfection(state);
 
   // 2. Landing cannons activate automatically, then active cannons fire.
   const fireRate = state.turboTicks > 0 ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;

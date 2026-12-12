@@ -82,6 +82,7 @@ export const BALANCE = {
       rocket: 60,
       turbo: 50,
       joker: 70,
+      decay: 80,
     } as const,
     rocket: {
       /** Explosion radius in cubes (Euclidean centre distance). */
@@ -98,6 +99,16 @@ export const BALANCE = {
     joker: {
       /** Shots in a Joker-Kanone (hits any color). */
       shots: 20,
+    },
+    decay: {
+      /** An infected cube crumbles this long after its own infection, in seconds. */
+      crumbleSeconds: 1.5,
+      /** Every this many seconds after its infection, an infected cube may infect its neighbours. */
+      spreadSeconds: 0.5,
+      /** Infection never reaches cubes farther than this from the impact (Manhattan distance in cubes). */
+      radius: 4,
+      /** Chance per spread beat that an infected cube infects one given 6-neighbour. */
+      spreadChance: 0.5,
     },
   },
 

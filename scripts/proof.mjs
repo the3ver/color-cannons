@@ -380,7 +380,7 @@ try {
   await until(() => !document.querySelector('.found-icon'), 'found icon gone');
   const found = Number(await ds('found'));
   const inv = await ds('items');
-  if (inv !== `rocket:${found},turbo:0,joker:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
+  if (inv !== `rocket:${found},turbo:0,joker:0,decay:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
   if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
   if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
   if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found)) throw new Error('item count does not show the found rockets');
@@ -390,13 +390,13 @@ try {
 
   // Aim: drag from the rocket slot onto the shape. Crosshair 48 px above the finger, cube under it highlighted.
   /** Press on the rocket slot and wait until it holds the pointer capture (see lostCapture). */
-  const pressRocket = async () => {
-    const b = await (await gp.$(ROCKET_SLOT)).boundingBox();
+  const pressRocket = async (sel = ROCKET_SLOT) => {
+    const b = await (await gp.$(sel)).boundingBox();
     await gp.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await gp.evaluate((sel) => {
       window.__got = false;
       document.querySelector(sel).addEventListener('gotpointercapture', () => (window.__got = true), { once: true });
-    }, ROCKET_SLOT);
+    }, sel);
     await gp.mouse.down();
     await gp.mouse.move(b.x + b.width / 2 + 1, b.y + b.height / 2);
     await gp.waitForFunction(() => window.__got, null, { polling: 25 });
@@ -430,7 +430,7 @@ try {
   const cubesBefore = Number(await ds('cubes'));
   await gp.mouse.up();
   await run(20);
-  if ((await ds('items')) !== `rocket:${found - 1},turbo:0,joker:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
+  if ((await ds('items')) !== `rocket:${found - 1},turbo:0,joker:0,decay:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
   const frames = [];
   let boomAt = -1;
   for (let i = 0; i < 24; i++) {
@@ -464,7 +464,7 @@ try {
   await shot({ path: `${OUT}/7g-aim-miss.png` });
   await gp.mouse.up();
   await run(800);
-  if ((await ds('items')) !== 'rocket:3,turbo:0,joker:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
+  if ((await ds('items')) !== 'rocket:3,turbo:0,joker:0,decay:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
     throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
   }
   await shot({ path: `${OUT}/7h-miss-unchanged.png` });
@@ -484,7 +484,7 @@ try {
   if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
   await gp.mouse.up();
   await run(20);
-  if ((await ds('items')) !== 'rocket:2,turbo:0,joker:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
+  if ((await ds('items')) !== 'rocket:2,turbo:0,joker:0,decay:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
   console.log('lost pointer capture on the item slot ends aiming, next aim fires');
 
   // Item bar must stay below the back button/HUD and clear of lanes at 412x915 and 360x780,
@@ -497,13 +497,14 @@ try {
   ];
   for (const tc of itemBarCases) {
     await gp.setViewportSize({ width: tc.width, height: tc.height });
-    await load('?level=4&items=rocket:2');
+    await load('?level=4&items=rocket:2,turbo:1,joker:1,decay:1');
     await gp.evaluate((px) => {
       document.documentElement.style.setProperty('--safe-top', `${px}px`);
     }, tc.safeTop);
     await run(100);
     const overlap = await gp.evaluate(() => {
       const bar = document.querySelector('.item-bar').getBoundingClientRect();
+      const slots = [...document.querySelectorAll('.item-bar .item-slot')].map((e) => e.getBoundingClientRect());
       const back = document.querySelector('.hud-back').getBoundingClientRect();
       const hud = document.querySelector('.hud').getBoundingClientRect();
       const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
@@ -512,13 +513,15 @@ try {
         back: hit(bar, back),
         hud: hit(bar, hud),
         lanes: lanes.some((l) => hit(bar, l)),
+        slots: slots.length,
+        slotsInBar: slots.every((r) => r.top >= bar.top && r.bottom <= bar.bottom),
         belowBack: bar.top >= back.bottom,
         bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)],
         backBox: [Math.round(back.left), Math.round(back.top), Math.round(back.right), Math.round(back.bottom)],
       };
     });
     if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
-    if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack) {
+    if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 4 || !overlap.slotsInBar) {
       throw new Error(
         `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
       );
@@ -529,6 +532,52 @@ try {
   }
   await gp.evaluate(() => document.documentElement.style.removeProperty('--safe-top'));
   await gp.setViewportSize(phone.viewport);
+
+  // 18. Decay item (Verfall): drag from its slot onto a cube like the rocket, the cube turns dark green,
+  // the infection spreads to neighbours, infected cubes crumble 1.5 s after their infection.
+  await load('?level=6&items=decay:1&speed=0.25');
+  const DECAY_SLOT = '.item-slot[data-item="decay"]';
+  {
+    await pressRocket(DECAY_SLOT);
+    const pt = await findAimPoint();
+    await gp.mouse.move(pt.x, pt.y, { steps: 8 });
+    await run(50);
+    await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
+      timeout: 5000,
+      polling: 25,
+    });
+  }
+  const decayAimed = await ds('aim');
+  const decayCubesBefore = Number(await ds('cubes'));
+  await gp.mouse.up();
+  await run(200);
+  if ((await ds('items')) !== 'rocket:0,turbo:0,joker:0,decay:0') throw new Error(`throw did not use the decay item: ${await ds('items')}`);
+  if (!(await gp.$(`${DECAY_SLOT}.empty`))) throw new Error('decay slot not greyed out after the throw');
+  await shot({ path: `${OUT}/18b-decay-throw.png` });
+  // Flight 0.6 s game time = 2.4 s at speed 0.25; then wait for the spread (several infected at once).
+  await until(() => Number(document.getElementById('app').dataset.infectedNow) >= 1, 'the first infected cube', undefined, 20000);
+  // Screenshot once many cubes are infected at the same time (spread takes a few 0.5 s beats).
+  let infectedNow = 0;
+  for (let t = 0; t < 12000 && infectedNow < 10; t += 100) {
+    await run(100);
+    infectedNow = Number(await ds('infectedNow'));
+  }
+  if (infectedNow < 4) throw new Error(`only ${infectedNow} cubes infected at once`);
+  await shot({ path: `${OUT}/18c-decay-infected.png` });
+  await until(
+    () => Number(document.getElementById('app').dataset.infectedNow) === 0 && Number(document.getElementById('app').dataset.decayed) > 0,
+    'decay to finish',
+    undefined,
+    60000,
+  );
+  await run(1500);
+  const decayed = Number(await ds('decayed'));
+  const infectedTotal = Number(await ds('infected'));
+  await shot({ path: `${OUT}/18d-decay-crater.png` });
+  if (decayed !== infectedTotal) throw new Error(`infected ${infectedTotal} cubes but ${decayed} crumbled`);
+  if (decayCubesBefore - Number(await ds('cubes')) < decayed) throw new Error('crumbled cubes still in the grid');
+  if (decayed < 5) throw new Error(`decay only took ${decayed} cubes`);
+  console.log(`decay thrown at ${decayAimed}: ${infectedNow} infected at once, ${decayed} cubes crumbled in total`);
 
   // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
   await load('?level=6&items=joker:1&speed=0.25');
@@ -781,14 +830,14 @@ try {
 
   await page.click('.shop-start');
   await page.waitForSelector('#app[data-screen="game"]');
-  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:1,joker:0');
+  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:1,joker:0,decay:0');
   await page.screenshot({ path: `${OUT}/13c-shop-in-level.png` });
 
   // Use turbo in level: consumption writes back to wallet.v1.items.
   await page.click('.item-slot[data-item="turbo"]');
   await page.waitForFunction(
     () =>
-      document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0' &&
+      document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0' &&
       Number(document.getElementById('app').dataset.turbo) > 0,
   );
 
@@ -802,7 +851,7 @@ try {
   // with the persisted inventory (rocket:1, turbo:0, joker:0) loaded into the item bar.
   await page.click('.level-btn[data-level="1"]');
   await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
-  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0');
+  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
   await page.screenshot({ path: `${OUT}/13d-shop-skip-direct.png` });
   console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, reload + 40 coins skips shop directly with persisted items');
 
@@ -829,7 +878,7 @@ try {
   await page.waitForSelector('.overlay:not([hidden]) .win-card');
   await page.click('.win-card .btn:not(.secondary)');
   await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0');
+  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
   await page.screenshot({ path: `${OUT}/14b-next-level-shop-skip.png` });
   console.log('next-level shop: win (65 coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items');
 
@@ -1085,10 +1134,11 @@ try {
     boardHidden: document.querySelector('.board')?.hidden ?? false,
     turboHidden: document.querySelector('.item-slot[data-item="turbo"]')?.hidden ?? false,
     jokerHidden: document.querySelector('.item-slot[data-item="joker"]')?.hidden ?? false,
+    decayHidden: document.querySelector('.item-slot[data-item="decay"]')?.hidden ?? false,
     rocketEmpty: document.querySelector('.item-slot[data-item="rocket"]')?.classList.contains('empty') ?? true,
     rocketCount: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
   }));
-  if (!specialUi.boardHidden || !specialUi.turboHidden || !specialUi.jokerHidden || specialUi.rocketEmpty || specialUi.rocketCount !== '∞') {
+  if (!specialUi.boardHidden || !specialUi.turboHidden || !specialUi.jokerHidden || !specialUi.decayHidden || specialUi.rocketEmpty || specialUi.rocketCount !== '∞') {
     throw new Error(`unexpected rockets-only UI state: ${JSON.stringify(specialUi)}`);
   }
   await page.screenshot({ path: `${OUT}/17b-special-start.png` });
@@ -1142,6 +1192,31 @@ try {
       document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
   );
   console.log('special 17a-17d: locked before L5, unlocked at L5, skips shop, ∞ rocket, 2 explosions, found=0, wallet untouched, 360px clean, normal level restored ok');
+
+  // 18a. Shop lists Verfall (80) as fourth card; buying it puts it into the item bar of the level.
+  await resetStorageTutorialSeen(page);
+  await page.evaluate(() =>
+    localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 200, items: { rocket: 1, turbo: 0, joker: 0 } })),
+  );
+  await page.reload();
+  await page.click('.level-btn[data-level="1"]');
+  await page.waitForSelector('#app[data-screen="shop"]');
+  const shopCards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
+  if (shopCards.join(',') !== 'rocket,turbo,joker,decay') throw new Error(`shop cards: ${shopCards}`);
+  if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-name')) !== 'Verfall') throw new Error('decay card not named Verfall');
+  if ((await page.textContent('.shop-buy[data-item="decay"] .shop-buy-price')) !== '80') throw new Error('decay price is not 80');
+  await page.click('.shop-buy[data-item="decay"]');
+  if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '120') throw new Error('buying decay did not cost 80');
+  if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-owned')) !== '1×') throw new Error('decay owned count not 1');
+  const decayCard = await page.evaluate(() => {
+    const r = document.querySelector('.shop-item[data-item="decay"]').getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, h: window.innerHeight };
+  });
+  await page.screenshot({ path: `${OUT}/18a-shop-decay.png` });
+  if (decayCard.bottom > decayCard.h) console.log(`note: decay card below the fold (${JSON.stringify(decayCard)})`);
+  await page.click('.shop-start');
+  await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:1');
+  console.log('shop 18a: Verfall 80 as 4th card, bought (200 -> 120), old wallet without decay key loads, decay:1 in the item bar');
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   console.log(`proof screenshots in ${OUT}/`);

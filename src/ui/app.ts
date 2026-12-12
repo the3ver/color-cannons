@@ -39,7 +39,7 @@ import {
   type Box,
   type CellPose,
 } from './card-motion';
-import { GameView } from '../render/view';
+import { GameView, type ItemOrigins } from '../render/view';
 import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
@@ -143,11 +143,14 @@ export class App {
   private readonly crosshair = el('div', 'crosshair');
   /** Item being aimed: the cell under the crosshair, or null beside the shape. */
   private aim: { item: ItemId; pointerId: number; cell: Vec3 | null } | null = null;
-  /** Rockets start from the rocket's item slot (world point on the screen plane). */
-  private rocketOrigin: Vec3 | null = null;
+  /** Item projectiles start from their item slot (world point on the screen plane). */
+  private itemOrigins: ItemOrigins = {};
   /** Event counters for the proof (root dataset). */
   private found = 0;
   private explosions = 0;
+  /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
+  private infected = 0;
+  private decayed = 0;
   private state: GameState | null = null;
   private acc = 0;
   private last = 0;
@@ -390,8 +393,11 @@ export class App {
       const r = s.getBoundingClientRect();
       return this.view.screenToWorld(r.left + r.width / 2, r.top + r.height * 0.3);
     });
-    const rocket = this.itemEls.get('rocket')?.slot.getBoundingClientRect();
-    this.rocketOrigin = rocket ? this.view.screenToWorld(rocket.left + rocket.width / 2, rocket.top + rocket.height / 2) : null;
+    this.itemOrigins = {};
+    for (const [id, { slot }] of this.itemEls) {
+      const r = slot.getBoundingClientRect();
+      this.itemOrigins[id] = this.view.screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
+    }
     // Screen position of each projectile start, checked by the proof against the cannon's slot.
     this.root.dataset.origins = JSON.stringify(
       this.slotOrigins.map((o) => {
@@ -917,6 +923,14 @@ export class App {
     this.consumeEvents();
   }
 
+  /**
+   * Whether item use and finds write back to `wallet.v1.items`. Not with a proof start inventory
+   * (`?items=`), in the tutorial (isolated wallet) or in rockets-only (infinite rockets).
+   */
+  private persistsItems(state: GameState): boolean {
+    return !this.opts.items && !this.tutorial && state.mode !== 'rockets-only';
+  }
+
   private syncItemBarMode(mode: 'normal' | 'rockets-only'): void {
     const rocketsOnly = mode === 'rockets-only';
     this.boardEl.hidden = rocketsOnly;
@@ -950,6 +964,8 @@ export class App {
     this.syncItemBarMode('normal');
     this.found = 0;
     this.explosions = 0;
+    this.infected = 0;
+    this.decayed = 0;
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
@@ -1051,23 +1067,37 @@ export class App {
         break;
       case 'itemFound':
         this.found++;
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, e.item, 1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, e.item, 1);
         this.audio.play('rocketFound');
         vibrate(HAPTICS.rocketFound);
         this.flyFoundIcon(state, e.voxel, e.item);
         break;
       case 'rocketLaunch':
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'rocket', -1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
+      case 'decayLaunch':
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'decay', -1);
+        this.audio.play('rocket');
+        vibrate(HAPTICS.rocketLaunch);
+        break;
+      case 'infect':
+        this.infected += e.voxels.length;
+        this.view.cubesInfected(e.voxels);
+        break;
+      case 'decay':
+        this.decayed += e.removed.length;
+        this.audio.play('hit', e.removed[0]!.color);
+        this.view.decay(e.removed, state.angle, state.tilt);
+        break;
       case 'turboStart':
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'turbo', -1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'jokerPlace':
-        if (!this.opts.items && !this.tutorial && state.mode !== 'rockets-only') changeItemCount(localStorage, 'joker', -1);
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'joker', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;
@@ -1221,7 +1251,7 @@ export class App {
     // Resize before render: setSize clears the WebGL buffer, so a resize after render would show an empty frame.
     this.view.adaptPixelRatio(frameMs, this.lastCpuMs);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
-    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.rocketOrigin);
+    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.itemOrigins);
     const cpuMs = performance.now() - t0;
     this.lastCpuMs = cpuMs;
     if (this.perf && this.view.lastShapeMs > 0) this.perf.logShape(this.view.lastShapeMs);
@@ -1287,6 +1317,9 @@ export class App {
     this.root.dataset.slots = state.slots.map((s) => (s ? (s.color === null ? 'joker' : s.kind) : '-')).join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
+    this.root.dataset.infected = String(this.infected);
+    this.root.dataset.decayed = String(this.decayed);
+    this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map(
       (id) => `${id}:${state.mode === 'rockets-only' && id === 'rocket' ? 'inf' : state.inventory[id]}`,
     ).join(',');
@@ -1761,7 +1794,22 @@ function itemSvg(id: ItemId): string {
       return turboSvg();
     case 'joker':
       return jokerSvg();
+    case 'decay':
+      return decaySvg();
   }
+}
+
+/** Decay item: a crumbling cube with green spots. */
+function decaySvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<path d="M8 14l16-8 16 8v18l-16 10-16-10z" fill="#4f7a24" stroke="#c9f07a" stroke-width="2.5" stroke-linejoin="round"/>' +
+    '<path d="M8 14l16 8 16-8M24 22v20" stroke="#c9f07a" stroke-width="2" fill="none"/>' +
+    '<path d="M24 22l-5 7 4 4-3 6" stroke="#1d2b10" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
+    '<circle cx="31" cy="27" r="3" fill="#a3e635"/><circle cx="14" cy="25" r="2.3" fill="#a3e635"/>' +
+    '<rect x="36" y="36" width="4" height="4" rx="1" fill="#4f7a24"/><rect x="41" y="31" width="3" height="3" rx="1" fill="#4f7a24"/>' +
+    '</svg>'
+  );
 }
 
 function turboSvg(): string {

@@ -35,14 +35,20 @@ let pickResult: { x: number; y: number; z: number } | null = null;
 let aimShown: { x: number; y: number; z: number } | null = null;
 /** Cells passed to the mocked cubeScreen (proof helper projection). */
 const projectedCells: Array<{ x: number; y: number; z: number }> = [];
+/** Order of render/resolution calls on the mocked view. */
+const viewCalls: string[] = [];
 vi.mock('../src/render/view', () => ({
   GameView: class {
     contextLost = false;
     renderer = { info: { render: { calls: 0, triangles: 0 } }, getPixelRatio: () => 1 };
     resize() {}
     setState() {}
-    render() {}
-    adaptPixelRatio() {}
+    render() {
+      viewCalls.push('render');
+    }
+    adaptPixelRatio() {
+      viewCalls.push('adaptPixelRatio');
+    }
     screenToWorld() {
       return { x: 0, y: 0, z: 0 };
     }
@@ -282,6 +288,14 @@ describe('App (jsdom)', () => {
     (globalThis as Record<string, unknown>).AudioContext = origAudioContext;
     setVibrationEnabled(true);
     vi.restoreAllMocks();
+  });
+
+  it('adapts the pixel ratio before rendering, so a resize never ends a frame with a cleared canvas', () => {
+    new App(root, { level: 1 });
+    flushFrames(16);
+    viewCalls.length = 0;
+    flushFrames(32);
+    expect(viewCalls).toEqual(['adaptPixelRatio', 'render']);
   });
 
   describe('FLIP card animations', () => {

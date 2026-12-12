@@ -22,7 +22,7 @@ import {
   laneTiltDeg,
 } from '../core/game';
 import { emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
-import { colorHex } from '../core/palette';
+import { colorHex, PALETTE } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
@@ -69,6 +69,8 @@ export interface AppOptions {
 const FOUND_ICON_MS = 800;
 /** The crosshair sits this far above the finger, so the finger does not cover the aimed cube. */
 export const AIM_OFFSET_PX = 48;
+/** Duration of a cannon's shot recoil animation in ms (real-time at 1x speed). */
+export const RECOIL_ANIM_MS = 120;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -134,6 +136,7 @@ export class App {
   private renderCache = new WeakMap<HTMLElement, string>();
   private itemLoc = new Map<number, { cell: HTMLElement; card: HTMLElement; pose: CellPose }>();
   private readonly cardAnims = new Map<HTMLElement, Animation>();
+  private readonly recoilAnims = new Map<HTMLElement, Animation[]>();
   private readonly activeAnims = new Set<Animation>();
   private boardReady = false;
   private winTimer = 0;
@@ -174,6 +177,9 @@ export class App {
       return false;
     });
     requestAnimationFrame((t) => this.frame(t));
+    // Proof helper: returns the screen position of a raycast-hittable surface cube (zero cost in normal play).
+    (window as unknown as { __pickableCubeScreen?: () => { x: number; y: number } | null }).__pickableCubeScreen = () =>
+      this.pickableCubeScreen();
 
     if (opts.level !== undefined) {
       const level = getLevel(opts.level);
@@ -217,6 +223,10 @@ export class App {
     }
   }
 
+  private isReducedMotion(): boolean {
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
   private cancelCardAnim(card: HTMLElement): void {
     const prev = this.cardAnims.get(card);
     if (!prev) return;
@@ -225,10 +235,93 @@ export class App {
     prev.cancel();
   }
 
+  private cancelRecoil(card: HTMLElement): void {
+    const prev = this.recoilAnims.get(card);
+    if (prev) {
+      this.recoilAnims.delete(card);
+      for (const anim of prev) {
+        this.activeAnims.delete(anim);
+        anim.cancel();
+      }
+    }
+    card.classList.remove('recoiling');
+  }
+
   private cancelAllAnims(): void {
     for (const anim of [...this.activeAnims]) anim.cancel();
+    for (const card of this.recoilAnims.keys()) card.classList.remove('recoiling');
     this.activeAnims.clear();
     this.cardAnims.clear();
+    this.recoilAnims.clear();
+  }
+
+  /** Restart a short barrel kick + carriage wobble on the firing cannon; disabled under reduced motion. */
+  private recoilCannon(slot: number): void {
+    if (this.isReducedMotion()) return;
+    const card = this.slotEls[slot]?.querySelector<HTMLElement>('.cannon');
+    if (!card) return;
+    this.cancelRecoil(card);
+    const rig = card.querySelector<HTMLElement>('.cannon-rig') ?? card;
+    const barrel = card.querySelector<HTMLElement>('.barrel');
+    const duration = RECOIL_ANIM_MS / this.speed;
+    const anims: Animation[] = [];
+    const start = (target: HTMLElement, keyframes: Keyframe[]) => {
+      if (typeof target.animate !== 'function') return;
+      const anim = target.animate(keyframes, { duration, easing: 'cubic-bezier(0.22, 0.9, 0.32, 1)' });
+      if (!anim) return;
+      anims.push(anim);
+      this.activeAnims.add(anim);
+      if (this.paused) anim.pause?.();
+    };
+    start(rig, [
+      { transform: 'translateY(0) scale(1, 1) rotate(0deg)', offset: 0 },
+      { transform: 'translateY(6px) scale(1.05, 0.93) rotate(-4deg)', offset: 0.22 },
+      { transform: 'translateY(2px) scale(0.98, 1.02) rotate(2.8deg)', offset: 0.56 },
+      { transform: 'translateY(-0.5px) scale(1.01, 0.99) rotate(-1deg)', offset: 0.82 },
+      { transform: 'translateY(0) scale(1, 1) rotate(0deg)', offset: 1 },
+    ]);
+    if (barrel) {
+      start(barrel, [
+        { transform: 'translateY(0) scaleY(1)', offset: 0 },
+        { transform: 'translateY(10px) scaleY(0.8)', offset: 0.2 },
+        { transform: 'translateY(2px) scaleY(0.96)', offset: 0.65 },
+        { transform: 'translateY(0) scaleY(1)', offset: 1 },
+      ]);
+    }
+    if (anims.length === 0) return;
+    card.classList.add('recoiling');
+    this.recoilAnims.set(card, anims);
+    const primary = anims[0]!;
+    const cleanup = () => {
+      for (const anim of anims) this.activeAnims.delete(anim);
+      if (this.recoilAnims.get(card) === anims) {
+        this.recoilAnims.delete(card);
+        card.classList.remove('recoiling');
+      }
+    };
+    primary.onfinish = cleanup;
+    primary.oncancel = cleanup;
+  }
+
+  /** Project a visible surface cube to CSS screen coordinates and verify pickCube hits it. */
+  private pickableCubeScreen(): { x: number; y: number } | null {
+    const state = this.state;
+    if (!state) return null;
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight * 0.37;
+    let best: { x: number; y: number; dist: number } | null = null;
+    for (const entry of PALETTE) {
+      state.grid.forEachSurfaceCell(entry.id, (x, y, z) => {
+        const p = this.view.cubeScreen({ x, y, z }, state.angle);
+        if (p.x < 16 || p.x > window.innerWidth - 16 || p.y < 60 || p.y > window.innerHeight - 160) return;
+        const dist = Math.hypot(p.x - cx, p.y - cy);
+        if (best && dist >= best.dist) return;
+        if (this.view.pickCube(p.x, p.y)) {
+          best = { x: Math.round(p.x), y: Math.round(p.y), dist };
+        }
+      });
+    }
+    return best ? { x: (best as { x: number; y: number }).x, y: (best as { x: number; y: number }).y } : null;
   }
 
   private startCardAnim(card: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions): void {
@@ -683,6 +776,7 @@ export class App {
     switch (e.type) {
       case 'shot':
         this.audio.play('shot', e.projectile.color);
+        this.recoilCannon(e.projectile.slot);
         break;
       case 'hit':
         this.audio.play('hit', e.voxel.color);
@@ -968,7 +1062,7 @@ export class App {
 
     // Phase 3 (FLIP Last + Play): read target cell boxes after all writes and start WAAPI animations.
     if (moves.length > 0 || enters.length > 0) {
-      const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduced = this.isReducedMotion();
       for (const m of moves) {
         const start = flipStartTransform(m.fromBox, m.prevPose, m.cell.getBoundingClientRect(), m.pose);
         if (start) {
@@ -990,7 +1084,10 @@ export class App {
     }
 
     for (const [id, loc] of this.itemLoc) {
-      if (!nextLoc.has(id)) this.cancelCardAnim(loc.card);
+      if (!nextLoc.has(id)) {
+        this.cancelCardAnim(loc.card);
+        this.cancelRecoil(loc.card);
+      }
     }
     this.itemLoc = nextLoc;
     this.boardReady = true;
@@ -1168,9 +1265,12 @@ function jokerSvg(): string {
     '<stop offset="0%" stop-color="#ff4d6d"/><stop offset="25%" stop-color="#ff9f1c"/>' +
     '<stop offset="50%" stop-color="#ffd60a"/><stop offset="75%" stop-color="#52d273"/>' +
     '<stop offset="100%" stop-color="#3a86ff"/></linearGradient></defs>' +
-    '<rect x="19" y="5" width="10" height="12" rx="3" fill="#9b5de5"/>' +
-    '<rect x="10" y="14" width="28" height="28" rx="8" fill="url(#jokerGrad)" stroke="#fff" stroke-width="2"/>' +
-    '<path d="M24 20l2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z" fill="#fff"/>' +
+    '<rect x="17" y="4" width="14" height="5" rx="2.5" fill="#ffd60a"/>' +
+    '<rect x="19" y="8" width="10" height="11" rx="2.5" fill="#9b5de5"/>' +
+    '<rect x="6" y="21" width="6" height="18" rx="3" fill="#2b2347"/>' +
+    '<rect x="36" y="21" width="6" height="18" rx="3" fill="#2b2347"/>' +
+    '<rect x="11" y="16" width="26" height="26" rx="11" fill="url(#jokerGrad)" stroke="#fff" stroke-width="2"/>' +
+    '<path d="M24 22l2.3 4.8 5.2.7-3.8 3.6.9 5.2-4.6-2.5-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z" fill="#fff"/>' +
     '</svg>'
   );
 }
@@ -1178,7 +1278,13 @@ function jokerSvg(): string {
 function cannonEl(c: Cannon | SlotCannon): HTMLElement {
   const cannon = el('div', c.color === null ? 'cannon joker' : 'cannon');
   if (c.color !== null) cannon.style.setProperty('--c', hexCss(colorHex(c.color)));
-  cannon.append(el('div', 'barrel'), el('span', 'shots', String(c.shots)));
+  const rig = el('div', 'cannon-rig');
+  const carriage = el('div', 'cannon-carriage');
+  const body = el('div', 'cannon-body');
+  body.append(el('span', 'shots', String(c.shots)));
+  carriage.append(el('span', 'cannon-wheel left'), body, el('span', 'cannon-wheel right'));
+  rig.append(el('div', 'barrel'), carriage);
+  cannon.append(rig);
   return cannon;
 }
 

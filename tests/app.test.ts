@@ -81,7 +81,7 @@ vi.mock('../src/audio', async (importOriginal) => {
   };
 });
 
-const { App } = await import('../src/ui/app');
+const { App, RECOIL_ANIM_MS } = await import('../src/ui/app');
 const { setVibrationEnabled, vibrate } = await import('../src/platform');
 const { PROGRESS_KEY } = await import('../src/ui/progress');
 const { SETTINGS_KEY } = await import('../src/ui/settings');
@@ -893,6 +893,121 @@ describe('App (jsdom)', () => {
       root.querySelector<HTMLButtonElement>('.shop-start')!.click();
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('2');
+    });
+  });
+
+  describe('cannon look and shot recoil', () => {
+    function emitShot(app: unknown, slot: number): void {
+      const a = app as { state: { events: unknown[] }; consumeEvents(): void };
+      a.state.events.push({
+        type: 'shot',
+        projectile: {
+          kind: 'shot',
+          id: 1,
+          slot,
+          color: 0,
+          target: { x: 0, y: 0, z: 0, color: 0 },
+          firedTick: 1,
+          hitTick: 19,
+        },
+      });
+      a.consumeEvents();
+    }
+
+    it('renders barrel, carriage with wheels, body and shots for both normal and joker cannons', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { joker: 1 } }));
+      new App(root, { level: 1 });
+      flushFrames(1000);
+
+      const normal = root.querySelector('.row-front .cell[data-col="0"] .cannon')!;
+      expect(normal.querySelector('.cannon-rig')).not.toBeNull();
+      expect(normal.querySelector('.barrel')).not.toBeNull();
+      expect(normal.querySelector('.cannon-carriage')).not.toBeNull();
+      expect(normal.querySelectorAll('.cannon-wheel')).toHaveLength(2);
+      expect(normal.querySelector('.cannon-body .shots')?.textContent).toMatch(/^\d+$/);
+
+      root.querySelector<HTMLElement>('.item-slot[data-item="joker"]')!.click();
+      flushFrames(1016);
+      const joker = root.querySelector('.slot[data-slot="0"] .cannon.joker')!;
+      expect(joker.querySelector('.cannon-rig')).not.toBeNull();
+      expect(joker.querySelector('.barrel')).not.toBeNull();
+      expect(joker.querySelector('.cannon-carriage')).not.toBeNull();
+      expect(joker.querySelectorAll('.cannon-wheel')).toHaveLength(2);
+      expect(joker.querySelector('.cannon-body .shots')?.textContent).toBe('20');
+    });
+
+    it('starts recoil animation once per shot and clears recoiling class on finish', () => {
+      const app = new App(root, { level: 1 });
+      flushFrames(1000);
+      tapElement(root.querySelector<HTMLElement>('.row-front .cell[data-col="0"]')!);
+      flushFrames(1016);
+      anims.length = 0;
+
+      const card = root.querySelector<HTMLElement>('.slot[data-slot="0"] .cannon')!;
+      const rig = card.querySelector<HTMLElement>('.cannon-rig')!;
+      const barrel = card.querySelector<HTMLElement>('.barrel')!;
+
+      emitShot(app, 0);
+      expect(card.classList.contains('recoiling')).toBe(true);
+      expect(anims).toHaveLength(2);
+      expect(anims[0]!.el).toBe(rig);
+      expect(anims[1]!.el).toBe(barrel);
+      expect(anims[0]!.options.duration).toBe(RECOIL_ANIM_MS);
+      expect(anims[1]!.options.duration).toBe(RECOIL_ANIM_MS);
+
+      anims[0]!.finish();
+      expect(card.classList.contains('recoiling')).toBe(false);
+    });
+
+    it('restarts recoil cleanly on rapid shots without stacking animations', () => {
+      const app = new App(root, { level: 1 });
+      flushFrames(1000);
+      tapElement(root.querySelector<HTMLElement>('.row-front .cell[data-col="0"]')!);
+      flushFrames(1016);
+      anims.length = 0;
+
+      const card = root.querySelector<HTMLElement>('.slot[data-slot="0"] .cannon')!;
+
+      // Fire 5 rapid shots without waiting for previous recoil animations to finish.
+      for (let i = 0; i < 5; i++) emitShot(app, 0);
+
+      expect(card.classList.contains('recoiling')).toBe(true);
+      const running = anims.filter((a) => a.state === 'running');
+      const cancelled = anims.filter((a) => a.state === 'cancelled');
+      expect(running).toHaveLength(2);
+      expect(cancelled).toHaveLength(8);
+
+      // Finishing the latest recoil clears the class.
+      running[0]!.finish();
+      expect(card.classList.contains('recoiling')).toBe(false);
+    });
+
+    it('skips recoil animation under prefers-reduced-motion: reduce', () => {
+      const origMatchMedia = window.matchMedia;
+      window.matchMedia = vi.fn((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+      try {
+        const app = new App(root, { level: 1 });
+        flushFrames(1000);
+        tapElement(root.querySelector<HTMLElement>('.row-front .cell[data-col="0"]')!);
+        flushFrames(1016);
+        anims.length = 0;
+
+        const card = root.querySelector<HTMLElement>('.slot[data-slot="0"] .cannon')!;
+        emitShot(app, 0);
+        expect(card.classList.contains('recoiling')).toBe(false);
+        expect(anims).toHaveLength(0);
+      } finally {
+        window.matchMedia = origMatchMedia;
+      }
     });
   });
 });

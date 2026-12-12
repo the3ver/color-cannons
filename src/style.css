@@ -468,15 +468,11 @@ button {
 
 .cannon {
   position: relative;
-  width: 88%;
-  height: 88%;
-  border-radius: 16px;
-  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 55%, white), var(--c) 60%);
-  box-shadow:
-    0 5px 0 color-mix(in srgb, var(--c) 70%, black),
-    0 8px 14px rgba(60, 40, 100, 0.25);
+  width: 94%;
+  height: 94%;
   display: grid;
   place-items: center;
+  overflow: visible;
   transition: transform 0.12s;
 }
 
@@ -484,46 +480,164 @@ button {
   transform: translateY(3px);
 }
 
+.cannon-rig {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  transform-origin: 50% 68%;
+  will-change: transform;
+}
+
 .barrel {
   position: absolute;
-  top: -10px;
-  width: 30%;
-  height: 34%;
-  border-radius: 8px 8px 4px 4px;
-  background: color-mix(in srgb, var(--c) 75%, black);
-  z-index: -1;
+  top: -12%;
+  left: 50%;
+  width: 38%;
+  height: 50%;
+  margin-left: -19%;
+  border-radius: 7px 7px 3px 3px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--c) 58%, black) 0%,
+    color-mix(in srgb, var(--c) 48%, white) 32%,
+    var(--c) 60%,
+    color-mix(in srgb, var(--c) 50%, black) 100%
+  );
+  box-shadow:
+    inset 0 3px 0 rgba(20, 14, 40, 0.45),
+    0 2px 4px rgba(35, 24, 65, 0.3);
+  transform-origin: 50% 100%;
+  z-index: 1;
+}
+
+/* Flared muzzle ring at the tip of the barrel. */
+.barrel::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: -12%;
+  width: 124%;
+  height: 24%;
+  border-radius: 5px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--c) 45%, black) 0%,
+    color-mix(in srgb, var(--c) 72%, white) 35%,
+    color-mix(in srgb, var(--c) 75%, black) 100%
+  );
+  box-shadow:
+    inset 0 2px 0 rgba(18, 12, 36, 0.65),
+    0 1px 2px rgba(25, 16, 50, 0.35);
+}
+
+/* Reinforcement collar where barrel meets carriage. */
+.barrel::after {
+  content: '';
+  position: absolute;
+  bottom: 14%;
+  left: -6%;
+  width: 112%;
+  height: 15%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--c) 52%, black);
+}
+
+.cannon-carriage {
+  position: relative;
+  width: 100%;
+  height: 74%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 2;
+}
+
+.cannon-wheel {
+  position: absolute;
+  bottom: 6%;
+  width: 17%;
+  height: 62%;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #5a4e82 0%, #332a52 60%, #201938 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    0 3px 0 #161129,
+    0 4px 6px rgba(30, 20, 60, 0.3);
+}
+
+.cannon-wheel.left {
+  left: 1%;
+}
+
+.cannon-wheel.right {
+  right: 1%;
+}
+
+.cannon-body {
+  position: relative;
+  width: 78%;
+  height: 92%;
+  border-radius: 48% 48% 36% 36% / 44% 44% 34% 34%;
+  background: radial-gradient(
+    circle at 34% 26%,
+    color-mix(in srgb, var(--c) 48%, white) 0%,
+    var(--c) 54%,
+    color-mix(in srgb, var(--c) 68%, black) 100%
+  );
+  box-shadow:
+    0 4px 0 color-mix(in srgb, var(--c) 56%, black),
+    0 7px 12px rgba(45, 30, 85, 0.28),
+    inset 0 2px 3px rgba(255, 255, 255, 0.38);
+  display: grid;
+  place-items: center;
+  z-index: 1;
 }
 
 .shots {
   font-weight: 900;
-  font-size: 22px;
+  font-size: clamp(16px, 4.8vw, 21px);
+  line-height: 1;
   color: #fff;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.48),
+    0 2px 0 rgba(0, 0, 0, 0.28);
 }
 
-.cannon.joker {
+.cannon.joker .cannon-body {
   background: linear-gradient(135deg, #ff4d6d, #ff9f1c, #ffd60a, #52d273, #3a86ff, #9b5de5);
   box-shadow:
-    0 5px 0 #3b2d66,
-    0 8px 14px rgba(60, 40, 100, 0.3);
+    0 4px 0 #3b2d66,
+    0 7px 12px rgba(45, 30, 85, 0.32),
+    inset 0 2px 3px rgba(255, 255, 255, 0.45);
 }
 
 .cannon.joker .barrel {
-  background: #5a3ea8;
+  background: linear-gradient(90deg, #4f3494 0%, #9b5de5 34%, #3a86ff 66%, #3b2d66 100%);
 }
 
-.slot[data-mode='active'] .cannon {
-  box-shadow:
-    0 5px 0 color-mix(in srgb, var(--c) 70%, black),
-    0 0 0 4px rgba(255, 255, 255, 0.9),
-    0 0 18px 6px color-mix(in srgb, var(--c) 60%, white);
+.cannon.joker .barrel::before {
+  background: linear-gradient(90deg, #3b2d66 0%, #ffd60a 38%, #ff4d6d 70%, #3b2d66 100%);
 }
 
-.slot[data-mode='active'] .cannon.joker {
-  box-shadow:
-    0 5px 0 #3b2d66,
-    0 0 0 4px rgba(255, 255, 255, 0.95),
-    0 0 18px 6px rgba(255, 214, 10, 0.75);
+.cannon.joker .barrel::after {
+  background: #3b2d66;
+}
+
+.slot[data-mode='active'] .cannon-rig {
+  filter:
+    drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.95))
+    drop-shadow(0 0 8px color-mix(in srgb, var(--c) 70%, white));
+}
+
+.slot[data-mode='active'] .cannon.joker .cannon-rig {
+  filter:
+    drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.95))
+    drop-shadow(0 0 9px rgba(255, 214, 10, 0.85));
 }
 
 .slot.pressing .cannon {
@@ -877,8 +991,8 @@ button {
 
 .perf-overlay {
   position: fixed;
-  left: 4px;
-  bottom: 4px;
+  left: calc(4px + env(safe-area-inset-left, 0px));
+  bottom: calc(4px + env(safe-area-inset-bottom, 0px));
   z-index: 100;
   padding: 2px 5px;
   font: 10px/1.25 ui-monospace, monospace;

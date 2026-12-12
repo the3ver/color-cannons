@@ -62,6 +62,34 @@ try {
     throw new Error('perf toggle did not switch on');
   }
   if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not appear immediately');
+  const perfCheck = await page.evaluate(() => {
+    const vpMeta = document.querySelector('meta[name="viewport"]')?.getAttribute('content') ?? '';
+    const el = document.querySelector('.perf-overlay');
+    const r = el.getBoundingClientRect();
+    let usesSafeArea = false;
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule && rule.selectorText === '.perf-overlay') {
+          usesSafeArea = rule.style.bottom.includes('safe-area-inset-bottom');
+        }
+      }
+    }
+    return {
+      viewportFitCover: vpMeta.includes('viewport-fit=cover'),
+      usesSafeArea,
+      inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
+      rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
+    };
+  });
+  if (!perfCheck.viewportFitCover || !perfCheck.usesSafeArea || !perfCheck.inViewport) {
+    throw new Error(`perf overlay safe-area/viewport check failed: ${JSON.stringify(perfCheck)}`);
+  }
   await page.reload();
   await page.waitForSelector('.level-btn');
   if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not persist across reload');
@@ -82,9 +110,22 @@ try {
   if (await page.$('.settings-dialog')) throw new Error('settings dialog did not close');
   console.log('settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately');
 
-  // Game page at level 5 on the real clock: HUD layout and pause via settings.
-  await page.goto(`${BASE}?level=5`);
+  // Game page at level 5 on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
+  await page.goto(`${BASE}?level=5&perf=1`);
   await page.waitForSelector('#app[data-screen="game"]');
+  await page.waitForFunction(() => (document.querySelector('.perf-overlay')?.textContent?.trim().length ?? 0) > 0, null, {
+    timeout: 5000,
+  });
+  const gamePerfRect = await page.evaluate(() => {
+    const r = document.querySelector('.perf-overlay').getBoundingClientRect();
+    return {
+      inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
+      rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
+    };
+  });
+  if (!gamePerfRect.inViewport) {
+    throw new Error(`in-game perf overlay outside viewport: ${JSON.stringify(gamePerfRect)}`);
+  }
   // Check 360 px HUD layout (stars left of gear, no overlap) and pause/resume via settings dialog.
   await page.setViewportSize({ width: 360, height: 800 });
   const hudLayout = await page.evaluate(() => {
@@ -302,14 +343,21 @@ try {
     await gp.mouse.move(b.x + b.width / 2 + 1, b.y + b.height / 2);
     await gp.waitForFunction(() => window.__got, null, { polling: 25 });
   };
-  await pressRocket();
   const vp = gp.viewportSize();
-  const aimX = vp.width / 2;
-  const aimY = vp.height * 0.37 + 48;
-  await gp.mouse.move(aimX, aimY, { steps: 8 });
+  const findAimPoint = async () => {
+    const pt = await gp.evaluate(() => window.__pickableCubeScreen?.());
+    if (!pt) throw new Error('no pickable surface cube found on screen');
+    return { x: pt.x, y: pt.y + 48 };
+  };
+  await pressRocket();
+  const target1 = await findAimPoint();
+  await gp.mouse.move(target1.x, target1.y, { steps: 8 });
   await run(50);
+  await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
+    timeout: 5000,
+    polling: 25,
+  });
   const aimed = await ds('aim');
-  if (!/^\d+,\d+,\d+$/.test(aimed)) throw new Error(`no cube under the crosshair (aim=${aimed}, crosshair ${await gp.evaluate(() => document.querySelector('.crosshair').style.transform)})`);
   if (!(await gp.$('.crosshair.on-target:not([hidden])'))) throw new Error('crosshair not shown on target');
   const tickAim = Number(await ds('tick'));
   const spinAim = await gp.evaluate(() => document.getElementById('app').dataset.spin);
@@ -368,8 +416,13 @@ try {
   await run(50);
   if ((await ds('aim')) !== '' || !(await gp.$('.crosshair[hidden]'))) throw new Error('aim not ended by lost pointer capture');
   await pressRocket();
-  await gp.mouse.move(aimX, aimY, { steps: 8 });
+  const target2 = await findAimPoint();
+  await gp.mouse.move(target2.x, target2.y, { steps: 8 });
   await run(50);
+  await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
+    timeout: 5000,
+    polling: 25,
+  });
   if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
   await gp.mouse.up();
   await run(20);
@@ -391,6 +444,85 @@ try {
   await shot({ path: `${OUT}/9-items-360.png` });
   await gp.setViewportSize(phone.viewport);
   console.log(`360px: item bar ${JSON.stringify(overlap.bar)} clear of HUD and lanes`);
+
+  // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
+  await load('?level=5&items=joker:1&speed=0.25');
+  await gp.click('.item-slot[data-item="joker"]');
+  for (let c = 1; c < lanes; c++) {
+    await gp.tap(`.row-front .cell[data-col="${c}"]`);
+  }
+  await until(() => Boolean(document.querySelector('.slot[data-slot="0"][data-mode="active"]')), 'joker active');
+  await run(100);
+  const cannonDom = await gp.evaluate(() => {
+    const all = [...document.querySelectorAll('.cannon')];
+    const joker = document.querySelector('.slot[data-slot="0"] .cannon.joker');
+    return {
+      count: all.length,
+      allHaveParts: all.every((c) => c.querySelector('.barrel') && c.querySelector('.cannon-carriage') && c.querySelector('.shots')),
+      jokerHasParts: Boolean(joker?.querySelector('.barrel') && joker?.querySelector('.cannon-carriage')),
+    };
+  });
+  if (!cannonDom.count || !cannonDom.allHaveParts || !cannonDom.jokerHasParts) {
+    throw new Error(`cannon DOM incomplete: ${JSON.stringify(cannonDom)}`);
+  }
+  await shot({ path: `${OUT}/15a-cannons-412.png` });
+  await gp.setViewportSize({ width: 360, height: 800 });
+  await run(50);
+  await shot({ path: `${OUT}/15b-cannons-360.png` });
+  await gp.setViewportSize(phone.viewport);
+
+  // Slow-motion (fake clock, speed=0.1 -> 1200 ms recoil) over 3 frames of a firing cannon.
+  await load('?level=5&speed=0.1');
+  await gp.tap('.row-front .cell[data-col="0"]');
+  await until(() => Boolean(document.querySelector('.slot[data-slot="0"] .cannon.recoiling')), 'recoil started');
+  const boardBox = await (await gp.$('.board')).boundingBox();
+  const boardClip = {
+    x: 0,
+    y: Math.max(0, Math.floor(boardBox.y - 36)),
+    width: phone.viewport.width,
+    height: Math.min(phone.viewport.height - Math.max(0, Math.floor(boardBox.y - 36)), Math.ceil(boardBox.height + 36)),
+  };
+  const seekRecoil = (ms) =>
+    gp.evaluate((t) => {
+      const card = document.querySelector('.slot[data-slot="0"] .cannon');
+      const rig = card.querySelector('.cannon-rig');
+      const barrel = card.querySelector('.barrel');
+      const rigAnims = rig.getAnimations();
+      const barrelAnims = barrel.getAnimations();
+      for (const a of [...rigAnims, ...barrelAnims]) {
+        a.currentTime = t;
+        a.pause();
+      }
+      return {
+        rigCount: rigAnims.length,
+        barrelCount: barrelAnims.length,
+        rigTransform: getComputedStyle(rig).transform,
+        barrelTransform: getComputedStyle(barrel).transform,
+      };
+    }, ms);
+  const f1 = await seekRecoil(0);
+  await shot({ path: `${OUT}/15c-recoil-1.png`, clip: boardClip });
+  const f2 = await seekRecoil(260);
+  await shot({ path: `${OUT}/15c-recoil-2.png`, clip: boardClip });
+  const f3 = await seekRecoil(670);
+  await shot({ path: `${OUT}/15c-recoil-3.png`, clip: boardClip });
+  if (
+    f2.rigCount !== 1 ||
+    f2.barrelCount !== 1 ||
+    f2.rigTransform === 'none' ||
+    f2.rigTransform === f1.rigTransform ||
+    f2.rigTransform === f3.rigTransform
+  ) {
+    throw new Error(`recoil frames did not animate as expected: f1=${JSON.stringify(f1)} f2=${JSON.stringify(f2)} f3=${JSON.stringify(f3)}`);
+  }
+  const recoilMontage = spawnSync(
+    'python3',
+    ['scripts/montage.py', `${OUT}/15c-recoil-montage.png`, '3', `${OUT}/15c-recoil-1.png`, `${OUT}/15c-recoil-2.png`, `${OUT}/15c-recoil-3.png`],
+    { stdio: 'inherit' },
+  );
+  if (recoilMontage.status !== 0) throw new Error('recoil montage failed');
+  console.log(`cannon look & recoil ok: ${cannonDom.count} cannons, peak transform ${f2.rigTransform}`);
+
   await gameContext.close();
 
   // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.

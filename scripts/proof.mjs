@@ -267,6 +267,7 @@ try {
   for (let i = 1; i <= 10; i++) await gp.mouse.move(200, 420 - i * 24);
   await run(100);
   const lowTilt = await tilt();
+  await shot({ path: `${OUT}/6d-drag-min-tilt.png` });
   await gp.mouse.up();
   if (lowTilt > -0.45 || lowTilt < -0.5) throw new Error(`shape drag: expected tilt clamped near -0.489 rad, got ${lowTilt}`);
   // Losing the pointer capture mid-drag (no pointerup) must let go too, and a new drag must work.

@@ -23,6 +23,14 @@ const FIZZLE_COLOR = 0xd8d2e8;
 const FIRE_COLORS = [0xff9f1c, 0xffd60a, 0xff4d6d] as const;
 const FALLBACK_ORIGIN: Vec3 = { x: 0, y: -5, z: 5 };
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+/**
+ * Height of the shadow-catching ground: just below the lowest point of the shape's bounding box when
+ * tilted around X (depth extent uses the horizontal diagonal, so any carousel angle fits).
+ */
+export function groundY(size: Vec3, tilt: number): number {
+  return -0.5 * (size.y * Math.cos(tilt) + Math.hypot(size.x, size.z) * Math.abs(Math.sin(tilt))) - 0.02;
+}
+
 /** Applies the shape's Euler XYZ rotation (carousel Y, then horizontal tilt X) in place. */
 export function applyShapeRotation(v: THREE.Vector3, angle: number, tilt = 0): THREE.Vector3 {
   v.applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle);
@@ -90,6 +98,8 @@ export class GameView {
   private readonly tmpDir = new THREE.Vector3();
   private readonly projectiles: THREE.InstancedMesh;
   private readonly ground: THREE.Mesh;
+  /** Tilt the ground height was last computed for. */
+  private groundTilt = 0;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   readonly particles: HitParticles;
   private state: GameState | null = null;
@@ -162,7 +172,8 @@ export class GameView {
     this.cameraHome.copy(this.camera.position);
     this.shake = 0;
     const r = 0.5 * Math.hypot(size.x, size.y, size.z);
-    this.ground.position.y = -size.y / 2 - 0.02;
+    this.groundTilt = state.tilt;
+    this.ground.position.y = groundY(size, state.tilt);
     this.ground.scale.setScalar(r * 1.15);
     this.sun.position.set(-r * 1.2, r * 3, r * 1.6);
     const cam = this.sun.shadow.camera;
@@ -337,6 +348,10 @@ export class GameView {
     const angle = shapeAngle(state, playing ? alpha : 0);
     const tilt = state.tilt;
     this.pivot.rotation.set(tilt, angle, 0);
+    if (tilt !== this.groundTilt) {
+      this.groundTilt = tilt;
+      this.ground.position.y = groundY(state.level.size, tilt);
+    }
 
     let n = 0;
     this.rockets.begin(dt);

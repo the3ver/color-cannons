@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MAX_TILT, MIN_TILT, worldToGridOffset } from '../src/core/camera';
-import { applyShapeRotation, cubeSegments, LOW_DETAIL_CUBES } from '../src/render/view';
+import { applyShapeRotation, cubeSegments, groundY, LOW_DETAIL_CUBES } from '../src/render/view';
 import { LEVELS } from '../src/levels';
 
 const triangles = (segments: number) => {
@@ -38,6 +38,25 @@ describe('applyShapeRotation', () => {
         expect(back.x).toBeCloseTo(local.x, 10);
         expect(back.y).toBeCloseTo(local.y, 10);
         expect(back.z).toBeCloseTo(local.z, 10);
+      }
+    }
+  });
+});
+
+describe('groundY', () => {
+  const size = { x: 6, y: 4, z: 8 };
+  it('matches the untilted ground height at tilt 0', () => {
+    expect(groundY(size, 0)).toBe(-size.y / 2 - 0.02);
+  });
+  it('drops below every corner of the tilted shape, so the shadow stays visible', () => {
+    for (const tilt of [MIN_TILT, -0.2, 0.3, MAX_TILT]) {
+      const y = groundY(size, tilt);
+      expect(y).toBeLessThan(groundY(size, 0));
+      for (const angle of [0, 0.7, 2.4]) {
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+          const c = applyShapeRotation(new THREE.Vector3((sx * size.x) / 2, (sy * size.y) / 2, (sz * size.z) / 2), angle, tilt);
+          expect(c.y).toBeGreaterThan(y);
+        }
       }
     }
   });

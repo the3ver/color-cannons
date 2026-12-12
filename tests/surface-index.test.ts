@@ -85,25 +85,6 @@ function refPick(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: Vec3, colo
 function refFindTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const eye = cameraInGrid(state.level.size, state.angle);
   const center = shapeCenter(state.level.size);
-  if (color === null) {
-    const dx = center.x - eye.x;
-    const dy = center.y - eye.y;
-    const dz = center.z - eye.z;
-    const len = Math.hypot(dx, dy, dz);
-    const dir = { x: dx / len, y: dy / len, z: dz / len };
-    return refPick(state.grid, state.reserved, eye, null, (px, py, pz) => {
-      const vx = px - center.x;
-      const vy = py - center.y;
-      const vz = pz - center.z;
-      const wx = vy * dir.z - vz * dir.y;
-      const wy = vz * dir.x - vx * dir.z;
-      const wz = vx * dir.y - vy * dir.x;
-      const ex = px - eye.x;
-      const ey = py - eye.y;
-      const ez = pz - eye.z;
-      return [wx * wx + wy * wy + wz * wz, ex * ex + ey * ey + ez * ez];
-    });
-  }
   const off = worldToGridOffset(slotWorldPosition(state.level, slot), state.angle);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
   return refPick(state.grid, state.reserved, eye, color, (px, py, pz) => {

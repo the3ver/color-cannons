@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createGame,
+  findTarget,
   JOKER_SHOTS,
   PLACE_TICKS,
   SLOT_COUNT,
@@ -197,5 +198,34 @@ describe('joker cannon item', () => {
     expect(useItem(state, 'joker')).toBe(false);
     expect(state.inventory.joker).toBe(2);
     expect(state.events.at(-1)).toEqual({ type: 'blocked' });
+  });
+
+  it('findTarget(state, slot, null) picks the nearest visible unreserved cube of any color deterministically', () => {
+    const state = createGame(makeMultiColorBox(5));
+    const left = findTarget(state, 0, null)!;
+    const right = findTarget(state, 3, null)!;
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    // Outer slots sit on opposite flanks and pick their nearest visible cube regardless of color.
+    expect(left.x).toBeLessThan(right.x);
+    expect(findTarget(state, 0, null)).toEqual(left);
+
+    // Reserving the picked cube causes the next call to pick a different visible cube.
+    state.reserved.add(state.grid.index(left.x, left.y, left.z));
+    const next = findTarget(state, 0, null)!;
+    expect(next).not.toBeNull();
+    expect(next).not.toEqual(left);
+
+    // Recoloring the winning cube keeps the same coordinates and reports the new color.
+    const recolored: Level = {
+      ...state.level,
+      voxels: state.level.voxels.map((v) =>
+        v.x === left.x && v.y === left.y && v.z === left.z ? { ...v, color: ((v.color + 1) % 3) as ColorId } : v,
+      ),
+    };
+    expect(findTarget(createGame(recolored), 0, null)).toEqual({
+      ...left,
+      color: ((left.color + 1) % 3) as ColorId,
+    });
   });
 });

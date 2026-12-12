@@ -26,8 +26,6 @@ function timeFindTarget(states: GameState[]): number {
           findTarget(s, slot, c as ColorId);
           calls++;
         }
-        findTarget(s, slot, null);
-        calls++;
       }
   return ((performance.now() - t0) * 1000) / calls;
 }

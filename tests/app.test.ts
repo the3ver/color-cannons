@@ -518,6 +518,26 @@ describe('App (jsdom)', () => {
       expect(app.state.inventory.rocket).toBe(0);
     });
 
+    it('a win while aiming ends the aim: crosshair hidden, spin flag off, release plays no blocked', () => {
+      const app = new App(root, { level: 1, items: { rocket: 1 } }) as unknown as Inner;
+      flushFrames(1000);
+      const slot = rocketSlot();
+      pickResult = someCube(app.state);
+      pointer(slot, 'pointerdown', 20, 120);
+      pointer(slot, 'pointermove', 200, 300);
+      expect(app.state.aiming).toBe(true);
+      for (const v of [...app.state.grid.voxels()]) app.state.grid.remove(v.x, v.y, v.z);
+      flushFrames(1100);
+      expect(app.state.status).toBe('won');
+      expect(app.state.aiming).toBe(false);
+      expect(root.querySelector<HTMLElement>('.crosshair')!.hidden).toBe(true);
+      expect(aimShown).toBeNull();
+      const play = vi.spyOn(lastAudio!, 'play');
+      pointer(slot, 'pointerup', 200, 300);
+      expect(play).not.toHaveBeenCalledWith('blocked');
+      expect(app.state.inventory.rocket).toBe(1);
+    });
+
     it('no stock: drag does not start aiming', () => {
       const app = new App(root, { level: 1 }) as unknown as Inner;
       flushFrames(1000);

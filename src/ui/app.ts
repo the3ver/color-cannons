@@ -794,9 +794,10 @@ export class App {
   }
 
   private onWin(state: GameState): void {
+    // A finger still aiming would fire into the finished level (blocked sound on the win screen).
+    this.endAim(null);
     if (this.winAwarded) return;
     this.winAwarded = true;
-    this.endAim(null);
     this.audio.play('win');
     vibrate(HAPTICS.win);
     const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;

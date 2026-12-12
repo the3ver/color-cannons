@@ -412,7 +412,17 @@ function orderPuzzleDeck(grid: VoxelGrid, deck: Cannon[]): Cannon[] {
   return result;
 }
 
-export function createGame(level: Level): GameState {
+export interface PresetCannonSpec {
+  color: ColorId;
+  shots: number;
+}
+
+export interface CreateGameOptions {
+  /** Fixed deck of cannons dealt in exact order (no shuffle/reordering), e.g. for tutorial levels. */
+  presetDeck?: readonly PresetCannonSpec[];
+}
+
+export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
@@ -443,8 +453,20 @@ export function createGame(level: Level): GameState {
     nextId: 1,
     rng: new Rng(level.seed),
   };
-  const rawDeck = makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct)));
-  state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck) : orderDeckBySurface(grid, rawDeck);
+  if (opts?.presetDeck) {
+    if (opts.presetDeck.length === 0) {
+      throw new RangeError('presetDeck must not be empty');
+    }
+    state.deck = opts.presetDeck.map((spec) => {
+      if (!Number.isInteger(spec.shots) || spec.shots <= 0) {
+        throw new RangeError(`presetDeck cannon shots must be a positive integer, got ${spec.shots}`);
+      }
+      return { kind: 'cannon', id: state.nextId++, color: spec.color, shots: spec.shots };
+    });
+  } else {
+    const rawDeck = makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct)));
+    state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck) : orderDeckBySurface(grid, rawDeck);
+  }
   fillRows(state);
   return state;
 }

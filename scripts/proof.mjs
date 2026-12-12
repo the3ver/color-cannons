@@ -323,6 +323,7 @@ try {
   // Release: the rocket flies from the item slot to that cube. Film flight and explosion, 250 ms (game: 62 ms) per frame.
   const cubesBefore = Number(await ds('cubes'));
   await gp.mouse.up();
+  await run(20);
   if ((await ds('items')) !== `rocket:${found - 1}`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
   const frames = [];
   let boomAt = -1;
@@ -371,6 +372,7 @@ try {
   await run(50);
   if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
   await gp.mouse.up();
+  await run(20);
   if ((await ds('items')) !== 'rocket:2') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
   console.log('lost pointer capture on the item slot ends aiming, next aim fires');
 

@@ -1,4 +1,4 @@
-/** Frame-time statistics and the `?perf=1` overlay. */
+/** Frame-time statistics and the performance overlay (`?perf=1` or settings toggle). */
 
 export const PERF_WINDOW_MS = 2000;
 
@@ -67,6 +67,12 @@ export class PerfOverlay {
     this.el.className = 'perf-overlay';
     parent.append(this.el);
     (window as unknown as { __perf?: PerfOverlay }).__perf = this;
+  }
+
+  dispose(): void {
+    this.el.remove();
+    const win = window as unknown as { __perf?: PerfOverlay };
+    if (win.__perf === this) delete win.__perf;
   }
 
   /** Call once per animation frame after rendering. */

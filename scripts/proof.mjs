@@ -1462,16 +1462,20 @@ try {
         const pvpHud = document.querySelector('.pvp-hud').getBoundingClientRect();
         const bar = document.querySelector('.item-bar').getBoundingClientRect();
         const text = document.querySelector('.pvp-hud-text')?.textContent ?? '';
+        const [c, t] = (document.getElementById('app')?.dataset.pvpOpponent ?? '').split('/').map(Number);
+        const fill = document.querySelector('.pvp-hud-fill');
         return {
           text,
           overlapHud: hud.bottom > pvpHud.top + 1,
           overlapBar: pvpHud.bottom > bar.top + 1,
+          fillWidth: fill?.style.width ?? '',
+          fillOk: Boolean(fill) && parseFloat(fill.style.width) === Math.round((c / t) * 100),
         };
       });
-      if (!/^Gegner: \d+\/\d+ Würfel$/.test(pvpHudCheck.text) || pvpHudCheck.overlapHud || pvpHudCheck.overlapBar) {
+      if (!/^Gegner: \d+\/\d+ Würfel$/.test(pvpHudCheck.text) || pvpHudCheck.overlapHud || pvpHudCheck.overlapBar || !pvpHudCheck.fillOk) {
         throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
       }
-      await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png` });
+      await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png`, animations: 'disabled' });
       await guestPage.setViewportSize(phone.viewport);
 
       // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, progress.v1 & wallet.v1 untouched.

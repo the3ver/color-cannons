@@ -7,7 +7,7 @@ import { LEVELS } from '../src/levels';
 /**
  * Characterization: pins the full sequence of target choices (every shot and rocket launch with
  * its target cell and tick) plus the bot result for several levels and seeds. Any change to
- * target selection or bot decisions changes the hash. Pinned before the surface index (v0.1.25).
+ * target selection or bot decisions changes the hash. Pinned with the full-scan target search (L25/L30 re-pinned on main v0.2.0, whose level changes alter them).
  */
 function trace(level: Level, opts: BotOptions): { hash: string; won: boolean; ticks: number; shots: number; discards: number } {
   const state = createGame(level);
@@ -60,8 +60,8 @@ const CASES: { name: string; level: Level; opts: BotOptions; expected: string }[
   { name: 'L12', level: byId(12), opts: { allowDiscard: false }, expected: 'ccce8ac0 ticks=39791 shots=1581 discards=0' },
   { name: 'L20', level: byId(20), opts: { allowDiscard: false }, expected: '72a5e798 ticks=109572 shots=3371 discards=0' },
   { name: 'L20 discard', level: byId(20), opts: { allowDiscard: true }, expected: '4c61311c ticks=113280 shots=3333 discards=13' },
-  { name: 'L25 seed 99', level: { ...byId(25), seed: 99 }, opts: { allowDiscard: false }, expected: '3ed0ffb8 ticks=126272 shots=4639 discards=0' },
-  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '122a667e ticks=130704 shots=5972 discards=0' },
+  { name: 'L25 seed 99', level: { ...byId(25), seed: 99 }, opts: { allowDiscard: false }, expected: '5874fa9a ticks=127727 shots=4670 discards=0' },
+  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '77dfe74b ticks=124957 shots=5764 discards=0' },
 ];
 
 describe('characterization: target sequence and bot result', () => {

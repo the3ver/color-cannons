@@ -166,8 +166,9 @@ export class GameView {
     this.cubes.receiveShadow = true;
     this.cubes.position.set(-size.x / 2, -size.y / 2, -size.z / 2);
     this.pivot.add(this.cubes);
-    this.shadowCubes = new THREE.InstancedMesh(this.shadowGeometry, this.shadowMaterial, this.cubes.instanceMatrix.count);
+    this.shadowCubes = new THREE.InstancedMesh(this.shadowGeometry, this.shadowMaterial, 0);
     this.shadowCubes.instanceMatrix = this.cubes.instanceMatrix;
+    this.shadowCubes.count = this.cubes.count;
     this.shadowCubes.castShadow = true;
     this.shadowCubes.layers.set(SHADOW_LAYER);
     this.shadowCubes.position.copy(this.cubes.position);
@@ -182,6 +183,9 @@ export class GameView {
     this.flashes.clear();
     this.particles.clear();
     this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh);
+    // A new level starts at full resolution; the adaptive ratio is not carried over.
+    this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
+    this.renderer.setPixelRatio(this.pixelRatio.ratio);
     this.resize(this.width, this.height);
   }
 
@@ -259,10 +263,10 @@ export class GameView {
     this.particles.burst(p.x, p.y, p.z, FIZZLE_COLOR);
   }
 
-  /** Feed the last frame time (ms); lowers or raises the render resolution when frames stay slow or fast. */
-  adaptPixelRatio(frameMs: number): void {
+  /** Feed the last frame interval and the JS time of that frame (ms); lowers or raises the render resolution when frames stay slow or fast. */
+  adaptPixelRatio(frameMs: number, cpuMs: number): void {
     const prev = this.pixelRatio.ratio;
-    this.pixelRatio = nextPixelRatio(this.pixelRatio, frameMs, this.maxPixelRatio);
+    this.pixelRatio = nextPixelRatio(this.pixelRatio, frameMs, this.maxPixelRatio, cpuMs);
     if (this.pixelRatio.ratio === prev) return;
     this.renderer.setPixelRatio(this.pixelRatio.ratio);
     this.renderer.setSize(this.width, this.height, false);

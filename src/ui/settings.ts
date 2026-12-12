@@ -4,11 +4,13 @@ export const SETTINGS_KEY = 'color-cannons.settings.v1';
 export interface Settings {
   sound: boolean;
   vibration: boolean;
+  perf: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   sound: true,
   vibration: true,
+  perf: false,
 };
 
 export function loadSettings(storage: Pick<Storage, 'getItem'>): Settings {
@@ -23,6 +25,7 @@ export function loadSettings(storage: Pick<Storage, 'getItem'>): Settings {
     return {
       sound: typeof rec.sound === 'boolean' ? rec.sound : DEFAULT_SETTINGS.sound,
       vibration: typeof rec.vibration === 'boolean' ? rec.vibration : DEFAULT_SETTINGS.vibration,
+      perf: typeof rec.perf === 'boolean' ? rec.perf : DEFAULT_SETTINGS.perf,
     };
   } catch (err) {
     console.warn('settings unreadable, using defaults', err);
@@ -34,7 +37,11 @@ export function saveSettings(storage: Pick<Storage, 'setItem'>, settings: Settin
   try {
     storage.setItem(
       SETTINGS_KEY,
-      JSON.stringify({ sound: Boolean(settings.sound), vibration: Boolean(settings.vibration) }),
+      JSON.stringify({
+        sound: Boolean(settings.sound),
+        vibration: Boolean(settings.vibration),
+        perf: Boolean(settings.perf),
+      }),
     );
   } catch (err) {
     // Full or blocked storage must not break toggling; settings stay active for this session.

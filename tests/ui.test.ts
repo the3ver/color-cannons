@@ -81,28 +81,37 @@ describe('progress with a broken storage', () => {
 });
 
 describe('settings', () => {
-  it('defaults to sound and vibration enabled when missing', () => {
+  it('defaults to sound and vibration enabled and perf disabled when missing', () => {
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toEqual({ sound: true, vibration: true });
+    expect(DEFAULT_SETTINGS).toEqual({ sound: true, vibration: true, perf: false });
   });
 
-  it('saves and reloads sound and vibration flags', () => {
+  it('saves and reloads sound, vibration, and perf flags', () => {
     const s = memoryStorage();
-    saveSettings(s, { sound: false, vibration: true });
-    expect(s.getItem(SETTINGS_KEY)).toBe('{"sound":false,"vibration":true}');
-    expect(loadSettings(s)).toEqual({ sound: false, vibration: true });
+    saveSettings(s, { sound: false, vibration: true, perf: true });
+    expect(s.getItem(SETTINGS_KEY)).toBe('{"sound":false,"vibration":true,"perf":true}');
+    expect(loadSettings(s)).toEqual({ sound: false, vibration: true, perf: true });
 
-    saveSettings(s, { sound: true, vibration: false });
-    expect(loadSettings(s)).toEqual({ sound: true, vibration: false });
+    saveSettings(s, { sound: true, vibration: false, perf: false });
+    expect(loadSettings(s)).toEqual({ sound: true, vibration: false, perf: false });
+  });
+
+  it('keeps older stored settings without perf valid and defaults perf to false', () => {
+    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":false,"vibration":false}' }))).toEqual({
+      sound: false,
+      vibration: false,
+      perf: false,
+    });
   });
 
   it('falls back to defaults for corrupt, non-object, or wrong-typed data', () => {
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{oops' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: 'null' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '[]' }))).toEqual(DEFAULT_SETTINGS);
-    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":"no","vibration":false}' }))).toEqual({
+    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":"no","vibration":false,"perf":"yes"}' }))).toEqual({
       sound: true,
       vibration: false,
+      perf: false,
     });
   });
 
@@ -116,7 +125,7 @@ describe('settings', () => {
       },
     };
     expect(loadSettings(broken)).toEqual(DEFAULT_SETTINGS);
-    expect(() => saveSettings(broken, { sound: false, vibration: false })).not.toThrow();
+    expect(() => saveSettings(broken, { sound: false, vibration: false, perf: true })).not.toThrow();
   });
 });
 

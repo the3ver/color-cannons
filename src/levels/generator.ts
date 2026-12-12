@@ -1,3 +1,4 @@
+import { TOP_SIDE_NEIGHBORS } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
 import type { ColorId, Level, Size3, Voxel } from '../core/types';
@@ -142,14 +143,6 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
   }
 }
 
-const TOP_SIDE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
-
 const ALL_NEIGHBORS: readonly (readonly [number, number, number])[] = [
   ...TOP_SIDE_NEIGHBORS,
   [0, -1, 0],
@@ -232,64 +225,16 @@ function computeSurfaceDepth(
  * Picks shell thickness `t >= 1` so the hidden interior (`depth >= t`) stays substantial
  * while keeping the outer shell large enough (~65%+) for fair play without discarding.
  */
-function chooseShellThickness(
-  depth: Int16Array,
-  maxDepth: number,
-  hiddenLayers: number,
-): number {
+function chooseShellThickness(depth: Int16Array, maxDepth: number): number {
   let total = 0;
   for (let i = 0; i < depth.length; i++) if (depth[i]! >= 0) total++;
-  const maxT = Math.max(1, maxDepth - hiddenLayers + 1);
+  const maxT = Math.max(1, maxDepth);
   for (let t = 1; t <= maxT; t++) {
     let inner = 0;
     for (let i = 0; i < depth.length; i++) if (depth[i]! >= t) inner++;
     if (inner / total <= 0.1) return t;
   }
   return maxT;
-}
-
-/** Returns the inclusive [minY, maxY] span of cells with depth >= minDepth. */
-function innerYRange(depth: Int16Array, minDepth: number, size: Size3): readonly [number, number] {
-  const { x: sx, y: sy, z: sz } = size;
-  let minY = sy;
-  let maxY = -1;
-  for (let y = 0; y < sy; y++) {
-    const yOff = y * sz * sx;
-    for (let i = 0; i < sz * sx; i++) {
-      if (depth[yOff + i]! >= minDepth) {
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-        break;
-      }
-    }
-  }
-  return maxY >= minY ? [minY, maxY] : [0, sy - 1];
-}
-
-/**
- * Maps an interior depth `rem` (0..remRange-1) across `innerN` palette entries starting at `offset`.
- * When `remRange < innerN`, splits shared depth layers vertically by `y` so every color is used.
- */
-function pickInnerLayerColor(
-  rem: number,
-  remRange: number,
-  y: number,
-  minY: number,
-  spanY: number,
-  palette: readonly ColorId[],
-  offset: number,
-): ColorId {
-  const innerN = palette.length - offset;
-  if (innerN <= 1 || remRange <= 0) return palette[offset]!;
-  if (remRange >= innerN) {
-    const layer = Math.min(innerN - 1, Math.floor((rem * innerN) / remRange));
-    return palette[offset + layer]!;
-  }
-  const start = Math.floor((rem * innerN) / remRange);
-  const end = Math.max(start + 1, Math.floor(((rem + 1) * innerN) / remRange));
-  const count = end - start;
-  const sub = count > 1 ? Math.min(count - 1, Math.max(0, Math.floor(((y - minY) * count) / spanY))) : 0;
-  return palette[offset + Math.min(innerN - 1, start + sub)]!;
 }
 
 function makePatternColor(
@@ -344,12 +289,8 @@ function makePatternColor(
     }
     case 'shells': {
       const { depth, maxDepth } = computeSurfaceDepth(shape, size);
-      const hiddenN = 1;
-      const outerN = n - hiddenN;
-      const outerThick = chooseShellThickness(depth, maxDepth, hiddenN);
-      const remRange = Math.max(1, maxDepth - outerThick + 1);
-      const [minY, maxY] = innerYRange(depth, outerThick, size);
-      const spanY = Math.max(1, maxY - minY + 1);
+      const outerN = n - 1;
+      const outerThick = chooseShellThickness(depth, maxDepth);
       const width = maxDim >= 10 ? 2 : 1;
       const offset = rng.int(0, outerN - 1);
       const { x: sx, z: sz } = size;
@@ -358,19 +299,15 @@ function makePatternColor(
         if (d < outerThick) {
           return palette[(Math.floor((x + y + z) / width) + offset) % outerN]!;
         }
-        return pickInnerLayerColor(d - outerThick, remRange, y, minY, spanY, palette, outerN);
+        return palette[n - 1]!;
       };
     }
     case 'cap-shells': {
       const { depth, maxDepth } = computeSurfaceDepth(shape, size);
-      const hiddenN = 1;
-      const outerN = n - hiddenN;
+      const outerN = n - 1;
       const capH = Math.max(2, Math.round(size.y * (0.24 + rng.next() * 0.14)));
       const capY = size.y - capH;
-      const outerThick = chooseShellThickness(depth, maxDepth, hiddenN);
-      const remRange = Math.max(1, maxDepth - outerThick + 1);
-      const [minY, maxY] = innerYRange(depth, outerThick, size);
-      const spanY = Math.max(1, maxY - minY + 1);
+      const outerThick = chooseShellThickness(depth, maxDepth);
       const wallN = Math.max(1, outerN - 1);
       const width = maxDim >= 10 ? 2 : 1;
       const offset = rng.int(0, wallN - 1);
@@ -381,26 +318,22 @@ function makePatternColor(
           if (y >= capY) return palette[0]!;
           return palette[1 + ((Math.floor((x + z) / width) + offset) % wallN)]!;
         }
-        return pickInnerLayerColor(d - outerThick, remRange, y, minY, spanY, palette, outerN);
+        return palette[n - 1]!;
       };
     }
     case 'band-shells': {
       const { depth, maxDepth } = computeSurfaceDepth(shape, size);
-      const hiddenN = 1;
-      const outerN = n - hiddenN;
-      const outerThick = chooseShellThickness(depth, maxDepth, hiddenN);
+      const outerN = n - 1;
+      const outerThick = chooseShellThickness(depth, maxDepth);
       const bandH = Math.max(2, Math.round(size.y / (outerN + 1)));
       const offset = rng.int(0, outerN - 1);
-      const [minY, maxY] = innerYRange(depth, outerThick, size);
-      const spanY = Math.max(1, maxY - minY + 1);
       const { x: sx, z: sz } = size;
       return (x, y, z) => {
         const d = depth[(y * sz + z) * sx + x]!;
         if (d < outerThick) {
           return palette[(Math.floor(y / bandH) + offset) % outerN]!;
         }
-        const band = Math.min(hiddenN - 1, Math.max(0, Math.floor(((y - minY) * hiddenN) / spanY)));
-        return palette[outerN + band]!;
+        return palette[n - 1]!;
       };
     }
   }

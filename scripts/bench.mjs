@@ -63,8 +63,8 @@ try {
           let tris = 0;
           let calls = 0;
           let px = 0;
-          const cpuStart = window.__perf.cpuLog.length;
-          const shapeStart = window.__perf.shapeLog.length;
+          const cpuStart = window.__perf.cpuCount;
+          const shapeStart = window.__perf.shapeCount;
           let prev = performance.now();
           const start = prev;
           const tick = (now) => {
@@ -78,7 +78,7 @@ try {
               px = p.pixelRatio;
             }
             if (now - start < ms) requestAnimationFrame(tick);
-            else resolve({ frames, cpu: window.__perf.cpuLog.slice(cpuStart), shape: window.__perf.shapeLog.slice(shapeStart), tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
+            else resolve({ frames, cpu: window.__perf.cpuLog.slice(-(window.__perf.cpuCount - cpuStart)), shape: window.__perf.shapeCount > shapeStart ? window.__perf.shapeLog.slice(-(window.__perf.shapeCount - shapeStart)) : [], tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
           };
           requestAnimationFrame(tick);
         }),

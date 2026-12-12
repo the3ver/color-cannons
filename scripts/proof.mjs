@@ -40,29 +40,47 @@ try {
   await page.waitForSelector('.level-btn');
   await page.screenshot({ path: `${OUT}/1-level-list.png` });
 
-  // 11. Settings dialog from the level list: screenshot, toggle Vibration off, reload, stays off.
+  // 11. Settings dialog from the level list: screenshot, toggle Vibration off and Leistungsanzeige on, reload, persists, toggle off removes overlay.
   await page.tap('.list .settings-btn');
   await page.waitForSelector('.settings-dialog');
   const soundInitial = await page.getAttribute('.settings-toggle[data-setting="sound"]', 'aria-checked');
   const vibInitial = await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked');
-  if (soundInitial !== 'true' || vibInitial !== 'true') {
-    throw new Error(`expected settings defaults true/true, got sound=${soundInitial} vibration=${vibInitial}`);
+  const perfInitial = await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked');
+  if (soundInitial !== 'true' || vibInitial !== 'true' || perfInitial !== 'false') {
+    throw new Error(
+      `expected settings defaults true/true/false, got sound=${soundInitial} vibration=${vibInitial} perf=${perfInitial}`,
+    );
   }
+  if (await page.$('.perf-overlay')) throw new Error('perf overlay should be off by default');
   await page.screenshot({ path: `${OUT}/11-settings.png` });
   await page.tap('.settings-toggle[data-setting="vibration"]');
   if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
     throw new Error('vibration toggle did not switch off');
   }
+  await page.tap('.settings-toggle[data-setting="perf"]');
+  if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'true') {
+    throw new Error('perf toggle did not switch on');
+  }
+  if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not appear immediately');
   await page.reload();
   await page.waitForSelector('.level-btn');
+  if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not persist across reload');
   await page.tap('.list .settings-btn');
   await page.waitForSelector('.settings-dialog');
   if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
     throw new Error('vibration setting did not persist across reload');
   }
+  if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'true') {
+    throw new Error('perf setting did not persist across reload');
+  }
+  await page.tap('.settings-toggle[data-setting="perf"]');
+  if ((await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked')) !== 'false') {
+    throw new Error('perf toggle did not switch off');
+  }
+  if (await page.$('.perf-overlay')) throw new Error('perf overlay did not disappear immediately');
   await page.tap('.settings-close');
   if (await page.$('.settings-dialog')) throw new Error('settings dialog did not close');
-  console.log('settings dialog: defaults on, vibration off persists across reload');
+  console.log('settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately');
 
   // Game page at level 5 on the real clock: HUD layout and pause via settings.
   await page.goto(`${BASE}?level=5`);
@@ -367,8 +385,8 @@ try {
   await page.goto(BASE);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  // Always the last level in the list (20 until v0.1.25, 30 since feat/levels-30).
-  const lastLevel = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.level-btn')].map((b) => Number(b.dataset.level))));
+  await page.waitForSelector('.level-btn');
+  const lastLevel = await page.locator('.level-btn').count();
   const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
   await page.waitForSelector(`${lastBtn}.locked`);
   await page.locator(lastBtn).scrollIntoViewIfNeeded();

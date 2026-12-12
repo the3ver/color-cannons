@@ -22,7 +22,7 @@ import {
 } from '../core/game';
 import { colorHex } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
-import { LEVELS } from '../levels';
+import { getLevel, LEVEL_SPECS } from '../levels';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
 import { laneGrid } from './lane-grid';
@@ -122,16 +122,15 @@ export class App {
   private boardReady = false;
   private winTimer = 0;
   private allOpen = false;
-  private readonly perf: PerfOverlay | null;
+  private perf: PerfOverlay | null = null;
 
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
     this.speed = opts.speed ?? 1;
     this.settings = loadSettings(localStorage);
-    this.applySettings();
     root.append(this.canvas, this.listScreen, this.gameScreen);
     this.view = new GameView(this.canvas);
-    this.perf = opts.perf ? new PerfOverlay(root) : null;
+    this.applySettings();
     this.buildGameScreen();
     this.showList();
 
@@ -160,7 +159,7 @@ export class App {
     requestAnimationFrame((t) => this.frame(t));
 
     if (opts.level !== undefined) {
-      const level = LEVELS[opts.level - 1];
+      const level = getLevel(opts.level);
       if (level) this.startLevel(level);
     }
   }
@@ -168,6 +167,13 @@ export class App {
   private applySettings(): void {
     this.audio.muted = !this.settings.sound;
     setVibrationEnabled(this.settings.vibration);
+    const showPerf = Boolean(this.opts.perf || this.settings.perf);
+    if (showPerf && !this.perf) {
+      this.perf = new PerfOverlay(this.root);
+    } else if (!showPerf && this.perf) {
+      this.perf.dispose();
+      this.perf = null;
+    }
   }
 
   private syncPaused(): void {
@@ -257,29 +263,30 @@ export class App {
     this.root.dataset.screen = 'list';
     this.root.dataset.status = '';
     const progress = loadProgress(localStorage);
-    const lastLevelId = LEVELS[LEVELS.length - 1]?.id;
+    const lastLevelId = LEVEL_SPECS[LEVEL_SPECS.length - 1]?.id;
     let tapCounter = createTapCounter();
     this.listScreen.replaceChildren();
     const listBar = el('div', 'list-bar');
     listBar.append(this.makeSettingsButton());
     this.listScreen.append(listBar, el('h1', 'title', 'Color Cannons'));
     const grid = el('div', 'level-grid');
-    for (const level of LEVELS) {
-      const open = this.allOpen || isUnlocked(progress, level.id, localStorage);
+    for (const spec of LEVEL_SPECS) {
+      const open = this.allOpen || isUnlocked(progress, spec.id, localStorage);
       const b = el('button', `level-btn${open ? '' : ' locked'}`);
-      b.dataset.level = String(level.id);
-      b.append(el('span', 'level-num', String(level.id)), el('span', 'level-name', level.name));
-      const stars = progress.stars[level.id];
+      b.dataset.level = String(spec.id);
+      b.append(el('span', 'level-num', String(spec.id)), el('span', 'level-name', spec.name));
+      const stars = progress.stars[spec.id];
       b.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
       if (!open) b.setAttribute('aria-disabled', 'true');
       b.addEventListener('click', () => {
         if (open) {
           tapCounter = createTapCounter();
           this.audio.play('tap');
-          this.startLevel(level);
+          const level = getLevel(spec.id);
+          if (level) this.startLevel(level);
           return;
         }
-        const res = stepTapCounter(tapCounter, level.id === lastLevelId, performance.now());
+        const res = stepTapCounter(tapCounter, spec.id === lastLevelId, performance.now());
         tapCounter = res.state;
         if (res.reached) {
           this.allOpen = true;
@@ -566,7 +573,7 @@ export class App {
     vibrate(HAPTICS.win);
     recordWin(localStorage, state.level.id, state.stars);
     this.root.dataset.status = 'won';
-    const next = LEVELS[state.level.id];
+    const nextSpec = LEVEL_SPECS[state.level.id];
     this.winOverlay.replaceChildren();
     const card = el('div', 'win-card');
     card.append(el('h2', '', 'Geschafft!'), el('div', 'win-stars', starText(state.stars)));
@@ -574,9 +581,12 @@ export class App {
     const list = el('button', 'btn secondary', 'Level-Liste');
     list.addEventListener('click', () => this.showList());
     buttons.append(list);
-    if (next) {
+    if (nextSpec) {
       const go = el('button', 'btn', 'Weiter');
-      go.addEventListener('click', () => this.startLevel(next));
+      go.addEventListener('click', () => {
+        const next = getLevel(nextSpec.id);
+        if (next) this.startLevel(next);
+      });
       buttons.append(go);
     }
     card.append(buttons);
@@ -611,9 +621,10 @@ export class App {
     this.renderDom(state);
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
     this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins);
-    this.view.adaptPixelRatio(frameMs);
-    if (this.perf && this.view.lastShapeMs > 0) this.perf.shapeLog.push(this.view.lastShapeMs);
-    this.perf?.frame(now, frameMs, performance.now() - t0, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
+    const cpuMs = performance.now() - t0;
+    this.view.adaptPixelRatio(frameMs, cpuMs);
+    if (this.perf && this.view.lastShapeMs > 0) this.perf.logShape(this.view.lastShapeMs);
+    this.perf?.frame(now, frameMs, cpuMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
 
   private renderDom(state: GameState): void {
@@ -820,6 +831,7 @@ export class App {
 
     addToggle('sound', 'Sound');
     addToggle('vibration', 'Vibration');
+    addToggle('perf', 'Leistungsanzeige');
 
     const close = el('button', 'btn settings-close', 'Schließen');
     close.type = 'button';

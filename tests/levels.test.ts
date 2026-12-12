@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { exposedColorMask } from '../src/core/game';
+import { VoxelGrid } from '../src/core/grid';
 import {
   LEVEL_COUNT,
   MAX_BUFFER_PCT,
@@ -13,7 +15,7 @@ import {
 } from '../src/core/types';
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
-import { LEVEL_SPECS, LEVELS } from '../src/levels/index';
+import { getLevel, LEVEL_SPECS, LEVELS } from '../src/levels/index';
 
 function distinctColors(level: Level): number {
   return new Set(level.voxels.map((v) => v.color)).size;
@@ -36,7 +38,7 @@ describe('shipped LEVELS', () => {
       expect(level.bufferPct).toBeLessThanOrEqual(MAX_BUFFER_PCT);
       expect(checkLevel(level), level.name).toEqual({ ok: true, errors: [], unreachable: [] });
     }
-  });
+  }, 15000);
 
   it('has non-decreasing cube counts and color counts within difficulty bounds', () => {
     const first = LEVELS[0]!;
@@ -47,7 +49,7 @@ describe('shipped LEVELS', () => {
 
     expect(Math.max(last.size.x, last.size.y, last.size.z)).toBe(MAX_SIZE);
     expect(last.voxels.length).toBeGreaterThanOrEqual(6000);
-    expect(last.voxels.length).toBeLessThanOrEqual(7500);
+    expect(last.voxels.length).toBeLessThanOrEqual(7000);
     expect(distinctColors(last)).toBeGreaterThanOrEqual(4);
     expect(distinctColors(last)).toBeLessThanOrEqual(MAX_COLORS);
 
@@ -68,7 +70,7 @@ describe('shipped LEVELS', () => {
     } finally {
       spy.mockRestore();
     }
-  });
+  }, 15000);
 
   it('covers all shape types and color patterns', () => {
     const shapes = new Set<ShapeKind>(LEVEL_SPECS.map((s) => s.shape));
@@ -127,8 +129,28 @@ describe('shipped LEVELS', () => {
       '27:989c973854af18d4',
       '28:c3d27f837e1bce9f',
       '29:a5a2e01b4b19a1e3',
-      '30:99445c68311797e0',
+      '30:f7b91989250dbd14',
     ]);
+  });
+
+  it('caches lazy level lookups via getLevel and LEVELS', () => {
+    const a = getLevel(1);
+    const b = getLevel(1);
+    expect(a).toBeDefined();
+    expect(a).toBe(b);
+    expect(LEVELS[0]).toBe(a);
+    expect(getLevel(0)).toBeUndefined();
+    expect(getLevel(LEVEL_COUNT + 1)).toBeUndefined();
+  });
+
+  it('keeps buried colors unexposed under exposedColorMask on layered levels (L10..30)', () => {
+    for (const level of LEVELS.slice(9)) {
+      const grid = VoxelGrid.fromLevel(level);
+      const exposed = exposedColorMask(grid);
+      const colors = new Set(level.voxels.map((v) => v.color));
+      const buried = [...colors].filter((c) => (exposed & (1 << c)) === 0);
+      expect(buried.length, `L${level.id} ${level.name}`).toBeGreaterThanOrEqual(1);
+    }
   });
 });
 

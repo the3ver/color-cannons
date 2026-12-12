@@ -220,13 +220,19 @@ export interface BotResult {
 }
 
 /** Plays a level from start to win or `maxTicks`. Deterministic. */
-export function playLevel(level: Level, opts: BotOptions, maxTicks = 60 * 60 * TICK_HZ): BotResult {
+export function playLevel(
+  level: Level,
+  opts: BotOptions,
+  maxTicks = 60 * 60 * TICK_HZ,
+  onTick?: (state: GameState) => void,
+): BotResult {
   const state = createGame(level);
   const mem = newBotMemory();
   let discards = 0;
   let shots = 0;
   let rockets = 0;
   while (state.status === 'playing' && state.tick < maxTicks) {
+    onTick?.(state);
     botAct(state, opts, mem);
     step(state);
     for (const e of state.events) {

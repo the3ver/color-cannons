@@ -4,6 +4,15 @@ const EMPTY = 0;
 
 const COLORS = 6;
 
+/** 5 face directions that count as open air (bottom y=0 is not exposed air). */
+export const TOP_SIDE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
 /**
  * Dense voxel occupancy grid. Cell value 0 = empty, color + 1 otherwise.
  * Keeps a surface index: per color the list of filled cells with an empty or outside face
@@ -153,6 +162,14 @@ export class VoxelGrid {
         const z = Math.floor(rest / sx);
         if (fn(i, rest - z * sx, y, z, c as ColorId) === true) return true;
       }
+    }
+    return false;
+  }
+
+  /** True if at least one top or side face neighbour is empty or outside the grid (bottom is not air). */
+  isExposed(x: number, y: number, z: number): boolean {
+    for (const [dx, dy, dz] of TOP_SIDE_NEIGHBORS) {
+      if (!this.has(x + dx, y + dy, z + dz)) return true;
     }
     return false;
   }

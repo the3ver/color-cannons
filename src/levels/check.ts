@@ -2,10 +2,10 @@ import { cameraInGrid } from '../core/camera';
 import { VoxelGrid } from '../core/grid';
 import { validateLevelFormat } from '../core/level';
 import type { Level, Voxel } from '../core/types';
-import { visibleCells } from '../core/visibility';
+import { VISIBILITY_ANGLES, visibleCells } from '../core/visibility';
 import type { CheckResult } from './types';
 
-export const PEEL_ANGLES = 32;
+export const PEEL_ANGLES = VISIBILITY_ANGLES;
 
 const NEIGHBORS: readonly (readonly [number, number, number])[] = [
   [1, 0, 0],

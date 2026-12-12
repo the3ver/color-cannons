@@ -24,9 +24,9 @@ export const LANES: readonly Lane[] = [
   { x: 0, yaw: 0.75 },
 ];
 export const SLOT_COUNT = LANES.length;
-/** Fire rate: 4.4 shots/s = 11 shots per 150 ticks (at 60 Hz), exact integer ratio. */
-export const FIRE_SHOTS = 11;
-export const FIRE_PERIOD_TICKS = (TICK_HZ * 5) / 2; // 150 ticks (2.5 s)
+/** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
+export const FIRE_SHOTS = 121;
+export const FIRE_PERIOD_TICKS = TICK_HZ * 25; // 1500 ticks (25 s)
 /** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
 export const PLACE_TICKS = Math.round(TICK_HZ * 0.35);
 export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);

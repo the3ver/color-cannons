@@ -129,7 +129,7 @@ describe('shipped LEVELS', () => {
       '27:04eaffd304717a76',
       '28:13ce67c71901d49a',
       '29:5dd32c6a0cb25629',
-      '30:7d6aed0c1ccfff27',
+      '30:a3c706fb1232fce8',
     ]);
   });
 

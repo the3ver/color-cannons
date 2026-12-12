@@ -110,21 +110,20 @@ describe('turbo item', () => {
     expect(TURBO_TICKS).toBe(10 * TICK_HZ);
     expect(boosted.events).toContainEqual({ type: 'turboStart', ticks: TURBO_TICKS });
 
-    // During 150 ticks (2.5 s): normal fires 11 shots, turbo fires 22 shots.
-    const normalShots = runTicks(normal, 150);
-    const turboShots = runTicks(boosted, 150);
-    expect(normalShots).toBe(11);
-    expect(turboShots).toBe(22);
-
-    // Run remaining turbo ticks so turbo expires.
-    runTicks(boosted, TURBO_TICKS - 150);
+    // During TURBO_TICKS (600 ticks = 10 s): normal fires 49 shots (tick 1 + 48 intervals at 4.84/s),
+    // turbo fires 97 shots (tick 1 + 96 intervals at 9.68/s = exact 2x rate).
+    const normalShots = runTicks(normal, TURBO_TICKS);
+    const turboShots = runTicks(boosted, TURBO_TICKS);
+    expect(normalShots).toBe(49);
+    expect(turboShots).toBe(97);
+    expect(turboShots - 1).toBe((normalShots - 1) * 2);
     expect(boosted.turboTicks).toBe(0);
 
-    // Refill shots and confirm fire rate is back to normal (11 per 150 ticks).
+    // Refill shots and confirm fire rate is back to normal (49 per 600 ticks).
     boosted.slots[0]!.shots = 200;
     boosted.slots[0]!.cooldown = 0;
-    const afterShots = runTicks(boosted, 150);
-    expect(afterShots).toBe(11);
+    const afterShots = runTicks(boosted, TURBO_TICKS);
+    expect(afterShots).toBe(normalShots);
   });
 
   it('rejects turbo without stock or after win', () => {

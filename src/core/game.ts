@@ -2,7 +2,7 @@ import { cameraInGrid, shapeCenter, worldToGridOffset } from './camera';
 import { VoxelGrid } from './grid';
 import { Rng } from './rng';
 import type { ColorId, Level, Vec3, Voxel } from './types';
-import { isVisible } from './visibility';
+import { isVisible, visibleColorMask } from './visibility';
 
 export const TICK_HZ = 60;
 /**
@@ -138,6 +138,8 @@ export interface GameState {
   /** rows[0] = front (tappable), rows[1] = back, per column. */
   rows: [(QueueItem | null)[], (QueueItem | null)[]];
   deck: Cannon[];
+  /** True when a draw found only hidden-color cannons in `deck` and left a waiting cell empty. */
+  deckDeferred: boolean;
   /** Per column: rockets waiting behind a full back row; they enter before the deck. */
   pendingRockets: Rocket[][];
   /** Grid indices of cubes that release a rocket when destroyed. */
@@ -217,17 +219,24 @@ export function exposedColorMask(grid: VoxelGrid): number {
 /** Share of exposed-color cannons dealt before initially hidden colors enter the queue. */
 const HIDDEN_COLOR_LEAD = 0.65;
 
+/** Bitmask of colors present in `deck`. */
+function deckColorMask(deck: readonly Cannon[]): number {
+  let mask = 0;
+  for (const c of deck) mask |= 1 << c.color;
+  return mask;
+}
+
 /**
- * Delays cannons of colors completely buried inside the shape until enough outer-shell cannons
+ * Delays cannons of colors completely hidden inside the shape until enough visible-color cannons
  * have been dealt to expose them, preventing lanes from clogging before the core is reachable.
- * Leaves decks untouched when every color in the deck is already exposed at the surface.
+ * Leaves decks untouched when every color in the deck is already visible.
  */
 function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[]): Cannon[] {
-  const exposed = exposedColorMask(grid);
+  const visible = visibleColorMask(grid, deckColorMask(deck));
   const outer: Cannon[] = [];
   const hidden: Cannon[] = [];
   for (const c of deck) {
-    if ((exposed & (1 << c.color)) !== 0) outer.push(c);
+    if ((visible & (1 << c.color)) !== 0) outer.push(c);
     else hidden.push(c);
   }
   if (hidden.length === 0 || outer.length === 0) return deck;
@@ -271,6 +280,7 @@ export function createGame(level: Level): GameState {
     slots: Array<SlotItem | null>(SLOT_COUNT).fill(null),
     rows: [Array<QueueItem | null>(SLOT_COUNT).fill(null), Array<QueueItem | null>(SLOT_COUNT).fill(null)],
     deck: [],
+    deckDeferred: false,
     pendingRockets: Array.from({ length: SLOT_COUNT }, () => []),
     rocketCells: pickRocketCells(level, grid),
     projectiles: [],
@@ -329,16 +339,48 @@ export function rotateY(v: Vec3, yaw: number): Vec3 {
   return { x: c * v.x + s * v.z, y: v.y, z: -s * v.x + c * v.z };
 }
 
+/**
+ * Draws the next cannon from `state.deck` whose color has at least one visible cube.
+ * Hidden-color cannons are rotated to the back of the deck (preserving deterministic FIFO order
+ * without clumping at the front) until their color becomes visible.
+ */
+function drawVisibleCannon(state: GameState, knownVisibleMask?: number): Cannon | null {
+  const len = state.deck.length;
+  if (len === 0) return null;
+  let visible = knownVisibleMask ?? -1;
+  for (let i = 0; i < len; i++) {
+    const c = state.deck[0]!;
+    const bit = 1 << c.color;
+    if (visible < 0) {
+      if (visibleColorMask(state.grid, bit) !== 0) return state.deck.shift()!;
+      visible = visibleColorMask(state.grid, deckColorMask(state.deck) & ~bit);
+    }
+    if ((visible & bit) !== 0) return state.deck.shift()!;
+    state.deck.push(state.deck.shift()!);
+  }
+  state.deckDeferred = true;
+  return null;
+}
+
 /** Next item entering a column at the back. */
-function nextForColumn(state: GameState, column: number): QueueItem | null {
-  return state.pendingRockets[column]!.shift() ?? state.deck.shift() ?? null;
+function nextForColumn(state: GameState, column: number, knownVisibleMask?: number): QueueItem | null {
+  return state.pendingRockets[column]!.shift() ?? drawVisibleCannon(state, knownVisibleMask);
+}
+
+function hasEmptyRowCell(state: GameState): boolean {
+  for (const row of state.rows) {
+    for (let c = 0; c < SLOT_COUNT; c++) if (row[c] === null) return true;
+  }
+  return false;
 }
 
 /** Fill gaps from the deck: front row left to right first, then the back row. */
 function fillRows(state: GameState): void {
+  const mask = state.deck.length > 0 ? visibleColorMask(state.grid, deckColorMask(state.deck)) : 0;
   for (const row of state.rows) {
-    for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= nextForColumn(state, c);
+    for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= nextForColumn(state, c, mask);
   }
+  if (state.deck.length === 0 || !hasEmptyRowCell(state)) state.deckDeferred = false;
 }
 
 function advanceColumn(state: GameState, column: number): void {
@@ -563,10 +605,22 @@ function shotsInPlay(state: GameState, color: ColorId): number {
   return n;
 }
 
-/** Deck empty but cubes left: add cannons for exactly the cubes not covered by shots in play. */
+/** Shots still in the deck for a color. */
+function shotsInDeck(state: GameState, color: ColorId): number {
+  let n = 0;
+  for (const c of state.deck) if (c.color === color) n += c.shots;
+  return n;
+}
+
+/**
+ * Deck has no drawable (visible-color) cannons left, but cubes remain uncovered:
+ * add cannons for exactly the cubes not covered by shots in play or already in the deck.
+ */
 function refillIfNeeded(state: GameState): void {
-  if (state.deck.length > 0) return;
-  const need = state.remaining.map((n, color) => Math.max(0, n - shotsInPlay(state, color as ColorId)));
+  if (state.deck.length > 0 && (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck)) !== 0)) return;
+  const need = state.remaining.map((n, color) =>
+    Math.max(0, n - shotsInPlay(state, color as ColorId) - shotsInDeck(state, color as ColorId)),
+  );
   if (need.every((n) => n === 0)) return;
   const cannons = orderDeckBySurface(state.grid, makeCannons(state, need));
   state.deck.push(...cannons);
@@ -658,6 +712,7 @@ export function step(state: GameState): void {
   // 1. Land projectiles. A shot destroys its reserved target unless an explosion got there first.
   const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);
   if (landed.length) {
+    const beforeCount = state.grid.count;
     state.projectiles = state.projectiles.filter((p) => p.hitTick > state.tick);
     for (const p of landed) {
       const { x, y, z, color } = p.target;
@@ -672,6 +727,9 @@ export function step(state: GameState): void {
         state.events.push({ type: 'hit', voxel: p.target });
         settle(state, state.remaining[color] === 0 ? [color] : [], claimRocket(state, p.target) ? [p.target] : []);
       }
+    }
+    if (state.deckDeferred && state.grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) {
+      fillRows(state);
     }
   }
 

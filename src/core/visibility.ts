@@ -1,5 +1,9 @@
+import { cameraInGrid } from './camera';
 import type { VoxelGrid } from './grid';
 import type { Vec3 } from './types';
+
+/** Number of evenly spaced rotation angles used for full-turn visibility checks. */
+export const VISIBILITY_ANGLES = 32;
 
 /**
  * True if the segment from the centre of cell (x,y,z) to `eye` leaves the
@@ -65,4 +69,39 @@ export function visibleCells(grid: VoxelGrid, eye: Vec3): number[] {
         if (grid.has(x, y, z) && isVisible(grid, x, y, z, eye)) out.push(grid.index(x, y, z));
       }
   return out;
+}
+
+/**
+ * Bitmask of colors in `targetMask` that have at least one cube visible from
+ * any of the `VISIBILITY_ANGLES` evenly spaced camera angles.
+ */
+export function visibleColorMask(grid: VoxelGrid, targetMask = 0x3f): number {
+  let remaining = targetMask;
+  if (remaining === 0) return 0;
+  let found = 0;
+  const { x: sx, y: sy, z: sz } = grid.size;
+  const eyes: Vec3[] = [];
+  for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+    eyes.push(cameraInGrid(grid.size, (k * 2 * Math.PI) / VISIBILITY_ANGLES));
+  }
+  for (let y = sy - 1; y >= 0; y--) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        const c = grid.color(x, y, z);
+        if (c === undefined) continue;
+        const bit = 1 << c;
+        if ((remaining & bit) === 0) continue;
+        if (!grid.isExposed(x, y, z)) continue;
+        for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+          if (isVisible(grid, x, y, z, eyes[k]!)) {
+            found |= bit;
+            remaining &= ~bit;
+            if (remaining === 0) return found;
+            break;
+          }
+        }
+      }
+    }
+  }
+  return found;
 }

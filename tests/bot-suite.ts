@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { playLevel, type BotResult } from '../src/core/bot';
-import { cameraInGrid } from '../src/core/camera';
-import { exposedColorMask, isRocket, type GameState } from '../src/core/game';
+import { isRocket } from '../src/core/game';
 import type { ColorId, Level } from '../src/core/types';
-import { isVisible } from '../src/core/visibility';
+import { visibleColorMask } from '../src/core/visibility';
 
 export const BOT_TIMEOUT_MS = 180000;
 
@@ -12,28 +11,10 @@ export interface BotSuiteOptions {
   determinism?: readonly Level[];
 }
 
-const ANGLES_32 = Array.from({ length: 32 }, (_, i) => (i * 2 * Math.PI) / 32);
-
-function hasVisibleCubeOfColor(state: GameState, color: ColorId): boolean {
-  const { grid } = state;
-  const eyes = ANGLES_32.map((a) => cameraInGrid(grid.size, a));
-  for (let y = 0; y < grid.size.y; y++) {
-    for (let z = 0; z < grid.size.z; z++) {
-      for (let x = 0; x < grid.size.x; x++) {
-        if (grid.color(x, y, z) !== color || !grid.isSurface(x, y, z)) continue;
-        for (const eye of eyes) {
-          if (isVisible(grid, x, y, z, eye)) return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
 interface CachedRun {
   result: BotResult;
-  /** Per initially buried color: whether >= 1 cube was visible when its first cannon reached the front row. */
-  buriedVisibleOnFirstFront: Map<ColorId, boolean>;
+  /** Per initially buried color: whether >= 1 cube was visible when its first cannon entered a waiting row. */
+  buriedVisibleOnFirstRow: Map<ColorId, boolean>;
 }
 
 export function defineBotLevelSuite(title: string, levels: readonly Level[], opts: BotSuiteOptions = {}): void {
@@ -42,27 +23,31 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
     const key = `${level.id}:${allowDiscard}`;
     let entry = cache.get(key);
     if (!entry) {
-      const buriedVisibleOnFirstFront = new Map<ColorId, boolean>();
+      const buriedVisibleOnFirstRow = new Map<ColorId, boolean>();
       let buriedMask = -1;
       const result = playLevel(level, { allowDiscard }, undefined, (state) => {
         if (allowDiscard) return;
         if (buriedMask < 0) {
-          const exposed = exposedColorMask(state.grid);
+          const visible = visibleColorMask(state.grid);
           buriedMask = 0;
           for (let c = 0; c < state.remaining.length; c++) {
-            if (state.remaining[c]! > 0 && (exposed & (1 << c)) === 0) buriedMask |= 1 << c;
+            if (state.remaining[c]! > 0 && (visible & (1 << c)) === 0) buriedMask |= 1 << c;
           }
         }
         if (buriedMask === 0) return;
-        for (const item of state.rows[0]) {
-          if (!item || isRocket(item)) continue;
-          const bit = 1 << item.color;
-          if ((buriedMask & bit) !== 0 && !buriedVisibleOnFirstFront.has(item.color)) {
-            buriedVisibleOnFirstFront.set(item.color, hasVisibleCubeOfColor(state, item.color));
+        for (const row of state.rows) {
+          for (const item of row) {
+            if (!item || isRocket(item)) continue;
+            const bit = 1 << item.color;
+            if ((buriedMask & bit) !== 0 && !buriedVisibleOnFirstRow.has(item.color)) {
+              const isNowVisible = (visibleColorMask(state.grid, bit) & bit) !== 0;
+              buriedVisibleOnFirstRow.set(item.color, isNowVisible);
+              if (isNowVisible) buriedMask &= ~bit;
+            }
           }
         }
       });
-      entry = { result, buriedVisibleOnFirstFront };
+      entry = { result, buriedVisibleOnFirstRow };
       cache.set(key, entry);
     }
     return entry;
@@ -71,11 +56,11 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
   describe(title, () => {
     for (const level of levels) {
       it(`wins level ${level.id} (${level.name}) without discarding`, () => {
-        const { result: r, buriedVisibleOnFirstFront } = cachedPlay(level, false);
+        const { result: r, buriedVisibleOnFirstRow } = cachedPlay(level, false);
         expect(r).toMatchObject({ won: true, discards: 0, stars: 3 });
         expect(r.rockets, `level ${level.id}`).toBeGreaterThan(0);
-        for (const [color, visible] of buriedVisibleOnFirstFront) {
-          expect(visible, `L${level.id} buried color ${color} visible when first cannon hits front row`).toBe(true);
+        for (const [color, visible] of buriedVisibleOnFirstRow) {
+          expect(visible, `L${level.id} buried color ${color} visible when first cannon enters a waiting row`).toBe(true);
         }
       }, BOT_TIMEOUT_MS);
 

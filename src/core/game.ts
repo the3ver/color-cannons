@@ -1,3 +1,4 @@
+import { BALANCE } from './balance';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { VoxelGrid } from './grid';
 import { emptyInventory, type Inventory, type ItemId } from './items';
@@ -5,7 +6,7 @@ import { Rng } from './rng';
 import type { ColorId, Level, Vec3, Voxel } from './types';
 import { isVisible, visibleColorMask } from './visibility';
 
-export const TICK_HZ = 60;
+export const TICK_HZ = BALANCE.timing.tickHz;
 /**
  * Lanes from left to right. Each lane is a slot plus its two waiting rows.
  * x: sideways offset of the cannon in multiples of the largest shape axis.
@@ -17,35 +18,30 @@ export interface Lane {
   yaw: number;
 }
 /** Two central lanes face the shape; the outer two are swung to the flanks (yaw in rad around Y). */
-export const LANES: readonly Lane[] = [
-  { x: 0, yaw: -0.75 },
-  { x: -0.2, yaw: 0 },
-  { x: 0.2, yaw: 0 },
-  { x: 0, yaw: 0.75 },
-];
+export const LANES: readonly Lane[] = BALANCE.lanes.positions;
 export const SLOT_COUNT = LANES.length;
 /** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
-export const FIRE_SHOTS = 121;
-export const FIRE_PERIOD_TICKS = TICK_HZ * 25; // 1500 ticks (25 s)
+export const FIRE_SHOTS = BALANCE.timing.fireShots;
+export const FIRE_PERIOD_TICKS = TICK_HZ * BALANCE.timing.firePeriodSeconds; // 1500 ticks (25 s)
 /** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
-export const PLACE_TICKS = Math.round(TICK_HZ * 0.35);
-export const PROJECTILE_TICKS = Math.round(TICK_HZ * 0.3);
-export const START_STARS = 3;
+export const PLACE_TICKS = Math.round(TICK_HZ * BALANCE.timing.placeSeconds);
+export const PROJECTILE_TICKS = Math.round(TICK_HZ * BALANCE.timing.projectileSeconds);
+export const START_STARS = BALANCE.deck.startStars;
 /** Flight time of a rocket in ticks (0.6 s). */
-export const ROCKET_TICKS = Math.round(TICK_HZ * 0.6);
+export const ROCKET_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketFlightSeconds);
 /** Minimum ticks between rocket launches in rockets-only mode (0.25 s anti-spam cooldown). */
-export const ROCKET_COOLDOWN_TICKS = Math.round(TICK_HZ * 0.25);
+export const ROCKET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketCooldownSeconds);
 /** Duration of the Turbo item in ticks (10 s of double fire rate). */
-export const TURBO_TICKS = 10 * TICK_HZ;
+export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
-export const JOKER_SHOTS = 20;
+export const JOKER_SHOTS = BALANCE.items.joker.shots;
 /** A rocket removes every cube whose centre lies within this distance (in cubes) of its target. */
-export const EXPLOSION_RADIUS = 2;
+export const EXPLOSION_RADIUS = BALANCE.items.rocket.explosionRadius;
 /** About one rocket cube per this many cubes (rounded), at most MAX_ROCKET_CELLS per level. */
-export const CUBES_PER_ROCKET = 500;
-export const MAX_ROCKET_CELLS = 3;
+export const CUBES_PER_ROCKET = BALANCE.items.rocket.cubesPerRocket;
+export const MAX_ROCKET_CELLS = BALANCE.items.rocket.maxRocketCells;
 /** Full turn of the shape in ticks. */
-export const ROTATION_TICKS = 24 * TICK_HZ;
+export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
 
 /** Shape rotation in radians at a (possibly fractional) tick. */
 export function angleAtTick(tick: number): number {
@@ -174,11 +170,11 @@ export function deckShots(cubes: number, bufferPct: number): number {
   return cubes > 0 ? Math.ceil(Math.round(cubes * (1 + bufferPct) * 1e6) / 1e6) : 0;
 }
 
-const SHOT_STEP = 5;
+const SHOT_STEP = BALANCE.deck.shotStep;
 /** Per-color shot totals up to this threshold keep the original 5..40 range (preserves Levels 1..10). */
-const SMALL_COLOR_SHOTS = 300;
-const SMALL_MAX_UNITS = 8; // 40 shots
-const LARGE_MAX_UNITS = 20; // 100 shots
+const SMALL_COLOR_SHOTS = BALANCE.deck.smallColorShots;
+const SMALL_MAX_UNITS = BALANCE.deck.smallMaxUnits; // 40 shots
+const LARGE_MAX_UNITS = BALANCE.deck.largeMaxUnits; // 100 shots
 
 /**
  * Splits a color's total shots into cannon sizes in 5-shot steps, deterministic via `rng`.
@@ -230,7 +226,7 @@ export function exposedColorMask(grid: VoxelGrid): number {
 }
 
 /** Share of exposed-color cannons dealt before initially hidden colors enter the queue. */
-const HIDDEN_COLOR_LEAD = 0.65;
+const HIDDEN_COLOR_LEAD = BALANCE.deck.hiddenColorLead;
 
 /** Bitmask of colors present in `deck`. */
 function deckColorMask(deck: readonly Cannon[]): number {
@@ -350,9 +346,9 @@ function minColorDepth(grid: VoxelGrid): number[] {
  *   with 3 active columns and only 2 traps in deck[8..9], at least one active column always
  *   stays open as a clean pipeline through every shell without stalling.
  */
-const MAX_STAGE_TRAPS = 4;
+const MAX_STAGE_TRAPS = BALANCE.deck.puzzleStageTraps;
 /** Active-shell cannons interleaved with the leading traps of stage 0. */
-const STAGE_LEAD_ACTIVE = 6;
+const STAGE_LEAD_ACTIVE = BALANCE.deck.puzzleStageLeadActive;
 
 /**
  * Places `traps` and `leadActive` at the front of a puzzle stage:
@@ -706,7 +702,7 @@ export function discard(state: GameState, slot: number): boolean {
     return false;
   }
   state.slots[slot] = null;
-  state.stars = Math.max(0, state.stars - 1);
+  state.stars = Math.max(0, state.stars - BALANCE.deck.discardStarCost);
   state.events.push({ type: 'discard', slot });
   return true;
 }
@@ -839,7 +835,7 @@ export function shapeAngle(state: GameState, alpha: number): number {
 }
 
 /** Ticks the shape stays still after the player releases a drag before automatic carousel spin resumes (2 s). */
-export const DRAG_PAUSE_TICKS = 2 * TICK_HZ;
+export const DRAG_PAUSE_TICKS = BALANCE.timing.dragPauseSeconds * TICK_HZ;
 
 /**
  * Finger on the shape: the automatic spin pauses, `deltaAngle` rotates around the vertical carousel axis (Y),
@@ -903,7 +899,7 @@ export function step(state: GameState): void {
   }
 
   // 2. Landing cannons activate automatically, then active cannons fire.
-  const fireRate = state.turboTicks > 0 ? FIRE_SHOTS * 2 : FIRE_SHOTS;
+  const fireRate = state.turboTicks > 0 ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const cannon = state.slots[i];
     if (!cannon) continue;

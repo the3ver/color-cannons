@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE } from '../src/core/balance';
+import {
+  CAMERA_DISTANCE_FACTOR,
+  CAMERA_ELEVATION,
+  MAX_CAMERA_ELEVATION,
+  MIN_CAMERA_ELEVATION,
+  ROTATION_PERIOD_S,
+} from '../src/core/camera';
+import { baseLevelCoins, levelReward } from '../src/core/coins';
+import {
+  CUBES_PER_ROCKET,
+  DRAG_PAUSE_TICKS,
+  EXPLOSION_RADIUS,
+  FIRE_PERIOD_TICKS,
+  FIRE_SHOTS,
+  JOKER_SHOTS,
+  LANES,
+  MAX_ROCKET_CELLS,
+  PLACE_TICKS,
+  PROJECTILE_TICKS,
+  ROCKET_COOLDOWN_TICKS,
+  ROCKET_TICKS,
+  ROTATION_TICKS,
+  SLOT_COUNT,
+  START_STARS,
+  TICK_HZ,
+  TURBO_TICKS,
+} from '../src/core/game';
+import { ITEM_IDS, ITEMS } from '../src/core/items';
+import { getSpecialLevelBySlug } from '../src/levels/special';
+import { dragRadians } from '../src/ui/gesture';
+
+describe('centralized balance config', () => {
+  it('re-exports timing and gameplay constants from BALANCE without drift', () => {
+    expect(TICK_HZ).toBe(BALANCE.timing.tickHz);
+    expect(FIRE_SHOTS).toBe(BALANCE.timing.fireShots);
+    expect(FIRE_PERIOD_TICKS).toBe(BALANCE.timing.tickHz * BALANCE.timing.firePeriodSeconds);
+    expect(PLACE_TICKS).toBe(Math.round(BALANCE.timing.tickHz * BALANCE.timing.placeSeconds));
+    expect(PROJECTILE_TICKS).toBe(Math.round(BALANCE.timing.tickHz * BALANCE.timing.projectileSeconds));
+    expect(ROCKET_TICKS).toBe(Math.round(BALANCE.timing.tickHz * BALANCE.timing.rocketFlightSeconds));
+    expect(ROCKET_COOLDOWN_TICKS).toBe(Math.round(BALANCE.timing.tickHz * BALANCE.timing.rocketCooldownSeconds));
+    expect(DRAG_PAUSE_TICKS).toBe(BALANCE.timing.dragPauseSeconds * BALANCE.timing.tickHz);
+    expect(TURBO_TICKS).toBe(BALANCE.items.turbo.durationSeconds * BALANCE.timing.tickHz);
+    expect(JOKER_SHOTS).toBe(BALANCE.items.joker.shots);
+    expect(EXPLOSION_RADIUS).toBe(BALANCE.items.rocket.explosionRadius);
+    expect(CUBES_PER_ROCKET).toBe(BALANCE.items.rocket.cubesPerRocket);
+    expect(MAX_ROCKET_CELLS).toBe(BALANCE.items.rocket.maxRocketCells);
+    expect(START_STARS).toBe(BALANCE.deck.startStars);
+    expect(LANES).toBe(BALANCE.lanes.positions);
+    expect(SLOT_COUNT).toBe(BALANCE.lanes.positions.length);
+  });
+
+  it('re-exports camera and drag sensitivity constants from BALANCE', () => {
+    expect(ROTATION_PERIOD_S).toBe(BALANCE.camera.rotationPeriodSeconds);
+    expect(ROTATION_TICKS).toBe(BALANCE.camera.rotationPeriodSeconds * BALANCE.timing.tickHz);
+    expect(CAMERA_ELEVATION).toBe((BALANCE.camera.elevationDeg * Math.PI) / 180);
+    expect(MIN_CAMERA_ELEVATION).toBe((BALANCE.camera.minElevationDeg * Math.PI) / 180);
+    expect(MAX_CAMERA_ELEVATION).toBe((BALANCE.camera.maxElevationDeg * Math.PI) / 180);
+    expect(CAMERA_DISTANCE_FACTOR).toBe(BALANCE.camera.distanceFactor);
+    expect(dragRadians(400, 400)).toBe(BALANCE.camera.dragRadiansPerScreenWidth);
+  });
+
+  it('wires shop prices, coin formula, and special-level tuning from BALANCE', () => {
+    for (const id of ITEM_IDS) {
+      expect(ITEMS[id].price).toBe(BALANCE.items.prices[id]);
+    }
+    expect(baseLevelCoins(1)).toBe(BALANCE.coins.baseOffset + BALANCE.coins.basePerLevel);
+    expect(levelReward(1, 3, true)).toBe(BALANCE.coins.firstClearMultiplier * baseLevelCoins(1));
+    expect(levelReward(1, 3, false)).toBe(baseLevelCoins(1));
+
+    const rocketsOnly = getSpecialLevelBySlug('rockets-only');
+    expect(rocketsOnly).toBeDefined();
+    expect(rocketsOnly!.unlockAfterLevel).toBe(BALANCE.special.rocketsOnly.unlockAfterLevel);
+    expect(rocketsOnly!.rocketPar).toEqual(BALANCE.special.rocketsOnly.rocketPar);
+    expect(rocketsOnly!.rewardTier).toBe(BALANCE.special.rocketsOnly.rewardTier);
+  });
+
+  it('keeps balancing invariants valid', () => {
+    expect(BALANCE.camera.minElevationDeg).toBeLessThan(BALANCE.camera.elevationDeg);
+    expect(BALANCE.camera.elevationDeg).toBeLessThan(BALANCE.camera.maxElevationDeg);
+    expect(BALANCE.special.rocketsOnly.rocketPar[0]).toBeLessThan(BALANCE.special.rocketsOnly.rocketPar[1]);
+    expect(BALANCE.deck.smallMaxUnits).toBeLessThan(BALANCE.deck.largeMaxUnits);
+    expect(BALANCE.deck.hiddenColorLead).toBeGreaterThan(0);
+    expect(BALANCE.deck.hiddenColorLead).toBeLessThan(1);
+  });
+});

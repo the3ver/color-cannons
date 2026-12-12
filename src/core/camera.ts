@@ -1,3 +1,4 @@
+import { BALANCE } from './balance';
 import type { Size3, Vec3 } from './types';
 
 /**
@@ -9,17 +10,17 @@ import type { Size3, Vec3 } from './types';
  * Effective camera elevation in the un-tilted shape frame is CAMERA_ELEVATION + tilt,
  * clamped to [MIN_CAMERA_ELEVATION, MAX_CAMERA_ELEVATION] (0°..70°).
  */
-export const CAMERA_ELEVATION = (28 * Math.PI) / 180;
+export const CAMERA_ELEVATION = (BALANCE.camera.elevationDeg * Math.PI) / 180;
 /** Minimum effective camera elevation (0°: horizontal view, never looking under the y=0 floor). */
-export const MIN_CAMERA_ELEVATION = 0;
+export const MIN_CAMERA_ELEVATION = (BALANCE.camera.minElevationDeg * Math.PI) / 180;
 /** Maximum effective camera elevation (70°: high top-down view without gimbal lock). */
-export const MAX_CAMERA_ELEVATION = (70 * Math.PI) / 180;
+export const MAX_CAMERA_ELEVATION = (BALANCE.camera.maxElevationDeg * Math.PI) / 180;
 export const MIN_TILT = MIN_CAMERA_ELEVATION - CAMERA_ELEVATION;
 export const MAX_TILT = MAX_CAMERA_ELEVATION - CAMERA_ELEVATION;
 /** Camera distance from the shape centre, in multiples of the largest axis. */
-export const CAMERA_DISTANCE_FACTOR = 2.6;
+export const CAMERA_DISTANCE_FACTOR = BALANCE.camera.distanceFactor;
 /** Full turn of the shape in seconds. */
-export const ROTATION_PERIOD_S = 24;
+export const ROTATION_PERIOD_S = BALANCE.camera.rotationPeriodSeconds;
 
 export function clampTilt(tilt: number): number {
   return Math.min(MAX_TILT, Math.max(MIN_TILT, tilt));

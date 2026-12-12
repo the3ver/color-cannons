@@ -47,7 +47,6 @@ export function cubeSegments(cubes: number): number {
   return cubes >= LOW_DETAIL_CUBES ? 1 : 2;
 }
 
-/** Share of a projectile's flight done at (fractional) tick t, clamped to 0..1. */
 /** Most debris bursts one rocket explosion spawns; rockets-only fires every 0.25 s and a blast removes up to 33 cubes. */
 export const MAX_EXPLOSION_BURSTS = 12;
 
@@ -63,10 +62,10 @@ export function burstSample<T extends { color: number }>(removed: readonly T[], 
     picked.add(i);
   }
   for (let k = 0; k < max && picked.size < max; k++) picked.add(Math.floor((k * n) / max));
-  for (let i = 0; i < n && picked.size < max; i++) picked.add(i);
   return [...picked].sort((a, b) => a - b).map((i) => removed[i]!);
 }
 
+/** Share of a projectile's flight done at (fractional) tick t, clamped to 0..1. */
 export function flightProgress(p: Projectile, t: number): number {
   return Math.min(1, Math.max(0, (t - p.firedTick) / (p.hitTick - p.firedTick)));
 }

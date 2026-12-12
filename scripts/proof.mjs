@@ -429,21 +429,48 @@ try {
   if ((await ds('items')) !== 'rocket:2,turbo:0,joker:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
   console.log('lost pointer capture on the item slot ends aiming, next aim fires');
 
-  // 360 px: item bar must not overlap the lanes.
-  await gp.setViewportSize({ width: 360, height: 800 });
-  await load('?level=4&items=rocket:2');
-  await run(100);
-  const overlap = await gp.evaluate(() => {
-    const bar = document.querySelector('.item-bar').getBoundingClientRect();
-    const hud = document.querySelector('.hud').getBoundingClientRect();
-    const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
-    const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    return { lanes: lanes.some((l) => hit(bar, l)), hud: hit(bar, hud), bar: [bar.left, bar.top, bar.right, bar.bottom] };
-  });
-  if (overlap.lanes || overlap.hud) throw new Error(`item bar overlaps at 360px: ${JSON.stringify(overlap)}`);
-  await shot({ path: `${OUT}/9-items-360.png` });
+  // Item bar must stay below the back button/HUD and clear of lanes at 412x915 and 360x780,
+  // with safe-area-inset-top emulated at 0 px and 24 px via --safe-top.
+  const itemBarCases = [
+    { width: 412, height: 915, safeTop: 0 },
+    { width: 412, height: 915, safeTop: 24, shotName: '9a-items-412-safe24.png' },
+    { width: 360, height: 780, safeTop: 0 },
+    { width: 360, height: 780, safeTop: 24, shotName: '9-items-360.png' },
+  ];
+  for (const tc of itemBarCases) {
+    await gp.setViewportSize({ width: tc.width, height: tc.height });
+    await load('?level=4&items=rocket:2');
+    await gp.evaluate((px) => {
+      document.documentElement.style.setProperty('--safe-top', `${px}px`);
+    }, tc.safeTop);
+    await run(100);
+    const overlap = await gp.evaluate(() => {
+      const bar = document.querySelector('.item-bar').getBoundingClientRect();
+      const back = document.querySelector('.hud-back').getBoundingClientRect();
+      const hud = document.querySelector('.hud').getBoundingClientRect();
+      const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return {
+        back: hit(bar, back),
+        hud: hit(bar, hud),
+        lanes: lanes.some((l) => hit(bar, l)),
+        belowBack: bar.top >= back.bottom,
+        bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)],
+        backBox: [Math.round(back.left), Math.round(back.top), Math.round(back.right), Math.round(back.bottom)],
+      };
+    });
+    if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
+    if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack) {
+      throw new Error(
+        `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
+      );
+    }
+    console.log(
+      `${tc.width}x${tc.height} safe-top=${tc.safeTop}px: item bar ${JSON.stringify(overlap.bar)} clear of back ${JSON.stringify(overlap.backBox)}, HUD and lanes`,
+    );
+  }
+  await gp.evaluate(() => document.documentElement.style.removeProperty('--safe-top'));
   await gp.setViewportSize(phone.viewport);
-  console.log(`360px: item bar ${JSON.stringify(overlap.bar)} clear of HUD and lanes`);
 
   // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
   await load('?level=6&items=joker:1&speed=0.25');

@@ -88,3 +88,16 @@ describe('version', () => {
     expect(gradle.match(/versionName "([^"]+)"/)?.[1]).toBe(pkg);
   });
 });
+
+describe('layout contracts', () => {
+  it('item-bar flows below the HUD instead of using a fixed top offset', () => {
+    const css = readFileSync('src/style.css', 'utf8');
+    expect(css).toMatch(/--safe-top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    const screenBlock = css.match(/\.screen\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(screenBlock).toContain('var(--safe-top)');
+    const barBlock = css.match(/\.item-bar\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(barBlock).not.toBe('');
+    expect(barBlock).not.toMatch(/position:\s*absolute/);
+    expect(barBlock).not.toMatch(/(?:^|[\s;])top\s*:/);
+  });
+});

@@ -38,7 +38,7 @@ import {
   type CellPose,
 } from './card-motion';
 import { GameView } from '../render/view';
-import { type Gesture, classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import { isUnlocked, loadProgress, recordWin, setUnlockAll } from './progress';
@@ -609,7 +609,8 @@ export class App {
    * without axis lock. On release the shape pauses briefly before auto-spin resumes; tilt persists.
    */
   private bindShapeDrag(): void {
-    let drag: { id: number; x: number; y: number } | null = null;
+    // x0/y0: pointerdown position; x/y: last applied position. Moves under DRAG_SLOP_PX total do nothing.
+    let drag: { id: number; x0: number; y0: number; x: number; y: number; moving: boolean } | null = null;
     const end = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
@@ -617,11 +618,13 @@ export class App {
     };
     this.gameScreen.addEventListener('pointerdown', (e) => {
       if (drag || (e.target as Element).closest('.board, .hud, .item-bar, .overlay, button')) return;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moving: false };
       this.gameScreen.setPointerCapture(e.pointerId);
     });
     this.gameScreen.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.moving && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < DRAG_SLOP_PX) return;
+      drag.moving = true;
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       if (dx === 0 && dy === 0) return;

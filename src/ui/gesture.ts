@@ -3,6 +3,8 @@ export const SWIPE_DOWN_PX = 40;
 export const SWIPE_UP_PX = 40;
 export const LONG_PRESS_MS = 550;
 export const TAP_SLOP_PX = 12;
+/** Shape drag starts only after this much total travel, so a jittery tap does not pause the spin. */
+export const DRAG_SLOP_PX = 4;
 
 export type Gesture = 'tap' | 'up' | 'discard' | 'none';
 

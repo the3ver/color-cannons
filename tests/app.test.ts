@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameAudio } from '../src/audio';
+import { dragRadians } from '../src/ui/gesture';
 
 // --- Capacitor mocks ---
 let nativePlatform = true;
@@ -1151,6 +1152,32 @@ describe('App (jsdom)', () => {
       expect(app.state.dragging).toBe(true);
       expect(app.state.dragAngle).toBeGreaterThan(drag1);
       pointer(gameEl, 'pointerup', 160, 220, 6);
+    });
+
+    it('jitter under 4 px total does not start dragging; past 4 px the drag applies the full distance', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner;
+      flushFrames(1000);
+      const gameEl = root.querySelector<HTMLElement>('.screen.game')!;
+
+      pointer(gameEl, 'pointerdown', 100, 200, 11);
+      pointer(gameEl, 'pointermove', 102, 201, 11);
+      pointer(gameEl, 'pointermove', 99, 202, 11);
+      pointer(gameEl, 'pointermove', 102, 202, 11);
+      expect(app.state.dragging).toBe(false);
+      pointer(gameEl, 'pointerup', 102, 202, 11);
+      expect(app.state.dragging).toBe(false);
+      expect(app.state.dragPauseTicks).toBe(0);
+      expect(app.state.dragAngle).toBe(0);
+      expect(app.state.tilt).toBe(0);
+
+      pointer(gameEl, 'pointerdown', 100, 200, 12);
+      pointer(gameEl, 'pointermove', 103, 200, 12);
+      expect(app.state.dragging).toBe(false);
+      pointer(gameEl, 'pointermove', 105, 200, 12);
+      expect(app.state.dragging).toBe(true);
+      expect(app.state.dragAngle).toBeCloseTo(dragRadians(5, window.innerWidth), 10);
+      pointer(gameEl, 'pointerup', 105, 200, 12);
+      expect(app.state.dragPauseTicks).toBe(120);
     });
 
     it('stationary tap on free area does not start dragging or pause spin', () => {

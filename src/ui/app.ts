@@ -143,6 +143,9 @@ export class App {
   /** Event counters for the proof (root dataset). */
   private found = 0;
   private explosions = 0;
+  /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
+  private infected = 0;
+  private decayed = 0;
   private state: GameState | null = null;
   private acc = 0;
   private last = 0;
@@ -897,6 +900,8 @@ export class App {
     }
     this.found = 0;
     this.explosions = 0;
+    this.infected = 0;
+    this.decayed = 0;
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
@@ -970,6 +975,20 @@ export class App {
         if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
+        break;
+      case 'decayLaunch':
+        if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'decay', -1);
+        this.audio.play('rocket');
+        vibrate(HAPTICS.rocketLaunch);
+        break;
+      case 'infect':
+        this.infected += e.voxels.length;
+        this.view.cubesInfected(e.voxels);
+        break;
+      case 'decay':
+        this.decayed += e.removed.length;
+        this.audio.play('hit', e.removed[0]!.color);
+        this.view.decay(e.removed, state.angle, state.tilt);
         break;
       case 'turboStart':
         if (!this.opts.items && !this.tutorial) changeItemCount(localStorage, 'turbo', -1);
@@ -1178,6 +1197,9 @@ export class App {
     this.root.dataset.slots = state.slots.map((s) => (s ? (s.color === null ? 'joker' : s.kind) : '-')).join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
+    this.root.dataset.infected = String(this.infected);
+    this.root.dataset.decayed = String(this.decayed);
+    this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => `${id}:${state.inventory[id]}`).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
     for (const [id, { slot, count, timer }] of this.itemEls) {
@@ -1647,7 +1669,22 @@ function itemSvg(id: ItemId): string {
       return turboSvg();
     case 'joker':
       return jokerSvg();
+    case 'decay':
+      return decaySvg();
   }
+}
+
+/** Decay item: a crumbling cube with green spots. */
+function decaySvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<path d="M8 14l16-8 16 8v18l-16 10-16-10z" fill="#4f7a24" stroke="#c9f07a" stroke-width="2.5" stroke-linejoin="round"/>' +
+    '<path d="M8 14l16 8 16-8M24 22v20" stroke="#c9f07a" stroke-width="2" fill="none"/>' +
+    '<path d="M24 22l-5 7 4 4-3 6" stroke="#1d2b10" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
+    '<circle cx="31" cy="27" r="3" fill="#a3e635"/><circle cx="14" cy="25" r="2.3" fill="#a3e635"/>' +
+    '<rect x="36" y="36" width="4" height="4" rx="1" fill="#4f7a24"/><rect x="41" y="31" width="3" height="3" rx="1" fill="#4f7a24"/>' +
+    '</svg>'
+  );
 }
 
 function turboSvg(): string {

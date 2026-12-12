@@ -3,7 +3,7 @@
 // and writes screenshots to proof/.
 import { spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 
 const PORT = Number(process.env.PROOF_PORT ?? 4179);
@@ -49,12 +49,45 @@ const section = (id, name, ctx, fn) => sections.push({ id, name, ctx, fn });
 let browser;
 try {
   browser = await timed('browser start', () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }));
-  const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+  // Checks run at device pixel ratio 1 (a quarter of the pixels for SwiftShader); `capture` switches to 2 for each screenshot.
+  const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
   const errors = [];
   const watch = (p) => {
     p.on('pageerror', (e) => errors.push(String(e)));
     p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     return p;
+  };
+  // Evidence screenshots at device pixel ratio 2 (824 px wide at 412 CSS px). Playwright fixes the ratio per context,
+  // so switch it over CDP for the capture only, redraw the canvas without advancing time (`__redraw`), and switch back.
+  // Page coordinates (`clip`) stay CSS pixels. `animations: 'disabled'` finishes running animations first.
+  const cdpSessions = new WeakMap();
+  const capture = async (p, { path, clip, animations } = {}) => {
+    if (!cdpSessions.has(p)) cdpSessions.set(p, await p.context().newCDPSession(p));
+    const cdp = cdpSessions.get(p);
+    const { width, height } = p.viewportSize();
+    const metrics = (deviceScaleFactor) =>
+      cdp.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor,
+        mobile: true,
+        screenWidth: width,
+        screenHeight: height,
+        screenOrientation: { angle: 0, type: 'portraitPrimary' },
+        dontSetVisibleSize: true,
+      });
+    await metrics(2);
+    try {
+      await p.evaluate((finish) => {
+        if (finish) for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations !== Infinity) a.finish();
+        window.__redraw?.();
+      }, animations === 'disabled');
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
+      writeFileSync(path, Buffer.from(data, 'base64'));
+    } finally {
+      await metrics(1);
+      await p.evaluate(() => window.__redraw?.());
+    }
   };
   // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the level list.
   const resetStorageTutorialSeen = async (p) => {
@@ -75,7 +108,7 @@ try {
     );
     await page.reload();
     await page.waitForSelector('.level-btn');
-    await page.screenshot({ path: `${OUT}/1-level-list.png` });
+    await capture(page, { path: `${OUT}/1-level-list.png` });
   });
 
   section('11', 'settings', 'page', async () => {
@@ -91,7 +124,7 @@ try {
       );
     }
     if (await page.$('.perf-overlay')) throw new Error('perf overlay should be off by default');
-    await page.screenshot({ path: `${OUT}/11-settings.png` });
+    await capture(page, { path: `${OUT}/11-settings.png` });
     await page.tap('.settings-toggle[data-setting="vibration"]');
     if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
       throw new Error('vibration toggle did not switch off');
@@ -221,10 +254,12 @@ try {
   };
   // A screenshot waits for a real compositor frame and sometimes stalls behind SwiftShader work. It only
   // reads state (the fake clock is paused), so a retry after a short timeout is safe.
+  const withTimeout = (promise, ms, what) =>
+    Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms).unref())]);
   const shot = async (opts) => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await gp.screenshot({ ...opts, timeout: 30000 });
+        return await withTimeout(capture(gp, opts), 30000, 'screenshot');
       } catch (e) {
         if (attempt >= 4) throw e;
       }
@@ -730,7 +765,7 @@ try {
     await page.evaluate(() => window.__loseCtx.restoreContext());
     await page.waitForSelector('#app[data-gl="ok"]');
     await page.waitForTimeout(400);
-    await page.screenshot({ path: `${OUT}/4-after-context-restore.png` });
+    await capture(page, { path: `${OUT}/4-after-context-restore.png` });
 
     const setHidden = (hidden) =>
       page.evaluate((h) => {
@@ -752,7 +787,7 @@ try {
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `${OUT}/3-win.png` });
+    await capture(page, { path: `${OUT}/3-win.png` });
 
     // Leaving right after a win must not show the old win overlay over the next level.
     await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
@@ -779,7 +814,7 @@ try {
       await page.tap(lastBtn, { force: true });
     }
     await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
-    await page.screenshot({ path: `${OUT}/10-unlocked.png` });
+    await capture(page, { path: `${OUT}/10-unlocked.png` });
   });
 
   section('12', 'coins', 'page', async () => {
@@ -822,7 +857,7 @@ try {
     }
     await page.waitForTimeout(500);
     await assertWinCoinsSingleLine('412px first-clear');
-    await page.screenshot({ path: `${OUT}/12a-coins-first-win.png` });
+    await capture(page, { path: `${OUT}/12a-coins-first-win.png` });
     await page.setViewportSize({ width: 360, height: 800 });
     await assertWinCoinsSingleLine('360px first-clear');
     await page.setViewportSize(phone.viewport);
@@ -832,7 +867,7 @@ try {
     if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
       throw new Error(`expected coin balance 125 after first win, got ${await page.textContent('.coin-balance .coin-amount')}`);
     }
-    await page.screenshot({ path: `${OUT}/12b-coins-list.png` });
+    await capture(page, { path: `${OUT}/12b-coins-list.png` });
 
     await page.goto(BASE);
     await page.reload();
@@ -850,7 +885,7 @@ try {
     }
     await page.waitForTimeout(500);
     await assertWinCoinsSingleLine('412px repeat-clear');
-    await page.screenshot({ path: `${OUT}/12c-coins-repeat-win.png` });
+    await capture(page, { path: `${OUT}/12c-coins-repeat-win.png` });
 
     await page.click('.win-card .btn.secondary');
     await page.waitForSelector('#app[data-screen="list"]');
@@ -875,7 +910,7 @@ try {
     if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '150') {
       throw new Error(`expected shop balance 150, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
     }
-    await page.screenshot({ path: `${OUT}/13a-shop-before.png` });
+    await capture(page, { path: `${OUT}/13a-shop-before.png` });
 
     await page.click('.shop-buy[data-item="rocket"]');
     await page.click('.shop-buy[data-item="turbo"]');
@@ -893,12 +928,12 @@ try {
     if ((await page.textContent('.shop-item[data-item="joker"] .shop-item-owned')) !== '0×') {
       throw new Error('unaffordable joker buy incremented owned count');
     }
-    await page.screenshot({ path: `${OUT}/13b-shop-after.png` });
+    await capture(page, { path: `${OUT}/13b-shop-after.png` });
 
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"]');
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:1,joker:0,decay:0');
-    await page.screenshot({ path: `${OUT}/13c-shop-in-level.png` });
+    await capture(page, { path: `${OUT}/13c-shop-in-level.png` });
 
     // Use turbo in level: consumption writes back to wallet.v1.items.
     await page.click('.item-slot[data-item="turbo"]');
@@ -919,7 +954,7 @@ try {
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
-    await page.screenshot({ path: `${OUT}/13d-shop-skip-direct.png` });
+    await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
     console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, reload + 40 coins skips shop directly with persisted items');
   });
 
@@ -935,7 +970,7 @@ try {
     if (!nextShopLevel?.includes('Level 2')) {
       throw new Error(`expected shop header for Level 2 after Weiter, got "${nextShopLevel}"`);
     }
-    await page.screenshot({ path: `${OUT}/14-next-level-shop.png` });
+    await capture(page, { path: `${OUT}/14-next-level-shop.png` });
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
 
@@ -948,7 +983,7 @@ try {
     await page.click('.win-card .btn:not(.secondary)');
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
-    await page.screenshot({ path: `${OUT}/14b-next-level-shop-skip.png` });
+    await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
     console.log('next-level shop: win (65 coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items');
   });
 
@@ -963,7 +998,7 @@ try {
       });
       const startCount = await initialCubes.jsonValue();
       await page.waitForTimeout(300);
-      await page.screenshot({ path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
+      await capture(page, { path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
 
       const targetCubes = Math.floor(startCount * 0.55);
       await page.goto(`${BASE}?level=${puzzleId}&autoplay=1&speed=8`);
@@ -978,7 +1013,7 @@ try {
         { timeout: 60000 },
       );
       const peeledCount = Number(await page.getAttribute('#app', 'data-cubes'));
-      await page.screenshot({ path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
+      await capture(page, { path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
       console.log(`puzzle L${puzzleId}: start ${startCount} cubes -> peeled ${peeledCount} cubes`);
     }
   });
@@ -1017,7 +1052,7 @@ try {
     await page.waitForSelector('.tutorial-layer:not([hidden])');
     await page.waitForTimeout(200);
     await assertTutorialBubbleClear('16a');
-    await page.screenshot({ path: `${OUT}/16a-tutorial-t1-step1.png` });
+    await capture(page, { path: `${OUT}/16a-tutorial-t1-step1.png` });
 
     // Wrong column tap must be blocked.
     await page.tap('.row-front .cell[data-col="1"]');
@@ -1028,7 +1063,7 @@ try {
     await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
     await page.waitForTimeout(200);
     await assertTutorialBubbleClear('16b');
-    await page.screenshot({ path: `${OUT}/16b-tutorial-t1-step2.png` });
+    await capture(page, { path: `${OUT}/16b-tutorial-t1-step2.png` });
 
     // Finish T1: tap col 1 -> t1-free, then tap col 2 and wait for T1 win card -> Weiter -> T2.
     await page.tap('.row-front .cell[data-col="1"]');
@@ -1043,7 +1078,7 @@ try {
     await page.waitForSelector('.tutorial-layer:not([hidden])');
     await page.waitForTimeout(200);
     await assertTutorialBubbleClear('16c');
-    await page.screenshot({ path: `${OUT}/16c-tutorial-t2-drag.png` });
+    await capture(page, { path: `${OUT}/16c-tutorial-t2-drag.png` });
 
     await page.mouse.move(phone.viewport.width * 0.35, phone.viewport.height * 0.38);
     await page.mouse.down();
@@ -1064,7 +1099,7 @@ try {
     }
     await page.waitForTimeout(200);
     await assertTutorialBubbleClear('16d');
-    await page.screenshot({ path: `${OUT}/16d-tutorial-shop.png` });
+    await capture(page, { path: `${OUT}/16d-tutorial-shop.png` });
 
     await page.click('.shop-buy[data-item="rocket"]');
     await page.waitForSelector('#app[data-tutorial="shop-start"]');
@@ -1088,7 +1123,7 @@ try {
       throw new Error(`tutorial bubble overlaps HUD or item-bar at 360px: ${JSON.stringify(tutOverlap)}`);
     }
     await assertTutorialBubbleClear('16e 360px');
-    await page.screenshot({ path: `${OUT}/16e-tutorial-t3-rocket.png` });
+    await capture(page, { path: `${OUT}/16e-tutorial-t3-rocket.png` });
     await page.setViewportSize(phone.viewport);
     await page.waitForTimeout(150);
 
@@ -1129,7 +1164,7 @@ try {
     await page.click('.tutorial-skip-btn');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
     await page.waitForTimeout(200);
-    await page.screenshot({ path: `${OUT}/16f-tutorial-skip.png` });
+    await capture(page, { path: `${OUT}/16f-tutorial-skip.png` });
 
     // 16g: Existing player replays from Settings -> tap col 0 -> Abort ("Abbrechen") -> Level 1 directly.
     // Wallet and progress of the existing player stay byte-identical.
@@ -1151,7 +1186,7 @@ try {
     await page.click('.tutorial-skip-btn');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
     await page.waitForTimeout(200);
-    await page.screenshot({ path: `${OUT}/16g-tutorial-abort-settings.png` });
+    await capture(page, { path: `${OUT}/16g-tutorial-abort-settings.png` });
     const afterAbort = await page.evaluate(() => [
       localStorage.getItem('color-cannons.tutorial.v1'),
       localStorage.getItem('color-cannons.wallet.v1'),
@@ -1199,7 +1234,7 @@ try {
     });
     await page.reload();
     await page.waitForSelector('.special-btn[data-special="rockets-only"]:not(.locked)');
-    await page.screenshot({ path: `${OUT}/17a-special-list.png` });
+    await capture(page, { path: `${OUT}/17a-special-list.png` });
 
     // Clicking unlocked special level skips shop even with 200 coins.
     await page.click('.special-btn[data-special="rockets-only"]');
@@ -1216,7 +1251,7 @@ try {
     if (!specialUi.boardHidden || !specialUi.turboHidden || !specialUi.jokerHidden || !specialUi.decayHidden || specialUi.rocketEmpty || specialUi.rocketCount !== '∞') {
       throw new Error(`unexpected rockets-only UI state: ${JSON.stringify(specialUi)}`);
     }
-    await page.screenshot({ path: `${OUT}/17b-special-start.png` });
+    await capture(page, { path: `${OUT}/17b-special-start.png` });
 
     // Launch two infinite rockets onto pickable cubes -> explosions occur, found=0, wallet untouched.
     const spRocketSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
@@ -1244,7 +1279,7 @@ try {
     if (postSpecial.rocketsUsed < 2 || postSpecial.found !== 0 || postSpecial.count !== '∞' || postSpecial.wallet !== specialWallet) {
       throw new Error(`unexpected state after rockets-only launches: ${JSON.stringify(postSpecial)}`);
     }
-    await page.screenshot({ path: `${OUT}/17c-special-rocket-boom.png` });
+    await capture(page, { path: `${OUT}/17c-special-rocket-boom.png` });
 
     // 360px layout check in rockets-only mode.
     await page.setViewportSize({ width: 360, height: 780 });
@@ -1255,7 +1290,7 @@ try {
       return hud.bottom > bar.top;
     });
     if (spOverlap) throw new Error('rockets-only item-bar overlaps HUD at 360px');
-    await page.screenshot({ path: `${OUT}/17d-special-360.png` });
+    await capture(page, { path: `${OUT}/17d-special-360.png` });
     await page.setViewportSize(phone.viewport);
 
     // Returning to Level 1 restores board, turbo/joker, and original wallet rocket count (3).
@@ -1289,7 +1324,7 @@ try {
       const r = document.querySelector('.shop-item[data-item="decay"]').getBoundingClientRect();
       return { top: r.top, bottom: r.bottom, h: window.innerHeight };
     });
-    await page.screenshot({ path: `${OUT}/18a-shop-decay.png` });
+    await capture(page, { path: `${OUT}/18a-shop-decay.png` });
     if (decayCard.bottom > decayCard.h) console.log(`note: decay card below the fold (${JSON.stringify(decayCard)})`);
     await page.click('.shop-start');
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:1');
@@ -1331,7 +1366,7 @@ try {
     if (!tipsCheck.open || tipsCheck.overflow) {
       throw new Error(`unexpected connection tips state at 360px: ${JSON.stringify(tipsCheck)}`);
     }
-    await page.screenshot({ path: `${OUT}/19a-pvp-entry-tips-360.png` });
+    await capture(page, { path: `${OUT}/19a-pvp-entry-tips-360.png` });
     await page.setViewportSize(phone.viewport);
 
     // 19b: Host opens room -> Guest joins in second page -> Host picks Level 1 (auto-ready).
@@ -1356,14 +1391,14 @@ try {
       await page.click('.pvp-level-btn[data-pvp-level="1"]');
       await page.waitForSelector('[data-pvp-local-ready="true"]');
       await guestPage.waitForSelector('[data-pvp-remote-ready="true"]');
-      await guestPage.screenshot({ path: `${OUT}/19b-pvp-lobby.png` });
+      await capture(guestPage, { path: `${OUT}/19b-pvp-lobby.png` });
 
       // 19c: Guest confirms Ready -> both enter 3-2-1 countdown.
       await guestPage.click('[data-pvp-ready="1"]');
       await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
       await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
       await guestPage.waitForSelector('.pvp-countdown:not([hidden])');
-      await guestPage.screenshot({ path: `${OUT}/19c-pvp-countdown.png` });
+      await capture(guestPage, { path: `${OUT}/19c-pvp-countdown.png` });
 
       // 19d: Match starts -> Host bot clears cubes -> Guest HUD shows opponent progress cleanly at 360px.
       await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
@@ -1393,14 +1428,14 @@ try {
       if (!/^Gegner: \d+\/\d+ Würfel$/.test(pvpHudCheck.text) || pvpHudCheck.overlapHud || pvpHudCheck.overlapBar) {
         throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
       }
-      await guestPage.screenshot({ path: `${OUT}/19d-pvp-playing-360.png` });
+      await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png` });
       await guestPage.setViewportSize(phone.viewport);
 
       // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, progress.v1 & wallet.v1 untouched.
       await page.waitForSelector('.pvp-result-card[data-pvp-outcome="win"]', { timeout: 60000 });
       await guestPage.waitForSelector('.pvp-result-card[data-pvp-outcome="loss"]', { timeout: 60000 });
-      await page.screenshot({ path: `${OUT}/19e-pvp-result-win.png` });
-      await guestPage.screenshot({ path: `${OUT}/19f-pvp-result-loss.png` });
+      await capture(page, { path: `${OUT}/19e-pvp-result-win.png` });
+      await capture(guestPage, { path: `${OUT}/19f-pvp-result-loss.png` });
 
       const postPvpStorage = await page.evaluate(() => ({
         wallet: localStorage.getItem('color-cannons.wallet.v1'),

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+<defs><radialGradient id="bg2" cx="0.5" cy="0.45" r="0.75">
+  <stop offset="0" stop-color="#3d2f7a"/><stop offset="0.6" stop-color="#211845"/><stop offset="1" stop-color="#110c24"/></radialGradient>
+<radialGradient id="glow2"><stop offset="0" stop-color="#b9a6ff" stop-opacity="0.45"/><stop offset="1" stop-color="#b9a6ff" stop-opacity="0"/></radialGradient></defs>
+<rect width="108" height="108" fill="url(#bg2)"/>
+<circle cx="54" cy="54" r="34" fill="url(#glow2)"/>
+</svg>

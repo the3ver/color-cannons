@@ -97,13 +97,13 @@ describe('puzzle evaluator helpers', () => {
 });
 
 describe('shipped LEVELS puzzle/fun/bonus classification', () => {
-  it('has 31 puzzle, 15 fun, and 4 bonus levels, starting with 3 fun intro levels', () => {
+  it('has 62 puzzle, 30 fun, and 8 bonus levels, starting with 3 fun intro levels', () => {
     const puzzles = LEVEL_SPECS.filter((s) => s.kind === 'puzzle');
     const funs = LEVEL_SPECS.filter((s) => s.kind === 'fun');
     const bonuses = LEVEL_SPECS.filter((s) => s.kind === 'bonus');
-    expect(puzzles).toHaveLength(31);
-    expect(funs).toHaveLength(15);
-    expect(bonuses).toHaveLength(4);
+    expect(puzzles).toHaveLength(62);
+    expect(funs).toHaveLength(30);
+    expect(bonuses).toHaveLength(8);
     expect(LEVEL_SPECS.slice(0, 3).every((s) => s.kind === 'fun')).toBe(true);
   });
 });

@@ -9,6 +9,7 @@ import {
 } from '../src/core/camera';
 import { baseLevelCoins, levelReward } from '../src/core/coins';
 import {
+  BONUS_TICKS,
   CUBES_PER_ROCKET,
   DECAY_RADIUS,
   DECAY_SPREAD_CHANCE,
@@ -54,6 +55,7 @@ describe('centralized balance config', () => {
     expect(EXPLOSION_RADIUS).toBe(BALANCE.items.rocket.explosionRadius);
     expect(CUBES_PER_ROCKET).toBe(BALANCE.items.rocket.cubesPerRocket);
     expect(MAX_ROCKET_CELLS).toBe(BALANCE.items.rocket.maxRocketCells);
+    expect(BONUS_TICKS).toBe(BALANCE.bonus.durationSeconds * BALANCE.timing.tickHz);
     expect(START_STARS).toBe(BALANCE.deck.startStars);
     expect(LANES).toBe(BALANCE.lanes.positions);
     expect(SLOT_COUNT).toBe(BALANCE.lanes.positions.length);
@@ -91,5 +93,13 @@ describe('centralized balance config', () => {
     expect(BALANCE.deck.smallMaxUnits).toBeLessThan(BALANCE.deck.largeMaxUnits);
     expect(BALANCE.deck.hiddenColorLead).toBeGreaterThan(0);
     expect(BALANCE.deck.hiddenColorLead).toBeLessThan(1);
+    expect(BALANCE.bonus.durationSeconds).toBe(60);
+    expect(BALANCE.bonus.coinsPerCubeFirst).toBe(5);
+    expect(BALANCE.bonus.coinsPerCubeRepeat).toBe(1);
+    expect(BALANCE.bonus.fullClearBonusFirst).toBe(100);
+    expect(BALANCE.bonus.fullClearBonusRepeat).toBe(20);
+    expect(BALANCE.bonus.starThresholds).toEqual([0.65, 0.35]);
+    expect(BALANCE.bonus.starThresholds[0]).toBeGreaterThan(BALANCE.bonus.starThresholds[1]);
+    expect(BALANCE.bonus.coinsPerCubeFirst).toBeGreaterThan(BALANCE.bonus.coinsPerCubeRepeat);
   });
 });

@@ -7,7 +7,8 @@ android {
         applicationId "io.github.the3ver.colorcannons"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 54
+        // versionCode = major*10000 + minor*100 + patch of versionName (0.3.5 -> 305); tests/contracts.test.ts checks it.
+        versionCode 305
         versionName "0.3.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

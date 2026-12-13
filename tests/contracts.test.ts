@@ -84,6 +84,14 @@ describe('version', () => {
     const gradle = readFileSync('android/app/build.gradle', 'utf8');
     expect(gradle.match(/versionName "([^"]+)"/)?.[1]).toBe(pkg);
   });
+
+  it('android versionCode = major*10000 + minor*100 + patch of package.json version (monotonic)', () => {
+    if (!existsSync('android/app/build.gradle')) return;
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
+    const [major, minor, patch] = pkg.split('.').map(Number) as [number, number, number];
+    const gradle = readFileSync('android/app/build.gradle', 'utf8');
+    expect(Number(gradle.match(/versionCode (\d+)/)?.[1])).toBe(major * 10000 + minor * 100 + patch);
+  });
 });
 
 describe('layout contracts', () => {

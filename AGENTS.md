@@ -57,7 +57,7 @@ Ein Level ist gültig, wenn alle drei Regeln gelten:
 3. Jeder Würfel wird beim Abtragen erreicht: in Runden alle Würfel entfernen, die bei mindestens einem von 32 gleichverteilten Drehwinkeln (`cameraInGrid(size, k*2π/32)`) sichtbar sind (`visibleCells`). Bleiben Würfel übrig, wenn eine Runde nichts entfernt, landen sie in `unreachable`.
 
 ## Versionen
-Version steht synchron in `package.json`, `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName`); `tests/contracts.test.ts` prüft das. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
+Version steht synchron in `package.json`, `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName`), dazu `versionCode` = Major·10000 + Minor·100 + Patch (0.3.5 -> 305); `tests/contracts.test.ts` prüft beides. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
 
 ## Vibration
 - Weg: `vibrate()` in `src/platform.ts`. Android: `GameVibrator.vibrate({ pattern })` mit dem ganzen Muster (lokales Plugin in `MainActivity` per `registerPlugin` vor `super.onCreate` registriert; Fehler landen in `console.warn`). Browser: `navigator.vibrate`.

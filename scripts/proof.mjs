@@ -1202,9 +1202,11 @@ try {
 
     await page.click('.shop-buy[data-item="rocket"]');
     await page.waitForSelector('#app[data-tutorial="shop-start"]');
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '0') {
-      throw new Error(`expected tutorial shop coins 0 after rocket buy, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-    }
+    await page.waitForFunction(
+      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0',
+      null,
+      { timeout: 3000 },
+    );
     await page.click('.shop-start');
 
     // 16e: T3 rocket drag prompt (also check 360px layout non-overlap with HUD & item-bar).
@@ -1417,7 +1419,11 @@ try {
     if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-name')) !== 'Verfall') throw new Error('decay card not named Verfall');
     if ((await page.textContent('.shop-buy[data-item="decay"] .shop-buy-price')) !== '80') throw new Error('decay price is not 80');
     await page.click('.shop-buy[data-item="decay"]');
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '120') throw new Error('buying decay did not cost 80');
+    await page.waitForFunction(
+      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '120',
+      null,
+      { timeout: 3000 },
+    );
     if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-owned')) !== '1×') throw new Error('decay owned count not 1');
     const decayCard = await page.evaluate(() => {
       const r = document.querySelector('.shop-item[data-item="decay"]').getBoundingClientRect();

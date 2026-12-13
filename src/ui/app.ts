@@ -2163,7 +2163,7 @@ export class App {
     this.activeSpecial = null;
     this.pvpMatchLevelTotal = level.voxels.length;
     this.bonusHud.hidden = true;
-    this.state = createGame(level, { seed: snap.matchSeed ?? level.seed });
+    this.state = createGame(level, { seed: snap.matchSeed ?? level.seed, allowEndspurt: false });
     this.state.inventory = emptyInventory();
     this.syncItemBarMode('normal');
     this.resetLevelCounters();

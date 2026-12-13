@@ -1749,5 +1749,32 @@ describe('App (jsdom)', () => {
       expect(board.classList.contains('turbo-fire')).toBe(true);
       expect(banner.hidden).toBe(true);
     });
+
+    it('never activates Endspurt during a PvP match', () => {
+      const app = new App(root, { autoplay: { allowDiscard: false }, speed: 8 }) as unknown as {
+        startPvpMatch(snap: unknown): void;
+      };
+      app.startPvpMatch({
+        selectedLevelId: 1,
+        matchSeed: 7,
+        phase: 'playing',
+        opponentCleared: 0,
+        opponentTotal: 100,
+        countdownRemainingMs: 0,
+      });
+      flushFrames(1000);
+
+      const banner = root.querySelector<HTMLElement>('.endspurt-banner')!;
+      const board = root.querySelector<HTMLElement>('.board')!;
+      let now = 1000;
+      for (let i = 0; i < 1200 && root.dataset.status === 'playing'; i++) {
+        now += 50;
+        flushFrames(now);
+        expect(root.dataset.endspurt).toBe('0');
+        expect(banner.hidden).toBe(true);
+        expect(board.classList.contains('turbo-fire')).toBe(false);
+      }
+      expect(root.dataset.status).toBe('won');
+    });
   });
 });

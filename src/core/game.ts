@@ -203,6 +203,8 @@ export interface GameState {
   turboTicks: number;
   /** True once only a single cube color remains (automatic turbo fire rate until level end). */
   endspurt: boolean;
+  /** Whether automatic Endspurt is enabled for this run (true in normal & bonus, false in rockets-only & PvP). */
+  allowEndspurt: boolean;
   /** Decay item: infected cubes by grid index, in infection order. */
   infected: Map<number, Infection>;
   /** Total rockets launched during this run. */
@@ -515,6 +517,8 @@ export interface CreateGameOptions {
   rocketPar?: readonly [number, number];
   /** Optional uint32 seed overriding level.seed for deck shuffling and rocket cubes (e.g. PvP match seed). */
   seed?: number;
+  /** Enable automatic Endspurt turbo on the last remaining color (default true except rockets-only; false in PvP). */
+  allowEndspurt?: boolean;
 }
 
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
@@ -557,6 +561,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     inventory: emptyInventory(),
     turboTicks: 0,
     endspurt: false,
+    allowEndspurt: mode !== 'rockets-only' && (opts?.allowEndspurt ?? true),
     infected: new Map(),
     rocketsUsed: 0,
     rocketCooldownTicks: 0,
@@ -1118,6 +1123,7 @@ export function step(state: GameState): void {
 
   if (
     !state.endspurt &&
+    state.allowEndspurt &&
     state.mode !== 'rockets-only' &&
     colorsBefore > 1 &&
     remainingColorCount(state.remaining) === 1

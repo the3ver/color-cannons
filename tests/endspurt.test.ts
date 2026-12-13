@@ -153,6 +153,30 @@ describe('endspurt (automatic turbo on last remaining color)', () => {
     expect(endspurtEvents).toBe(0);
   });
 
+  it('never activates when allowEndspurt is false (e.g. PvP matches)', () => {
+    const level = makeBigBox([{ x: 3, y: 3, z: 7, color: 1 }]);
+    const state = createGame(level, { allowEndspurt: false });
+    expect(state.allowEndspurt).toBe(false);
+    state.slots[0] = { kind: 'cannon', id: 901, color: 1, shots: 1, active: true, landingTicks: 0, cooldown: 0 };
+    let endspurtEvents = 0;
+    for (let t = 0; t < PROJECTILE_TICKS + 5; t++) {
+      step(state);
+      for (const e of state.events) {
+        if (e.type === 'endspurt') endspurtEvents++;
+      }
+      state.events.length = 0;
+    }
+    expect(state.remaining[1]).toBe(0);
+    expect(state.remaining[0]).toBeGreaterThan(0);
+    expect(state.endspurt).toBe(false);
+    expect(endspurtEvents).toBe(0);
+
+    // Fire rate stays at normal rate (not turbo).
+    state.slots[0] = { kind: 'cannon', id: 902, color: 0, shots: 200, active: true, landingTicks: 0, cooldown: 0 };
+    const shots = runTicks(state, TURBO_TICKS);
+    expect(shots).toBe(49);
+  });
+
   it('activates when a rocket explosion or decay finishes the second-to-last color', () => {
     // Rocket
     const rocketState = createGame(makeBigBox([{ x: 3, y: 3, z: 7, color: 1 }]));

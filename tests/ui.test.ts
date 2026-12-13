@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, SWIPE_UP_PX } from '../src/ui/gesture';
-import { isUnlocked, loadProgress, PROGRESS_KEY, recordWin, setUnlockAll, UNLOCK_ALL_KEY } from '../src/ui/progress';
+import {
+  formatLevelTime,
+  isUnlocked,
+  loadProgress,
+  PROGRESS_KEY,
+  recordWin,
+  setUnlockAll,
+  UNLOCK_ALL_KEY,
+} from '../src/ui/progress';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, SETTINGS_KEY } from '../src/ui/settings';
 import { createTapCounter, stepTapCounter, TAP_COUNT_TARGET, TAP_WINDOW_MS } from '../src/ui/tap-counter';
 import { laneGrid } from '../src/ui/lane-grid';
@@ -46,8 +54,59 @@ describe('progress', () => {
   });
 
   it('ignores corrupt data', () => {
-    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{oops' }))).toEqual({ stars: {} });
-    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{"stars":{"1":7,"2":3}}' }))).toEqual({ stars: { 2: 3 } });
+    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{oops' }))).toEqual({ stars: {}, bestTimeMs: {} });
+    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{"stars":{"1":7,"2":3}}' }))).toEqual({
+      stars: { 2: 3 },
+      bestTimeMs: {},
+    });
+    expect(
+      loadProgress(
+        memoryStorage({
+          [PROGRESS_KEY]: '{"stars":{"1":3},"bestTimeMs":{"1":-5,"2":0,"3":12.5,"4":"bad","5":15400}}',
+        }),
+      ),
+    ).toEqual({ stars: { 1: 3 }, bestTimeMs: { 5: 15400 } });
+    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{"stars":{"1":3},"bestTimeMs":null}' }))).toEqual({
+      stars: { 1: 3 },
+      bestTimeMs: {},
+    });
+    expect(loadProgress(memoryStorage({ [PROGRESS_KEY]: '{"stars":{"1":3},"bestTimeMs":[1000]}' }))).toEqual({
+      stars: { 1: 3 },
+      bestTimeMs: {},
+    });
+  });
+
+  it('loads legacy saves without bestTimeMs and keeps stars intact', () => {
+    const s = memoryStorage({ [PROGRESS_KEY]: JSON.stringify({ stars: { 1: 3, 2: 1 } }) });
+    const p = loadProgress(s);
+    expect(p).toEqual({ stars: { 1: 3, 2: 1 }, bestTimeMs: {} });
+    expect(isUnlocked(p, 3)).toBe(true);
+    // Recording a new win with time upgrades the save while keeping previous stars.
+    const next = recordWin(s, 1, 2, 18400);
+    expect(next).toEqual({ stars: { 1: 3, 2: 1 }, bestTimeMs: { 1: 18400 } });
+  });
+
+  it('keeps the shortest bestTimeMs per level and preserves it when timeMs is omitted', () => {
+    const s = memoryStorage();
+    recordWin(s, 1, 2, 24000);
+    expect(loadProgress(s).bestTimeMs[1]).toBe(24000);
+    recordWin(s, 1, 3, 30000);
+    expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 24000 } });
+    recordWin(s, 1, 1, 18500);
+    expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 18500 } });
+    recordWin(s, 1, 3);
+    expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 18500 } });
+  });
+
+  it('formats level durations as m:ss', () => {
+    expect(formatLevelTime(0)).toBe('0:00');
+    expect(formatLevelTime(-500)).toBe('0:00');
+    expect(formatLevelTime(999)).toBe('0:00');
+    expect(formatLevelTime(1000)).toBe('0:01');
+    expect(formatLevelTime(18500)).toBe('0:18');
+    expect(formatLevelTime(60000)).toBe('1:00');
+    expect(formatLevelTime(65400)).toBe('1:05');
+    expect(formatLevelTime(754000)).toBe('12:34');
   });
 
   it('respects unlock key without modifying saved stars', () => {
@@ -58,7 +117,7 @@ describe('progress', () => {
     expect(s.getItem(UNLOCK_ALL_KEY)).toBe('1');
     expect(s.getItem(PROGRESS_KEY)).toBeNull();
     expect(isUnlocked(p, 10, s)).toBe(true);
-    expect(loadProgress(s)).toEqual({ stars: {} });
+    expect(loadProgress(s)).toEqual({ stars: {}, bestTimeMs: {} });
   });
 });
 
@@ -73,8 +132,8 @@ describe('progress with a broken storage', () => {
       },
     };
     const p = loadProgress(broken);
-    expect(p).toEqual({ stars: {} });
-    expect(() => recordWin(broken, 1, 3)).not.toThrow();
+    expect(p).toEqual({ stars: {}, bestTimeMs: {} });
+    expect(() => recordWin(broken, 1, 3, 12000)).not.toThrow();
     expect(isUnlocked(p, 10, broken)).toBe(false);
     expect(() => setUnlockAll(broken)).not.toThrow();
   });

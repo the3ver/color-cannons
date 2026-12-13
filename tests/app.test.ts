@@ -814,8 +814,9 @@ describe('App (jsdom)', () => {
       expect(firstOverlayCoins.textContent).toContain('Erstlösung');
 
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({ coins: 125, items: {} });
-      // progress.v1 schema stays untouched (only stars).
-      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toEqual({ stars: { 1: 3 } });
+      const savedProgress = JSON.parse(localStorage.getItem(PROGRESS_KEY)!);
+      expect(savedProgress.stars).toEqual({ 1: 3 });
+      expect(savedProgress.bestTimeMs[1]).toBeGreaterThan(0);
 
       // Extra frames after winning must not double-credit.
       flushFrames(wonAt + 50);
@@ -1470,7 +1471,9 @@ describe('App (jsdom)', () => {
       flushFrames(1050);
 
       expect(root.dataset.status).toBe('won');
-      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!)).toEqual({ stars: { 5: 3, 201: 3 } });
+      const specialProgress = JSON.parse(localStorage.getItem(PROGRESS_KEY)!);
+      expect(specialProgress.stars).toEqual({ 5: 3, 201: 3 });
+      expect(specialProgress.bestTimeMs[201]).toBeGreaterThan(0);
       // First clear of rewardTier 5: 5 * (20 + 5*5) = 225 coins -> 100 + 225 = 325, items untouched.
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
         coins: 325,
@@ -1522,6 +1525,86 @@ describe('App (jsdom)', () => {
       } finally {
         Element.prototype.scrollIntoView = origScrollIntoView;
       }
+    });
+  });
+
+  describe('level time and best time (Issue #36 E1)', () => {
+    function playUntilWon(startAt = 1000): number {
+      let t = startAt;
+      for (let i = 0; i < 4000 && root.dataset.status !== 'won'; i++) {
+        t += 16;
+        flushFrames(t);
+      }
+      expect(root.dataset.status).toBe('won');
+      return t;
+    }
+
+    it('shows time in win overlay, records bestTimeMs, displays it in level list, and persists across reload', () => {
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      playUntilWon();
+
+      const winTime = root.querySelector<HTMLElement>('.win-time')!;
+      expect(winTime).not.toBeNull();
+      const recordedMs = Number(winTime.dataset.timeMs);
+      expect(recordedMs).toBeGreaterThan(0);
+      expect(winTime.dataset.newBest).toBe('false');
+      expect(winTime.textContent).toMatch(/^Zeit: \d+:\d{2}$/);
+      expect(winTime.querySelector('.win-time-badge')).toBeNull();
+
+      const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY)!);
+      expect(saved.bestTimeMs[1]).toBe(recordedMs);
+
+      // Return to level list -> best time shown on level 1 card.
+      root.querySelector<HTMLButtonElement>('.win-card .btn.secondary')!.click();
+      const level1Time = root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-time')!;
+      expect(level1Time).not.toBeNull();
+      expect(level1Time.dataset.bestTimeMs).toBe(String(recordedMs));
+      expect(level1Time.textContent).toMatch(/^\d+:\d{2}$/);
+
+      // Reload -> best time still rendered.
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root);
+      expect(root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-time')?.dataset.bestTimeMs).toBe(
+        String(recordedMs),
+      );
+    });
+
+    it('loads legacy progress.v1 without bestTimeMs and renders list cleanly without a time label', () => {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3, 2: 2 } }));
+      new App(root);
+      expect(root.querySelector('.level-btn[data-level="1"] .level-stars')?.textContent).toBe('★★★');
+      expect(root.querySelector('.level-btn[data-level="1"] .level-time')).toBeNull();
+      expect(root.querySelector('.level-btn[data-level="3"]')?.classList.contains('locked')).toBe(false);
+    });
+
+    it('highlights a faster repeat clear as Neue Bestzeit! and keeps faster best time on a slower clear', () => {
+      // Seed a slow previous best time (10:00) -> autoplay clears faster -> Neue Bestzeit!
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3 }, bestTimeMs: { 1: 600000 } }));
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      playUntilWon();
+
+      const fasterEl = root.querySelector<HTMLElement>('.win-time')!;
+      expect(fasterEl.classList.contains('new-best')).toBe(true);
+      expect(fasterEl.dataset.newBest).toBe('true');
+      expect(fasterEl.querySelector('.win-time-badge')?.textContent).toBe('Neue Bestzeit!');
+      const newBestMs = Number(fasterEl.dataset.bestMs);
+      expect(newBestMs).toBeLessThan(600000);
+      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!).bestTimeMs[1]).toBe(newBestMs);
+
+      // Seed an unbeatable fast best time (0:01) -> autoplay clears slower -> keeps 0:01 and shows Bestzeit.
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3 }, bestTimeMs: { 1: 1000 } }));
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      playUntilWon(5000);
+
+      const slowerEl = root.querySelector<HTMLElement>('.win-time')!;
+      expect(slowerEl.classList.contains('new-best')).toBe(false);
+      expect(slowerEl.dataset.newBest).toBe('false');
+      expect(slowerEl.querySelector('.win-time-badge')).toBeNull();
+      expect(slowerEl.querySelector('.win-time-best')?.textContent).toBe('Bestzeit: 0:01');
+      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!).bestTimeMs[1]).toBe(1000);
     });
   });
 });

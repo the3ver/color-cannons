@@ -218,6 +218,7 @@ export class App {
   private last = 0;
   /** JS time of the previous frame (ms), fed to the pixel-ratio controller before the next render. */
   private lastCpuMs = 0;
+  private skipRender = false;
   private paused = false;
   private lifecyclePaused = false;
   private settings: Settings;
@@ -297,6 +298,10 @@ export class App {
       this.pickableCubeScreen();
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
+    // Proof helper: skip WebGL draw calls while fast-forwarding on the fake clock; simulation, DOM and effects still advance.
+    (window as unknown as { __setSkipRender?: (skip: boolean) => void }).__setSkipRender = (skip: boolean) => {
+      this.skipRender = skip;
+    };
 
     if (opts.tutorial) {
       this.startTutorial();
@@ -486,7 +491,7 @@ export class App {
 
   private redraw(): void {
     this.resize();
-    if (this.state) this.view.render(Math.min(1, this.acc / DT), 0, this.slotOrigins, this.itemOrigins);
+    if (this.state) this.view.render(Math.min(1, this.acc / DT), 0, this.slotOrigins, this.itemOrigins, true);
   }
 
   private resize(): void {
@@ -1835,10 +1840,12 @@ export class App {
       }
     }
     this.renderDom(state);
-    // Resize before render: setSize clears the WebGL buffer, so a resize after render would show an empty frame.
-    this.view.adaptPixelRatio(frameMs, this.lastCpuMs);
+    if (!this.skipRender) {
+      // Resize before render: setSize clears the WebGL buffer, so a resize after render would show an empty frame.
+      this.view.adaptPixelRatio(frameMs, this.lastCpuMs);
+    }
     // Effects run on game time, so slow motion (?speed=0.25) slows explosions and particles too.
-    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.itemOrigins);
+    this.view.render(Math.min(1, this.acc / DT), dt * this.speed, this.slotOrigins, this.itemOrigins, !this.skipRender);
     const cpuMs = performance.now() - t0;
     this.lastCpuMs = cpuMs;
     if (this.perf && this.view.lastShapeMs > 0) this.perf.logShape(this.view.lastShapeMs);

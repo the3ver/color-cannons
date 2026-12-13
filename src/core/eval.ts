@@ -1,7 +1,7 @@
 import { cameraInGrid } from './camera';
-import { createGame, firstFreeSlot, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
+import { BONUS_TICKS, createGame, firstFreeSlot, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
 import { Rng } from './rng';
-import type { Level } from './types';
+import type { Level, LevelKind } from './types';
 import { isVisible, visibleColorMask } from './visibility';
 
 /** Ticks between strategy decisions (matches human/bot tap cadence). */
@@ -14,6 +14,10 @@ export const PUZZLE_MIN_BLOCK_RATE = 0.7;
 export const PUZZLE_MIN_ATTENTIVE_WIN_RATE = 0.6;
 /** Minimum win rate (0..1) on greedy, random, and attentive for a fun level. */
 export const FUN_MIN_WIN_RATE = 0.9;
+/** Number of seeds evaluated for a bonus level. */
+export const BONUS_EVAL_SEEDS = 5;
+/** Minimum average stars (0..3) on attentive play for a bonus level. */
+export const BONUS_MIN_AVG_STARS = 2;
 
 /**
  * True when a non-discarding run is permanently deadlocked: all slots hold active cannons,
@@ -228,4 +232,69 @@ export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
     attentiveBlocked,
     attentiveRuns: seeds,
   };
+}
+
+export interface BonusEval {
+  wins: number;
+  runs: number;
+  avgStars: number;
+}
+
+/** Evaluates a timed bonus level under attentive play across `seeds` deck seeds. */
+export function evaluateBonusLevel(level: Level, seeds = BONUS_EVAL_SEEDS): BonusEval {
+  let wins = 0;
+  let totalStars = 0;
+  for (let i = 0; i < seeds; i++) {
+    const s = createGame({ ...level, seed: level.seed + i * 1000 });
+    for (let t = 0; t < BONUS_TICKS + 10 && s.status === 'playing'; t++) {
+      attentiveAct(s);
+      step(s);
+      s.events.length = 0;
+    }
+    if (s.status === 'won') wins++;
+    totalStars += s.stars;
+  }
+  return { wins, runs: seeds, avgStars: totalStars / seeds };
+}
+
+/** Exhaustive threshold check for bench-puzzles; throws on unknown level kind. */
+export function passesLevelThresholds(
+  kind: LevelKind,
+  bot: { won: boolean; discards: number; stars: number },
+  ev: LevelEval | null,
+  bonusEv: BonusEval | null = null,
+): boolean {
+  if (kind === 'puzzle') {
+    if (!ev) throw new Error('evaluateLevel result required for puzzle');
+    return (
+      bot.won &&
+      bot.discards === 0 &&
+      bot.stars === 3 &&
+      ev.greedyBlocked / ev.greedyRuns >= PUZZLE_MIN_BLOCK_RATE &&
+      ev.randomBlocked / ev.randomRuns >= PUZZLE_MIN_BLOCK_RATE &&
+      ev.attentiveWins / ev.attentiveRuns >= PUZZLE_MIN_ATTENTIVE_WIN_RATE
+    );
+  }
+  if (kind === 'fun') {
+    if (!ev) throw new Error('evaluateLevel result required for fun');
+    return (
+      bot.won &&
+      bot.discards === 0 &&
+      bot.stars === 3 &&
+      ev.greedyWins / ev.greedyRuns >= FUN_MIN_WIN_RATE &&
+      ev.randomWins / ev.randomRuns >= FUN_MIN_WIN_RATE &&
+      ev.attentiveWins / ev.attentiveRuns >= FUN_MIN_WIN_RATE
+    );
+  }
+  if (kind === 'bonus') {
+    if (!bonusEv) throw new Error('evaluateBonusLevel result required for bonus');
+    return (
+      bot.won &&
+      bot.discards === 0 &&
+      bot.stars >= 1 &&
+      bonusEv.wins === bonusEv.runs &&
+      bonusEv.avgStars >= BONUS_MIN_AVG_STARS
+    );
+  }
+  throw new Error(`Unsupported level kind: ${String(kind)}`);
 }

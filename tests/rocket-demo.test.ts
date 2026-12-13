@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, step, tapFront, type GameEvent } from '../src/core/game';
-import { LEVELS } from '../src/levels';
+import { LEVEL_SPECS, LEVELS } from '../src/levels';
 import { DEMO_LANE, DEMO_LEVEL, rocketDemoCells } from '../src/ui/rocket-demo';
 
 describe('rocket demo (?rocketdemo=1)', () => {
+  it('uses a fun level so front cannons fire immediately', () => {
+    expect(LEVEL_SPECS[DEMO_LEVEL - 1]?.kind).toBe('fun');
+  });
+
   it('marks the surface cubes in the colour of the demo lane front cannon', () => {
     const s = createGame(LEVELS[DEMO_LEVEL - 1]!);
     const front = s.rows[0][DEMO_LANE]!;

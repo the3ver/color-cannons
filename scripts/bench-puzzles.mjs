@@ -1,4 +1,4 @@
-// Evaluates all 30 levels (or BENCH_LEVELS comma list) against greedy, random, and no-discard bot.
+// Evaluates all shipped levels (or BENCH_LEVELS comma list) against greedy, random, attentive, and no-discard bot.
 // Usage: node scripts/bench-puzzles.mjs
 import { createServer } from 'vite';
 
@@ -9,7 +9,7 @@ const filterIds = process.env.BENCH_LEVELS
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
   const { playLevel } = await vite.ssrLoadModule('/src/core/bot.ts');
-  const { evaluateLevel, EVAL_SEEDS, FUN_MIN_WIN_RATE, PUZZLE_MIN_ATTENTIVE_WIN_RATE, PUZZLE_MIN_BLOCK_RATE } =
+  const { BONUS_EVAL_SEEDS, EVAL_SEEDS, evaluateBonusLevel, evaluateLevel, passesLevelThresholds } =
     await vite.ssrLoadModule('/src/core/eval.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
@@ -23,15 +23,32 @@ try {
   let failures = 0;
   let puzzleCount = 0;
   let funCount = 0;
+  let bonusCount = 0;
 
   for (const spec of LEVEL_SPECS) {
     if (filterIds && !filterIds.has(spec.id)) continue;
     const level = getLevel(spec.id);
     const occ = measureOcclusion(level);
     const buriedColors = Object.values(occ.byColor).filter((s) => s >= 0.999).length;
-    const ev = evaluateLevel(level, EVAL_SEEDS);
     const bot = playLevel(level, { allowDiscard: false });
+    const botStr = bot.won ? `ok (${bot.ticks}t, ${bot.stars}★)` : `FAIL (${bot.ticks}t)`;
 
+    if (spec.kind === 'bonus') {
+      bonusCount++;
+      const bonusEv = evaluateBonusLevel(level, BONUS_EVAL_SEEDS);
+      const ok = passesLevelThresholds(spec.kind, bot, null, bonusEv);
+      if (!ok) failures++;
+      console.log(
+        `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | - | - | ${bonusEv.wins}/${bonusEv.runs} (${bonusEv.avgStars.toFixed(2)}★) | ${botStr} | ${ok ? 'OK' : 'FAIL'} |`,
+      );
+      continue;
+    }
+
+    if (spec.kind === 'puzzle') puzzleCount++;
+    else if (spec.kind === 'fun') funCount++;
+    else throw new Error(`Unsupported level kind in bench-puzzles: ${String(spec.kind)}`);
+
+    const ev = evaluateLevel(level, EVAL_SEEDS);
     const gWinPct = Math.round((ev.greedyWins / ev.greedyRuns) * 100);
     const gBlkPct = Math.round((ev.greedyBlocked / ev.greedyRuns) * 100);
     const rWinPct = Math.round((ev.randomWins / ev.randomRuns) * 100);
@@ -39,32 +56,16 @@ try {
     const aWinPct = Math.round((ev.attentiveWins / ev.attentiveRuns) * 100);
     const aBlkPct = Math.round((ev.attentiveBlocked / ev.attentiveRuns) * 100);
 
-    let ok = bot.won && bot.discards === 0 && bot.stars === 3;
-    if (spec.kind === 'puzzle') {
-      puzzleCount++;
-      ok =
-        ok &&
-        ev.greedyBlocked / ev.greedyRuns >= PUZZLE_MIN_BLOCK_RATE &&
-        ev.randomBlocked / ev.randomRuns >= PUZZLE_MIN_BLOCK_RATE &&
-        ev.attentiveWins / ev.attentiveRuns >= PUZZLE_MIN_ATTENTIVE_WIN_RATE;
-    } else {
-      funCount++;
-      ok =
-        ok &&
-        ev.greedyWins / ev.greedyRuns >= FUN_MIN_WIN_RATE &&
-        ev.randomWins / ev.randomRuns >= FUN_MIN_WIN_RATE &&
-        ev.attentiveWins / ev.attentiveRuns >= FUN_MIN_WIN_RATE;
-    }
+    const ok = passesLevelThresholds(spec.kind, bot, ev);
     if (!ok) failures++;
 
-    const botStr = bot.won ? `ok (${bot.ticks}t)` : `FAIL (${bot.ticks}t)`;
     console.log(
       `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | ${gWinPct}% / ${gBlkPct}% | ${rWinPct}% / ${rBlkPct}% | ${aWinPct}% / ${aBlkPct}% | ${botStr} | ${ok ? 'OK' : 'FAIL'} |`,
     );
   }
 
   const elapsed = ((performance.now() - tStart) / 1000).toFixed(1);
-  console.log(`\nSumme: ${puzzleCount} puzzle, ${funCount} fun, ${failures} Fehler (${elapsed}s)`);
+  console.log(`\nSumme: ${puzzleCount} puzzle, ${funCount} fun, ${bonusCount} bonus, ${failures} Fehler (${elapsed}s)`);
   if (failures > 0) process.exitCode = 1;
 } finally {
   await vite.close();

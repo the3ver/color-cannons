@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  attentiveAct,
+  BONUS_EVAL_SEEDS,
+  BONUS_MIN_AVG_STARS,
   EVAL_SEEDS,
+  evaluateBonusLevel,
   evaluateLevel,
   FUN_MIN_WIN_RATE,
   PUZZLE_MIN_ATTENTIVE_WIN_RATE,
   PUZZLE_MIN_BLOCK_RATE,
 } from '../src/core/eval';
-import { BONUS_TICKS, createGame, step } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 
 export const PUZZLE_TEST_TIMEOUT_MS = 120000;
-const BONUS_EVAL_SEEDS = 5;
 
 export interface PuzzleChunk {
   readonly id: string;
@@ -80,18 +80,9 @@ export function definePuzzleLevelSuite(title: string, specs: readonly ShippedSpe
       it(`L${spec.id} (${spec.name}) matches "${spec.kind}" thresholds over ${spec.kind === 'bonus' ? BONUS_EVAL_SEEDS : EVAL_SEEDS} seeds`, () => {
         const level = getLevel(spec.id)!;
         if (spec.kind === 'bonus') {
-          let totalStars = 0;
-          for (let i = 0; i < BONUS_EVAL_SEEDS; i++) {
-            const s = createGame({ ...level, seed: level.seed + i * 1000 });
-            for (let t = 0; t < BONUS_TICKS + 10 && s.status === 'playing'; t++) {
-              attentiveAct(s);
-              step(s);
-              s.events.length = 0;
-            }
-            expect(s.status, `L${spec.id} bonus seed ${i}`).toBe('won');
-            totalStars += s.stars;
-          }
-          expect(totalStars / BONUS_EVAL_SEEDS, `L${spec.id} bonus average stars`).toBeGreaterThanOrEqual(2);
+          const ev = evaluateBonusLevel(level, BONUS_EVAL_SEEDS);
+          expect(ev.wins, `L${spec.id} bonus wins`).toBe(ev.runs);
+          expect(ev.avgStars, `L${spec.id} bonus average stars`).toBeGreaterThanOrEqual(BONUS_MIN_AVG_STARS);
           return;
         }
         const ev = evaluateLevel(level, EVAL_SEEDS);

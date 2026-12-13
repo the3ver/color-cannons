@@ -75,7 +75,7 @@ import {
   buildPvpMatchResultCard,
   buildPvpOutcomeView,
   buildPvpWaitingView,
-  formatOpponentProgress,
+  createPvpHud,
   pvpEntryIconSvg,
 } from './pvp-ui';
 import { loadSettings, saveSettings, type Settings } from './settings';
@@ -165,9 +165,8 @@ export class App {
   private readonly bonusTimerEl = el('span', 'bonus-timer', '1:00');
   private readonly bonusCoinsEl = el('span', 'bonus-coins');
   private bonusFirstClear = true;
-  private readonly pvpHud = el('div', 'pvp-hud');
-  private readonly pvpHudText = el('span', 'pvp-hud-text');
-  private readonly pvpHudFill = el('span', 'pvp-hud-fill');
+  private readonly pvpHudView = createPvpHud();
+  private readonly pvpHud = this.pvpHudView.root;
   private readonly pvpCountdownOverlay = el('div', 'overlay pvp-countdown');
   private readonly pvpCountdownNum = el('div', 'pvp-countdown-num');
   private readonly pvpCountdownSub = el('div', 'pvp-countdown-sub');
@@ -977,9 +976,6 @@ export class App {
     this.bonusCoinsEl.append(bonusCoinIcon, el('span', 'bonus-coins-amount', '0'));
     this.bonusHud.append(this.bonusTimerEl, this.bonusCoinsEl);
     this.pvpHud.hidden = true;
-    const pvpBar = el('div', 'pvp-hud-bar');
-    pvpBar.append(this.pvpHudFill);
-    this.pvpHud.append(this.pvpHudText, pvpBar);
     this.pvpCountdownOverlay.hidden = true;
     const cdCard = el('div', 'pvp-countdown-card');
     cdCard.append(this.pvpCountdownNum, this.pvpCountdownSub);
@@ -1624,6 +1620,7 @@ export class App {
       if (this.pvpSession && this.pvpSession.snapshot().phase === 'playing') {
         const total = state.level.voxels.length;
         this.pvpSession.reportProgress(total - state.grid.count, total);
+        this.updatePvpHud(this.pvpSession.snapshot());
       }
     }
     this.renderDom(state);
@@ -1825,7 +1822,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.6';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.7';
   }
 
   private cleanupPvpSession(): void {
@@ -2042,6 +2039,7 @@ export class App {
     }
     if (snap.phase === 'finished' && snap.outcome) {
       this.pvpCountdownOverlay.hidden = true;
+      this.updatePvpHud(snap);
       if (this.root.dataset.screen === 'game' && this.state) {
         this.updatePvpHud(snap);
         const firstShow = !this.pvpResultShown;
@@ -2152,12 +2150,11 @@ export class App {
   }
 
   private updatePvpHud(snap: PvpSnapshot): void {
-    const total = snap.opponentTotal > 0 ? snap.opponentTotal : this.pvpMatchLevelTotal;
-    const cleared = snap.opponentCleared;
-    this.pvpHudText.textContent = formatOpponentProgress(cleared, total);
-    const pct = total > 0 ? Math.min(100, Math.round((cleared / total) * 100)) : 0;
-    this.pvpHudFill.style.width = `${pct}%`;
-    this.root.dataset.pvpOpponent = `${cleared}/${total}`;
+    const total = snap.localTotal > 0 ? snap.localTotal : snap.opponentTotal > 0 ? snap.opponentTotal : this.pvpMatchLevelTotal;
+    const metrics = this.pvpHudView.update(snap.localCleared, snap.opponentCleared, total);
+    this.root.dataset.pvpLocal = metrics.localText;
+    this.root.dataset.pvpOpponent = metrics.opponentText;
+    this.root.dataset.pvpDelta = metrics.deltaSigned;
   }
 
   private tickPvp(): void {

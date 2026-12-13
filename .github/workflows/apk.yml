@@ -26,7 +26,7 @@ jobs:
         with:
           # Fully qualified, so a missing tag or a same-named branch fails right here.
           ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.sha }}
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}  # '0' als String: Zahl 0 ist falsy und ergäbe 1
 
       - uses: actions/setup-node@v7
         with:
@@ -45,8 +45,11 @@ jobs:
         run: npm run typecheck && npm test
 
       - name: Check for deleted tests
-        if: github.event_name == 'pull_request'
-        run: node scripts/check-deleted-tests.ts "origin/${{ github.base_ref }}" HEAD
+        # Escape hatch: add PR label "tests-removed" and document the reason in the PR body ("Tests entfernt: ...").
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'tests-removed')
+        run: |
+          git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+          node scripts/check-deleted-tests.ts "origin/${{ github.base_ref }}" HEAD
 
       - name: Version matches tag
         if: env.TAG != ''

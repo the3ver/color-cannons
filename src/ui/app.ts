@@ -44,7 +44,9 @@ import {
   type CellPose,
 } from './card-motion';
 import { GameView, type ItemOrigins } from '../render/view';
-import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, dragRefPx, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import { screenLayout, stageRect } from './layout';
+import type { StageRect } from '../render/framing';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import { isSpecialUnlocked, isUnlocked, loadProgress, maxUnlockedLevel, recordWin, setUnlockAll } from './progress';
@@ -205,6 +207,8 @@ export class App {
   private bot: { opts: BotOptions; mem: BotMemory } | null = null;
   private readonly speed: number;
   private slotOrigins: Vec3[] = [];
+  /** Free area for the shape in tablet layouts (measureStage). */
+  private stage: StageRect | undefined;
   private renderCache = new WeakMap<HTMLElement, string>();
   private itemLoc = new Map<number, { cell: HTMLElement; card: HTMLElement; pose: CellPose }>();
   private readonly cardAnims = new Map<HTMLElement, Animation>();
@@ -229,6 +233,12 @@ export class App {
     this.showList();
 
     window.addEventListener('resize', () => this.resize());
+    // Rotation, split screen and screen changes (game shown, board hidden) move the stage: redraw right away,
+    // since resizing clears the canvas.
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => this.redraw());
+      for (const e of [this.root, this.gameScreen, this.boardEl]) ro.observe(e);
+    }
     window.addEventListener('pagehide', () => this.pvpSession?.leave());
     this.resize();
     // Audio may only start after a user gesture; unlock() is idempotent and retries failed creation.
@@ -420,8 +430,8 @@ export class App {
   private pickableCubeScreen(): { x: number; y: number } | null {
     const state = this.state;
     if (!state) return null;
-    const cx = window.innerWidth / 2;
-    const cy = window.innerHeight * 0.37;
+    const cx = this.stage ? this.stage.x + this.stage.width / 2 : window.innerWidth / 2;
+    const cy = this.stage ? this.stage.y + this.stage.height / 2 : window.innerHeight * 0.37;
     let best: { x: number; y: number; dist: number } | null = null;
     for (const entry of PALETTE) {
       state.grid.forEachSurfaceCell(entry.id, (_i, x, y, z) => {
@@ -461,9 +471,32 @@ export class App {
   private resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.view.resize(w, h);
+    this.stage = this.measureStage(w, h);
+    this.view.resize(w, h, this.stage);
     this.updateSlotOrigins();
     this.syncTutorialUi();
+  }
+
+  /** Free area for the shape in tablet layouts, measured from HUD, item bar and board; undefined on phones and off the game screen. */
+  private measureStage(w: number, h: number): StageRect | undefined {
+    const layout = screenLayout(w, h);
+    if (layout === 'phone' || this.root.dataset.screen !== 'game') return undefined;
+    let hudBottom = 0;
+    for (const e of this.gameScreen.querySelectorAll<HTMLElement>('.hud, .pvp-hud, .bonus-hud')) {
+      const r = e.getBoundingClientRect();
+      if (r.height > 0) hudBottom = Math.max(hudBottom, r.bottom);
+    }
+    if (hudBottom === 0) return undefined;
+    const bar = this.itemBar.getBoundingClientRect();
+    let boardLeft = w;
+    let boardTop = h;
+    for (const e of this.gameScreen.querySelectorAll<HTMLElement>('.board, .slot, .cell')) {
+      const r = e.getBoundingClientRect();
+      if (r.width === 0) continue;
+      boardLeft = Math.min(boardLeft, r.left);
+      boardTop = Math.min(boardTop, r.top);
+    }
+    return stageRect(layout, w, h, { hudBottom, barRight: bar.width > 0 ? bar.right : 0, boardLeft, boardTop });
   }
 
   private updateSlotOrigins(): void {
@@ -476,6 +509,8 @@ export class App {
       const r = slot.getBoundingClientRect();
       this.itemOrigins[id] = this.view.screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
     }
+    const c = this.view.worldToScreen({ x: 0, y: 0, z: 0 });
+    this.root.dataset.shapeCenter = JSON.stringify([Math.round(c.x), Math.round(c.y)]);
     // Screen position of each projectile start, checked by the proof against the cannon's slot.
     this.root.dataset.origins = JSON.stringify(
       this.slotOrigins.map((o) => {
@@ -963,9 +998,9 @@ export class App {
       if (dx === 0 && dy === 0) return;
       drag.x = e.clientX;
       drag.y = e.clientY;
-      const w = window.innerWidth;
-      const dAngle = dragRadians(dx, w);
-      const dTilt = dragRadians(dy, w);
+      const ref = dragRefPx(window.innerWidth, window.innerHeight);
+      const dAngle = dragRadians(dx, ref);
+      const dTilt = dragRadians(dy, ref);
       if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'dragShape', deltaRad: Math.hypot(dAngle, dTilt) })) {
         this.onTutorialBlocked();
         return;
@@ -2288,8 +2323,8 @@ export class App {
         break;
       }
       case 'shape': {
-        cx = vw / 2;
-        cy = Math.max(hudBottom + 110, vh * 0.37);
+        cx = this.stage ? this.stage.x + this.stage.width / 2 : vw / 2;
+        cy = this.stage ? this.stage.y + this.stage.height / 2 : Math.max(hudBottom + 110, vh * 0.37);
         targetTop = cy - 60;
         targetBottom = cy + 60;
         targetRight = cx + 60;
@@ -2346,11 +2381,18 @@ export class App {
     this.tutorialBubble.style.transform = '';
     this.tutorialBubble.style.maxWidth = '';
 
+    // Landscape tablet: board column on the right, shape in the stage on the left.
+    const landscape = screenLayout(vw, vh) === 'tablet-landscape';
     if (spec.target.kind === 'front-cell') {
       const bottomPx = Math.max(16, vh - this.lanesTop(targetTop) + 14);
-      this.tutorialBubble.style.left = '50%';
+      const board = this.boardEl.getBoundingClientRect();
+      this.tutorialBubble.style.left = landscape ? `${Math.round(board.left + board.width / 2)}px` : '50%';
       this.tutorialBubble.style.transform = 'translateX(-50%)';
       this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
+    } else if (spec.target.kind === 'shape' && landscape && this.stage) {
+      this.tutorialBubble.style.left = `${Math.round(this.stage.x + this.stage.width / 2)}px`;
+      this.tutorialBubble.style.transform = 'translateX(-50%)';
+      this.tutorialBubble.style.bottom = '16px';
     } else if (spec.target.kind === 'shape') {
       const bottomPx = Math.max(16, vh - this.lanesTop(vh - 260) + 14);
       this.tutorialBubble.style.left = '50%';

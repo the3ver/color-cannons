@@ -27,6 +27,14 @@ export function classifyRowGesture(dx: number, dy: number): RowGesture {
   return 'none';
 }
 
+/** Largest reference width for shape drags, so a tablet needs no longer swipe than a phone. */
+export const DRAG_REF_MAX_PX = 480;
+
+/** Reference width for dragRadians: the shorter screen side, at most DRAG_REF_MAX_PX; same feel in every orientation. */
+export function dragRefPx(width: number, height: number): number {
+  return Math.min(width, height, DRAG_REF_MAX_PX);
+}
+
 /** Rotating or tilting the shape: a swipe across the full screen width turns/tilts by half a revolution. */
 export function dragRadians(deltaPx: number, widthPx: number): number {
   return widthPx > 0 ? (deltaPx / widthPx) * BALANCE.camera.dragRadiansPerScreenWidth : 0;

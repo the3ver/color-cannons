@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { extractTestTitles, findDeletedTests } from '../scripts/check-deleted-tests';
 
@@ -49,5 +50,10 @@ describe('check-deleted-tests', () => {
     const base = new Map([['tests/old.test.ts', `it('must stay', () => {});`]]);
     const head = new Map();
     expect(findDeletedTests(base, head)).toEqual([{ file: 'tests/old.test.ts', title: 'must stay' }]);
+  });
+
+  it('skips the workflow step when PR label tests-removed is set', () => {
+    const workflow = readFileSync('.github/workflows/apk.yml', 'utf8');
+    expect(workflow).toContain("if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'tests-removed')");
   });
 });

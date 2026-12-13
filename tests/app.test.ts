@@ -880,6 +880,7 @@ describe('App (jsdom)', () => {
       // Buy Rocket (60) and Turbo (50) -> 40 coins left.
       root.querySelector<HTMLButtonElement>('.shop-buy[data-item="rocket"]')!.click();
       root.querySelector<HTMLButtonElement>('.shop-buy[data-item="turbo"]')!.click();
+      flushFrames(performance.now() + 500);
       expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe('40');
       expect(root.querySelector('.shop-item[data-item="rocket"] .shop-item-owned')?.textContent).toBe('1×');
       expect(root.querySelector('.shop-item[data-item="turbo"] .shop-item-owned')?.textContent).toBe('1×');
@@ -1775,6 +1776,129 @@ describe('App (jsdom)', () => {
         expect(board.classList.contains('turbo-fire')).toBe(false);
       }
       expect(root.dataset.status).toBe('won');
+    });
+  });
+
+  describe('shop purchase feedback (Issue #61)', () => {
+    it('animates card, +1 badge, coin countdown, sound and vibration on buy, then cleans up', () => {
+      vi.useFakeTimers();
+      try {
+        localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 150, items: {} }));
+        new App(root);
+        const playSpy = vi.spyOn(lastAudio!, 'play');
+        nativeVibrate.mockClear();
+
+        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        expect(root.dataset.screen).toBe('shop');
+
+        const card = root.querySelector<HTMLElement>('.shop-item[data-item="rocket"]')!;
+        const owned = card.querySelector<HTMLElement>('.shop-item-owned')!;
+        const buy = card.querySelector<HTMLButtonElement>('.shop-buy')!;
+        const balance = root.querySelector<HTMLElement>('.shop .coin-balance')!;
+        const amount = balance.querySelector<HTMLElement>('.coin-amount')!;
+
+        const t0 = performance.now();
+        buy.click();
+
+        expect(playSpy).toHaveBeenCalledWith('purchase');
+        expect(nativeVibrate).toHaveBeenCalledWith({ pattern: [25] });
+        expect(card.classList.contains('is-purchased')).toBe(true);
+        expect(owned.classList.contains('is-pop')).toBe(true);
+        expect(balance.classList.contains('is-spending')).toBe(true);
+        expect(card.querySelector('.shop-float-plus')?.textContent).toBe('+1');
+        expect(balance.querySelector('.shop-coin-delta')?.textContent).toBe('-60');
+        expect(balance.getAttribute('aria-label')).toBe('90 Münzen');
+
+        // Mid-animation: coin amount is visibly counting down between 150 and 90.
+        flushFrames(t0 + 180);
+        const midCoins = Number(amount.textContent);
+        expect(midCoins).toBeGreaterThan(90);
+        expect(midCoins).toBeLessThan(150);
+
+        // After animation completes: classes and floating badges removed, balance settled at 90.
+        flushFrames(t0 + 400);
+        vi.advanceTimersByTime(600);
+        expect(amount.textContent).toBe('90');
+        expect(card.classList.contains('is-purchased')).toBe(false);
+        expect(owned.classList.contains('is-pop')).toBe(false);
+        expect(balance.classList.contains('is-spending')).toBe(false);
+        expect(card.querySelector('.shop-float-plus')).toBeNull();
+        expect(balance.querySelector('.shop-coin-delta')).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('shakes card, plays blocked sound and vibrates on rejected buy, then cleans up', () => {
+      vi.useFakeTimers();
+      try {
+        localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 50, items: {} }));
+        new App(root);
+        const playSpy = vi.spyOn(lastAudio!, 'play');
+        nativeVibrate.mockClear();
+
+        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        const card = root.querySelector<HTMLElement>('.shop-item[data-item="joker"]')!;
+        const buy = card.querySelector<HTMLButtonElement>('.shop-buy')!;
+        expect(buy.classList.contains('cant-afford')).toBe(true);
+
+        buy.click();
+        expect(playSpy).toHaveBeenCalledWith('blocked');
+        expect(nativeVibrate).toHaveBeenCalledWith({ pattern: [15] });
+        expect(card.classList.contains('is-rejected')).toBe(true);
+        expect(buy.classList.contains('is-rejected')).toBe(true);
+        expect(card.classList.contains('is-purchased')).toBe(false);
+        expect(card.querySelector('.shop-float-plus')).toBeNull();
+
+        vi.advanceTimersByTime(500);
+        expect(card.classList.contains('is-rejected')).toBe(false);
+        expect(buy.classList.contains('is-rejected')).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('respects sound and vibration settings on shop purchase', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 150, items: {} }));
+      localStorage.setItem('color-cannons.settings.v1', JSON.stringify({ sound: false, vibration: false }));
+      new App(root);
+      expect(lastAudio!.muted).toBe(true);
+      nativeVibrate.mockClear();
+
+      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      root.querySelector<HTMLButtonElement>('.shop-buy[data-item="rocket"]')!.click();
+      expect(nativeVibrate).not.toHaveBeenCalled();
+      expect(lastAudio!.muted).toBe(true);
+    });
+
+    it('skips floating badges and coin countdown under prefers-reduced-motion while keeping class flash', () => {
+      vi.useFakeTimers();
+      const origMatchMedia = window.matchMedia;
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+      try {
+        localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 150, items: {} }));
+        new App(root);
+        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        const card = root.querySelector<HTMLElement>('.shop-item[data-item="rocket"]')!;
+        const amount = root.querySelector<HTMLElement>('.shop .coin-balance .coin-amount')!;
+
+        card.querySelector<HTMLButtonElement>('.shop-buy')!.click();
+        expect(card.classList.contains('is-purchased')).toBe(true);
+        expect(card.querySelector('.shop-float-plus')).toBeNull();
+        expect(root.querySelector('.shop-coin-delta')).toBeNull();
+        expect(amount.textContent).toBe('90');
+
+        vi.advanceTimersByTime(600);
+        expect(card.classList.contains('is-purchased')).toBe(false);
+      } finally {
+        window.matchMedia = origMatchMedia;
+        vi.useRealTimers();
+      }
     });
   });
 });

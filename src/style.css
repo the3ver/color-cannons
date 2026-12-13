@@ -431,6 +431,8 @@ button {
 }
 
 .shop-item {
+  position: relative;
+  overflow: visible;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -438,6 +440,232 @@ button {
   border-radius: 20px;
   background: var(--card);
   box-shadow: 0 6px 18px rgba(80, 60, 140, 0.12);
+}
+
+.shop-item.is-purchased {
+  animation: shop-card-purchase 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shop-item.is-rejected {
+  animation: shop-card-reject 0.42s ease-in-out;
+}
+
+.shop-item-owned.is-pop {
+  animation: shop-owned-pop 0.48s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.shop-buy.is-rejected {
+  box-shadow: 0 0 0 2.5px #ff5d73, 0 4px 0 #c92a42;
+}
+
+.shop-float-plus {
+  position: absolute;
+  left: 72%;
+  top: 50%;
+  z-index: 6;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 900;
+  color: #3b2800;
+  background: linear-gradient(135deg, #fff5be, #ffd60a);
+  border: 2px solid #fff;
+  box-shadow: 0 4px 14px rgba(217, 138, 0, 0.55);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: shop-plus-fly 0.52s cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
+}
+
+.shop .coin-balance {
+  position: relative;
+  overflow: visible;
+}
+
+.shop .coin-balance.is-spending {
+  animation: shop-coin-spend 0.42s ease-out;
+}
+
+.shop-coin-delta {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  z-index: 6;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #fff;
+  background: linear-gradient(135deg, #ff7a45, #e63946);
+  box-shadow: 0 3px 10px rgba(230, 57, 70, 0.4);
+  pointer-events: none;
+  animation: shop-coin-delta-fly 0.52s ease-out forwards;
+}
+
+@keyframes shop-card-purchase {
+  0% {
+    transform: scale(1);
+    background: var(--card);
+    box-shadow: 0 6px 18px rgba(80, 60, 140, 0.12);
+  }
+  30% {
+    transform: scale(1.035);
+    background: #fff9db;
+    box-shadow:
+      0 0 0 3px #ffd60a,
+      0 10px 28px rgba(255, 214, 10, 0.55);
+  }
+  100% {
+    transform: scale(1);
+    background: var(--card);
+    box-shadow: 0 6px 18px rgba(80, 60, 140, 0.12);
+  }
+}
+
+@keyframes shop-owned-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.42);
+    background: #ffd60a;
+    color: #2a2247;
+    box-shadow: 0 0 0 4px rgba(255, 214, 10, 0.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes shop-plus-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.7);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--dx, -120px) * 0.25), calc(-50% + var(--dy, -16px) * 0.25 - 16px)) scale(1.2);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--dx, -120px) * 0.92), calc(-50% + var(--dy, -16px) * 0.92 - 6px)) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx, -120px)), calc(-50% + var(--dy, -16px))) scale(0.85);
+  }
+}
+
+@keyframes shop-coin-spend {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.08);
+    box-shadow:
+      0 0 0 3px rgba(255, 190, 11, 0.65),
+      0 6px 18px rgba(217, 138, 0, 0.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes shop-coin-delta-fly {
+  0% {
+    opacity: 0;
+    transform: translate(0, -50%) scale(0.85);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(4px, calc(-50% - 4px)) scale(1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(10px, calc(-50% - 12px)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(14px, calc(-50% - 18px)) scale(0.9);
+  }
+}
+
+@keyframes shop-card-reject {
+  0%,
+  100% {
+    transform: translateX(0);
+    background: var(--card);
+    box-shadow: 0 6px 18px rgba(80, 60, 140, 0.12);
+  }
+  18% {
+    transform: translateX(-6px);
+    background: #fff0f2;
+    box-shadow:
+      0 0 0 2.5px rgba(255, 93, 115, 0.9),
+      0 8px 20px rgba(255, 93, 115, 0.28);
+  }
+  38% {
+    transform: translateX(6px);
+    background: #fff0f2;
+    box-shadow:
+      0 0 0 2.5px rgba(255, 93, 115, 0.9),
+      0 8px 20px rgba(255, 93, 115, 0.28);
+  }
+  58% {
+    transform: translateX(-4px);
+    background: #fff4f6;
+  }
+  78% {
+    transform: translateX(4px);
+    background: #fff8f9;
+  }
+}
+
+@keyframes shop-card-purchase-reduced {
+  0%,
+  100% {
+    background: var(--card);
+    box-shadow: 0 6px 18px rgba(80, 60, 140, 0.12);
+  }
+  35% {
+    background: #fff9db;
+    box-shadow: 0 0 0 3px #ffd60a;
+  }
+}
+
+@keyframes shop-owned-pop-reduced {
+  0%,
+  100% {
+    background: #2a2247;
+    color: #ffd60a;
+  }
+  35% {
+    background: #ffd60a;
+    color: #2a2247;
+  }
+}
+
+@keyframes shop-card-reject-reduced {
+  0%,
+  100% {
+    background: var(--card);
+    box-shadow: 0 6px 18px rgba(80, 60, 140, 0.12);
+  }
+  35% {
+    background: #fff0f2;
+    box-shadow: 0 0 0 2.5px rgba(255, 93, 115, 0.9);
+  }
+}
+
+@keyframes shop-coin-spend-reduced {
+  0%,
+  100% {
+    box-shadow: none;
+  }
+  35% {
+    box-shadow: 0 0 0 3px rgba(255, 190, 11, 0.65);
+  }
 }
 
 .shop-item-icon {
@@ -1985,6 +2213,27 @@ button {
 
   .tutorial-ring {
     animation: none;
+  }
+
+  .shop-item.is-purchased {
+    animation: shop-card-purchase-reduced 0.36s ease-out;
+  }
+
+  .shop-item-owned.is-pop {
+    animation: shop-owned-pop-reduced 0.36s ease-out;
+  }
+
+  .shop-item.is-rejected {
+    animation: shop-card-reject-reduced 0.36s ease-out;
+  }
+
+  .shop .coin-balance.is-spending {
+    animation: shop-coin-spend-reduced 0.36s ease-out;
+  }
+
+  .shop-float-plus,
+  .shop-coin-delta {
+    display: none;
   }
 }
 

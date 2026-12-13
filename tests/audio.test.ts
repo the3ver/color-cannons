@@ -446,6 +446,15 @@ describe('createAudio', () => {
     expect(ctx.oscillators.length).toBeGreaterThan(oscBeforeFound);
     const foundOscs = ctx.oscillators.slice(oscBeforeFound);
     expect(foundOscs[0]!.frequency.ops[0]!.value).toBeGreaterThanOrEqual(800);
+
+    // 'purchase': ascending bright 3-note coin chime, distinct from descending 'blocked' buzz
+    ctx.currentTime += 1.0;
+    const oscBeforePurchase = ctx.oscillators.length;
+    audio.play('purchase');
+    const purchaseOscs = ctx.oscillators.slice(oscBeforePurchase);
+    expect(purchaseOscs.length).toBe(3);
+    expect(purchaseOscs[0]!.frequency.ops[0]!.value).toBeLessThan(purchaseOscs[1]!.frequency.ops[0]!.value);
+    expect(purchaseOscs[1]!.frequency.ops[0]!.value).toBeLessThan(purchaseOscs[2]!.frequency.ops[0]!.value);
   });
 
   it('keeps shot <= 60ms and enforces voice limiting under rapid fire', () => {

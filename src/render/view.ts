@@ -9,14 +9,13 @@ import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex } from './cube-instances';
+import { cameraFrame, SHAPE_SHIFT_UP } from './framing';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
 
 /** Start point (world) of item projectiles per item slot. */
 export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
 
 const MAX_PROJECTILES = 128;
-/** Share of the screen height the shape centre is moved up from the middle. */
-const SHAPE_SHIFT_UP = 0.13;
 
 const SHOT_ARC = 1.2;
 /** Rockets climb a little higher than shots. */
@@ -269,18 +268,17 @@ export class GameView {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
     this.renderer.setSize(this.width, this.height, false);
-    const aspect = this.width / this.height;
-    this.camera.aspect = aspect;
+    this.camera.aspect = this.width / this.height;
+    let offsetX = 0;
+    let offsetY = this.height * SHAPE_SHIFT_UP;
     if (this.state) {
       const { size } = this.state.level;
-      const r = 0.5 * Math.hypot(size.x, size.y, size.z);
-      const d = cameraDistance(size);
-      // Fit the bounding sphere horizontally (portrait is width-limited).
-      const tanH = (r * 1.0) / d;
-      const tanV = Math.max(tanH / aspect, (r * 1.6) / d);
-      this.camera.fov = (2 * Math.atan(tanV) * 180) / Math.PI;
+      const frame = cameraFrame(0.5 * Math.hypot(size.x, size.y, size.z), cameraDistance(size), this.width, this.height);
+      this.camera.fov = frame.fov;
+      offsetX = frame.offsetX;
+      offsetY = frame.offsetY;
     }
-    this.camera.setViewOffset(this.width, this.height, 0, this.height * SHAPE_SHIFT_UP, this.width, this.height);
+    this.camera.setViewOffset(this.width, this.height, offsetX, offsetY, this.width, this.height);
     this.camera.updateProjectionMatrix();
   }
 

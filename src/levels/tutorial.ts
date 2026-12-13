@@ -42,10 +42,9 @@ export const TUTORIAL_LEVELS: readonly TutorialLevelSpec[] = [
       kind: 'fun',
     },
     presetDeck: [
-      { color: RED, shots: 3 },
+      { color: RED, shots: 6 },
       { color: BLUE, shots: 6 },
       { color: YELLOW, shots: 6 },
-      { color: RED, shots: 3 },
     ],
   },
   {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botAct, newBotMemory } from '../src/core/bot';
-import { createGame, step } from '../src/core/game';
+import { createGame, step, tapFront } from '../src/core/game';
 import { ITEMS } from '../src/core/items';
 import { validateLevelFormat } from '../src/core/level';
 import { LEVEL_COUNT } from '../src/core/types';
@@ -59,12 +59,27 @@ describe('tutorial levels', () => {
   });
 });
 
+describe('tutorial T1 guided path', () => {
+  it('is won by tapping only the guided front columns 0, 1, 2 (proof 16 path)', () => {
+    const t1 = getTutorialLevel(1);
+    const state = createGame(t1.level, { presetDeck: t1.presetDeck });
+    for (const col of [0, 1, 2]) expect(tapFront(state, col)).toBe(true);
+    for (let tick = 0; tick < 20_000 && state.status === 'playing'; tick++) {
+      step(state);
+      state.events.length = 0;
+    }
+    expect(state.status).toBe('won');
+  });
+});
+
 describe('createGame presetDeck', () => {
   it('deals preset cannons in exact order without shuffling', () => {
     const t1 = getTutorialLevel(1);
     const state = createGame(t1.level, { presetDeck: t1.presetDeck });
     const front = state.rows[0].map((c) => (c ? { color: c.color, shots: c.shots } : null));
-    expect(front).toEqual(t1.presetDeck.slice(0, 4));
+    // T1 deals 3 cannons (one per color, 6 shots = 6 cubes each): column 3 stays empty.
+    expect(front).toEqual([...t1.presetDeck.slice(0, 4), null]);
+    expect(t1.presetDeck).toHaveLength(3);
     expect(state.rows[1].every((c) => c === null)).toBe(true);
     expect(state.deck).toHaveLength(0);
   });

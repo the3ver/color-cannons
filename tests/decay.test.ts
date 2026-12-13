@@ -16,7 +16,7 @@ import type { ColorId, Level, Vec3, Voxel } from '../src/core/types';
 import { loadWallet, WALLET_KEY, walletInventory } from '../src/ui/wallet';
 
 function level(voxels: Voxel[], size: Vec3, seed = 7): Level {
-  return { format: 1, id: 1, name: 't', size, voxels, seed, bufferPct: 0.15 };
+  return { format: 1, id: 1, name: 't', size, voxels, seed };
 }
 
 /** Full n×n×n block, colors striped by x+y+z. */

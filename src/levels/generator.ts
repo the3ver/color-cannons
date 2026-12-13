@@ -48,7 +48,6 @@ export interface LevelSpec {
   size: Size3;
   colors: number;
   seed: number;
-  bufferPct: number;
   kind?: LevelKind;
 }
 
@@ -586,7 +585,6 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     size: { ...spec.size },
     voxels,
     seed,
-    bufferPct: spec.bufferPct,
     ...(spec.kind ? { kind: spec.kind } : {}),
   };
 }

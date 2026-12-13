@@ -4,10 +4,8 @@ import { exposedColorMask } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import {
   LEVEL_COUNT,
-  MAX_BUFFER_PCT,
   MAX_COLORS,
   MAX_SIZE,
-  MIN_BUFFER_PCT,
   MIN_COLORS,
   type ColorId,
   type Level,
@@ -34,8 +32,6 @@ describe('shipped LEVELS', () => {
     expect(LEVELS.map((l) => l.id)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1));
     for (const level of LEVELS) {
       expect(level.name.trim().length).toBeGreaterThan(0);
-      expect(level.bufferPct).toBeGreaterThanOrEqual(MIN_BUFFER_PCT);
-      expect(level.bufferPct).toBeLessThanOrEqual(MAX_BUFFER_PCT);
       expect(checkLevel(level), level.name).toEqual({ ok: true, errors: [], unreachable: [] });
     }
   }, 60000);
@@ -104,7 +100,7 @@ describe('shipped LEVELS', () => {
       '2:e6e95f5ca0add481',
       '3:5f27158a243b9871',
       '4:4297db837b595a29',
-      '5:3d2c9e332fa4679c',
+      '5:28db5ef402ce59c0',
       '6:900b0d69b3f8b58c',
       '7:95bec2bc21eb4de1',
       '8:626529324fcc9e82',
@@ -178,7 +174,6 @@ describe('checkLevel', () => {
       size: { x: 9, y: 9, z: 9 },
       voxels,
       seed: 1,
-      bufferPct: 0.15,
     };
 
     const res = checkLevel(dome);
@@ -212,7 +207,6 @@ describe('checkLevel', () => {
       size,
       voxels,
       seed: 2,
-      bufferPct: 0.15,
     };
 
     const res = checkLevel(hollowSphere);
@@ -240,7 +234,6 @@ describe('checkLevel', () => {
       size: { x: 5, y: 4, z: 5 },
       voxels,
       seed: 3,
-      bufferPct: 0.15,
     };
 
     expect(checkLevel(arch)).toEqual({ ok: true, errors: [], unreachable: [] });
@@ -257,7 +250,6 @@ describe('checkLevel', () => {
         { x: 1, y: 0, z: 0, color: 1 },
       ],
       seed: -1,
-      bufferPct: 0.5,
     };
 
     const res = checkLevel(invalid);
@@ -277,7 +269,6 @@ describe('checkLevel', () => {
         { x: 1, y: 0, z: 0, color: 1 },
       ],
       seed: 1,
-      bufferPct: 0.15,
     };
     const res = checkLevel(level);
     expect(res.ok).toBe(false);

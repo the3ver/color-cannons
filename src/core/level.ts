@@ -1,9 +1,7 @@
 import { isColorId } from './palette';
 import {
-  MAX_BUFFER_PCT,
   MAX_COLORS,
   MAX_SIZE,
-  MIN_BUFFER_PCT,
   MIN_COLORS,
   type Level,
 } from './types';
@@ -22,9 +20,6 @@ export function validateLevelFormat(level: Level): string[] {
     if (!Number.isInteger(s) || s < 1 || s > MAX_SIZE) errors.push(`size.${axis}=${s} outside 1..${MAX_SIZE}`);
   }
   if (!Number.isInteger(level.seed) || level.seed < 0 || level.seed > 0xffffffff) errors.push(`seed ${level.seed} not uint32`);
-  if (!(level.bufferPct >= MIN_BUFFER_PCT && level.bufferPct <= MAX_BUFFER_PCT)) {
-    errors.push(`bufferPct ${level.bufferPct} outside ${MIN_BUFFER_PCT}..${MAX_BUFFER_PCT}`);
-  }
   if (level.kind !== undefined && level.kind !== 'puzzle' && level.kind !== 'fun' && level.kind !== 'bonus') {
     errors.push(`kind ${String(level.kind)} invalid`);
   }

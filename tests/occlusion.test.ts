@@ -20,7 +20,6 @@ describe('measureOcclusion', () => {
       size: { x: 2, y: 1, z: 2 },
       voxels,
       seed: 1,
-      bufferPct: 0.15,
     };
     const m = measureOcclusion(level);
     expect(m.overall).toBe(0);
@@ -46,7 +45,6 @@ describe('measureOcclusion', () => {
       size: { x: 5, y: 5, z: 5 },
       voxels,
       seed: 1,
-      bufferPct: 0.15,
     };
     const m = measureOcclusion(level);
     expect(m.byColor[2]).toBe(1);
@@ -68,7 +66,6 @@ describe('layered generator patterns', () => {
         size: { x: 12, y: 10, z: 12 },
         colors: 6,
         seed: 4242,
-        bufferPct: 0.12,
       };
       const a = generateLevel(spec);
       const b = generateLevel(spec);

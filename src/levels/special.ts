@@ -40,7 +40,6 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
       size: { x: 10, y: 8, z: 10 },
       colors: 6,
       seed: 20101,
-      bufferPct: 0.15,
       kind: 'fun',
     },
   },

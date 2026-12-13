@@ -28,8 +28,6 @@ export const MAX_SIZE = 24;
 export const MIN_COLORS = 3;
 export const MAX_COLORS = 6;
 export const LEVEL_COUNT = 30;
-export const MIN_BUFFER_PCT = 0.1;
-export const MAX_BUFFER_PCT = 0.2;
 
 /**
  * Level JSON format, version 1. Plain data, JSON-serialisable.
@@ -45,8 +43,6 @@ export interface Level {
   voxels: Voxel[];
   /** uint32 seed for deck shuffling and cannon sizes. */
   seed: number;
-  /** Extra shots per color on top of the cube count, MIN_BUFFER_PCT..MAX_BUFFER_PCT. */
-  bufferPct: number;
   /** Optional gameplay style; 'puzzle' allows hidden-color cannons into waiting rows early. */
   kind?: LevelKind;
 }

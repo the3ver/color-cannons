@@ -14,7 +14,6 @@ export const BONUS_DEMO_SPEC: LevelSpec = {
   size: { x: 14, y: 12, z: 14 },
   colors: 6,
   seed: 90101,
-  bufferPct: 0.2,
   kind: 'bonus',
 };
 

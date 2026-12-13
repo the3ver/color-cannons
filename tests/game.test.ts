@@ -9,7 +9,6 @@ import {
   releaseShape,
   setAiming,
   shapeAngle,
-  deckShots,
   findTarget,
   LANES,
   laneArc,
@@ -35,7 +34,7 @@ import { isVisible } from '../src/core/visibility';
 import { LEVELS } from '../src/levels';
 
 function level(voxels: Voxel[], size = { x: 4, y: 4, z: 4 }): Level {
-  return { format: 1, id: 1, name: 't', size, voxels, seed: 7, bufferPct: 0.15 };
+  return { format: 1, id: 1, name: 't', size, voxels, seed: 7 };
 }
 
 /** 3x1x1 bar per color, side by side, colors 0..2. */
@@ -63,19 +62,12 @@ function columnWith(s: GameState, color: number): number {
 }
 
 describe('deck', () => {
-  it('buffer is exact percent, rounded up', () => {
-    expect(deckShots(100, 0.1)).toBe(110);
-    expect(deckShots(100, 0.2)).toBe(120);
-    expect(deckShots(7, 0.15)).toBe(9);
-    expect(deckShots(0, 0.2)).toBe(0);
-  });
-
-  it('holds cube count + buffer shots per color, rows full', () => {
+  it('holds exactly one shot per cube per color, rows full', () => {
     const l = LEVELS[4]!;
     const s = createGame(l);
     for (let c = 0; c < 6; c++) {
       const n = l.voxels.filter((v) => v.color === c).length;
-      expect(allShots(s, c)).toBe(deckShots(n, l.bufferPct));
+      expect(allShots(s, c)).toBe(n);
     }
     expect(s.rows[0].every(Boolean)).toBe(true);
     expect(s.rows[1].every(Boolean)).toBe(true);
@@ -114,7 +106,7 @@ describe('deck', () => {
     expect(odd.slice(0, -1).every((s) => s % 5 === 0)).toBe(true);
   });
 
-  it('produces the exact same cannons as before for Levels 1..9 (existing games stay valid)', () => {
+  it('pins the cannons of Levels 1..9 (re-pinned in v0.3.5 for exact shots, issue #42)', () => {
     const hashes = LEVELS.slice(0, 9).map((lvl) => {
       const g = createGame(lvl);
       const all = [...g.rows[0], ...g.rows[1], ...g.deck].filter((c): c is Cannon => c !== null);
@@ -122,15 +114,15 @@ describe('deck', () => {
       return `${lvl.id}:${createHash('sha256').update(payload).digest('hex').slice(0, 16)}`;
     });
     expect(hashes).toEqual([
-      '1:8ee5b37e20bc44aa',
-      '2:392c35c83bd8b290',
-      '3:32f4bfd9c2e04a48',
-      '4:12d18cbdda0f21aa',
-      '5:4a00a2503f7d6ec1',
-      '6:02efb6ca95df316a',
-      '7:c9c6f5c92582f2b2',
-      '8:5bd26050b79d106a',
-      '9:4b58e69555316a1a',
+      '1:72c3501c33399581',
+      '2:4606cd1ca9a0f203',
+      '3:6706d37720050ec6',
+      '4:acccea42ce4789f5',
+      '5:250f965bde4729f9',
+      '6:6ae80800826e8f14',
+      '7:27c6d5ae7d54dd6d',
+      '8:86eeea59017e56b0',
+      '9:8f6ad68cae66baae',
     ]);
   });
 
@@ -339,9 +331,19 @@ describe('firing', () => {
     ]);
     expect(hitTicks).toEqual(shotTicks.slice(0, 3).map((t) => t + PROJECTILE_TICKS));
     expect(s.remaining[2]).toBe(0);
-    // Color finished: remaining shots are useless, cannon removed and slot free.
-    expect(startShots).toBeGreaterThan(3);
+    // Exactly one shot per cube: the cannon empties with the color and frees the slot.
+    expect(startShots).toBe(3);
     expect(s.slots[0]).toBeNull();
+  });
+
+  it('removes a cannon with leftover shots once its color is finished', () => {
+    const s = createGame(bars(), { presetDeck: [{ color: 2, shots: 5 }, { color: 0, shots: 3 }, { color: 1, shots: 3 }] });
+    tapFront(s, columnWith(s, 2));
+    expect(cannonAt(s, 0).shots).toBe(5);
+    for (let t = 0; t < 120; t++) step(s);
+    expect(s.remaining[2]).toBe(0);
+    expect(s.slots[0]).toBeNull();
+    expect([...s.deck, ...s.rows[0], ...s.rows[1]].some((c) => c?.kind === 'cannon' && c.color === 2)).toBe(false);
   });
 
   it('fires exactly 121 shots per 1500 ticks (4.84 shots/s) without drift', () => {

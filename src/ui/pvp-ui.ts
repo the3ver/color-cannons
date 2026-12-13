@@ -353,17 +353,29 @@ export function buildPvpMatchResultCard(
   card.dataset.pvpOutcome = outcome.kind;
 
   if (outcome.kind === 'win') {
+    const ownTotal = outcome.localTotal > 0 ? outcome.localTotal : fallbackTotal;
+    const ownCleared = outcome.localTotal > 0 ? outcome.localCleared : ownTotal;
     const oppTotal = outcome.opponentTotal > 0 ? outcome.opponentTotal : fallbackTotal;
+    card.dataset.winnerElapsedMs = String(outcome.localElapsedMs);
+    card.dataset.localCubes = `${ownCleared}/${ownTotal}`;
+    card.dataset.opponentCubes = `${outcome.opponentCleared}/${oppTotal}`;
     card.append(
       el('h2', '', 'Gewonnen!'),
       el('div', 'pvp-result-time', `Deine Zeit: ${formatPvpDuration(outcome.localElapsedMs)}`),
+      el('div', 'pvp-result-detail', `Du: ${ownCleared}/${ownTotal} Würfel`),
       el('div', 'pvp-result-detail', formatOpponentProgress(outcome.opponentCleared, oppTotal)),
     );
   } else if (outcome.kind === 'loss') {
     const ownTotal = outcome.localTotal > 0 ? outcome.localTotal : fallbackTotal;
+    const oppTotal = outcome.opponentTotal > 0 ? outcome.opponentTotal : fallbackTotal;
+    const oppCleared = outcome.opponentTotal > 0 ? outcome.opponentCleared : oppTotal;
+    card.dataset.winnerElapsedMs = String(outcome.opponentElapsedMs);
+    card.dataset.localCubes = `${outcome.localCleared}/${ownTotal}`;
+    card.dataset.opponentCubes = `${oppCleared}/${oppTotal}`;
     card.append(
       el('h2', '', 'Verloren'),
       el('div', 'pvp-result-time', `Gegner-Zeit: ${formatPvpDuration(outcome.opponentElapsedMs)}`),
+      el('div', 'pvp-result-detail', formatOpponentProgress(oppCleared, oppTotal)),
       el('div', 'pvp-result-detail', `Du: ${outcome.localCleared}/${ownTotal} Würfel`),
     );
   } else {

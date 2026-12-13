@@ -1460,7 +1460,7 @@ try {
 
     const guestPage = watch(await context.newPage());
     try {
-      await guestPage.goto(`${BASE}?pvpTransport=broadcast&speed=8`);
+      await guestPage.goto(`${BASE}?pvpTransport=broadcast&autoplay=1&speed=2`);
       await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
       await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
       await guestPage.waitForSelector('.pvp-code-input');
@@ -1518,9 +1518,40 @@ try {
       await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png`, animations: 'disabled' });
       await guestPage.setViewportSize(phone.viewport);
 
-      // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, progress.v1 & wallet.v1 untouched.
+      // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, both show identical numbers, storage untouched.
       await page.waitForSelector('.pvp-result-card[data-pvp-outcome="win"]', { timeout: 60000 });
       await guestPage.waitForSelector('.pvp-result-card[data-pvp-outcome="loss"]', { timeout: 60000 });
+      // Wait briefly for loser's final cube count sync to settle on winner's card
+      await page.waitForTimeout(150);
+
+      const readResult = (p) =>
+        p.evaluate(() => {
+          const card = document.querySelector('.pvp-result-card');
+          return {
+            outcome: card?.dataset.pvpOutcome ?? '',
+            winnerElapsedMs: card?.dataset.winnerElapsedMs ?? '',
+            localCubes: card?.dataset.localCubes ?? '',
+            opponentCubes: card?.dataset.opponentCubes ?? '',
+            timeText: card?.querySelector('.pvp-result-time')?.textContent ?? '',
+            hudOpponent: document.getElementById('app')?.dataset.pvpOpponent ?? '',
+          };
+        });
+      const hostRes = await readResult(page);
+      const guestRes = await readResult(guestPage);
+      const hostTimeVal = hostRes.timeText.split(':').slice(1).join(':').trim();
+      const guestTimeVal = guestRes.timeText.split(':').slice(1).join(':').trim();
+      const [loserCleared] = guestRes.localCubes.split('/').map(Number);
+      if (
+        hostRes.winnerElapsedMs !== guestRes.winnerElapsedMs ||
+        !hostRes.winnerElapsedMs ||
+        hostTimeVal !== guestTimeVal ||
+        hostRes.localCubes !== guestRes.opponentCubes ||
+        hostRes.opponentCubes !== guestRes.localCubes ||
+        guestRes.hudOpponent !== hostRes.localCubes ||
+        !(loserCleared > 0)
+      ) {
+        throw new Error(`PvP result mismatch (#54): host=${JSON.stringify(hostRes)} guest=${JSON.stringify(guestRes)}`);
+      }
       await capture(page, { path: `${OUT}/19e-pvp-result-win.png` });
       await capture(guestPage, { path: `${OUT}/19f-pvp-result-loss.png` });
 
@@ -1531,7 +1562,7 @@ try {
       if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
         throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
       }
-      console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), win/loss, storage untouched ok`);
+      console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), synced win/loss (${hostTimeVal}, host ${hostRes.localCubes}, guest ${guestRes.localCubes}), storage untouched ok`);
     } finally {
       await guestPage.close();
     }

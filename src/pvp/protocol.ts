@@ -1,7 +1,7 @@
 import { LEVEL_COUNT } from '../core/types';
 
 /** Wire protocol version for Online PvP. Bump on breaking message or level-catalog changes. */
-export const PVP_PROTOCOL_VERSION = 2;
+export const PVP_PROTOCOL_VERSION = 3;
 
 /** 32-char unambiguous room-code alphabet (omits 0, O, 1, I). */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -41,7 +41,8 @@ export type PvpMessage =
   | { type: 'ready'; levelId: number; ready: boolean }
   | { type: 'start'; levelId: number; seed: number; countdownMs: number }
   | { type: 'progress'; cleared: number; total: number }
-  | { type: 'win'; elapsedMs: number }
+  | { type: 'win'; elapsedMs: number; cleared?: number; total?: number }
+  | { type: 'final'; cleared: number; total: number }
   | { type: 'leave'; reason?: LeaveReason };
 
 function defaultRandomBytes(length: number): Uint8Array {
@@ -129,7 +130,17 @@ export function parsePvpMessage(raw: unknown): PvpMessage | null {
     }
     case 'win': {
       if (typeof obj.elapsedMs !== 'number' || !Number.isFinite(obj.elapsedMs) || obj.elapsedMs < 0) return null;
-      return { type: 'win', elapsedMs: obj.elapsedMs };
+      if (obj.cleared === undefined && obj.total === undefined) {
+        return { type: 'win', elapsedMs: obj.elapsedMs };
+      }
+      if (!isIntInRange(obj.total, 1, 100000)) return null;
+      if (!isIntInRange(obj.cleared, 0, obj.total)) return null;
+      return { type: 'win', elapsedMs: obj.elapsedMs, cleared: obj.cleared, total: obj.total };
+    }
+    case 'final': {
+      if (!isIntInRange(obj.total, 1, 100000)) return null;
+      if (!isIntInRange(obj.cleared, 0, obj.total)) return null;
+      return { type: 'final', cleared: obj.cleared, total: obj.total };
     }
     case 'leave': {
       if (obj.reason === undefined) return { type: 'leave' };

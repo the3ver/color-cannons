@@ -131,22 +131,30 @@ describe('pvp-ui helpers', () => {
   it('renders match result cards for win, loss, and disconnected', () => {
     const cb = { onBackToOnline: () => {}, onBackToList: () => {} };
     const winCard = buildPvpMatchResultCard(
-      { kind: 'win', localElapsedMs: 15200, opponentCleared: 80, opponentTotal: 120 },
+      { kind: 'win', localElapsedMs: 15200, localCleared: 120, localTotal: 120, opponentCleared: 80, opponentTotal: 120 },
       120,
       cb,
     );
     expect(winCard.textContent).toContain('Gewonnen!');
     expect(winCard.textContent).toContain('15,2 s');
+    expect(winCard.textContent).toContain('Du: 120/120 Würfel');
     expect(winCard.textContent).toContain('Gegner: 80/120 Würfel');
+    expect(winCard.dataset.winnerElapsedMs).toBe('15200');
+    expect(winCard.dataset.localCubes).toBe('120/120');
+    expect(winCard.dataset.opponentCubes).toBe('80/120');
 
     const lossCard = buildPvpMatchResultCard(
-      { kind: 'loss', opponentElapsedMs: 14100, localCleared: 95, localTotal: 120 },
+      { kind: 'loss', opponentElapsedMs: 14100, opponentCleared: 120, opponentTotal: 120, localCleared: 95, localTotal: 120 },
       120,
       cb,
     );
     expect(lossCard.textContent).toContain('Verloren');
     expect(lossCard.textContent).toContain('14,1 s');
+    expect(lossCard.textContent).toContain('Gegner: 120/120 Würfel');
     expect(lossCard.textContent).toContain('Du: 95/120 Würfel');
+    expect(lossCard.dataset.winnerElapsedMs).toBe('14100');
+    expect(lossCard.dataset.localCubes).toBe('95/120');
+    expect(lossCard.dataset.opponentCubes).toBe('120/120');
 
     const discCard = buildPvpMatchResultCard(
       { kind: 'disconnected', hint: PVP_CONNECTION_FAILED_HINT },

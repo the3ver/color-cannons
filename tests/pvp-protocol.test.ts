@@ -50,7 +50,7 @@ describe('room codes', () => {
 
 describe('parsePvpMessage', () => {
   it('accepts all valid protocol messages', () => {
-    expect(PVP_PROTOCOL_VERSION).toBe(2);
+    expect(PVP_PROTOCOL_VERSION).toBe(3);
     expect(parsePvpMessage({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 }))
       .toEqual({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 });
     expect(parsePvpMessage({ type: 'levelPick', levelId: 5 }))
@@ -63,6 +63,10 @@ describe('parsePvpMessage', () => {
       .toEqual({ type: 'progress', cleared: 345, total: 1200 });
     expect(parsePvpMessage({ type: 'win', elapsedMs: 42150 }))
       .toEqual({ type: 'win', elapsedMs: 42150 });
+    expect(parsePvpMessage({ type: 'win', elapsedMs: 42150, cleared: 120, total: 120 }))
+      .toEqual({ type: 'win', elapsedMs: 42150, cleared: 120, total: 120 });
+    expect(parsePvpMessage({ type: 'final', cleared: 85, total: 120 }))
+      .toEqual({ type: 'final', cleared: 85, total: 120 });
     expect(parsePvpMessage({ type: 'leave' })).toEqual({ type: 'leave' });
     expect(parsePvpMessage({ type: 'leave', reason: 'room_full' })).toEqual({ type: 'leave', reason: 'room_full' });
   });
@@ -95,6 +99,11 @@ describe('parsePvpMessage', () => {
       { type: 'win', elapsedMs: -5 },
       { type: 'win', elapsedMs: Number.NaN },
       { type: 'win', elapsedMs: Number.POSITIVE_INFINITY },
+      { type: 'win', elapsedMs: 1000, cleared: 10 },
+      { type: 'win', elapsedMs: 1000, cleared: 11, total: 10 },
+      { type: 'final', cleared: -1, total: 10 },
+      { type: 'final', cleared: 11, total: 10 },
+      { type: 'final', cleared: 0, total: 0 },
       { type: 'leave', reason: 'hacked' },
     ];
     for (const raw of invalid) {

@@ -1493,8 +1493,9 @@ export class App {
     }
     if (this.pvpSession) {
       this.root.dataset.status = 'won';
-      this.pvpSession.reportProgress(state.level.voxels.length, state.level.voxels.length);
-      this.pvpSession.reportWin();
+      const total = state.level.voxels.length;
+      this.pvpSession.reportProgress(total, total);
+      this.pvpSession.reportWin(elapsedMs(state));
       return;
     }
     const special = this.activeSpecial;
@@ -1824,7 +1825,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.3';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.5';
   }
 
   private cleanupPvpSession(): void {
@@ -2024,14 +2025,17 @@ export class App {
     if (snap.phase === 'finished' && snap.outcome) {
       this.pvpCountdownOverlay.hidden = true;
       if (this.root.dataset.screen === 'game' && this.state) {
-        if (this.pvpResultShown) return;
+        this.updatePvpHud(snap);
+        const firstShow = !this.pvpResultShown;
         this.pvpResultShown = true;
-        this.endAim(null);
-        this.root.dataset.status = snap.outcome.kind === 'win' ? 'won' : 'lost';
-        if (snap.outcome.kind !== 'win') {
-          this.audio.play('blocked');
-          vibrate(HAPTICS.blocked);
+        if (firstShow) {
+          this.endAim(null);
+          if (snap.outcome.kind !== 'win') {
+            this.audio.play('blocked');
+            vibrate(HAPTICS.blocked);
+          }
         }
+        this.root.dataset.status = snap.outcome.kind === 'win' ? 'won' : 'lost';
         this.winOverlay.replaceChildren(
           buildPvpMatchResultCard(snap.outcome, this.pvpMatchLevelTotal, {
             onBackToOnline: () => {

@@ -76,10 +76,14 @@ describe('Rng', () => {
 });
 
 describe('version', () => {
-  it('package.json, index.html (and android build.gradle if present) agree', () => {
+  it('package.json, index.html, app.ts fallback (and android build.gradle if present) agree', () => {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
     const html = readFileSync('index.html', 'utf8').match(/name="app-version" content="([^"]+)"/)?.[1];
     expect(html).toBe(pkg);
+    const appFallback = readFileSync('src/ui/app.ts', 'utf8').match(
+      /meta\[name="app-version"\][^;\n]*\|\|\s*'([^']+)'/,
+    )?.[1];
+    expect(appFallback).toBe(pkg);
     if (!existsSync('android/app/build.gradle')) return; // android project not generated yet
     const gradle = readFileSync('android/app/build.gradle', 'utf8');
     expect(gradle.match(/versionName "([^"]+)"/)?.[1]).toBe(pkg);
@@ -91,6 +95,15 @@ describe('version', () => {
     const [major, minor, patch] = pkg.split('.').map(Number) as [number, number, number];
     const gradle = readFileSync('android/app/build.gradle', 'utf8');
     expect(Number(gradle.match(/versionCode (\d+)/)?.[1])).toBe(major * 10000 + minor * 100 + patch);
+  });
+});
+
+describe('apk signing', () => {
+  it('debug build signs with the committed android/app/debug.keystore (stable key, updates without uninstall)', () => {
+    const gradle = readFileSync('android/app/build.gradle', 'utf8');
+    expect(gradle).toMatch(/signingConfigs\s*{[^]*debug\s*{[^]*storeFile file\('debug\.keystore'\)/);
+    expect(gradle).toMatch(/buildTypes\s*{[^]*debug\s*{[^]*signingConfig signingConfigs\.debug/);
+    expect(existsSync('android/app/debug.keystore')).toBe(true);
   });
 });
 

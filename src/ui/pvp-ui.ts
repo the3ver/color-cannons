@@ -18,11 +18,134 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   return e;
 }
 
-/** Formats opponent cube-clearing progress for the PvP HUD row. */
+function clampCount(value: number, max: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(max, Math.floor(value)));
+}
+
+/** Formats opponent cube-clearing progress for the PvP result card. */
 export function formatOpponentProgress(cleared: number, total: number): string {
-  const safeTotal = Math.max(0, Math.floor(total));
-  const safeCleared = Math.max(0, Math.min(safeTotal, Math.floor(cleared)));
+  const safeTotal = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
+  const safeCleared = clampCount(cleared, safeTotal);
   return `Gegner: ${safeCleared}/${safeTotal} Würfel`;
+}
+
+export type PvpLeadState = 'ahead' | 'behind' | 'tied';
+
+export interface PvpBarMetrics {
+  readonly total: number;
+  readonly localCleared: number;
+  readonly opponentCleared: number;
+  readonly localPct: number;
+  readonly opponentPct: number;
+  readonly delta: number;
+  readonly lead: PvpLeadState;
+  readonly localText: string;
+  readonly opponentText: string;
+  readonly deltaSigned: string;
+  readonly deltaLabel: string;
+}
+
+/** Computes fill percentages, lead delta and display labels for the two-bar PvP HUD. */
+export function computePvpBarMetrics(
+  localCleared: number,
+  opponentCleared: number,
+  total: number,
+): PvpBarMetrics {
+  const safeTotal = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
+  const safeLocal = clampCount(localCleared, safeTotal);
+  const safeOpponent = clampCount(opponentCleared, safeTotal);
+  const pct = (n: number): number => (safeTotal > 0 ? Math.round((n / safeTotal) * 1000) / 10 : 0);
+  const delta = safeLocal - safeOpponent;
+  const lead: PvpLeadState = delta > 0 ? 'ahead' : delta < 0 ? 'behind' : 'tied';
+  const deltaSigned = delta > 0 ? `+${delta}` : String(delta);
+  return {
+    total: safeTotal,
+    localCleared: safeLocal,
+    opponentCleared: safeOpponent,
+    localPct: pct(safeLocal),
+    opponentPct: pct(safeOpponent),
+    delta,
+    lead,
+    localText: `${safeLocal}/${safeTotal}`,
+    opponentText: `${safeOpponent}/${safeTotal}`,
+    deltaSigned,
+    deltaLabel: `${deltaSigned} Würfel`,
+  };
+}
+
+export interface PvpHudView {
+  readonly root: HTMLElement;
+  update(localCleared: number, opponentCleared: number, total: number): PvpBarMetrics;
+}
+
+/** Builds the live PvP HUD with two equal-length stacked progress bars ("Du" / "Gegner") and delta badge. */
+export function createPvpHud(): PvpHudView {
+  const root = el('div', 'pvp-hud');
+  root.hidden = true;
+
+  const makeRow = (role: 'local' | 'opponent', labelText: string) => {
+    const label = el('span', `pvp-hud-label pvp-hud-label-${role}`, labelText);
+    const bar = el('div', `pvp-hud-bar pvp-hud-bar-${role}`);
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-label', labelText);
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '0');
+    bar.setAttribute('aria-valuenow', '0');
+    bar.dataset.pvpTrack = role;
+    const fill = el('span', `pvp-hud-fill pvp-hud-fill-${role}`);
+    fill.dataset.pvpBar = role;
+    bar.append(fill);
+    const count = el('span', `pvp-hud-count pvp-hud-count-${role}`, '0/0');
+    count.dataset.pvpCount = role;
+    return { label, bar, fill, count };
+  };
+
+  const localRow = makeRow('local', 'Du');
+  const oppRow = makeRow('opponent', 'Gegner');
+
+  const deltaBox = el('div', 'pvp-hud-delta');
+  deltaBox.dataset.pvpDelta = '0';
+  deltaBox.dataset.pvpDeltaState = 'tied';
+  const deltaVal = el('span', 'pvp-hud-delta-val', '0');
+  const deltaUnit = el('span', 'pvp-hud-delta-unit', 'Würfel');
+  deltaBox.append(deltaVal, ' ', deltaUnit);
+
+  root.append(
+    localRow.label,
+    localRow.bar,
+    localRow.count,
+    oppRow.label,
+    oppRow.bar,
+    oppRow.count,
+    deltaBox,
+  );
+
+  let lastKey = '';
+  const update = (localCleared: number, opponentCleared: number, total: number): PvpBarMetrics => {
+    const m = computePvpBarMetrics(localCleared, opponentCleared, total);
+    const key = `${m.localCleared}/${m.opponentCleared}/${m.total}`;
+    if (key === lastKey) return m;
+    lastKey = key;
+
+    localRow.bar.setAttribute('aria-valuemax', String(m.total));
+    localRow.bar.setAttribute('aria-valuenow', String(m.localCleared));
+    localRow.fill.style.width = `${m.localPct}%`;
+    localRow.count.textContent = m.localText;
+
+    oppRow.bar.setAttribute('aria-valuemax', String(m.total));
+    oppRow.bar.setAttribute('aria-valuenow', String(m.opponentCleared));
+    oppRow.fill.style.width = `${m.opponentPct}%`;
+    oppRow.count.textContent = m.opponentText;
+
+    deltaVal.textContent = m.deltaSigned;
+    deltaBox.dataset.pvpDelta = m.deltaSigned;
+    deltaBox.dataset.pvpDeltaState = m.lead;
+    deltaBox.setAttribute('aria-label', `Abstand: ${m.deltaLabel}`);
+    return m;
+  };
+
+  return { root, update };
 }
 
 /** Formats match duration in seconds with German decimal comma (e.g. "12,4 s"). */

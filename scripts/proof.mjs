@@ -1501,18 +1501,37 @@ try {
         const hud = document.querySelector('.hud').getBoundingClientRect();
         const pvpHud = document.querySelector('.pvp-hud').getBoundingClientRect();
         const bar = document.querySelector('.item-bar').getBoundingClientRect();
-        const text = document.querySelector('.pvp-hud-text')?.textContent ?? '';
+        const board = document.querySelector('.board').getBoundingClientRect();
+        const localTrack = document.querySelector('[data-pvp-track="local"]').getBoundingClientRect();
+        const oppTrack = document.querySelector('[data-pvp-track="opponent"]').getBoundingClientRect();
+        const localCount = document.querySelector('[data-pvp-count="local"]')?.textContent ?? '';
+        const oppCount = document.querySelector('[data-pvp-count="opponent"]')?.textContent ?? '';
+        const delta = document.querySelector('.pvp-hud-delta')?.getAttribute('data-pvp-delta') ?? '';
         const [c, t] = (document.getElementById('app')?.dataset.pvpOpponent ?? '').split('/').map(Number);
-        const fill = document.querySelector('.pvp-hud-fill');
+        const oppFill = document.querySelector('[data-pvp-bar="opponent"]');
+        const expectedPct = Math.round((c / t) * 1000) / 10;
         return {
-          text,
+          localCount,
+          oppCount,
+          delta,
           overlapHud: hud.bottom > pvpHud.top + 1,
           overlapBar: pvpHud.bottom > bar.top + 1,
-          fillWidth: fill?.style.width ?? '',
-          fillOk: Boolean(fill) && parseFloat(fill.style.width) === Math.round((c / t) * 100),
+          overlapBoard: pvpHud.bottom > board.top + 1,
+          sameWidth: Math.abs(localTrack.width - oppTrack.width) <= 0.5 && Math.abs(localTrack.left - oppTrack.left) <= 0.5,
+          fillWidth: oppFill?.style.width ?? '',
+          fillOk: Boolean(oppFill) && Math.abs(parseFloat(oppFill.style.width) - expectedPct) <= 0.15,
         };
       });
-      if (!/^Gegner: \d+\/\d+ Würfel$/.test(pvpHudCheck.text) || pvpHudCheck.overlapHud || pvpHudCheck.overlapBar || !pvpHudCheck.fillOk) {
+      if (
+        !/^\d+\/\d+$/.test(pvpHudCheck.localCount) ||
+        !/^\d+\/\d+$/.test(pvpHudCheck.oppCount) ||
+        !/^[+-]?\d+$/.test(pvpHudCheck.delta) ||
+        pvpHudCheck.overlapHud ||
+        pvpHudCheck.overlapBar ||
+        pvpHudCheck.overlapBoard ||
+        !pvpHudCheck.sameWidth ||
+        !pvpHudCheck.fillOk
+      ) {
         throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
       }
       await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png`, animations: 'disabled' });
@@ -1531,7 +1550,7 @@ try {
       if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
         throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
       }
-      console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), win/loss, storage untouched ok`);
+      console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live two-bar HUD (Du ${pvpHudCheck.localCount}, Gegner ${pvpHudCheck.oppCount}, delta ${pvpHudCheck.delta}), win/loss, storage untouched ok`);
     } finally {
       await guestPage.close();
     }
@@ -1872,6 +1891,203 @@ try {
       throw new Error(`expected preserved 0:01 best time on slower clear, got ${JSON.stringify(slower)}`);
     }
     console.log(`level-time: first=${first.text} (${first.timeMs} ms), list=${listTime.text}, new-best + slower-preserved ok`);
+  });
+
+  section('24', 'pvp-bars', 'page', async () => {
+    // 24. Issue #53: Two-bar PvP progress HUD ("Du" / "Gegner") with equal bar tracks, counts and delta badge.
+    // Verified across start (0/N), mid-match (diverging progress), near-end, and viewports 360px, 412px, tablet landscape.
+    async function inspectPvpBars(targetPage) {
+      return targetPage.evaluate(() => {
+        const overlaps = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+        const hudEl = document.querySelector('.hud');
+        const pvpEl = document.querySelector('.pvp-hud');
+        const itemBarEl = document.querySelector('.item-bar');
+        const boardEl = document.querySelector('.board');
+        const localTrackEl = document.querySelector('[data-pvp-track="local"]');
+        const oppTrackEl = document.querySelector('[data-pvp-track="opponent"]');
+        const localFillEl = document.querySelector('[data-pvp-bar="local"]');
+        const oppFillEl = document.querySelector('[data-pvp-bar="opponent"]');
+        const localCountEl = document.querySelector('[data-pvp-count="local"]');
+        const oppCountEl = document.querySelector('[data-pvp-count="opponent"]');
+        const deltaEl = document.querySelector('.pvp-hud-delta');
+        const labels = [...document.querySelectorAll('.pvp-hud-label')].map((n) => n.textContent?.trim());
+
+        const hud = hudEl.getBoundingClientRect();
+        const pvp = pvpEl.getBoundingClientRect();
+        const itemBar = itemBarEl.getBoundingClientRect();
+        const board = boardEl.getBoundingClientRect();
+        const localTrack = localTrackEl.getBoundingClientRect();
+        const oppTrack = oppTrackEl.getBoundingClientRect();
+
+        const [lc, lt] = (document.getElementById('app')?.dataset.pvpLocal ?? '').split('/').map(Number);
+        const [oc, ot] = (document.getElementById('app')?.dataset.pvpOpponent ?? '').split('/').map(Number);
+        const expectedLocalPct = lt > 0 ? Math.round((lc / lt) * 1000) / 10 : 0;
+        const expectedOppPct = ot > 0 ? Math.round((oc / ot) * 1000) / 10 : 0;
+
+        return {
+          viewport: { w: window.innerWidth, h: window.innerHeight },
+          labels,
+          localCleared: lc,
+          opponentCleared: oc,
+          total: lt,
+          localCount: localCountEl?.textContent?.trim() ?? '',
+          oppCount: oppCountEl?.textContent?.trim() ?? '',
+          delta: deltaEl?.getAttribute('data-pvp-delta') ?? '',
+          deltaState: deltaEl?.getAttribute('data-pvp-delta-state') ?? '',
+          deltaText: deltaEl?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+          localFillPct: parseFloat(localFillEl?.style.width ?? 'NaN'),
+          oppFillPct: parseFloat(oppFillEl?.style.width ?? 'NaN'),
+          expectedLocalPct,
+          expectedOppPct,
+          pvpHidden: pvpEl.hidden,
+          overflowX: pvpEl.scrollWidth > pvpEl.clientWidth + 1 || pvp.left < -0.5 || pvp.right > window.innerWidth + 0.5,
+          overlapHud: overlaps(pvp, hud) || hud.bottom > pvp.top + 1,
+          overlapItemBar: overlaps(pvp, itemBar),
+          overlapBoard: overlaps(pvp, board),
+          tracksAligned:
+            localTrack.width >= 48 &&
+            Math.abs(localTrack.width - oppTrack.width) <= 0.5 &&
+            Math.abs(localTrack.left - oppTrack.left) <= 0.5 &&
+            localTrack.bottom <= oppTrack.top + 1,
+          trackWidth: Math.round(localTrack.width),
+        };
+      });
+    }
+
+    function assertBarsClean(info, label) {
+      if (
+        info.pvpHidden ||
+        info.labels.join(',') !== 'Du,Gegner' ||
+        info.overflowX ||
+        info.overlapHud ||
+        info.overlapItemBar ||
+        info.overlapBoard ||
+        !info.tracksAligned ||
+        Math.abs(info.localFillPct - info.expectedLocalPct) > 0.15 ||
+        Math.abs(info.oppFillPct - info.expectedOppPct) > 0.15
+      ) {
+        throw new Error(`PvP bars check failed (${label}): ${JSON.stringify(info)}`);
+      }
+    }
+
+    async function tapFrontOnce(targetPage, startCol = 0) {
+      for (let i = 0; i < 4; i++) {
+        const sel = `.row-front .cell[data-col="${(startCol + i) % 4}"]`;
+        if (await targetPage.locator(`${sel} .cannon`).count()) {
+          await targetPage.tap(sel).catch(() => {});
+          return true;
+        }
+      }
+      return false;
+    }
+
+    await seedStorage(page, { progress: { stars: { 1: 3 } } });
+    await page.setViewportSize(phone.viewport);
+    await page.goto(`${BASE}?pvpTransport=broadcast&speed=6`);
+    await page.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+    await page.click('.pvp-entry-btn[data-pvp-entry="1"]');
+    await page.waitForSelector('[data-pvp-create="1"]');
+    await page.click('[data-pvp-create="1"]');
+    await page.waitForSelector('.pvp-room-code');
+    const roomCode = (await page.textContent('.pvp-room-code'))?.trim() ?? '';
+
+    const guestPage = watch(await context.newPage());
+    try {
+      await guestPage.setViewportSize(phone.viewport);
+      await guestPage.goto(`${BASE}?pvpTransport=broadcast&speed=6`);
+      await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+      await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
+      await guestPage.waitForSelector('.pvp-code-input');
+      await guestPage.fill('.pvp-code-input', roomCode);
+      await guestPage.click('[data-pvp-join="1"]');
+
+      await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await page.click('.pvp-level-btn[data-pvp-level="1"]');
+      await guestPage.waitForSelector('[data-pvp-remote-ready="true"]');
+      await guestPage.click('[data-pvp-ready="1"]');
+
+      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+
+      // 24a: Start (0/N vs 0/N, delta 0) at 412x915.
+      const startInfo = await inspectPvpBars(page);
+      assertBarsClean(startInfo, 'start@412');
+      if (startInfo.localCleared !== 0 || startInfo.opponentCleared !== 0 || startInfo.delta !== '0' || startInfo.deltaState !== 'tied') {
+        throw new Error(`expected 0/N tied start state: ${JSON.stringify(startInfo)}`);
+      }
+      await capture(page, { path: `${OUT}/24a-pvp-bars-start.png`, animations: 'disabled' });
+
+      // 24b: Diverging progress (Host fires 3 cannons, Guest fires 1 cannon) -> inspect at 360x780.
+      for (let i = 0; i < 3; i++) {
+        await tapFrontOnce(page, i);
+        await page.waitForTimeout(80);
+      }
+      await tapFrontOnce(guestPage, 0);
+      await page.waitForFunction(
+        () => {
+          const [lc] = (document.getElementById('app')?.dataset.pvpLocal ?? '').split('/').map(Number);
+          const [oc] = (document.getElementById('app')?.dataset.pvpOpponent ?? '').split('/').map(Number);
+          return lc > oc && oc > 0;
+        },
+        null,
+        { timeout: 15000 },
+      );
+      await guestPage.waitForFunction(
+        () => {
+          const [lc] = (document.getElementById('app')?.dataset.pvpLocal ?? '').split('/').map(Number);
+          const [oc] = (document.getElementById('app')?.dataset.pvpOpponent ?? '').split('/').map(Number);
+          return oc > lc && lc > 0;
+        },
+        null,
+        { timeout: 15000 },
+      );
+
+      await page.setViewportSize({ width: 360, height: 780 });
+      await guestPage.setViewportSize({ width: 360, height: 780 });
+      await page.waitForTimeout(250);
+      const midHost360 = await inspectPvpBars(page);
+      const midGuest360 = await inspectPvpBars(guestPage);
+      assertBarsClean(midHost360, 'mid-host@360');
+      assertBarsClean(midGuest360, 'mid-guest@360');
+      if (midHost360.deltaState !== 'ahead' || !midHost360.delta.startsWith('+') || midGuest360.deltaState !== 'behind' || !midGuest360.delta.startsWith('-')) {
+        throw new Error(`expected opposite lead states: host=${JSON.stringify(midHost360)} guest=${JSON.stringify(midGuest360)}`);
+      }
+      await capture(page, { path: `${OUT}/24b-pvp-bars-mid-360.png`, animations: 'disabled' });
+
+      // 24c: Near end (>= 70% local, < 100%) at 412x915, then 24d at Tablet landscape (1024x768).
+      await page.setViewportSize(phone.viewport);
+      let col = 0;
+      const nearDeadline = Date.now() + 20000;
+      while (Date.now() < nearDeadline) {
+        const [lc, lt] = (await page.getAttribute('#app', 'data-pvp-local') ?? '0/1').split('/').map(Number);
+        if (lt > 0 && lc / lt >= 0.72) break;
+        await tapFrontOnce(page, col++);
+        await page.waitForTimeout(120);
+      }
+      await page.waitForTimeout(250);
+      const near412 = await inspectPvpBars(page);
+      assertBarsClean(near412, 'near-end@412');
+      if (!(near412.localFillPct >= 70 && near412.localFillPct < 100)) {
+        throw new Error(`expected near-end fill in [70, 100): ${JSON.stringify(near412)}`);
+      }
+      await capture(page, { path: `${OUT}/24c-pvp-bars-near-end-412.png`, animations: 'disabled' });
+
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.waitForTimeout(250);
+      const tabletInfo = await inspectPvpBars(page);
+      assertBarsClean(tabletInfo, 'tablet@1024x768');
+      await capture(page, { path: `${OUT}/24d-pvp-bars-tablet-landscape.png`, animations: 'disabled' });
+
+      await page.setViewportSize(phone.viewport);
+      console.log(
+        `pvp-bars 24a-24d: start=${startInfo.localCount}/${startInfo.oppCount} (${startInfo.delta}), ` +
+        `mid@360 host=${midHost360.localCount} vs ${midHost360.oppCount} (${midHost360.delta}, track ${midHost360.trackWidth}px) / guest=${midGuest360.delta}, ` +
+        `near@412=${near412.localFillPct}% vs ${near412.oppFillPct}%, tablet@1024x768 track ${tabletInfo.trackWidth}px ok`,
+      );
+    } finally {
+      await guestPage.close();
+    }
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

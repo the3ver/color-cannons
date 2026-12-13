@@ -83,7 +83,15 @@ try {
   // so switch it over CDP for the capture only, redraw the canvas without advancing time (`__redraw`), and clear the override again.
   // Page coordinates (`clip`) stay CSS pixels. `animations: 'disabled'` finishes running animations first.
   const cdpSessions = new WeakMap();
-  const capture = async (p, { path, clip, animations } = {}) => {
+  // One capture per page at a time: a capture that timed out in `shot` keeps running, and a retry that overlaps it
+  // sets and clears the DPR override in between, which left the page laid out at 824x1830.
+  const lastCapture = new WeakMap();
+  const capture = (p, opts) => {
+    const next = (lastCapture.get(p) ?? Promise.resolve()).catch(() => {}).then(() => captureNow(p, opts));
+    lastCapture.set(p, next);
+    return next;
+  };
+  const captureNow = async (p, { path, clip, animations } = {}) => {
     if (!cdpSessions.has(p)) cdpSessions.set(p, await p.context().newCDPSession(p));
     const cdp = cdpSessions.get(p);
     const { width, height } = p.viewportSize();
@@ -284,11 +292,15 @@ try {
     await gp.waitForSelector('#app[data-screen="game"]');
     await gp.clock.pauseAt((await gp.evaluate(() => Date.now())) + 250);
   };
-  // Fake time runs faster than SwiftShader draws: gl.finish() after every step keeps the GPU queue
-  // empty, or later screenshots and pointer events wait behind hundreds of queued frames.
+  // Fake time runs faster than SwiftShader draws: drain the GPU queue after every step, or later screenshots
+  // and pointer events wait behind hundreds of queued frames. gl.finish() does not drain it (SwiftShader defers
+  // the drawing until someone reads the image; the queue grew to 30 s by screenshot 7c), a 1-pixel readPixels does.
   const run = async (ms) => {
     await gp.clock.runFor(ms);
-    await gp.evaluate(() => document.querySelector('canvas').getContext('webgl2').finish());
+    await gp.evaluate(() => {
+      const gl = document.querySelector('canvas').getContext('webgl2');
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    });
   };
   /** Advance the game in 50 ms steps until `cond` (evaluated in the page) holds. */
   const until = async (cond, what, arg, maxMs = 20000) => {
@@ -307,6 +319,7 @@ try {
       try {
         return await withTimeout(capture(gp, opts), 30000, 'screenshot');
       } catch (e) {
+        console.log(`[proof] screenshot ${opts.path} attempt ${attempt} failed: ${e.message}`);
         if (attempt >= 4) throw e;
       }
     }

@@ -16,6 +16,7 @@ const speed = Number(params.get('speed'));
 if (speed > 0) opts.speed = Math.min(speed, 16);
 
 if (params.get('rocketdemo') === '1') opts.rocketDemo = true;
+if (params.get('bonusdemo') === '1') opts.bonusDemo = true;
 if (params.get('perf') === '1') opts.perf = true;
 if (params.get('tutorial') === '1') opts.tutorial = true;
 const special = params.get('special');

@@ -1567,6 +1567,88 @@ try {
     console.log('worlds 20a-20b: jump pills + returning-player auto-scroll to L27 ok');
   });
 
+  section('21', 'bonus', 'page', async () => {
+    // 21. Issue #37 (PR 2): Bonus mode (hidden ?bonusdemo=1): coin cube markers, <10s urgent HUD timer,
+    // completion card with coins credited only on win, and wallet.v1.items untouched by run-local rockets.
+    await page.setViewportSize(phone.viewport);
+    await resetStorageTutorialSeen(page);
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 50, items: { rocket: 1 } }));
+    });
+
+    // 21a: Intact bonus construct showing golden coin cube markers & bonus HUD at 1:00.
+    await page.goto(`${BASE}?bonusdemo=1`);
+    await page.waitForSelector('#app[data-screen="game"][data-mode="bonus"]');
+    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.coinCubes) > 0);
+    await page.waitForTimeout(250);
+    const startCheck = await page.evaluate(() => {
+      const hud = document.querySelector('.hud').getBoundingClientRect();
+      const bhud = document.querySelector('.bonus-hud').getBoundingClientRect();
+      const bar = document.querySelector('.item-bar').getBoundingClientRect();
+      const timer = document.querySelector('.bonus-timer');
+      return {
+        timerText: timer?.textContent?.trim() ?? '',
+        urgent: timer?.classList.contains('urgent') ?? false,
+        coinCubes: Number(document.getElementById('app')?.dataset.coinCubes ?? 0),
+        overlapHud: hud.bottom > bhud.top + 1,
+        overlapBar: bhud.bottom > bar.top + 1,
+      };
+    });
+    if (startCheck.timerText !== '1:00' || startCheck.urgent || startCheck.coinCubes <= 0 || startCheck.overlapHud || startCheck.overlapBar) {
+      throw new Error(`unexpected bonus start HUD: ${JSON.stringify(startCheck)}`);
+    }
+    await capture(page, { path: `${OUT}/21a-bonus-markers.png` });
+
+    // 21b: Autoplay at 8x until timer drops under 10 s (urgent red pill), wallet still untouched before win.
+    await page.goto(`${BASE}?bonusdemo=1&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-mode="bonus"]');
+    await page.waitForFunction(() => {
+      const ds = document.getElementById('app')?.dataset;
+      const t = Number(ds?.bonusTime);
+      return t > 0 && t <= 9 && Number(ds?.bonusCoins) > 0;
+    }, { timeout: 60000 });
+    const lowCheck = await page.evaluate(() => {
+      const timer = document.querySelector('.bonus-timer');
+      return {
+        timerText: timer?.textContent?.trim() ?? '',
+        urgent: timer?.classList.contains('urgent') ?? false,
+        bonusCoins: Number(document.getElementById('app')?.dataset.bonusCoins ?? 0),
+        wallet: JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}'),
+      };
+    });
+    if (!/^0:0[1-9]$/.test(lowCheck.timerText) || !lowCheck.urgent || lowCheck.bonusCoins <= 0) {
+      throw new Error(`unexpected bonus low-timer state: ${JSON.stringify(lowCheck)}`);
+    }
+    if (lowCheck.wallet.coins !== 50 || lowCheck.wallet.items?.rocket !== 1) {
+      throw new Error(`wallet modified before bonus completion: ${JSON.stringify(lowCheck.wallet)}`);
+    }
+    await capture(page, { path: `${OUT}/21b-bonus-timer-low.png`, animations: 'disabled' });
+
+    // 21c: Wait for timer completion -> win card with coins credited, wallet.v1.items still untouched.
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await page.waitForTimeout(350);
+    const winCheck = await page.evaluate(() => {
+      const coinsEl = document.querySelector('.win-coins');
+      const summary = document.querySelector('.win-bonus-summary')?.textContent?.trim() ?? '';
+      return {
+        reward: Number(coinsEl?.getAttribute('data-reward') ?? 0),
+        firstClear: coinsEl?.getAttribute('data-first-clear'),
+        coinsText: coinsEl?.textContent?.trim() ?? '',
+        summary,
+        wallet: JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}'),
+      };
+    });
+    if (winCheck.reward <= 0 || winCheck.firstClear !== 'true' || !winCheck.summary.includes('Münzwürfel')) {
+      throw new Error(`unexpected bonus win card: ${JSON.stringify(winCheck)}`);
+    }
+    if (winCheck.wallet.coins !== 50 + winCheck.reward || winCheck.wallet.items?.rocket !== 1) {
+      throw new Error(`unexpected wallet after bonus completion: ${JSON.stringify(winCheck.wallet)}`);
+    }
+    await capture(page, { path: `${OUT}/21c-bonus-win.png` });
+    console.log(`bonus 21a-21c: coin markers (${startCheck.coinCubes}), urgent timer (${lowCheck.timerText}), win card (+${winCheck.reward} coins, wallet.v1.items untouched) ok`);
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

@@ -6,8 +6,8 @@
 /** Index into PALETTE (src/core/palette.ts). */
 export type ColorId = 0 | 1 | 2 | 3 | 4 | 5;
 
-/** Gameplay style of a level: layered order-matters puzzle vs. relaxed surface-mixed fun level. */
-export type LevelKind = 'puzzle' | 'fun';
+/** Gameplay style of a level: layered order-matters puzzle, relaxed surface-mixed fun level, or timed coin bonus. */
+export type LevelKind = 'puzzle' | 'fun' | 'bonus';
 
 /** Grid size per axis. y is up. Each axis 1..MAX_SIZE. */
 export interface Size3 {

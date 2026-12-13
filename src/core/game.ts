@@ -48,6 +48,8 @@ export const EXPLOSION_RADIUS = BALANCE.items.rocket.explosionRadius;
 /** About one rocket cube per this many cubes (rounded), at most MAX_ROCKET_CELLS per level. */
 export const CUBES_PER_ROCKET = BALANCE.items.rocket.cubesPerRocket;
 export const MAX_ROCKET_CELLS = BALANCE.items.rocket.maxRocketCells;
+/** Duration of a timed bonus level in ticks (60 s at 60 Hz = 3600 ticks). */
+export const BONUS_TICKS = BALANCE.bonus.durationSeconds * TICK_HZ;
 /** Full turn of the shape in ticks. */
 export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
 
@@ -107,6 +109,8 @@ export type GameEvent =
   | { type: 'refill'; cannons: Cannon[] }
   /** A destroyed cube held an item: it went into the inventory. */
   | { type: 'itemFound'; item: ItemId; voxel: Voxel }
+  /** A destroyed cube held a bonus coin (bonus mode). */
+  | { type: 'coinFound'; voxel: Voxel }
   | { type: 'rocketLaunch'; projectile: Projectile }
   | { type: 'turboStart'; ticks: number }
   | { type: 'jokerPlace'; slot: number; cannon: SlotCannon }
@@ -129,12 +133,25 @@ export interface Infection {
   tick: number;
 }
 
-export type GameMode = 'normal' | 'rockets-only';
+export type GameMode = 'normal' | 'rockets-only' | 'bonus';
 
 /** Star rating in rockets-only mode based on rockets launched vs [3-star max, 2-star max]. */
 export function starsForRockets(rocketsUsed: number, par: readonly [number, number]): number {
   if (rocketsUsed <= par[0]) return 3;
   if (rocketsUsed <= par[1]) return 2;
+  return 1;
+}
+
+/** Star rating in bonus mode based on cleared-cube share vs [3-star min, 2-star min]. */
+export function starsForBonus(
+  cleared: number,
+  total: number,
+  thresholds: readonly [number, number] = BALANCE.bonus.starThresholds,
+): number {
+  if (cleared <= 0 || total <= 0) return 0;
+  const share = cleared / total;
+  if (share >= thresholds[0]) return 3;
+  if (share >= thresholds[1]) return 2;
   return 1;
 }
 
@@ -167,6 +184,12 @@ export interface GameState {
   deckDeferred: boolean;
   /** Grid indices of cubes that release a rocket when destroyed. */
   rocketCells: Set<number>;
+  /** Grid indices of cubes that release a coin when destroyed (bonus mode). */
+  coinCells: Set<number>;
+  /** Number of coin cubes collected during this bonus run. */
+  bonusCoinsCollected: number;
+  /** Remaining timer ticks in bonus mode (counts down from BONUS_TICKS to 0), null in other modes. */
+  timeLeftTicks: number | null;
   /** Items held in the item bar (count per item). */
   inventory: Inventory;
   /** Remaining ticks of double fire rate (Turbo item), 0 when inactive. */
@@ -288,13 +311,39 @@ function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[], tilt = 0): Cannon[]
   return result;
 }
 
-/** Rocket cubes: min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), uniform, own Rng so the deck stays unchanged. */
-function pickRocketCells(level: Level, grid: VoxelGrid, seed: number): Set<number> {
+/** Rocket cubes: normal mode uses min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), bonus mode spawns more for chains. */
+function pickRocketCells(level: Level, grid: VoxelGrid, seed: number, mode: GameMode): Set<number> {
+  if (mode === 'rockets-only') return new Set();
   const n = level.voxels.length;
-  const count = Math.min(MAX_ROCKET_CELLS, Math.round(n / CUBES_PER_ROCKET));
+  const count =
+    mode === 'bonus'
+      ? Math.min(
+          n,
+          Math.min(
+            BALANCE.bonus.maxRocketCells,
+            Math.max(BALANCE.bonus.minRocketCells, Math.round(n / BALANCE.bonus.cubesPerRocket)),
+          ),
+        )
+      : Math.min(MAX_ROCKET_CELLS, Math.round(n / CUBES_PER_ROCKET));
   if (count === 0) return new Set();
   const picked = new Rng((seed ^ 0x5eed) >>> 0).shuffle(level.voxels.map((_, i) => i)).slice(0, count);
   return new Set(picked.map((i) => grid.index(level.voxels[i]!.x, level.voxels[i]!.y, level.voxels[i]!.z)));
+}
+
+/** Coin cubes in bonus mode: deterministic separate seed, strictly disjoint from rocketCells. */
+function pickCoinCells(level: Level, grid: VoxelGrid, seed: number, rocketCells: ReadonlySet<number>): Set<number> {
+  const candidates: number[] = [];
+  for (const v of level.voxels) {
+    const idx = grid.index(v.x, v.y, v.z);
+    if (!rocketCells.has(idx)) candidates.push(idx);
+  }
+  const target = Math.min(
+    BALANCE.bonus.maxCoinCells,
+    Math.max(BALANCE.bonus.minCoinCells, Math.round(level.voxels.length * BALANCE.bonus.coinRatio)),
+  );
+  const count = Math.min(candidates.length, target);
+  if (count === 0) return new Set();
+  return new Set(new Rng((seed ^ 0xc014) >>> 0).shuffle(candidates).slice(0, count));
 }
 
 /**
@@ -466,7 +515,7 @@ export interface CreateGameOptions {
 }
 
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
-  const mode: GameMode = opts?.mode ?? 'normal';
+  const mode: GameMode = opts?.mode ?? (level.kind === 'bonus' ? 'bonus' : 'normal');
   const rocketPar = opts?.rocketPar ?? null;
   if (mode === 'rockets-only' && opts?.presetDeck) {
     throw new RangeError('presetDeck cannot be combined with rockets-only mode');
@@ -478,6 +527,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
+  const rocketCells = pickRocketCells(level, grid, seed, mode);
+  const coinCells = mode === 'bonus' ? pickCoinCells(level, grid, seed, rocketCells) : new Set<number>();
   const state: GameState = {
     level,
     mode,
@@ -496,7 +547,10 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rows: [Array<Cannon | null>(SLOT_COUNT).fill(null), Array<Cannon | null>(SLOT_COUNT).fill(null)],
     deck: [],
     deckDeferred: false,
-    rocketCells: mode === 'rockets-only' ? new Set() : pickRocketCells(level, grid, seed),
+    rocketCells,
+    coinCells,
+    bonusCoinsCollected: 0,
+    timeLeftTicks: mode === 'bonus' ? BONUS_TICKS : null,
     inventory: emptyInventory(),
     turboTicks: 0,
     infected: new Map(),
@@ -504,7 +558,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rocketCooldownTicks: 0,
     projectiles: [],
     reserved: new Set(),
-    stars: START_STARS,
+    stars: mode === 'bonus' ? 0 : START_STARS,
     status: 'playing',
     events: [],
     nextId: 1,
@@ -632,6 +686,21 @@ function claimRocket(state: GameState, voxel: Voxel): void {
   state.events.push({ type: 'itemFound', item: 'rocket', voxel });
 }
 
+/** A destroyed cube held a bonus coin: counts toward this run's payout (credited only on completion). */
+function claimCoin(state: GameState, voxel: Voxel): void {
+  if (state.coinCells.size === 0) return;
+  if (!state.coinCells.delete(state.grid.index(voxel.x, voxel.y, voxel.z))) return;
+  state.bonusCoinsCollected++;
+  state.events.push({ type: 'coinFound', voxel });
+}
+
+/** Updates bonus-mode stars from the fraction of cubes cleared so far. */
+function syncBonusStars(state: GameState): void {
+  if (state.mode !== 'bonus') return;
+  const total = state.level.voxels.length;
+  state.stars = starsForBonus(total - state.grid.count, total);
+}
+
 /**
  * Uses an item from the inventory.
  * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
@@ -738,7 +807,9 @@ export function discard(state: GameState, slot: number): boolean {
     return false;
   }
   state.slots[slot] = null;
-  state.stars = Math.max(0, state.stars - BALANCE.deck.discardStarCost);
+  if (state.mode !== 'bonus') {
+    state.stars = Math.max(0, state.stars - BALANCE.deck.discardStarCost);
+  }
   state.events.push({ type: 'discard', slot });
   return true;
 }
@@ -860,7 +931,9 @@ function explode(state: GameState, center: Voxel): void {
     grid.remove(v.x, v.y, v.z);
     state.remaining[v.color]!--;
     claimRocket(state, v);
+    claimCoin(state, v);
   }
+  syncBonusStars(state);
   for (const c of new Set(removed.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
 }
 
@@ -924,7 +997,9 @@ function updateInfection(state: GameState): void {
     grid.remove(v.x, v.y, v.z);
     state.remaining[v.color]!--;
     claimRocket(state, v);
+    claimCoin(state, v);
   }
+  syncBonusStars(state);
   for (const c of new Set(removed.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
   if (state.deckDeferred && grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) fillRows(state);
 }
@@ -993,6 +1068,8 @@ export function step(state: GameState): void {
         state.remaining[color]!--;
         state.events.push({ type: 'hit', voxel: p.target });
         claimRocket(state, p.target);
+        claimCoin(state, p.target);
+        syncBonusStars(state);
         if (state.remaining[color] === 0) dropFinishedColor(state, color);
       }
     }
@@ -1050,7 +1127,11 @@ export function step(state: GameState): void {
 
   refillIfNeeded(state);
 
-  if (state.grid.count === 0) {
+  if (state.timeLeftTicks !== null) {
+    state.timeLeftTicks = Math.max(0, state.timeLeftTicks - 1);
+  }
+
+  if (state.grid.count === 0 || (state.timeLeftTicks !== null && state.timeLeftTicks === 0)) {
     state.status = 'won';
     state.events.push({ type: 'win' });
   }

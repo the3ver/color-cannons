@@ -1,6 +1,6 @@
 import { createAudio, type GameAudio } from '../audio';
 import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
-import { levelReward } from '../core/coins';
+import { bonusReward, levelReward } from '../core/coins';
 import {
   createGame,
   EXPLOSION_RADIUS,
@@ -12,6 +12,7 @@ import {
   TICK_HZ,
   type Cannon,
   type GameEvent,
+  type GameMode,
   type GameState,
   type SlotCannon,
   dragShape,
@@ -27,6 +28,7 @@ import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { groupSpecsByWorld, nextPlayableLevelId, worldForLevel } from '../levels/worlds';
 import { getSpecialLevel, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS, type SpecialLevelSpec } from '../levels/special';
+import { getBonusDemoLevel } from '../levels/bonus-demo';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
 import { HAPTICS } from './haptics';
@@ -91,6 +93,8 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
+  /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
+  bonusDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
   perf?: boolean;
   /** Start inventory for every level (proof helper `?items=rocket:3`). */
@@ -144,6 +148,10 @@ export class App {
   private readonly hudName = el('div', 'hud-name');
   private readonly hudStars = el('div', 'hud-stars');
   private readonly hudLeft = el('div', 'hud-left');
+  private readonly bonusHud = el('div', 'bonus-hud');
+  private readonly bonusTimerEl = el('span', 'bonus-timer', '1:00');
+  private readonly bonusCoinsEl = el('span', 'bonus-coins');
+  private bonusFirstClear = true;
   private readonly pvpHud = el('div', 'pvp-hud');
   private readonly pvpHudText = el('span', 'pvp-hud-text');
   private readonly pvpHudFill = el('span', 'pvp-hud-fill');
@@ -262,6 +270,8 @@ export class App {
 
     if (opts.tutorial) {
       this.startTutorial();
+    } else if (opts.bonusDemo) {
+      this.startLevel(getBonusDemoLevel());
     } else if (opts.special) {
       const special = getSpecialLevelBySlug(opts.special);
       if (special) this.startSpecialLevel(special);
@@ -282,7 +292,7 @@ export class App {
    * (`?items=`), in the tutorial (isolated wallet), in PvP (match-local items) or in rockets-only (infinite rockets).
    */
   private persistsItems(state: GameState): boolean {
-    return !this.opts.items && !this.tutorial && !this.pvpActive && state.mode !== 'rockets-only';
+    return !this.opts.items && !this.tutorial && !this.pvpActive && state.mode === 'normal';
   }
 
   private isPvpInputBlocked(): boolean {
@@ -485,6 +495,7 @@ export class App {
     this.tutorial = null;
     this.activeSpecial = null;
     this.state = null;
+    this.bonusHud.hidden = true;
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     this.cancelAllAnims();
@@ -494,6 +505,9 @@ export class App {
     this.root.dataset.screen = 'list';
     this.root.dataset.mode = '';
     this.root.dataset.status = '';
+    this.root.dataset.bonusTime = '';
+    this.root.dataset.bonusCoins = '';
+    this.root.dataset.coinCubes = '';
     this.root.dataset.pvpPhase = '';
     this.root.dataset.pvpOpponent = '';
     this.root.dataset.pvpView = '';
@@ -653,10 +667,11 @@ export class App {
 
   // ---------- shop screen ----------
 
-  /** Opens the shop if the player can afford at least one item; otherwise starts the level directly. */
+  /** Opens the shop if the player can afford at least one item; bonus levels always skip the shop. */
   private openLevel(levelId: number): void {
+    const spec = LEVEL_SPECS.find((s) => s.id === levelId);
     const wallet = loadWallet(localStorage);
-    if (canAffordAnyItem(wallet.coins)) {
+    if (spec?.kind !== 'bonus' && canAffordAnyItem(wallet.coins)) {
       this.showShop(levelId);
       return;
     }
@@ -893,6 +908,11 @@ export class App {
     }
     this.crosshair.innerHTML = crosshairSvg();
     this.crosshair.hidden = true;
+    this.bonusHud.hidden = true;
+    const bonusCoinIcon = el('span', 'coin-icon');
+    bonusCoinIcon.innerHTML = coinSvg();
+    this.bonusCoinsEl.append(bonusCoinIcon, el('span', 'bonus-coins-amount', '0'));
+    this.bonusHud.append(this.bonusTimerEl, this.bonusCoinsEl);
     this.pvpHud.hidden = true;
     const pvpBar = el('div', 'pvp-hud-bar');
     pvpBar.append(this.pvpHudFill);
@@ -904,6 +924,7 @@ export class App {
     this.winOverlay.hidden = true;
     this.gameScreen.append(
       hud,
+      this.bonusHud,
       this.pvpHud,
       this.itemBar,
       board,
@@ -1103,11 +1124,12 @@ export class App {
     this.consumeEvents();
   }
 
-  private syncItemBarMode(mode: 'normal' | 'rockets-only'): void {
+  private syncItemBarMode(mode: GameMode): void {
     const rocketsOnly = mode === 'rockets-only';
+    const bonus = mode === 'bonus';
     this.boardEl.hidden = rocketsOnly;
     for (const [id, { slot, count }] of this.itemEls) {
-      slot.hidden = rocketsOnly && id !== 'rocket';
+      slot.hidden = (rocketsOnly || (bonus && !this.opts.items)) && id !== 'rocket';
       if (id === 'rocket') {
         slot.setAttribute('aria-label', rocketsOnly ? 'Rakete (unendlich)' : ITEMS.rocket.name);
         count.classList.toggle('infinite', rocketsOnly);
@@ -1127,16 +1149,20 @@ export class App {
     if (tutorialStage === undefined) {
       this.tutorial = null;
       this.state = createGame(level);
+      this.bonusFirstClear = loadProgress(localStorage).stars[level.id] === undefined;
       if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
       this.state.inventory = this.opts.items
         ? { ...emptyInventory(), ...this.opts.items }
-        : walletInventory(loadWallet(localStorage));
+        : this.state.mode === 'bonus'
+          ? emptyInventory()
+          : walletInventory(loadWallet(localStorage));
     } else {
       const spec = getTutorialLevel(tutorialStage);
       this.state = createGame(spec.level, { presetDeck: spec.presetDeck });
       this.state.inventory = this.tutorial ? { ...this.tutorial.wallet.items } : emptyInventory();
     }
-    this.syncItemBarMode('normal');
+    this.syncItemBarMode(this.state.mode);
+    this.bonusHud.hidden = this.state.mode !== 'bonus';
     this.resetLevelCounters();
     this.cancelAllAnims();
     this.itemLoc.clear();
@@ -1147,10 +1173,14 @@ export class App {
     this.view.setState(this.state);
     this.root.dataset.screen = 'game';
     this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
-    this.root.dataset.mode = 'normal';
+    this.root.dataset.mode = this.state.mode;
     this.root.dataset.status = 'playing';
     this.hudName.textContent =
-      tutorialStage === undefined ? `${level.id}. ${level.name}` : `Tutorial ${tutorialStage}/3 · ${level.name}`;
+      tutorialStage !== undefined
+        ? `Tutorial ${tutorialStage}/3 · ${level.name}`
+        : this.opts.bonusDemo && this.state.mode === 'bonus'
+          ? level.name
+          : `${level.id}. ${level.name}`;
     this.hudStars.hidden = tutorialStage !== undefined;
     this.tutorialSkipBtn.hidden = tutorialStage === undefined;
     this.winOverlay.hidden = true;
@@ -1178,6 +1208,7 @@ export class App {
     this.winAwarded = false;
     this.tutorial = null;
     this.activeSpecial = spec;
+    this.bonusHud.hidden = true;
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
@@ -1253,6 +1284,9 @@ export class App {
         this.audio.play('rocketFound');
         vibrate(HAPTICS.rocketFound);
         this.flyFoundIcon(state, e.voxel, e.item);
+        break;
+      case 'coinFound':
+        this.flyCoinIcon(state, e.voxel);
         break;
       case 'rocketLaunch':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'rocket', -1);
@@ -1345,6 +1379,44 @@ export class App {
     }
   }
 
+  /** A coin cube was destroyed in bonus mode: a coin icon pops up and flies to the bonus coin counter. */
+  private flyCoinIcon(state: GameState, voxel: Vec3): void {
+    if (this.fxLayer.children.length >= 16) return;
+    const from = this.view.cubeScreen(voxel, state.angle, state.tilt);
+    const r = this.bonusCoinsEl.getBoundingClientRect();
+    if (r.width === 0) return;
+    const to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const icon = el('div', 'found-icon found-coin');
+    icon.innerHTML = coinSvg();
+    this.fxLayer.append(icon);
+    const at = (x: number, y: number, scale: number) => `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale})`;
+    const rise = { x: from.x, y: from.y - 44 };
+    if (typeof icon.animate !== 'function') {
+      icon.remove();
+      return;
+    }
+    const anim = icon.animate(
+      [
+        { transform: at(from.x, from.y, 0.5), opacity: 0.85, offset: 0 },
+        { transform: at(rise.x, rise.y, 1.15), opacity: 1, offset: 0.35 },
+        { transform: at(to.x, to.y, 0.75), opacity: 0.9, offset: 1 },
+      ],
+      { duration: (FOUND_ICON_MS * 0.75) / this.speed, easing: 'ease-in-out', fill: 'forwards' },
+    );
+    if (anim) {
+      this.activeAnims.add(anim);
+      const cleanup = () => {
+        this.activeAnims.delete(anim);
+        icon.remove();
+      };
+      anim.onfinish = cleanup;
+      anim.oncancel = cleanup;
+      if (this.paused) anim.pause?.();
+    } else {
+      icon.remove();
+    }
+  }
+
   private onWin(state: GameState): void {
     // A finger still aiming would fire into the finished level (blocked sound on the win screen).
     this.endAim(null);
@@ -1363,9 +1435,12 @@ export class App {
       return;
     }
     const special = this.activeSpecial;
+    const isBonus = state.mode === 'bonus';
     const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
     recordWin(localStorage, state.level.id, state.stars);
-    const reward = levelReward(special ? special.rewardTier : state.level.id, state.stars, firstClear);
+    const reward = isBonus
+      ? bonusReward(state.bonusCoinsCollected, firstClear)
+      : levelReward(special ? special.rewardTier : state.level.id, state.stars, firstClear);
     addCoins(localStorage, reward);
     this.root.dataset.status = 'won';
     const nextSpec = special ? undefined : LEVEL_SPECS[state.level.id];
@@ -1382,9 +1457,14 @@ export class App {
     if (firstClear) {
       coinsEl.append(el('span', 'win-coins-badge', 'Erstlösung'));
     }
-    card.append(el('h2', '', 'Geschafft!'), el('div', 'win-stars', starText(state.stars)));
+    const heading = isBonus ? (state.grid.count === 0 ? 'Bonus geschafft!' : 'Zeit um!') : 'Geschafft!';
+    card.append(el('h2', '', heading), el('div', 'win-stars', starText(state.stars)));
     if (special) {
       card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
+    } else if (isBonus) {
+      const total = state.level.voxels.length;
+      const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
+      card.append(el('div', 'win-bonus-summary', `${state.bonusCoinsCollected} Münzwürfel · ${pct} % abgeräumt`));
     }
     card.append(coinsEl);
     const buttons = el('div', 'win-buttons');
@@ -1405,6 +1485,13 @@ export class App {
         this.openLevel(nextSpec.id);
       });
       buttons.append(go);
+    } else if (isBonus) {
+      const replay = el('button', 'btn', 'Nochmal');
+      replay.addEventListener('click', () => {
+        this.audio.play('tap');
+        this.startLevel(state.level);
+      });
+      buttons.append(replay);
     }
     card.append(buttons);
     this.winOverlay.append(card);
@@ -1517,6 +1604,24 @@ export class App {
       (id) => `${id}:${state.mode === 'rockets-only' && id === 'rocket' ? 'inf' : state.inventory[id]}`,
     ).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
+    if (state.timeLeftTicks !== null) {
+      const sec = Math.ceil(state.timeLeftTicks / TICK_HZ);
+      const mins = Math.floor(sec / 60);
+      const rem = sec % 60;
+      const text = `${mins}:${String(rem).padStart(2, '0')}`;
+      if (this.bonusTimerEl.textContent !== text) this.bonusTimerEl.textContent = text;
+      this.bonusTimerEl.classList.toggle('urgent', sec <= 10);
+      const liveCoins = String(bonusReward(state.bonusCoinsCollected, this.bonusFirstClear));
+      const amt = this.bonusCoinsEl.querySelector('.bonus-coins-amount');
+      if (amt && amt.textContent !== liveCoins) amt.textContent = liveCoins;
+      this.root.dataset.bonusTime = String(sec);
+      this.root.dataset.bonusCoins = String(state.bonusCoinsCollected);
+      this.root.dataset.coinCubes = String(state.coinCells.size);
+    } else {
+      this.root.dataset.bonusTime = '';
+      this.root.dataset.bonusCoins = '';
+      this.root.dataset.coinCubes = '';
+    }
     for (const [id, { slot, count, timer }] of this.itemEls) {
       const infinite = state.mode === 'rockets-only' && id === 'rocket';
       const n = state.inventory[id];
@@ -1621,7 +1726,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.2';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.3';
   }
 
   private cleanupPvpSession(): void {
@@ -1872,6 +1977,7 @@ export class App {
     this.tutorial = null;
     this.activeSpecial = null;
     this.pvpMatchLevelTotal = level.voxels.length;
+    this.bonusHud.hidden = true;
     this.state = createGame(level, { seed: snap.matchSeed ?? level.seed });
     this.state.inventory = emptyInventory();
     this.syncItemBarMode('normal');

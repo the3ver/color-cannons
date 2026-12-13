@@ -1767,3 +1767,65 @@ button {
   border-radius: 4px;
   pointer-events: none;
 }
+
+/* ---------- bonus hud ---------- */
+
+.bonus-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px 0;
+  z-index: 1;
+}
+
+.bonus-hud[hidden] {
+  display: none;
+}
+
+.bonus-timer,
+.bonus-coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-weight: 900;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  background: var(--card);
+  box-shadow: 0 4px 12px rgba(80, 60, 140, 0.14);
+}
+
+.bonus-timer {
+  color: #2a2247;
+}
+
+.bonus-timer.urgent {
+  color: #fff;
+  background: linear-gradient(135deg, #ff5d73, #d90429);
+  box-shadow: 0 4px 14px rgba(217, 4, 41, 0.35);
+}
+
+.bonus-coins {
+  color: #5c3a00;
+  background: linear-gradient(135deg, #fff5be, #ffd60a);
+  box-shadow: 0 4px 12px rgba(217, 138, 0, 0.25);
+}
+
+.bonus-coins .coin-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.found-icon.found-coin {
+  width: 30px;
+  height: 30px;
+}
+
+.win-bonus-summary {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0.78;
+}

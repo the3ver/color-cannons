@@ -22,3 +22,16 @@ export function levelReward(levelNumber: number, stars: number, firstClear: bool
     ? BALANCE.coins.firstClearMultiplier * base
     : Math.round((base * stars) / BALANCE.coins.maxStars);
 }
+
+/**
+ * Coin reward for completing a bonus level, based on collected coin cubes.
+ * - First clear: `coinsPerCubeFirst` (3) coins per coin cube
+ * - Repeat clear: `coinsPerCubeRepeat` (1) coin per coin cube
+ */
+export function bonusReward(coinCubesCollected: number, firstClear: boolean): number {
+  if (!Number.isInteger(coinCubesCollected) || coinCubesCollected < 0) {
+    throw new RangeError(`coinCubesCollected must be a non-negative integer, got ${coinCubesCollected}`);
+  }
+  const perCube = firstClear ? BALANCE.bonus.coinsPerCubeFirst : BALANCE.bonus.coinsPerCubeRepeat;
+  return coinCubesCollected * perCube;
+}

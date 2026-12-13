@@ -1,7 +1,7 @@
-import type { Level } from '../core/types';
+import type { Level, LevelKind } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
 
-export const LEVEL_SPECS: readonly (LevelSpec & { kind: 'puzzle' | 'fun' })[] = [
+export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 1, name: 'Würfelstart', kind: 'fun', shape: 'box', pattern: 'checker', size: { x: 5, y: 4, z: 5 }, colors: 3, seed: 101, bufferPct: 0.2 },
   { id: 2, name: 'Kleine Pyramide', kind: 'fun', shape: 'pyramid', pattern: 'rings', size: { x: 7, y: 5, z: 7 }, colors: 3, seed: 202, bufferPct: 0.19 },
   { id: 3, name: 'Farbkugel', kind: 'fun', shape: 'sphere', pattern: 'sectors', size: { x: 7, y: 7, z: 7 }, colors: 4, seed: 303, bufferPct: 0.18 },

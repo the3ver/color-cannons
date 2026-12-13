@@ -1825,7 +1825,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.5';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.6';
   }
 
   private cleanupPvpSession(): void {
@@ -1925,6 +1925,7 @@ export class App {
       localTotal: 0,
       opponentCleared: 0,
       opponentTotal: 0,
+      rematchRequestedByOpponent: false,
       outcome: null,
     };
     this.root.dataset.pvpPhase = 'waiting';
@@ -1982,6 +1983,23 @@ export class App {
       return;
     }
     if (snap.phase === 'lobby') {
+      if (this.root.dataset.screen === 'game' || this.state) {
+        this.endAim(null);
+        window.clearTimeout(this.winTimer);
+        this.winOverlay.hidden = true;
+        this.pvpHud.hidden = true;
+        this.pvpCountdownOverlay.hidden = true;
+        this.winAwarded = false;
+        this.pvpResultShown = false;
+        this.pvpMatchLevelTotal = 0;
+        this.state = null;
+        this.cancelAllAnims();
+        this.itemLoc.clear();
+        this.renderCache = new WeakMap();
+        this.boardReady = false;
+        this.root.dataset.status = '';
+        this.root.dataset.pvpOpponent = '';
+      }
       const body = buildPvpLobbyView(snap, {
         onPickLevel: (levelId) => {
           this.audio.play('tap');
@@ -2036,6 +2054,8 @@ export class App {
           }
         }
         this.root.dataset.status = snap.outcome.kind === 'win' ? 'won' : 'lost';
+        const canRematch =
+          snap.peerConnected && (snap.outcome.kind === 'win' || snap.outcome.kind === 'loss');
         this.winOverlay.replaceChildren(
           buildPvpMatchResultCard(snap.outcome, this.pvpMatchLevelTotal, {
             onBackToOnline: () => {
@@ -2046,6 +2066,12 @@ export class App {
               this.audio.play('tap');
               this.showList();
             },
+            onRematch: canRematch
+              ? () => {
+                  this.audio.play('tap');
+                  this.pvpSession?.requestRematch();
+                }
+              : undefined,
           }),
         );
         this.winOverlay.hidden = false;

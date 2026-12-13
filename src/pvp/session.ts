@@ -55,6 +55,7 @@ export interface PvpSnapshot {
   readonly localTotal: number;
   readonly opponentCleared: number;
   readonly opponentTotal: number;
+  readonly rematchRequestedByOpponent: boolean;
   readonly outcome: PvpOutcome | null;
 }
 
@@ -122,6 +123,7 @@ export class PvpSession {
   private lastProgressSentAt: number | null = null;
   private progressDirty = false;
 
+  private rematchRequestedByOpponent = false;
   private outcome: PvpOutcome | null = null;
   private closed = false;
 
@@ -189,6 +191,7 @@ export class PvpSession {
       localTotal: this.localTotal,
       opponentCleared: this.opponentCleared,
       opponentTotal: this.opponentTotal,
+      rematchRequestedByOpponent: this.rematchRequestedByOpponent,
       outcome: this.outcome,
     };
   }
@@ -303,6 +306,22 @@ export class PvpSession {
     return true;
   }
 
+  /**
+   * Keeps the existing connection and returns both players directly to the shared lobby
+   * for a rematch. Resets all round state (progress, seed, timers, outcome).
+   */
+  requestRematch(): boolean {
+    if (this.closed || this.remotePeerId === null) return false;
+    if (this.phase !== 'finished') return false;
+    if (this.outcome?.kind !== 'win' && this.outcome?.kind !== 'loss') return false;
+    this.resetRoundState();
+    this.rematchRequestedByOpponent = false;
+    this.phase = 'lobby';
+    this.sendToRemote({ type: 'rematch' });
+    this.emit();
+    return true;
+  }
+
   /** Leaves the room cleanly and closes the transport. Idempotent. */
   leave(): void {
     if (this.closed) return;
@@ -350,7 +369,7 @@ export class PvpSession {
 
     if (this.phase === 'finished') {
       if (this.remotePeerId !== peerId) return;
-      if (msg.type === 'win' || msg.type === 'final' || msg.type === 'leave') {
+      if (msg.type === 'win' || msg.type === 'final' || msg.type === 'rematch' || msg.type === 'leave') {
         this.handleMessage(msg);
       }
       return;
@@ -419,6 +438,14 @@ export class PvpSession {
         };
         this.emit();
         break;
+      case 'rematch':
+        if (this.phase !== 'finished') return;
+        if (this.outcome?.kind !== 'win' && this.outcome?.kind !== 'loss') return;
+        this.resetRoundState();
+        this.rematchRequestedByOpponent = true;
+        this.phase = 'lobby';
+        this.emit();
+        break;
       case 'leave':
         if (this.phase === 'finished') {
           this.remotePeerId = null;
@@ -474,7 +501,29 @@ export class PvpSession {
     return true;
   }
 
+  private resetRoundState(): void {
+    this.outcome = null;
+    this.localReady = false;
+    this.remoteReady = false;
+    this.matchSeed = null;
+    this.countdownMs = 0;
+    this.countdownStartedAt = null;
+    this.matchStartedAt = null;
+    this.localCleared = 0;
+    this.localTotal = 0;
+    this.opponentCleared = 0;
+    this.opponentTotal = 0;
+    this.lastSentCleared = -1;
+    this.lastSentTotal = -1;
+    this.lastProgressSentAt = null;
+    this.progressDirty = false;
+    if (this.selectedLevelId === null || this.selectedLevelId > this.sharedUnlockedMax) {
+      this.selectedLevelId = 1;
+    }
+  }
+
   private enterCountdown(levelId: number, seed: number, countdownMs: number): void {
+    this.rematchRequestedByOpponent = false;
     this.selectedLevelId = levelId;
     this.matchSeed = seed >>> 0;
     this.countdownMs = countdownMs;

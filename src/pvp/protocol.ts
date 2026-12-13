@@ -43,6 +43,7 @@ export type PvpMessage =
   | { type: 'progress'; cleared: number; total: number }
   | { type: 'win'; elapsedMs: number; cleared?: number; total?: number }
   | { type: 'final'; cleared: number; total: number }
+  | { type: 'rematch' }
   | { type: 'leave'; reason?: LeaveReason };
 
 function defaultRandomBytes(length: number): Uint8Array {
@@ -142,6 +143,8 @@ export function parsePvpMessage(raw: unknown): PvpMessage | null {
       if (!isIntInRange(obj.cleared, 0, obj.total)) return null;
       return { type: 'final', cleared: obj.cleared, total: obj.total };
     }
+    case 'rematch':
+      return { type: 'rematch' };
     case 'leave': {
       if (obj.reason === undefined) return { type: 'leave' };
       if (!isLeaveReason(obj.reason)) return null;

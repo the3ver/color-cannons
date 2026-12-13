@@ -378,6 +378,91 @@ describe('PvpSession lifecycle', () => {
     expect(guestTransport.closed).toBe(false);
   });
 
+  it('keeps connection on rematch, resets round state, notifies peer, and starts a second round without reconnecting', () => {
+    const { room, host, guest, hostTransport, guestTransport, advance } = makePair();
+    room.connect('host-1', 'guest-1');
+    host.pickLevel(2);
+    guest.setReady(true);
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+
+    host.reportProgress(100, 100);
+    guest.reportProgress(35, 100);
+    expect(host.reportWin(9800)).toBe(true);
+    expect(host.snapshot().phase).toBe('finished');
+    expect(guest.snapshot().phase).toBe('finished');
+
+    // Host requests rematch -> BOTH return directly to lobby over the same transport
+    expect(host.requestRematch()).toBe(true);
+    expect(hostTransport.closed).toBe(false);
+    expect(guestTransport.closed).toBe(false);
+
+    expect(host.snapshot()).toMatchObject({
+      phase: 'lobby',
+      peerConnected: true,
+      roomCode: 'AB2CD3',
+      selectedLevelId: 2,
+      localReady: false,
+      remoteReady: false,
+      localCleared: 0,
+      localTotal: 0,
+      opponentCleared: 0,
+      opponentTotal: 0,
+      matchSeed: null,
+      outcome: null,
+      rematchRequestedByOpponent: false,
+    });
+    expect(guest.snapshot()).toMatchObject({
+      phase: 'lobby',
+      peerConnected: true,
+      roomCode: 'AB2CD3',
+      selectedLevelId: 2,
+      localReady: false,
+      remoteReady: false,
+      localCleared: 0,
+      localTotal: 0,
+      opponentCleared: 0,
+      opponentTotal: 0,
+      matchSeed: null,
+      outcome: null,
+      rematchRequestedByOpponent: true,
+    });
+
+    // Second round starts cleanly without reconnecting
+    expect(guest.pickLevel(3)).toBe(true);
+    expect(host.setReady(true)).toBe(true);
+    expect(host.snapshot().phase).toBe('countdown');
+    expect(guest.snapshot().phase).toBe('countdown');
+    expect(guest.snapshot().rematchRequestedByOpponent).toBe(false);
+
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+    expect(host.snapshot().phase).toBe('playing');
+    expect(guest.snapshot().phase).toBe('playing');
+  });
+
+  it('rejects rematch after peer leaves or disconnects on the result screen', () => {
+    const { room, host, guest, advance } = makePair();
+    room.connect('host-1', 'guest-1');
+    host.pickLevel(1);
+    guest.setReady(true);
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+
+    host.reportProgress(100, 100);
+    host.reportWin(5000);
+    expect(host.snapshot().peerConnected).toBe(true);
+
+    // Guest leaves while on result screen -> Host keeps win outcome, peerConnected becomes false, rematch rejected
+    guest.leave();
+    expect(host.snapshot().outcome?.kind).toBe('win');
+    expect(host.snapshot().peerConnected).toBe(false);
+    expect(host.requestRematch()).toBe(false);
+  });
+
   it('ignores stale ready messages for a previous levelId', () => {
     const { room, host, guest, guestTransport } = makePair();
     room.connect('host-1', 'guest-1');

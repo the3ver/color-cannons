@@ -1555,6 +1555,29 @@ try {
       await capture(page, { path: `${OUT}/19e-pvp-result-win.png` });
       await capture(guestPage, { path: `${OUT}/19f-pvp-result-loss.png` });
 
+      // 19g: Issue #55: "Nochmal" keeps connection, moves both to lobby ("Gegner möchte nochmal" on guest), starts round 2 without code.
+      await page.waitForSelector('[data-pvp-rematch="1"]');
+      await page.click('[data-pvp-rematch="1"]');
+      await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await guestPage.waitForSelector('[data-pvp-rematch-hint="1"]', { timeout: 5000 });
+      const rematchCheck = await guestPage.evaluate((expectedCode) => ({
+        hint: document.querySelector('[data-pvp-rematch-hint="1"]')?.textContent ?? '',
+        code: document.querySelector('.pvp-code-pill')?.dataset.roomCode ?? '',
+        sameCode: document.querySelector('.pvp-code-pill')?.dataset.roomCode === expectedCode,
+      }), roomCode);
+      if (rematchCheck.hint !== 'Gegner möchte nochmal' || !rematchCheck.sameCode) {
+        throw new Error(`unexpected PvP rematch lobby state (#55): ${JSON.stringify(rematchCheck)}`);
+      }
+      await capture(guestPage, { path: `${OUT}/19g-pvp-rematch-lobby.png` });
+
+      // Start second round directly from lobby without re-entering room code
+      await guestPage.click('.pvp-level-btn[data-pvp-level="2"]');
+      await page.waitForSelector('[data-pvp-remote-ready="true"]', { timeout: 5000 });
+      await page.click('[data-pvp-ready="1"]');
+      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', { timeout: 15000 });
+      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', { timeout: 15000 });
+
       const postPvpStorage = await page.evaluate(() => ({
         wallet: localStorage.getItem('color-cannons.wallet.v1'),
         progress: localStorage.getItem('color-cannons.progress.v1'),
@@ -1562,7 +1585,7 @@ try {
       if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
         throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
       }
-      console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), synced win/loss (${hostTimeVal}, host ${hostRes.localCubes}, guest ${guestRes.localCubes}), storage untouched ok`);
+      console.log(`pvp 19a-19g: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live opponent HUD (${pvpHudCheck.text}), synced win/loss (${hostTimeVal}, host ${hostRes.localCubes}, guest ${guestRes.localCubes}), rematch->L2 ok, storage untouched ok`);
     } finally {
       await guestPage.close();
     }

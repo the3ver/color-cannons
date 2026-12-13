@@ -1665,4 +1665,31 @@ describe('App (jsdom)', () => {
       expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!).bestTimeMs).toEqual({});
     });
   });
+
+  describe('frame loop backlog scaling', () => {
+    it('preserves remaining accumulator after a stall frame at high speed (speed=16)', () => {
+      new App(root, { level: 1, speed: 16 });
+      flushFrames(1000);
+      expect(Number(root.dataset.tick)).toBe(0);
+
+      // 200 ms frame at speed=16 adds 3.2 s = 192 ticks; loop caps at 8*16 = 128 ticks and keeps 64 ticks in acc.
+      flushFrames(1200);
+      expect(Number(root.dataset.tick)).toBe(128);
+
+      // Next 16 ms frame adds 0.256 s (~15.36 ticks) on top of the 64-tick remainder -> ~207 ticks total (not 143).
+      flushFrames(1216);
+      expect(Number(root.dataset.tick)).toBeGreaterThanOrEqual(205);
+    });
+
+    it('keeps sub-tick accumulator intact at very slow speed (speed=0.05)', () => {
+      new App(root, { level: 1, speed: 0.05 });
+      flushFrames(1000);
+      // 200 ms * 0.05 = 0.01 s (0.6 ticks) -> must not be dropped by backlog cap.
+      flushFrames(1200);
+      expect(Number(root.dataset.tick)).toBe(0);
+      // Another 200 ms * 0.05 = 0.01 s -> total 1.2 ticks -> advances 1 tick.
+      flushFrames(1400);
+      expect(Number(root.dataset.tick)).toBe(1);
+    });
+  });
 });

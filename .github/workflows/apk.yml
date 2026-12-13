@@ -45,7 +45,8 @@ jobs:
         run: npm run typecheck && npm test
 
       - name: Check for deleted tests
-        if: github.event_name == 'pull_request'
+        # Escape hatch: add PR label "tests-removed" and document the reason in the PR body ("Tests entfernt: ...").
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'tests-removed')
         run: node scripts/check-deleted-tests.ts "origin/${{ github.base_ref }}" HEAD
 
       - name: Version matches tag

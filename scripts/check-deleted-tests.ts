@@ -87,6 +87,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const { file, title } of deleted) {
       console.error(`  - ${file}: ${title}`);
     }
+    console.error(
+      'If intentional, add the PR label "tests-removed" and explain why in the PR body ("Tests entfernt: ...").',
+    );
     process.exit(1);
   }
   console.log(`check-deleted-tests: ok (${baseRef}..${headRef})`);

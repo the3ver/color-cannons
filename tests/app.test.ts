@@ -1681,6 +1681,17 @@ describe('App (jsdom)', () => {
       expect(Number(root.dataset.tick)).toBeGreaterThanOrEqual(205);
     });
 
+    it('keeps sub-tick accumulator intact at very slow speed (speed=0.05)', () => {
+      new App(root, { level: 1, speed: 0.05 });
+      flushFrames(1000);
+      // 200 ms * 0.05 = 0.01 s (0.6 ticks) -> must not be dropped by backlog cap.
+      flushFrames(1200);
+      expect(Number(root.dataset.tick)).toBe(0);
+      // Another 200 ms * 0.05 = 0.01 s -> total 1.2 ticks -> advances 1 tick.
+      flushFrames(1400);
+      expect(Number(root.dataset.tick)).toBe(1);
+    });
+
     it('does not shrink maxSteps below MAX_STEPS_PER_FRAME in slow motion (speed=0.5)', () => {
       new App(root, { level: 1, speed: 0.5 });
       flushFrames(1000);

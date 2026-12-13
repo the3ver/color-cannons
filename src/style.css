@@ -1477,15 +1477,18 @@ button {
 }
 
 .pvp-hud {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto auto;
+  column-gap: 8px;
+  row-gap: 4px;
   align-items: center;
-  gap: 10px;
   margin: 6px 14px 0;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border-radius: 12px;
-  background: rgba(42, 34, 71, 0.86);
+  background: rgba(42, 34, 71, 0.88);
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 4px 12px rgba(40, 28, 80, 0.2);
@@ -1496,18 +1499,40 @@ button {
   display: none;
 }
 
-.pvp-hud-text {
+.pvp-hud-label {
   white-space: nowrap;
-  flex-shrink: 0;
+  line-height: 1.15;
+}
+
+.pvp-hud-label-local {
+  grid-column: 1;
+  grid-row: 1;
+  color: #9cefb3;
+}
+
+.pvp-hud-label-opponent {
+  grid-column: 1;
+  grid-row: 2;
+  color: #ffc285;
 }
 
 .pvp-hud-bar {
-  flex: 1;
+  width: 100%;
   min-width: 48px;
   height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.18);
   overflow: hidden;
+}
+
+.pvp-hud-bar-local {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.pvp-hud-bar-opponent {
+  grid-column: 2;
+  grid-row: 2;
 }
 
 .pvp-hud-fill {
@@ -1515,8 +1540,90 @@ button {
   height: 100%;
   width: 0%;
   border-radius: 999px;
+  transition: width 0.2s ease-out;
+}
+
+.pvp-hud-fill-local {
+  background: linear-gradient(90deg, #38b6ff, #52d273);
+}
+
+.pvp-hud-fill-opponent {
   background: linear-gradient(90deg, #ff9f1c, #ff4d6d);
-  transition: width 0.18s ease-out;
+}
+
+.pvp-hud-count {
+  white-space: nowrap;
+  text-align: right;
+  line-height: 1.15;
+  opacity: 0.94;
+}
+
+.pvp-hud-count-local {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.pvp-hud-count-opponent {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.pvp-hud-delta {
+  grid-column: 4;
+  grid-row: 1 / 3;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  line-height: 1.05;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.pvp-hud-delta[data-pvp-delta-state='ahead'] {
+  background: rgba(82, 210, 115, 0.22);
+  color: #7ef29d;
+}
+
+.pvp-hud-delta[data-pvp-delta-state='behind'] {
+  background: rgba(255, 77, 109, 0.24);
+  color: #ff94a7;
+}
+
+.pvp-hud-delta-val {
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.pvp-hud-delta-unit {
+  font-size: 9px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.pvp-hud-lead {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.88);
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.pvp-hud-lead[data-pvp-lead-state='ahead'] {
+  color: #9cefb3;
+}
+
+.pvp-hud-lead[data-pvp-lead-state='behind'] {
+  color: #ffb3c1;
 }
 
 .pvp-countdown {
@@ -1559,8 +1666,26 @@ button {
   font-size: 15px;
   font-weight: 700;
   opacity: 0.8;
-  margin-bottom: 18px;
+  margin-bottom: 8px;
   font-variant-numeric: tabular-nums;
+}
+
+.pvp-result-note {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.pvp-rematch-hint {
+  margin: 8px 0 4px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(52, 199, 89, 0.14);
+  color: #166534;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
 }
 
 .pvp-result-card .pvp-tips {

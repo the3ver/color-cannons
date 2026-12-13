@@ -1,11 +1,17 @@
 import { BALANCE } from './balance';
 
-/** Base coin value for a 1-based level number: B = 20 + 5n. */
+/** Base coin value for a 1-based level number: B = 20 + 5*min(n, 30) + 2*max(0, n - 30). */
 export function baseLevelCoins(levelNumber: number): number {
   if (!Number.isInteger(levelNumber) || levelNumber < 1) {
     throw new RangeError(`levelNumber must be a positive integer, got ${levelNumber}`);
   }
-  return BALANCE.coins.baseOffset + BALANCE.coins.basePerLevel * levelNumber;
+  const firstTier = Math.min(levelNumber, BALANCE.coins.flattenAfterLevel);
+  const extraTier = Math.max(0, levelNumber - BALANCE.coins.flattenAfterLevel);
+  return (
+    BALANCE.coins.baseOffset +
+    BALANCE.coins.basePerLevel * firstTier +
+    BALANCE.coins.basePerLevelAfter * extraTier
+  );
 }
 
 /**

@@ -106,7 +106,7 @@ describe('deck', () => {
     expect(odd.slice(0, -1).every((s) => s % 5 === 0)).toBe(true);
   });
 
-  it('pins the cannons of Levels 1..9 (re-pinned in v0.3.5 for exact shots, issue #42)', () => {
+  it('pins the cannons of Levels 1..9 (re-pinned in v0.3.6 for L1..50 curve, issue #37)', () => {
     const hashes = LEVELS.slice(0, 9).map((lvl) => {
       const g = createGame(lvl);
       const all = [...g.rows[0], ...g.rows[1], ...g.deck].filter((c): c is Cannon => c !== null);
@@ -115,14 +115,14 @@ describe('deck', () => {
     });
     expect(hashes).toEqual([
       '1:72c3501c33399581',
-      '2:4606cd1ca9a0f203',
-      '3:6706d37720050ec6',
-      '4:acccea42ce4789f5',
-      '5:250f965bde4729f9',
-      '6:6ae80800826e8f14',
-      '7:27c6d5ae7d54dd6d',
-      '8:86eeea59017e56b0',
-      '9:8f6ad68cae66baae',
+      '2:5c02b228a4c854fb',
+      '3:fd8460c257657109',
+      '4:7c1ff00909cb923c',
+      '5:b49eb48236be95f8',
+      '6:75440bb4410709c7',
+      '7:eea97620c79ef848',
+      '8:28c128ca3ac82940',
+      '9:216b3816f278e1d7',
     ]);
   });
 

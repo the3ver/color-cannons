@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BONUS_EVAL_SEEDS,
+  BONUS_MIN_AVG_STARS,
   EVAL_SEEDS,
+  evaluateBonusLevel,
   evaluateLevel,
   FUN_MIN_WIN_RATE,
   PUZZLE_MIN_ATTENTIVE_WIN_RATE,
@@ -26,6 +29,10 @@ export const PUZZLE_CHUNKS: readonly PuzzleChunk[] = [
   { id: '11-18', start: 10, end: 18 },
   { id: '19-24', start: 18, end: 24 },
   { id: '25-30', start: 24, end: 30 },
+  { id: '31-35', start: 30, end: 35 },
+  { id: '36-40', start: 35, end: 40 },
+  { id: '41-45', start: 40, end: 45 },
+  { id: '46-50', start: 45, end: 50 },
 ];
 
 type ShippedSpec = (typeof LEVEL_SPECS)[number];
@@ -60,8 +67,14 @@ export function definePuzzleChunkSuite(chunkId: string): void {
 export function definePuzzleLevelSuite(title: string, specs: readonly ShippedSpec[]): void {
   describe(title, () => {
     for (const spec of specs) {
-      it(`L${spec.id} (${spec.name}) matches "${spec.kind}" thresholds over ${EVAL_SEEDS} seeds`, () => {
+      it(`L${spec.id} (${spec.name}) matches "${spec.kind}" thresholds over ${spec.kind === 'bonus' ? BONUS_EVAL_SEEDS : EVAL_SEEDS} seeds`, () => {
         const level = getLevel(spec.id)!;
+        if (spec.kind === 'bonus') {
+          const ev = evaluateBonusLevel(level, BONUS_EVAL_SEEDS);
+          expect(ev.wins, `L${spec.id} bonus wins`).toBe(ev.runs);
+          expect(ev.avgStars, `L${spec.id} bonus average stars`).toBeGreaterThanOrEqual(BONUS_MIN_AVG_STARS);
+          return;
+        }
         const ev = evaluateLevel(level, EVAL_SEEDS);
         if (spec.kind === 'puzzle') {
           expect(ev.greedyBlocked / ev.greedyRuns, `L${spec.id} greedy block rate`).toBeGreaterThanOrEqual(

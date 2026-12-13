@@ -1,8 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acquireLock, parseOnly, planSections } from '../scripts/proof-lib';
+import { acquireLock, extractLiteralProofLevelIds, parseOnly, pickProofLevels, planSections } from '../scripts/proof-lib';
+import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
+import { getLevel, LEVEL_SPECS } from '../src/levels';
+import { DEMO_LEVEL } from '../src/ui/rocket-demo';
 
 describe('parseOnly', () => {
   it('reads --only N,M, --only=N,M and PROOF_ONLY; nothing means all', () => {
@@ -65,5 +68,51 @@ describe('acquireLock', () => {
     expect(waitedFor).toEqual([]);
     expect(readFileSync(path, 'utf8')).toBe(String(process.pid));
     release();
+  });
+});
+
+describe('pickProofLevels & proof.mjs level kinds', () => {
+  it('picks fun and puzzle levels by kind and rejects missing kinds', () => {
+    const picked = pickProofLevels(LEVEL_SPECS);
+    expect(LEVEL_SPECS[picked.intro - 1]?.kind).toBe('fun');
+    expect(LEVEL_SPECS[picked.fun - 1]?.kind).toBe('fun');
+    expect(LEVEL_SPECS[picked.funAlt - 1]?.kind).toBe('fun');
+    expect(picked.fun).not.toBe(picked.funAlt);
+    expect(picked.fun).toBe(DEMO_LEVEL);
+    for (const id of picked.puzzles) {
+      expect(LEVEL_SPECS[id - 1]?.kind, `puzzle L${id}`).toBe('puzzle');
+    }
+    expect(() => pickProofLevels([{ id: 1, kind: 'puzzle' }])).toThrow(/at least one fun level/);
+  });
+
+  it('uses only fun levels for literal ?level= URLs in scripts/proof.mjs (no hardcoded non-intro levels)', () => {
+    const src = readFileSync(resolve(process.cwd(), 'scripts/proof.mjs'), 'utf8');
+    const literalIds = extractLiteralProofLevelIds(src);
+    expect(literalIds.length).toBeGreaterThan(0);
+    for (const id of literalIds) {
+      const spec = LEVEL_SPECS[id - 1];
+      expect(spec, `proof.mjs ?level=${id} exists`).toBeDefined();
+      expect(spec!.kind, `proof.mjs ?level=${id} must be fun`).toBe('fun');
+      expect(id, `proof.mjs should only hardcode intro ?level=1, got ?level=${id}`).toBe(1);
+    }
+  });
+
+  it('fires immediately from every front lane on PROOF_LEVELS.fun (prevents recoil/projectile timeouts)', () => {
+    const { fun } = pickProofLevels(LEVEL_SPECS);
+    const level = getLevel(fun)!;
+    for (let col = 0; col < SLOT_COUNT; col++) {
+      const s = createGame(level);
+      tapFront(s, col);
+      let hit = false;
+      for (let t = 0; t < PLACE_TICKS + PROJECTILE_TICKS + 40; t++) {
+        s.events.length = 0;
+        step(s);
+        if (s.events.some((e) => e.type === 'hit')) {
+          hit = true;
+          break;
+        }
+      }
+      expect(hit, `L${fun} front lane ${col} must hit immediately`).toBe(true);
+    }
   });
 });

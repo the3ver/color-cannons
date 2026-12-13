@@ -20,6 +20,42 @@ export function parseOnly(argv: readonly string[], env: string | undefined): Set
   );
 }
 
+export interface ProofLevels {
+  /** First fun level (intro / win / shop flows). */
+  intro: number;
+  /** Mid-sized fun level (id >= 5) whose front cannons fire immediately. */
+  fun: number;
+  /** Second mid-sized fun level (different from `fun`, for drag/gesture variety). */
+  funAlt: number;
+  /** First three puzzle levels (for puzzle peel proof). */
+  puzzles: [number, number, number];
+}
+
+/** Picks proof level ids by `kind` from `LEVEL_SPECS` so curve rearrangements do not break proof steps. */
+export function pickProofLevels(specs: readonly { id: number; kind: string }[]): ProofLevels {
+  const intro = specs.find((s) => s.kind === 'fun');
+  const midFuns = specs.filter((s) => s.kind === 'fun' && s.id >= 5);
+  const puzzles = specs.filter((s) => s.kind === 'puzzle');
+  if (!intro) throw new Error('proof requires at least one fun level');
+  if (midFuns.length < 2) throw new Error(`proof requires at least 2 fun levels with id >= 5 (found ${midFuns.length})`);
+  if (puzzles.length < 3) throw new Error(`proof requires at least 3 puzzle levels (found ${puzzles.length})`);
+  return {
+    intro: intro.id,
+    fun: midFuns[0]!.id,
+    funAlt: midFuns[1]!.id,
+    puzzles: [puzzles[0]!.id, puzzles[1]!.id, puzzles[2]!.id],
+  };
+}
+
+/** Extracts all numeric `?level=<N>` literals from `scripts/proof.mjs` source text. */
+export function extractLiteralProofLevelIds(source: string): number[] {
+  const ids: number[] = [];
+  for (const m of source.matchAll(/\?level=(\d+)/g)) {
+    ids.push(Number(m[1]));
+  }
+  return ids;
+}
+
 export interface SectionInfo {
   id: string;
   /** Id of the section whose end state this one starts from. */

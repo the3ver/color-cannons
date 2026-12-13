@@ -2,8 +2,8 @@ import type { GameState } from '../core/game';
 
 /** Lane whose front cannon the proof activates first (`?rocketdemo=1`). */
 export const DEMO_LANE = 1;
-/** Level the proof uses with `?rocketdemo=1`: its demo colour is visible from lane 1 at every angle. */
-export const DEMO_LEVEL = 6;
+/** Level the proof uses with `?rocketdemo=1`: fun level whose demo colour is visible from lane 1 at every angle. */
+export const DEMO_LEVEL = 5;
 
 /**
  * Rocket cells for `?rocketdemo=1`: every surface cube in the colour of the front cannon of

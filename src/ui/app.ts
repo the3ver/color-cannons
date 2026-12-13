@@ -51,6 +51,7 @@ import type { StageRect } from '../render/framing';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
 import {
+  displayedSeconds,
   formatLevelTime,
   isSpecialUnlocked,
   isUnlocked,
@@ -1503,10 +1504,15 @@ export class App {
     const prevProgress = loadProgress(localStorage);
     const firstClear = prevProgress.stars[state.level.id] === undefined;
     const prevBestMs = prevProgress.bestTimeMs[state.level.id];
-    const recordableTimeMs = fullClear && runTimeMs > 0 ? runTimeMs : undefined;
+    const isAutoplay = this.bot !== null;
+    const displayTimeMs = fullClear && runTimeMs > 0 ? runTimeMs : undefined;
+    const recordableTimeMs = !isAutoplay ? displayTimeMs : undefined;
     const updatedProgress = recordWin(localStorage, state.level.id, state.stars, recordableTimeMs);
     const bestTimeMs = updatedProgress.bestTimeMs[state.level.id];
-    const isNewBest = recordableTimeMs !== undefined && prevBestMs !== undefined && recordableTimeMs < prevBestMs;
+    const isNewBest =
+      recordableTimeMs !== undefined &&
+      prevBestMs !== undefined &&
+      displayedSeconds(recordableTimeMs) < displayedSeconds(prevBestMs);
     const reward = isBonus
       ? bonusReward(state.bonusCoinsCollected, firstClear, fullClear)
       : levelReward(special ? special.rewardTier : state.level.id, state.stars, firstClear);
@@ -1544,12 +1550,12 @@ export class App {
         el('div', 'win-bonus-summary', `${state.bonusCoinsCollected} Münzwürfel · ${pct} % abgeräumt${clearSuffix}`),
       );
     }
-    if (recordableTimeMs !== undefined) {
+    if (displayTimeMs !== undefined) {
       const timeEl = el('div', `win-time${isNewBest ? ' new-best' : ''}`);
-      timeEl.dataset.timeMs = String(recordableTimeMs);
+      timeEl.dataset.timeMs = String(displayTimeMs);
       if (bestTimeMs !== undefined) timeEl.dataset.bestMs = String(bestTimeMs);
       timeEl.dataset.newBest = String(isNewBest);
-      timeEl.append(el('span', 'win-time-text', `Zeit: ${formatLevelTime(recordableTimeMs)}`));
+      timeEl.append(el('span', 'win-time-text', `Zeit: ${formatLevelTime(displayTimeMs)}`));
       if (isNewBest) {
         timeEl.append(el('span', 'win-time-badge', 'Neue Bestzeit!'));
       } else if (prevBestMs !== undefined && bestTimeMs !== undefined) {

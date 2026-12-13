@@ -11,9 +11,14 @@ export interface Progress {
   bestTimeMs: Record<number, number>;
 }
 
+/** Whole displayed seconds (floored), matching formatLevelTime. */
+export function displayedSeconds(ms: number): number {
+  return Math.max(0, Math.floor(ms / 1000));
+}
+
 /** Formats a level duration in milliseconds as m:ss (e.g. "0:18", "1:05"). */
 export function formatLevelTime(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const totalSec = displayedSeconds(ms);
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;

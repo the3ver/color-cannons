@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyGesture, classifyRowGesture, dragRadians, LONG_PRESS_MS, SWIPE_UP_PX } from '../src/ui/gesture';
 import {
+  displayedSeconds,
   formatLevelTime,
   isUnlocked,
   loadProgress,
@@ -94,8 +95,15 @@ describe('progress', () => {
     expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 24000 } });
     recordWin(s, 1, 1, 18500);
     expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 18500 } });
+    // Faster by sub-second (18500 -> 18100 ms): updates ms, but both display 0:18 (same displayed second).
+    recordWin(s, 1, 3, 18100);
+    expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 18100 } });
+    expect(formatLevelTime(18500)).toBe('0:18');
+    expect(formatLevelTime(18100)).toBe('0:18');
+    expect(displayedSeconds(18100) < displayedSeconds(18500)).toBe(false);
+    expect(displayedSeconds(17999) < displayedSeconds(18100)).toBe(true);
     recordWin(s, 1, 3);
-    expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 18500 } });
+    expect(loadProgress(s)).toEqual({ stars: { 1: 3 }, bestTimeMs: { 1: 18100 } });
   });
 
   it('formats level durations as m:ss', () => {

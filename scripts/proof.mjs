@@ -1771,8 +1771,27 @@ try {
 
   section('23', 'level-time', 'page', async () => {
     // 23. Level time & best time (Issue #36 E1): legacy save without bestTimeMs loads cleanly,
-    // first clear records bestTimeMs and displays it in win overlay + level list (persists across reload),
+    // first manual clear records bestTimeMs and displays it in win overlay + level list (persists across reload),
     // faster repeat clear shows "Neue Bestzeit!", slower repeat clear keeps old best time.
+    async function playLevel1Manually() {
+      await page.goto(`${BASE}?level=1&speed=8`);
+      await page.waitForSelector('.row-front .cell .cannon');
+      const deadline = Date.now() + 60000;
+      let col = 0;
+      while (Date.now() < deadline) {
+        const status = await page.getAttribute('#app', 'data-status');
+        if (status === 'won') break;
+        const sel = `.row-front .cell[data-col="${col % 4}"]`;
+        col++;
+        if (await page.locator(`${sel} .cannon`).count()) {
+          await page.tap(sel).catch(() => {});
+        }
+        await page.waitForTimeout(80);
+      }
+      await page.waitForSelector('#app[data-status="won"]', { timeout: 10000 });
+      await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    }
+
     await seedStorage(page, { progress: { stars: { 2: 3 } } });
     const legacyOk = await page.evaluate(() => {
       const l2 = document.querySelector('.level-btn[data-level="2"]');
@@ -1780,9 +1799,7 @@ try {
     });
     if (!legacyOk) throw new Error('legacy progress.v1 without bestTimeMs did not render cleanly');
 
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await playLevel1Manually();
     const first = await page.evaluate(() => {
       const el = document.querySelector('.win-time');
       return {
@@ -1819,9 +1836,7 @@ try {
     // Faster repeat clear -> Neue Bestzeit!
     const slowerSeedMs = first.timeMs + 60000;
     await seedStorage(page, { progress: { stars: { 1: 3 }, bestTimeMs: { 1: slowerSeedMs } } });
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await playLevel1Manually();
     const faster = await page.evaluate(() => {
       const el = document.querySelector('.win-time');
       return {
@@ -1838,9 +1853,7 @@ try {
 
     // Slower repeat clear -> keeps 0:01 best time.
     await seedStorage(page, { progress: { stars: { 1: 3 }, bestTimeMs: { 1: 1000 } } });
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await playLevel1Manually();
     const slower = await page.evaluate(() => {
       const el = document.querySelector('.win-time');
       const saved = JSON.parse(localStorage.getItem('color-cannons.progress.v1') || '{}');

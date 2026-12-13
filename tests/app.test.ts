@@ -46,8 +46,8 @@ vi.mock('../src/render/view', () => ({
       viewCalls.push('resize');
     }
     setState() {}
-    render(_alpha: number, dt: number) {
-      viewCalls.push(dt === 0 ? 'render dt=0' : 'render');
+    render(_alpha: number, dt: number, _slots?: unknown, _items?: unknown, draw = true) {
+      viewCalls.push(draw ? (dt === 0 ? 'render dt=0' : 'render') : 'render skip');
     }
     adaptPixelRatio() {
       viewCalls.push('adaptPixelRatio');
@@ -1690,6 +1690,38 @@ describe('App (jsdom)', () => {
       // Another 200 ms * 0.05 = 0.01 s -> total 1.2 ticks -> advances 1 tick.
       flushFrames(1400);
       expect(Number(root.dataset.tick)).toBe(1);
+    });
+
+    it('does not shrink maxSteps below MAX_STEPS_PER_FRAME in slow motion (speed=0.5)', () => {
+      new App(root, { level: 1, speed: 0.5 });
+      flushFrames(1000);
+      // 200 ms * 0.5 = 0.1 s = 6 ticks. Without Math.max(1, speed), maxSteps was 8*0.5 = 4 ticks.
+      flushFrames(1200);
+      expect(Number(root.dataset.tick)).toBe(6);
+    });
+  });
+
+  describe('proof render-skip hook (__setSkipRender)', () => {
+    it('advances simulation while skipping WebGL draw and adaptPixelRatio, while __redraw still draws', () => {
+      new App(root, { level: 1 });
+      flushFrames(1000);
+      viewCalls.length = 0;
+
+      const w = window as unknown as { __setSkipRender?: (skip: boolean) => void; __redraw?: () => void };
+      w.__setSkipRender?.(true);
+      flushFrames(1100);
+      expect(Number(root.dataset.tick)).toBe(6);
+      expect(viewCalls).toEqual(['render skip']);
+
+      viewCalls.length = 0;
+      w.__redraw?.();
+      expect(viewCalls).toEqual(['resize', 'render dt=0']);
+
+      viewCalls.length = 0;
+      w.__setSkipRender?.(false);
+      flushFrames(1200);
+      expect(Number(root.dataset.tick)).toBe(12);
+      expect(viewCalls).toEqual(['adaptPixelRatio', 'render']);
     });
   });
 

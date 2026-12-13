@@ -402,8 +402,15 @@ export class GameView {
   /**
    * Render one frame. `alpha` = fraction of the next tick (0..1), `dt` in seconds.
    * Shots start at their slot (`slotOrigins`), item projectiles at their item slot (`itemOrigins`, item bar).
+   * Pass `draw = false` to advance CPU-side transforms and effects without submitting a WebGL draw call.
    */
-  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], itemOrigins: ItemOrigins = {}): void {
+  render(
+    alpha: number,
+    dt: number,
+    slotOrigins: readonly Vec3[],
+    itemOrigins: ItemOrigins = {},
+    draw = true,
+  ): void {
     const state = this.state;
     if (!state || this.contextLost) return;
     const t0 = performance.now();
@@ -444,7 +451,7 @@ export class GameView {
       m.opacity = 0.35 + 0.2 * Math.sin(performance.now() / 90);
     }
     this.updateShake(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (draw) this.renderer.render(this.scene, this.camera);
   }
 
   private placeProjectile(i: number, p: Projectile, t: number, angle: number, tilt: number, from: Vec3, hex: number): void {

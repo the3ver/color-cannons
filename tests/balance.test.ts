@@ -76,6 +76,11 @@ describe('centralized balance config', () => {
       expect(ITEMS[id].price).toBe(BALANCE.items.prices[id]);
     }
     expect(baseLevelCoins(1)).toBe(BALANCE.coins.baseOffset + BALANCE.coins.basePerLevel);
+    expect(baseLevelCoins(31)).toBe(
+      BALANCE.coins.baseOffset +
+        BALANCE.coins.basePerLevel * BALANCE.coins.flattenAfterLevel +
+        BALANCE.coins.basePerLevelAfter,
+    );
     expect(levelReward(1, 3, true)).toBe(BALANCE.coins.firstClearMultiplier * baseLevelCoins(1));
     expect(levelReward(1, 3, false)).toBe(baseLevelCoins(1));
 

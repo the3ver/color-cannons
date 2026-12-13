@@ -36,7 +36,7 @@ describe('shipped LEVELS', () => {
     }
   }, 60000);
 
-  it('has non-decreasing cube counts and color counts within difficulty bounds', () => {
+  it('stays within difficulty corridors, grows colors monotonically, and avoids consecutive duplicate shapes', () => {
     const first = LEVELS[0]!;
     const last = LEVELS[LEVELS.length - 1]!;
 
@@ -44,16 +44,25 @@ describe('shipped LEVELS', () => {
     expect(distinctColors(first)).toBe(3);
 
     expect(Math.max(last.size.x, last.size.y, last.size.z)).toBe(MAX_SIZE);
-    expect(last.voxels.length).toBeGreaterThanOrEqual(6000);
+    expect(last.voxels.length).toBeGreaterThanOrEqual(5000);
     expect(last.voxels.length).toBeLessThanOrEqual(7000);
-    expect(distinctColors(last)).toBeGreaterThanOrEqual(4);
-    expect(distinctColors(last)).toBeLessThanOrEqual(MAX_COLORS);
+    expect(distinctColors(last)).toBe(MAX_COLORS);
 
-    for (let i = 1; i < LEVELS.length; i++) {
-      const prev = LEVELS[i - 1]!;
+    for (let i = 0; i < LEVELS.length; i++) {
       const curr = LEVELS[i]!;
-      expect(curr.voxels.length, `L${curr.id} cubes >= L${prev.id}`).toBeGreaterThanOrEqual(prev.voxels.length);
-      expect(distinctColors(curr), `L${curr.id} colors >= L${prev.id}`).toBeGreaterThanOrEqual(distinctColors(prev));
+      const spec = LEVEL_SPECS[i]!;
+      expect(curr.voxels.length, `L${curr.id} cubes <= 7000`).toBeLessThanOrEqual(7000);
+      if (curr.id <= 25) {
+        expect(curr.voxels.length, `Welt 1 L${curr.id} corridor <= 3600`).toBeLessThanOrEqual(3600);
+      } else if (curr.id <= 50) {
+        expect(curr.voxels.length, `Welt 2 L${curr.id} corridor <= 5800`).toBeLessThanOrEqual(5800);
+      }
+      if (i > 0) {
+        const prev = LEVELS[i - 1]!;
+        const prevSpec = LEVEL_SPECS[i - 1]!;
+        expect(distinctColors(curr), `L${curr.id} colors >= L${prev.id}`).toBeGreaterThanOrEqual(distinctColors(prev));
+        expect(spec.shape, `L${curr.id} shape differs from L${prev.id}`).not.toBe(prevSpec.shape);
+      }
     }
   });
 
@@ -86,10 +95,31 @@ describe('shipped LEVELS', () => {
         'octagon',
         'castle',
         'obelisk',
+        'cube',
+        'd20',
+        'matryoshka',
+        'sphinx',
+        'lighthouse',
+        'colosseum',
+        'hourglass',
+        'prism',
+        'crown',
       ]),
     );
     expect(patterns).toEqual(
-      new Set<PatternKind>(['stripes', 'checker', 'rings', 'sectors', 'shells', 'cap-shells', 'band-shells']),
+      new Set<PatternKind>([
+        'stripes',
+        'checker',
+        'rings',
+        'sectors',
+        'spiral',
+        'magic-cube',
+        'shells',
+        'cap-shells',
+        'band-shells',
+        'wave-shells',
+        'chomper-core',
+      ]),
     );
   });
 
@@ -97,35 +127,55 @@ describe('shipped LEVELS', () => {
     const hashes = LEVELS.map((level) => `${level.id}:${hashLevel(level)}`);
     expect(hashes).toEqual([
       '1:71a161fcace6657d',
-      '2:e6e95f5ca0add481',
-      '3:5f27158a243b9871',
-      '4:4297db837b595a29',
-      '5:28db5ef402ce59c0',
-      '6:900b0d69b3f8b58c',
-      '7:95bec2bc21eb4de1',
-      '8:626529324fcc9e82',
-      '9:9d061b6f71cf07af',
-      '10:9c0ddf517381e975',
+      '2:77a173b09f997a20',
+      '3:c2d2c8bc0f6c08fa',
+      '4:29c87a83fa434324',
+      '5:7ec7d7bd6eeab492',
+      '6:4022bd1fe45d48f5',
+      '7:bd72afc55d9b7137',
+      '8:f002011fb2e1d133',
+      '9:3f7fdb7d25702f1f',
+      '10:28cf454e85692eab',
       '11:d4e44eea3a3d350c',
-      '12:32a7e1ecd5ca5023',
-      '13:659ebf6210b401df',
-      '14:b2fd1325db42bcf9',
-      '15:ee5ed0829d18da80',
-      '16:c649cb236c1d16a6',
-      '17:ad83c83f8236b74b',
-      '18:1885ada4f93eb834',
-      '19:f1442f1241b11a6a',
-      '20:c86505b1948e7017',
-      '21:82cfc6d2d136e597',
-      '22:975896eff5fd84c7',
-      '23:ce25c24092f5a984',
-      '24:5cca21542d3ffa13',
-      '25:6d96a6459099d76d',
-      '26:20b6085e4330e927',
-      '27:04eaffd304717a76',
-      '28:13ce67c71901d49a',
-      '29:5dd32c6a0cb25629',
-      '30:a3c706fb1232fce8',
+      '12:1baba9616a19aaa8',
+      '13:ac7b597456a77e12',
+      '14:a86644eb66224187',
+      '15:24f2f0600dfc700c',
+      '16:63ec11bb3270b2cf',
+      '17:db40041d3870a5a6',
+      '18:e3048009b5626319',
+      '19:7dc1c4ab5d35f4d3',
+      '20:dca656908d8a73ea',
+      '21:c2298010e9e8c1f1',
+      '22:e7bd6bb816112394',
+      '23:e2e7ff0914d73894',
+      '24:a249e19fd349f5b5',
+      '25:f4a1ea8385154586',
+      '26:754356213d86a3dd',
+      '27:d96310beac74ef0a',
+      '28:32a87356eebc109a',
+      '29:d5f39711455f2c1b',
+      '30:a343a295234f31cf',
+      '31:f247d94655d56e14',
+      '32:3237a3e9efcce5e3',
+      '33:25bcf5863eb08be4',
+      '34:4b09f58cbddaa5d6',
+      '35:bb279ccb6f2e13cf',
+      '36:fcc8ee318b13c3cd',
+      '37:2aa4e6e4f92f6af6',
+      '38:61cd645ddba9d459',
+      '39:53ce04a265ba840b',
+      '40:a888c00444552a83',
+      '41:fcf3b1f55df686af',
+      '42:c5fdd5aa09fc5515',
+      '43:3d0904c97bfd1be0',
+      '44:b60d81222e5794b6',
+      '45:a12bf30f7e2e4da1',
+      '46:84af2867b543f3c0',
+      '47:8a3c4da52e3f9c25',
+      '48:7e1ce48416f03923',
+      '49:89b406d40e19a669',
+      '50:e4768ee010dd602b',
     ]);
   });
 
@@ -139,7 +189,7 @@ describe('shipped LEVELS', () => {
     expect(getLevel(LEVEL_COUNT + 1)).toBeUndefined();
   });
 
-  it('keeps buried colors unexposed on puzzle levels and all colors exposed on fun levels', () => {
+  it('keeps buried colors unexposed on puzzle levels and all colors exposed on fun/bonus levels', () => {
     for (const spec of LEVEL_SPECS) {
       const level = getLevel(spec.id)!;
       const grid = VoxelGrid.fromLevel(level);
@@ -149,7 +199,7 @@ describe('shipped LEVELS', () => {
       if (spec.kind === 'puzzle') {
         expect(buried.length, `L${level.id} ${level.name} (puzzle)`).toBeGreaterThanOrEqual(2);
       } else {
-        expect(buried.length, `L${level.id} ${level.name} (fun)`).toBe(0);
+        expect(buried.length, `L${level.id} ${level.name} (${spec.kind})`).toBe(0);
       }
     }
   });

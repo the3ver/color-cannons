@@ -526,31 +526,36 @@ function makePatternColor(
       };
     }
     case 'chomper-core': {
-      // Solid red outer shell (palette[0]=0), yellow chomper sphere with open mouth (palette[1]=2) inside.
+      // Solid red outer shell (palette[0]=0), optional intermediate shell (rest[0]) for multi-layer
+      // puzzle depth, and yellow chomper sphere with open mouth (palette[1]=2) inside.
       const { depth, maxDepth } = computeSurfaceDepth(shape, size);
       const outerDepth = maxDepth >= 3 ? 1 : 0;
+      const rest = palette.slice(2);
+      const midDepth = maxDepth >= 4 && rest.length >= 2 ? outerDepth + 1 : -1;
+      const shellDepth = midDepth >= 0 ? midDepth : outerDepth;
+      const innerRest = midDepth >= 0 ? rest.slice(1) : rest;
       const { x: sx, y: sy, z: sz } = size;
       const cy = sy / 2;
-      const rx = Math.max(1, cx - outerDepth - 1);
-      const ry = Math.max(1, cy - outerDepth - 1);
-      const rz = Math.max(1, cz - outerDepth - 1);
-      const rest = palette.slice(2);
+      const rx = Math.max(1, cx - shellDepth - 1);
+      const ry = Math.max(1, cy - shellDepth - 1);
+      const rz = Math.max(1, cz - shellDepth - 1);
       const cell = maxDim >= 10 ? 2 : 1;
       return (x, y, z) => {
         const d = depth[(y * sz + z) * sx + x]!;
         if (d <= outerDepth) return palette[0]!;
+        if (midDepth >= 0 && d <= midDepth) return rest[0]!;
         const nx = (x + 0.5 - cx) / rx;
         const ny = (y + 0.5 - cy) / ry;
         const nz = (z + 0.5 - cz) / rz;
         if (nx * nx + ny * ny + nz * nz <= 0.92) {
           const isEye = nx > 0.05 && nx < 0.42 && ny > 0.28 && ny < 0.62 && Math.abs(nz) < 0.45;
           const isMouth = nx > 0.05 && Math.abs(ny) < nx * 0.65;
-          if (isEye && rest.length > 0) return rest[0]!;
+          if (isEye && innerRest.length > 0) return innerRest[0]!;
           if (!isMouth) return palette[1]!;
         }
-        if (rest.length === 0) return palette[1]!;
+        if (innerRest.length === 0) return palette[1]!;
         const idx = Math.floor(x / cell) + Math.floor(y / cell) + Math.floor(z / cell);
-        return rest[idx % rest.length]!;
+        return innerRest[idx % innerRest.length]!;
       };
     }
   }

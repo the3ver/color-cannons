@@ -62,19 +62,24 @@ function run(s: GameState, ticks: number): GameEvent[] {
 }
 
 describe('rocket cubes', () => {
-  it('about one per 500 cubes, at most 3 per level, all on cubes, deterministic', () => {
+  it('about one per 500 cubes (at most 3) on regular levels, higher density on bonus levels, all on cubes, deterministic', () => {
     let total = 0;
     let cubes = 0;
     for (const l of LEVELS) {
       const a = createGame(l);
       const b = createGame(l);
       const cells = new Set(l.voxels.map((v) => a.grid.index(v.x, v.y, v.z)));
-      expect(a.rocketCells.size, `level ${l.id}`).toBe(Math.min(MAX_ROCKET_CELLS, Math.round(l.voxels.length / CUBES_PER_ROCKET)));
-      expect(a.rocketCells.size).toBeLessThanOrEqual(3);
+      if (l.kind === 'bonus') {
+        expect(a.rocketCells.size, `bonus level ${l.id}`).toBeGreaterThanOrEqual(6);
+        expect(a.rocketCells.size, `bonus level ${l.id}`).toBeLessThanOrEqual(18);
+      } else {
+        expect(a.rocketCells.size, `level ${l.id}`).toBe(Math.min(MAX_ROCKET_CELLS, Math.round(l.voxels.length / CUBES_PER_ROCKET)));
+        expect(a.rocketCells.size).toBeLessThanOrEqual(3);
+        total += a.rocketCells.size;
+        cubes += l.voxels.length;
+      }
       for (const i of a.rocketCells) expect(cells.has(i)).toBe(true);
       expect([...b.rocketCells]).toEqual([...a.rocketCells]);
-      total += a.rocketCells.size;
-      cubes += l.voxels.length;
     }
     expect(CUBES_PER_ROCKET).toBe(500);
     expect(MAX_ROCKET_CELLS).toBe(3);
@@ -86,8 +91,11 @@ describe('rocket cubes', () => {
   });
 
   it('do not change the deck: same cannons as before rockets existed (own Rng)', () => {
-    // Snapshot of color * 100 + shots for level 5 (re-pinned in v0.3.5 for exact shots, issue #42).
-    const deck = [105, 105, 330, 309, 325, 325, 310, 16, 25, 5, 25, 15, 25, 15, 10, 410, 405, 405, 410, 409, 405, 410, 405];
+    // Snapshot of color * 100 + shots for level 5 (re-pinned in v0.3.6 for L1..50 curve, issue #37).
+    const deck = [
+      510, 214, 115, 110, 525, 225, 305, 120, 320, 105, 135, 210, 510, 505, 115, 327, 205, 105, 310, 520,
+      225, 315, 210, 515, 230, 120, 111, 315, 505, 522, 515, 135, 130, 525, 310, 210, 220,
+    ];
     expect(createGame(LEVELS[4]!).deck.map((c) => c.color * 100 + c.shots)).toEqual(deck);
   });
 

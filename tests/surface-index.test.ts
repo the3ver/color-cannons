@@ -96,7 +96,7 @@ function refFindTarget(state: GameState, slot: number, color: ColorId | null): V
 }
 
 describe('findTarget over the surface index', () => {
-  for (const id of [4, 15, 30]) {
+  for (const id of [4, 16, 30]) {
     it(`matches the full-scan reference along a bot game (level ${id})`, () => {
       const state = createGame(LEVELS[id - 1]!);
       const mem = newBotMemory();

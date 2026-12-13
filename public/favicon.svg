@@ -4,7 +4,7 @@
 <defs><linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
   <stop offset="0" stop-color="#fff4e6"/><stop offset="0.5" stop-color="#ffe9f3"/><stop offset="1" stop-color="#e3e8ff"/></linearGradient></defs>
 <rect width="108" height="108" fill="url(#bg3)"/>
-<g transform="translate(54 54) scale(0.92) translate(-54 -54)">
+<g transform="translate(54 54) scale(0.86) translate(-54 -54)">
 <circle cx="54" cy="54" r="12.5" fill="#ffffff" stroke="#1b1433" stroke-opacity="0.12" stroke-width="1"/>
 <g transform="translate(54 54) rotate(-60)">
   <rect x="16" y="-4.8" width="12" height="9.6" rx="2" fill="#ff4d6d" stroke="#1b1433" stroke-width="1.5"/>

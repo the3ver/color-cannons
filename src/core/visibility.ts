@@ -1,6 +1,6 @@
 import { cameraInGrid } from './camera';
 import type { VoxelGrid } from './grid';
-import type { Vec3 } from './types';
+import type { ColorId, Vec3 } from './types';
 
 /** Number of evenly spaced rotation angles used for full-turn visibility checks. */
 export const VISIBILITY_ANGLES = 32;
@@ -16,25 +16,37 @@ export function isVisible(grid: VoxelGrid, x: number, y: number, z: number, eye:
   if (!Number.isFinite(eye.x) || !Number.isFinite(eye.y) || !Number.isFinite(eye.z)) {
     throw new Error(`eye not finite: ${eye.x},${eye.y},${eye.z}`);
   }
-  if (!grid.isSurface(x, y, z)) return false;
-  const ox = x + 0.5;
-  const oy = y + 0.5;
-  const oz = z + 0.5;
-  const dx = eye.x - ox;
-  const dy = eye.y - oy;
-  const dz = eye.z - oz;
+  const { x: sx, y: sy, z: sz } = grid.size;
+  const cells = grid.rawCells;
+  const sxz = sx * sz;
+  let idx = (y * sz + z) * sx + x;
+  if (x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz) {
+    if (cells[idx] !== 0) {
+      if (!grid.isSurfaceIndex(idx)) return false;
+    } else if (!grid.isSurface(x, y, z)) {
+      return false;
+    }
+  } else if (!grid.isSurface(x, y, z)) {
+    return false;
+  }
 
-  const stepX = Math.sign(dx);
-  const stepY = Math.sign(dy);
-  const stepZ = Math.sign(dz);
+  const dx = eye.x - (x + 0.5);
+  const dy = eye.y - (y + 0.5);
+  const dz = eye.z - (z + 0.5);
+
+  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+  const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
   // Starting at a cell centre, the first boundary is half a cell away.
   const tDeltaX = stepX === 0 ? Infinity : 1 / Math.abs(dx);
   const tDeltaY = stepY === 0 ? Infinity : 1 / Math.abs(dy);
   const tDeltaZ = stepZ === 0 ? Infinity : 1 / Math.abs(dz);
-  let tMaxX = tDeltaX / 2;
-  let tMaxY = tDeltaY / 2;
-  let tMaxZ = tDeltaZ / 2;
+  let tMaxX = tDeltaX * 0.5;
+  let tMaxY = tDeltaY * 0.5;
+  let tMaxZ = tDeltaZ * 0.5;
 
+  const stepIdxY = stepY * sxz;
+  const stepIdxZ = stepZ * sx;
   let cx = x;
   let cy = y;
   let cz = z;
@@ -43,19 +55,22 @@ export function isVisible(grid: VoxelGrid, x: number, y: number, z: number, eye:
     if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
       t = tMaxX;
       cx += stepX;
+      idx += stepX;
       tMaxX += tDeltaX;
     } else if (tMaxY <= tMaxZ) {
       t = tMaxY;
       cy += stepY;
+      idx += stepIdxY;
       tMaxY += tDeltaY;
     } else {
       t = tMaxZ;
       cz += stepZ;
+      idx += stepIdxZ;
       tMaxZ += tDeltaZ;
     }
     if (t >= 1) return true; // reached the eye
-    if (!grid.inBounds(cx, cy, cz)) return true;
-    if (grid.has(cx, cy, cz)) return false;
+    if (cx < 0 || cy < 0 || cz < 0 || cx >= sx || cy >= sy || cz >= sz) return true;
+    if (cells[idx] !== 0) return false;
   }
 }
 
@@ -76,30 +91,38 @@ export function visibleCells(grid: VoxelGrid, eye: Vec3): number[] {
  * any of the `VISIBILITY_ANGLES` evenly spaced camera angles at the given `tilt`.
  */
 export function visibleColorMask(grid: VoxelGrid, targetMask = 0x3f, tilt = 0): number {
-  let remaining = targetMask;
+  let remaining = targetMask & 0x3f;
   if (remaining === 0) return 0;
   let found = 0;
-  const { x: sx, y: sy, z: sz } = grid.size;
+  const { x: sx, z: sz } = grid.size;
+  const sxz = sx * sz;
   const eyes: Vec3[] = [];
   for (let k = 0; k < VISIBILITY_ANGLES; k++) {
     eyes.push(cameraInGrid(grid.size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, tilt));
   }
-  for (let y = sy - 1; y >= 0; y--) {
-    for (let z = 0; z < sz; z++) {
-      for (let x = 0; x < sx; x++) {
-        const c = grid.color(x, y, z);
-        if (c === undefined) continue;
-        const bit = 1 << c;
-        if ((remaining & bit) === 0) continue;
-        if (!grid.isExposed(x, y, z)) continue;
-        for (let k = 0; k < VISIBILITY_ANGLES; k++) {
-          if (isVisible(grid, x, y, z, eyes[k]!)) {
-            found |= bit;
-            remaining &= ~bit;
-            if (remaining === 0) return found;
-            break;
-          }
+  for (let c = 0; c < 6; c++) {
+    const bit = 1 << c;
+    if ((remaining & bit) === 0) continue;
+    const list = grid.surfaceIndices(c as ColorId);
+    for (let j = 0; j < list.length; j++) {
+      const i = list[j]!;
+      const y = (i / sxz) | 0;
+      const rest = i - y * sxz;
+      const z = (rest / sx) | 0;
+      const x = rest - z * sx;
+      if (!grid.isExposed(x, y, z)) continue;
+      let visible = false;
+      for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+        if (isVisible(grid, x, y, z, eyes[k]!)) {
+          visible = true;
+          break;
         }
+      }
+      if (visible) {
+        found |= bit;
+        remaining &= ~bit;
+        if (remaining === 0) return found;
+        break;
       }
     }
   }

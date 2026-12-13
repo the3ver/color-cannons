@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -6,6 +6,7 @@ import {
   FAVICON_PATH,
   ICON_SOURCE_DIR,
   buildFaviconSvg,
+  maxOpaqueRadiusPx,
   mipmapTargets,
   readPngSize,
   // @ts-expect-error -- untyped .mjs build script
@@ -41,6 +42,34 @@ describe('app icon assets', () => {
     for (const t of targets) {
       expect(existsSync(t.path), t.path).toBe(true);
       expect(readPngSize(t.path), t.path).toEqual({ width: t.size, height: t.size });
+    }
+  });
+
+  it('foreground PNGs stay inside the 66 dp adaptive safe zone with >= 2 dp margin', () => {
+    // Adaptive icon grid is 108 dp; safe circle radius is 33 dp. Keep >= 2 dp margin (<= 31 dp).
+    const maxRadiusFraction = 31 / 108;
+    const foregrounds = mipmapTargets().filter((t: { kind: string }) => t.kind === 'foreground');
+    expect(foregrounds).toHaveLength(5);
+    for (const t of foregrounds) {
+      const radiusPx = maxOpaqueRadiusPx(t.path);
+      const limitPx = t.size * maxRadiusFraction;
+      expect(radiusPx, `${t.path} opaque radius ${radiusPx.toFixed(1)}px <= ${limitPx.toFixed(1)}px`).toBeLessThanOrEqual(
+        limitPx,
+      );
+    }
+  });
+
+  it('does not ship the unused Capacitor values/ic_launcher_background.xml color resource', () => {
+    expect(existsSync(join(ANDROID_RES_DIR, 'values', 'ic_launcher_background.xml'))).toBe(false);
+    for (const entry of readdirSync(ANDROID_RES_DIR, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const dir = join(ANDROID_RES_DIR, entry.name);
+      for (const file of readdirSync(dir)) {
+        if (!file.endsWith('.xml')) continue;
+        expect(readFileSync(join(dir, file), 'utf8'), join(entry.name, file)).not.toContain(
+          '@color/ic_launcher_background',
+        );
+      }
     }
   });
 });

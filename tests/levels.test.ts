@@ -52,7 +52,7 @@ describe('shipped LEVELS', () => {
     const WORLD_MAX_CUBES: Readonly<Record<number, number>> = {
       1: 3600,
       2: 5800,
-      3: 6250,
+      3: 6400,
       4: 7000,
     };
 

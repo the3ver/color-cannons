@@ -1817,7 +1817,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.9';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.3.10';
   }
 
   private cleanupPvpSession(): void {

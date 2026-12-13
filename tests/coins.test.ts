@@ -12,16 +12,23 @@ function memoryStorage(init: Record<string, string> = {}) {
 }
 
 describe('levelReward (core)', () => {
-  it('computes base B = 20 + 5n and first clear = 5 * B (L1 = 125, L30 = 850)', () => {
+  it('computes base B = 20 + 5*min(n,30) + 2*max(0,n-30) and first clear = 5 * B', () => {
     expect(baseLevelCoins(1)).toBe(25);
     expect(baseLevelCoins(30)).toBe(170);
+    expect(baseLevelCoins(31)).toBe(172);
+    expect(baseLevelCoins(50)).toBe(210);
+    expect(baseLevelCoins(100)).toBe(310);
     expect(levelReward(1, 3, true)).toBe(125);
     expect(levelReward(1, 1, true)).toBe(125);
     expect(levelReward(1, 0, true)).toBe(125);
     expect(levelReward(30, 3, true)).toBe(850);
     expect(levelReward(30, 0, true)).toBe(850);
-    for (let n = 1; n <= 30; n++) {
-      expect(levelReward(n, 3, true)).toBe(5 * (20 + 5 * n));
+    expect(levelReward(31, 3, true)).toBe(860);
+    expect(levelReward(50, 3, true)).toBe(1050);
+    expect(levelReward(100, 3, true)).toBe(1550);
+    for (let n = 1; n <= 100; n++) {
+      expect(baseLevelCoins(n)).toBe(20 + 5 * Math.min(n, 30) + 2 * Math.max(0, n - 30));
+      expect(levelReward(n, 3, true)).toBe(5 * baseLevelCoins(n));
     }
   });
 

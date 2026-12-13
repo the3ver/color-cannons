@@ -1491,8 +1491,8 @@ describe('App (jsdom)', () => {
       new App(root);
       const pills = root.querySelectorAll<HTMLButtonElement>('.world-pill');
       const sections = root.querySelectorAll<HTMLElement>('.world-section');
-      expect(pills).toHaveLength(2);
-      expect(sections).toHaveLength(2);
+      expect(pills).toHaveLength(4);
+      expect(sections).toHaveLength(4);
       expect(pills[0]!.classList.contains('active')).toBe(true);
       expect(pills[0]!.getAttribute('aria-current')).toBe('true');
 

@@ -112,10 +112,14 @@ export const BALANCE = {
     },
   },
 
-  /** Gold coin reward formula: B = baseOffset + basePerLevel * levelNumber. */
+  /** Gold coin reward formula: B = baseOffset + basePerLevel * min(n, flattenAfterLevel) + basePerLevelAfter * max(0, n - flattenAfterLevel). */
   coins: {
     baseOffset: 20,
     basePerLevel: 5,
+    /** Level number after which per-level base coin growth flattens. */
+    flattenAfterLevel: 30,
+    /** Per-level base coin increment for levels above flattenAfterLevel. */
+    basePerLevelAfter: 2,
     /** Multiplier for clearing a level for the first time (independent of stars). */
     firstClearMultiplier: 5,
     /** Maximum star rating used as divisor for repeat clear rewards. */

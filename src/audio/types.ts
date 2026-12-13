@@ -15,6 +15,7 @@ import type { ColorId } from '../core/types';
  * - rocketFound: short bright signal when a rocket cube is destroyed
  * - rocket: rocket launches from a lane (short rising whoosh/hiss, ~0.5 s)
  * - explosion: rocket detonates on the shape (muffled boom, ~0.6-0.8 s, louder than hit)
+ * - purchase: item bought in the shop (bright ascending coin chime)
  */
 export type SoundId =
   | 'tap'
@@ -28,7 +29,8 @@ export type SoundId =
   | 'win'
   | 'rocketFound'
   | 'rocket'
-  | 'explosion';
+  | 'explosion'
+  | 'purchase';
 
 export interface GameAudio {
   /** Create/resume the AudioContext. Call from the first user gesture. Idempotent. */

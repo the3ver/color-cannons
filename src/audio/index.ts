@@ -297,6 +297,13 @@ function synthSound(
       playNoise(ctx, dest, getNoiseBuffer(), 'lowpass', 950, 120, 1.0, now, 0.7, 0.28, 0.006);
       playTone(ctx, dest, 'sine', 130, 32, now, 0.65, 0.36, 0.008);
       return 0.7;
+
+    case 'purchase':
+      // Crisp ascending register/coin chime: E5 -> B5 -> E6 (~0.26 s).
+      playTone(ctx, dest, 'triangle', 659.25, 659.25, now, 0.08, 0.17, 0.004);
+      playTone(ctx, dest, 'triangle', 987.77, 987.77, now + 0.055, 0.09, 0.18, 0.004);
+      playTone(ctx, dest, 'sine', 1318.51, 1318.51, now + 0.11, 0.15, 0.2, 0.004);
+      return 0.26;
   }
 }
 

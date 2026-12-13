@@ -96,6 +96,9 @@ import { PerfOverlay } from './perf';
 
 const DT = 1 / TICK_HZ;
 const MAX_STEPS_PER_FRAME = 8;
+const SHOP_PURCHASE_ANIM_MS = 520;
+const SHOP_REJECT_ANIM_MS = 420;
+const SHOP_COIN_COUNTDOWN_MS = 360;
 
 export interface AppOptions {
   /** Start this level directly (1-based). */
@@ -230,6 +233,7 @@ export class App {
   private readonly cardAnims = new Map<HTMLElement, Animation>();
   private readonly recoilAnims = new Map<HTMLElement, Animation[]>();
   private readonly activeAnims = new Set<Animation>();
+  private shopCleanup: (() => void) | null = null;
   private boardReady = false;
   private winTimer = 0;
   private winAwarded = false;
@@ -391,6 +395,8 @@ export class App {
   }
 
   private cancelAllAnims(): void {
+    this.shopCleanup?.();
+    this.shopCleanup = null;
     for (const anim of [...this.activeAnims]) anim.cancel();
     for (const card of this.recoilAnims.keys()) card.classList.remove('recoiling');
     this.activeAnims.clear();
@@ -816,10 +822,158 @@ export class App {
 
     const list = el('div', 'shop-items');
     const rows = new Map<ItemId, { owned: HTMLElement; buy: HTMLButtonElement }>();
+    let currentCoins = wallet.coins;
+    let displayedCoins = wallet.coins;
+    let coinRaf = 0;
+    let spendTimer = 0;
+    const cardTimers = new Map<HTMLElement, number>();
+    const looseTimers = new Set<number>();
 
-    const sync = (w: Wallet) => {
-      balanceAmount.textContent = String(w.coins);
-      balanceEl.setAttribute('aria-label', `${w.coins} Münzen`);
+    const scheduleTimer = (fn: () => void, ms: number): number => {
+      const id = window.setTimeout(() => {
+        looseTimers.delete(id);
+        fn();
+      }, ms);
+      looseTimers.add(id);
+      return id;
+    };
+
+    const clearCardTimer = (card: HTMLElement) => {
+      const prev = cardTimers.get(card);
+      if (prev !== undefined) {
+        window.clearTimeout(prev);
+        cardTimers.delete(card);
+      }
+    };
+
+    this.shopCleanup = () => {
+      if (coinRaf) {
+        cancelAnimationFrame(coinRaf);
+        coinRaf = 0;
+      }
+      if (spendTimer) {
+        window.clearTimeout(spendTimer);
+        spendTimer = 0;
+      }
+      for (const id of cardTimers.values()) window.clearTimeout(id);
+      cardTimers.clear();
+      for (const id of looseTimers) window.clearTimeout(id);
+      looseTimers.clear();
+    };
+
+    const animateCoins = (fromCoins: number, toCoins: number) => {
+      balanceEl.setAttribute('aria-label', `${toCoins} Münzen`);
+      if (spendTimer) window.clearTimeout(spendTimer);
+      balanceEl.classList.remove('is-spending');
+      void balanceEl.offsetWidth;
+      balanceEl.classList.add('is-spending');
+      spendTimer = window.setTimeout(() => {
+        spendTimer = 0;
+        balanceEl.classList.remove('is-spending');
+      }, SHOP_REJECT_ANIM_MS);
+
+      const spent = fromCoins - toCoins;
+      if (this.isReducedMotion() || spent <= 0) {
+        if (coinRaf) {
+          cancelAnimationFrame(coinRaf);
+          coinRaf = 0;
+        }
+        displayedCoins = toCoins;
+        balanceAmount.textContent = String(toCoins);
+        return;
+      }
+
+      const delta = el('span', 'shop-coin-delta', `-${spent}`);
+      delta.setAttribute('aria-hidden', 'true');
+      balanceEl.append(delta);
+      scheduleTimer(() => delta.remove(), SHOP_PURCHASE_ANIM_MS);
+
+      if (coinRaf) cancelAnimationFrame(coinRaf);
+      const startVal = displayedCoins;
+      const startTime = performance.now();
+      const tickCoins = (now: number) => {
+        const t = Math.min(1, Math.max(0, (now - startTime) / SHOP_COIN_COUNTDOWN_MS));
+        const eased = 1 - (1 - t) * (1 - t);
+        displayedCoins = Math.round(startVal + (toCoins - startVal) * eased);
+        balanceAmount.textContent = String(displayedCoins);
+        if (t < 1) {
+          coinRaf = requestAnimationFrame(tickCoins);
+        } else {
+          coinRaf = 0;
+          displayedCoins = toCoins;
+          balanceAmount.textContent = String(toCoins);
+        }
+      };
+      coinRaf = requestAnimationFrame(tickCoins);
+    };
+
+    const triggerPurchaseFeedback = (
+      card: HTMLElement,
+      owned: HTMLElement,
+      buy: HTMLButtonElement,
+      prevCoins: number,
+      nextCoins: number,
+    ) => {
+      clearCardTimer(card);
+      card.classList.remove('is-purchased', 'is-rejected');
+      buy.classList.remove('is-rejected');
+      owned.classList.remove('is-pop');
+      void card.offsetWidth;
+      card.classList.add('is-purchased');
+      owned.classList.add('is-pop');
+      const timer = window.setTimeout(() => {
+        cardTimers.delete(card);
+        card.classList.remove('is-purchased');
+        owned.classList.remove('is-pop');
+      }, SHOP_PURCHASE_ANIM_MS);
+      cardTimers.set(card, timer);
+
+      if (!this.isReducedMotion()) {
+        const badge = el('span', 'shop-float-plus', '+1');
+        badge.setAttribute('aria-hidden', 'true');
+        const cardRect = card.getBoundingClientRect();
+        const buyRect = buy.getBoundingClientRect();
+        const ownedRect = owned.getBoundingClientRect();
+        if (cardRect.width > 0 && buyRect.width > 0 && ownedRect.width > 0) {
+          const startX = buyRect.left - cardRect.left + buyRect.width / 2;
+          const startY = buyRect.top - cardRect.top + buyRect.height / 2;
+          const endX = ownedRect.left - cardRect.left + ownedRect.width / 2;
+          const endY = ownedRect.top - cardRect.top + ownedRect.height / 2;
+          badge.style.left = `${startX}px`;
+          badge.style.top = `${startY}px`;
+          badge.style.setProperty('--dx', `${endX - startX}px`);
+          badge.style.setProperty('--dy', `${endY - startY}px`);
+        }
+        card.append(badge);
+        scheduleTimer(() => badge.remove(), SHOP_PURCHASE_ANIM_MS);
+      }
+
+      animateCoins(prevCoins, nextCoins);
+    };
+
+    const triggerRejectFeedback = (card: HTMLElement, owned: HTMLElement, buy: HTMLButtonElement) => {
+      clearCardTimer(card);
+      card.classList.remove('is-purchased', 'is-rejected');
+      buy.classList.remove('is-rejected');
+      owned.classList.remove('is-pop');
+      void card.offsetWidth;
+      card.classList.add('is-rejected');
+      buy.classList.add('is-rejected');
+      const timer = window.setTimeout(() => {
+        cardTimers.delete(card);
+        card.classList.remove('is-rejected');
+        buy.classList.remove('is-rejected');
+      }, SHOP_REJECT_ANIM_MS);
+      cardTimers.set(card, timer);
+    };
+
+    const sync = (w: Wallet, animateCoinDrop = false) => {
+      currentCoins = w.coins;
+      if (!animateCoinDrop) {
+        displayedCoins = w.coins;
+        balanceAmount.textContent = String(w.coins);
+        balanceEl.setAttribute('aria-label', `${w.coins} Münzen`);
+      }
       for (const id of ITEM_IDS) {
         const entry = rows.get(id);
         if (!entry) continue;
@@ -859,21 +1013,29 @@ export class App {
             this.onTutorialBlocked();
             return;
           }
-          this.audio.play('tap');
+          const prevCoins = currentCoins;
+          this.audio.play('purchase');
+          vibrate(HAPTICS.purchase);
           this.advanceTutorialAction({ type: 'shopBuy', item: id });
           if (this.tutorial) {
-            sync({ coins: this.tutorial.wallet.coins, items: { ...this.tutorial.wallet.items } });
+            const nextWallet = { coins: this.tutorial.wallet.coins, items: { ...this.tutorial.wallet.items } };
+            sync(nextWallet, true);
+            triggerPurchaseFeedback(card, owned, buy, prevCoins, nextWallet.coins);
           }
           return;
         }
+        const prevCoins = currentCoins;
         const res = buyItem(localStorage, id);
         if (!res.ok) {
           this.audio.play('blocked');
           vibrate(HAPTICS.blocked);
+          triggerRejectFeedback(card, owned, buy);
           return;
         }
-        this.audio.play('tap');
-        sync(res.wallet);
+        this.audio.play('purchase');
+        vibrate(HAPTICS.purchase);
+        sync(res.wallet, true);
+        triggerPurchaseFeedback(card, owned, buy, prevCoins, res.wallet.coins);
       });
 
       card.append(icon, info, buy);
@@ -1886,7 +2048,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.9';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.10';
   }
 
   private cleanupPvpSession(): void {

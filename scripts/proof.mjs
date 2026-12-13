@@ -1005,9 +1005,11 @@ try {
 
     await page.click('.shop-buy[data-item="rocket"]');
     await page.click('.shop-buy[data-item="turbo"]');
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
-      throw new Error(`expected shop balance 40 after buying rocket+turbo, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-    }
+    await page.waitForFunction(
+      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '40',
+      null,
+      { timeout: 3000 },
+    );
     // Joker costs 70 > 40: button is marked aria-disabled and click must be rejected without changing balance or owned count.
     if ((await page.getAttribute('.shop-buy[data-item="joker"]', 'aria-disabled')) !== 'true') {
       throw new Error('expected unaffordable joker button to have aria-disabled="true"');
@@ -1200,9 +1202,11 @@ try {
 
     await page.click('.shop-buy[data-item="rocket"]');
     await page.waitForSelector('#app[data-tutorial="shop-start"]');
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '0') {
-      throw new Error(`expected tutorial shop coins 0 after rocket buy, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
-    }
+    await page.waitForFunction(
+      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0',
+      null,
+      { timeout: 3000 },
+    );
     await page.click('.shop-start');
 
     // 16e: T3 rocket drag prompt (also check 360px layout non-overlap with HUD & item-bar).
@@ -1415,7 +1419,11 @@ try {
     if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-name')) !== 'Verfall') throw new Error('decay card not named Verfall');
     if ((await page.textContent('.shop-buy[data-item="decay"] .shop-buy-price')) !== '80') throw new Error('decay price is not 80');
     await page.click('.shop-buy[data-item="decay"]');
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '120') throw new Error('buying decay did not cost 80');
+    await page.waitForFunction(
+      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '120',
+      null,
+      { timeout: 3000 },
+    );
     if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-owned')) !== '1×') throw new Error('decay owned count not 1');
     const decayCard = await page.evaluate(() => {
       const r = document.querySelector('.shop-item[data-item="decay"]').getBoundingClientRect();
@@ -2303,6 +2311,142 @@ try {
       `endspurt=${afterWin.endspurtRate.toFixed(2)} shots/s (${ratio.toFixed(2)}x), ` +
       `banner "${during.bannerText}" clean, turbo item untouched`,
     );
+  });
+
+  section('26', 'shop-feedback', 'page', async () => {
+    // 26. Issue #61: Shop purchase & rejection feedback with Fake-Clock mid-animation screenshots,
+    // class addition/removal checks, visible coin countdown, and prefers-reduced-motion check.
+    const ctx = await browser.newContext(phone);
+    const sp = watch(await ctx.newPage());
+    try {
+      await sp.clock.install({ time: 0 });
+      await seedStorage(sp, { wallet: { coins: 100, items: {} }, progress: { stars: { 1: 3 } } });
+      await sp.clock.pauseAt((await sp.evaluate(() => Date.now())) + 250);
+
+      await sp.click('.level-btn[data-level="1"]');
+      await sp.waitForSelector('#app[data-screen="shop"]');
+
+      // 1. Successful purchase: Rocket (60) from 100 -> 40 coins.
+      await sp.click('.shop-buy[data-item="rocket"]');
+      const buyStart = await sp.evaluate(() => ({
+        cardPurchased: document.querySelector('.shop-item[data-item="rocket"]')?.classList.contains('is-purchased') ?? false,
+        ownedPop: document.querySelector('.shop-item[data-item="rocket"] .shop-item-owned')?.classList.contains('is-pop') ?? false,
+        spending: document.querySelector('.shop .coin-balance')?.classList.contains('is-spending') ?? false,
+        floatPlus: document.querySelector('.shop-item[data-item="rocket"] .shop-float-plus')?.textContent ?? null,
+        coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta')?.textContent ?? null,
+      }));
+      if (
+        !buyStart.cardPurchased ||
+        !buyStart.ownedPop ||
+        !buyStart.spending ||
+        buyStart.floatPlus !== '+1' ||
+        buyStart.coinDelta !== '-60'
+      ) {
+        throw new Error(`shop-feedback buy start failed: ${JSON.stringify(buyStart)}`);
+      }
+
+      // Advance fake clock into the middle of the animation (160 ms) and freeze CSS animations at 160 ms.
+      await sp.clock.runFor(160);
+      await sp.evaluate(() => {
+        for (const anim of document.getAnimations()) {
+          anim.pause();
+          anim.currentTime = 160;
+        }
+      });
+      const buyMidCoins = Number(await sp.textContent('.shop .coin-balance .coin-amount'));
+      if (!(buyMidCoins > 40 && buyMidCoins < 100)) {
+        throw new Error(`expected mid-countdown coin balance strictly between 40 and 100, got ${buyMidCoins}`);
+      }
+      await sp.screenshot({ path: `${OUT}/26a-shop-buy-anim.png` });
+
+      // Resume animations and advance past cleanup (600 ms).
+      await sp.evaluate(() => {
+        for (const anim of document.getAnimations()) anim.play();
+      });
+      await sp.clock.runFor(600);
+      const buyAfter = await sp.evaluate(() => ({
+        coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
+        cardPurchased: document.querySelector('.shop-item[data-item="rocket"]')?.classList.contains('is-purchased') ?? false,
+        ownedPop: document.querySelector('.shop-item[data-item="rocket"] .shop-item-owned')?.classList.contains('is-pop') ?? false,
+        spending: document.querySelector('.shop .coin-balance')?.classList.contains('is-spending') ?? false,
+        floatPlus: document.querySelector('.shop-item[data-item="rocket"] .shop-float-plus') !== null,
+        coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta') !== null,
+      }));
+      if (
+        buyAfter.coins !== '40' ||
+        buyAfter.cardPurchased ||
+        buyAfter.ownedPop ||
+        buyAfter.spending ||
+        buyAfter.floatPlus ||
+        buyAfter.coinDelta
+      ) {
+        throw new Error(`shop-feedback buy cleanup failed: ${JSON.stringify(buyAfter)}`);
+      }
+
+      // 2. Rejected purchase: Joker (70) with 40 coins left.
+      await sp.click('.shop-buy[data-item="joker"]', { force: true });
+      const rejectStart = await sp.evaluate(() => ({
+        cardRejected: document.querySelector('.shop-item[data-item="joker"]')?.classList.contains('is-rejected') ?? false,
+        btnRejected: document.querySelector('.shop-buy[data-item="joker"]')?.classList.contains('is-rejected') ?? false,
+        floatPlus: document.querySelector('.shop-item[data-item="joker"] .shop-float-plus') !== null,
+      }));
+      if (!rejectStart.cardRejected || !rejectStart.btnRejected || rejectStart.floatPlus) {
+        throw new Error(`shop-feedback reject start failed: ${JSON.stringify(rejectStart)}`);
+      }
+
+      // Advance fake clock to peak shake (120 ms) and freeze CSS animations at 120 ms.
+      await sp.clock.runFor(120);
+      await sp.evaluate(() => {
+        for (const anim of document.getAnimations()) {
+          anim.pause();
+          anim.currentTime = 120;
+        }
+      });
+      await sp.screenshot({ path: `${OUT}/26b-shop-reject-anim.png` });
+
+      await sp.evaluate(() => {
+        for (const anim of document.getAnimations()) anim.play();
+      });
+      await sp.clock.runFor(500);
+      const rejectAfter = await sp.evaluate(() => ({
+        coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
+        cardRejected: document.querySelector('.shop-item[data-item="joker"]')?.classList.contains('is-rejected') ?? false,
+        btnRejected: document.querySelector('.shop-buy[data-item="joker"]')?.classList.contains('is-rejected') ?? false,
+      }));
+      if (rejectAfter.coins !== '40' || rejectAfter.cardRejected || rejectAfter.btnRejected) {
+        throw new Error(`shop-feedback reject cleanup failed: ${JSON.stringify(rejectAfter)}`);
+      }
+
+      // 3. Reduced motion: immediate coin update, no floating badges, class still added & removed.
+      await sp.emulateMedia({ reducedMotion: 'reduce' });
+      await sp.clock.resume();
+      await seedStorage(sp, { wallet: { coins: 100, items: {} }, progress: { stars: { 1: 3 } } });
+      await sp.clock.pauseAt((await sp.evaluate(() => Date.now())) + 250);
+      await sp.click('.level-btn[data-level="1"]');
+      await sp.waitForSelector('#app[data-screen="shop"]');
+      await sp.click('.shop-buy[data-item="turbo"]');
+      const reducedStart = await sp.evaluate(() => ({
+        coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
+        cardPurchased: document.querySelector('.shop-item[data-item="turbo"]')?.classList.contains('is-purchased') ?? false,
+        floatPlus: document.querySelector('.shop-item[data-item="turbo"] .shop-float-plus') !== null,
+        coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta') !== null,
+      }));
+      if (reducedStart.coins !== '50' || !reducedStart.cardPurchased || reducedStart.floatPlus || reducedStart.coinDelta) {
+        throw new Error(`shop-feedback reduced-motion check failed: ${JSON.stringify(reducedStart)}`);
+      }
+      await sp.clock.runFor(600);
+      const reducedCleared = await sp.evaluate(
+        () => !(document.querySelector('.shop-item[data-item="turbo"]')?.classList.contains('is-purchased') ?? true),
+      );
+      if (!reducedCleared) throw new Error('shop-feedback reduced-motion class did not clear');
+
+      console.log(
+        `shop-feedback 26: buy mid-countdown=${buyMidCoins} (100->40), +1 & -60 & glow clean, ` +
+        `reject shake clean, reduced-motion immediate (100->50)`,
+      );
+    } finally {
+      await ctx.close();
+    }
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

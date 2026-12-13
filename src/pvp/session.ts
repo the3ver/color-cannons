@@ -16,8 +16,22 @@ export type PvpRole = 'host' | 'guest';
 export type PvpPhase = 'waiting' | 'lobby' | 'countdown' | 'playing' | 'finished';
 
 export type PvpOutcome =
-  | { kind: 'win'; localElapsedMs: number; opponentCleared: number; opponentTotal: number }
-  | { kind: 'loss'; opponentElapsedMs: number; localCleared: number; localTotal: number }
+  | {
+      kind: 'win';
+      localElapsedMs: number;
+      localCleared: number;
+      localTotal: number;
+      opponentCleared: number;
+      opponentTotal: number;
+    }
+  | {
+      kind: 'loss';
+      opponentElapsedMs: number;
+      opponentCleared: number;
+      opponentTotal: number;
+      localCleared: number;
+      localTotal: number;
+    }
   | { kind: 'opponent_left' }
   | { kind: 'disconnected'; hint: string }
   | { kind: 'version_mismatch'; localProto: number; remoteProto: number | null; remoteAppVersion: string | null }
@@ -162,7 +176,7 @@ export class PvpSession {
       role: this.role,
       roomCode: this.roomCode,
       phase: this.phase,
-      peerConnected: this.remotePeerId !== null && this.phase !== 'finished',
+      peerConnected: this.remotePeerId !== null && !this.closed,
       remoteAppVersion: this.remoteAppVersion,
       sharedUnlockedMax: this.sharedUnlockedMax,
       selectedLevelId: this.selectedLevelId,
@@ -260,16 +274,32 @@ export class PvpSession {
   }
 
   /** Reports that the local player cleared all cubes and won the match. */
-  reportWin(): boolean {
+  reportWin(elapsedMs?: number): boolean {
     if (this.phase !== 'playing') return false;
-    const elapsedMs = this.matchStartedAt !== null ? Math.max(0, this.now() - this.matchStartedAt) : 0;
-    this.sendToRemote({ type: 'win', elapsedMs });
-    this.finish({
+    const finalElapsedMs =
+      elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
+        ? Math.round(elapsedMs)
+        : this.matchStartedAt !== null
+          ? Math.max(0, this.now() - this.matchStartedAt)
+          : 0;
+    const total = this.localTotal > 0 ? this.localTotal : this.opponentTotal;
+    if (total > 0) {
+      this.localTotal = total;
+      this.localCleared = total;
+    }
+    this.finishMatch({
       kind: 'win',
-      localElapsedMs: elapsedMs,
+      localElapsedMs: finalElapsedMs,
+      localCleared: this.localCleared,
+      localTotal: this.localTotal,
       opponentCleared: this.opponentCleared,
       opponentTotal: this.opponentTotal,
     });
+    this.sendToRemote(
+      total > 0
+        ? { type: 'win', elapsedMs: finalElapsedMs, cleared: this.localCleared, total }
+        : { type: 'win', elapsedMs: finalElapsedMs },
+    );
     return true;
   }
 
@@ -277,7 +307,7 @@ export class PvpSession {
   leave(): void {
     if (this.closed) return;
     try {
-      if (this.phase !== 'finished' && this.remotePeerId !== null) {
+      if (this.remotePeerId !== null) {
         this.sendToRemote({ type: 'leave', reason: 'user' });
       }
     } finally {
@@ -297,8 +327,14 @@ export class PvpSession {
   }
 
   private handlePeerLeave(peerId: string): void {
-    if (this.closed || this.phase === 'finished') return;
+    if (this.closed) return;
     if (this.remotePeerId !== peerId) return;
+    if (this.phase === 'finished') {
+      this.remotePeerId = null;
+      this.closeTransport();
+      this.emit();
+      return;
+    }
     this.finish({ kind: 'disconnected', hint: PVP_CONNECTION_FAILED_HINT });
   }
 
@@ -308,9 +344,17 @@ export class PvpSession {
   }
 
   private handleRawMessage(raw: unknown, peerId: string): void {
-    if (this.closed || this.phase === 'finished') return;
+    if (this.closed) return;
     const msg = parsePvpMessage(raw);
     if (!msg) return;
+
+    if (this.phase === 'finished') {
+      if (this.remotePeerId !== peerId) return;
+      if (msg.type === 'win' || msg.type === 'final' || msg.type === 'leave') {
+        this.handleMessage(msg);
+      }
+      return;
+    }
 
     // A joining third player may receive room_full before onPeerJoin settles.
     if (this.phase === 'waiting' && msg.type === 'leave' && msg.reason === 'room_full') {
@@ -362,15 +406,26 @@ export class PvpSession {
         this.emit();
         break;
       case 'win':
-        if (this.phase !== 'playing' && this.phase !== 'countdown') return;
-        this.finish({
-          kind: 'loss',
-          opponentElapsedMs: msg.elapsedMs,
-          localCleared: this.localCleared,
-          localTotal: this.localTotal,
-        });
+        this.handleWin(msg);
+        break;
+      case 'final':
+        if (this.phase !== 'finished' || this.outcome?.kind !== 'win') return;
+        this.opponentCleared = msg.cleared;
+        this.opponentTotal = msg.total;
+        this.outcome = {
+          ...this.outcome,
+          opponentCleared: msg.cleared,
+          opponentTotal: msg.total,
+        };
+        this.emit();
         break;
       case 'leave':
+        if (this.phase === 'finished') {
+          this.remotePeerId = null;
+          this.closeTransport();
+          this.emit();
+          return;
+        }
         if (msg.reason === 'room_full') {
           this.finish({ kind: 'room_full' });
         } else if (msg.reason === 'version_mismatch') {
@@ -462,6 +517,71 @@ export class PvpSession {
   private sendToRemote(msg: PvpMessage): void {
     if (this.closed || this.remotePeerId === null) return;
     this.transport.send(msg, this.remotePeerId);
+  }
+
+  private handleWin(msg: Extract<PvpMessage, { type: 'win' }>): void {
+    const oppTotal = msg.total ?? (this.opponentTotal > 0 ? this.opponentTotal : this.localTotal);
+    const oppCleared = msg.cleared ?? oppTotal;
+
+    if (this.phase === 'playing' || this.phase === 'countdown') {
+      if (oppTotal > 0) {
+        this.opponentTotal = oppTotal;
+        this.opponentCleared = oppCleared;
+        if (this.localTotal === 0) {
+          this.localTotal = oppTotal;
+        }
+      }
+      this.finishMatch({
+        kind: 'loss',
+        opponentElapsedMs: msg.elapsedMs,
+        opponentCleared: this.opponentCleared,
+        opponentTotal: this.opponentTotal,
+        localCleared: this.localCleared,
+        localTotal: this.localTotal,
+      });
+      if (this.localTotal > 0) {
+        this.sendToRemote({ type: 'final', cleared: this.localCleared, total: this.localTotal });
+      }
+      return;
+    }
+
+    // Simultaneous finish tie-break: lower elapsedMs wins; exact ties go to host.
+    if (this.phase === 'finished' && this.outcome?.kind === 'win') {
+      if (oppTotal > 0) {
+        this.opponentTotal = oppTotal;
+        this.opponentCleared = oppCleared;
+      }
+      const remoteWins =
+        msg.elapsedMs < this.outcome.localElapsedMs ||
+        (msg.elapsedMs === this.outcome.localElapsedMs && this.role === 'guest');
+      if (remoteWins) {
+        this.outcome = {
+          kind: 'loss',
+          opponentElapsedMs: msg.elapsedMs,
+          opponentCleared: this.opponentCleared,
+          opponentTotal: this.opponentTotal,
+          localCleared: this.localCleared,
+          localTotal: this.localTotal,
+        };
+        if (this.localTotal > 0) {
+          this.sendToRemote({ type: 'final', cleared: this.localCleared, total: this.localTotal });
+        }
+      } else {
+        this.outcome = {
+          ...this.outcome,
+          opponentCleared: this.opponentCleared,
+          opponentTotal: this.opponentTotal,
+        };
+      }
+      this.emit();
+    }
+  }
+
+  private finishMatch(outcome: Extract<PvpOutcome, { kind: 'win' | 'loss' }>): void {
+    if (this.phase === 'finished') return;
+    this.phase = 'finished';
+    this.outcome = outcome;
+    this.emit();
   }
 
   private finish(outcome: PvpOutcome): void {

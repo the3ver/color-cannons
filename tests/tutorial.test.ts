@@ -3,6 +3,7 @@ import { botAct, newBotMemory } from '../src/core/bot';
 import { createGame, step } from '../src/core/game';
 import { ITEMS } from '../src/core/items';
 import { validateLevelFormat } from '../src/core/level';
+import { LEVEL_COUNT } from '../src/core/types';
 import { LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
 import { getTutorialLevel, TUTORIAL_LEVELS } from '../src/levels/tutorial';
@@ -23,10 +24,10 @@ import {
 } from '../src/ui/tutorial';
 
 describe('tutorial levels', () => {
-  it('ships 3 tutorial levels separate from the 30 normal LEVELS', () => {
+  it(`ships 3 tutorial levels separate from the ${LEVEL_COUNT} normal LEVELS`, () => {
     expect(TUTORIAL_LEVELS).toHaveLength(3);
     expect(TUTORIAL_LEVELS.map((t) => t.stage)).toEqual([1, 2, 3]);
-    expect(LEVELS).toHaveLength(30);
+    expect(LEVELS).toHaveLength(LEVEL_COUNT);
     for (const t of TUTORIAL_LEVELS) {
       expect(getTutorialLevel(t.stage)).toBe(t);
     }

@@ -38,7 +38,7 @@ describe('shipped LEVELS', () => {
       expect(level.bufferPct).toBeLessThanOrEqual(MAX_BUFFER_PCT);
       expect(checkLevel(level), level.name).toEqual({ ok: true, errors: [], unreachable: [] });
     }
-  }, 15000);
+  }, 60000);
 
   it('has non-decreasing cube counts and color counts within difficulty bounds', () => {
     const first = LEVELS[0]!;
@@ -70,7 +70,7 @@ describe('shipped LEVELS', () => {
     } finally {
       spy.mockRestore();
     }
-  }, 15000);
+  }, 60000);
 
   it('covers all shape types and color patterns', () => {
     const shapes = new Set<ShapeKind>(LEVEL_SPECS.map((s) => s.shape));

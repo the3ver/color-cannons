@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import { LEVEL_COUNT } from '../src/core/types';
 import {
   PVP_CONNECTION_FAILED_HINT,
   PVP_CONNECTION_TIPS,
@@ -54,7 +55,7 @@ describe('pvp-ui helpers', () => {
   it('computes maxUnlockedLevel from progress and unlockAll', () => {
     expect(maxUnlockedLevel({ stars: {} })).toBe(1);
     expect(maxUnlockedLevel({ stars: { 1: 3, 2: 1 } })).toBe(3);
-    expect(maxUnlockedLevel({ stars: {} }, true)).toBe(30);
+    expect(maxUnlockedLevel({ stars: {} }, true)).toBe(LEVEL_COUNT);
   });
 
   it('renders connection tips collapsed by default on entry screen and expanded on connect_failed', () => {

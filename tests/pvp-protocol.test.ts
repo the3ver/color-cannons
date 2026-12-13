@@ -50,8 +50,9 @@ describe('room codes', () => {
 
 describe('parsePvpMessage', () => {
   it('accepts all valid protocol messages', () => {
-    expect(parsePvpMessage({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.2.18', unlockedMax: 12 }))
-      .toEqual({ type: 'hello', proto: 1, appVersion: '0.2.18', unlockedMax: 12 });
+    expect(PVP_PROTOCOL_VERSION).toBe(2);
+    expect(parsePvpMessage({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 }))
+      .toEqual({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 });
     expect(parsePvpMessage({ type: 'levelPick', levelId: 5 }))
       .toEqual({ type: 'levelPick', levelId: 5 });
     expect(parsePvpMessage({ type: 'ready', levelId: 5, ready: true }))

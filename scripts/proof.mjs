@@ -1519,6 +1519,53 @@ try {
     }
   });
 
+  section('20', 'worlds', 'page', async () => {
+    // 20. Issue #37 (PR 1): Level list worlds, jump pills, and auto-scroll for returning players.
+    await page.setViewportSize(phone.viewport);
+    await resetStorageTutorialSeen(page);
+    await page.waitForSelector('.world-nav .world-pill');
+    await page.click('.world-pill[data-world="2"]');
+    await page.waitForTimeout(350);
+    const world2Jump = await page.evaluate(() => {
+      const pill = document.querySelector('.world-pill[data-world="2"]');
+      const section = document.querySelector('.world-section[data-world="2"]');
+      const rect = section?.getBoundingClientRect();
+      return {
+        active: pill?.classList.contains('active') ?? false,
+        ariaCurrent: pill?.getAttribute('aria-current'),
+        inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > 0),
+      };
+    });
+    if (!world2Jump.active || world2Jump.ariaCurrent !== 'true' || !world2Jump.inView) {
+      throw new Error(`world pill jump failed: ${JSON.stringify(world2Jump)}`);
+    }
+    await capture(page, { path: `${OUT}/20a-worlds-jump.png` });
+
+    // 20b: Returning player with L1..26 cleared auto-scrolls to L27 in Welt 2.
+    await page.evaluate(() => {
+      const stars = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [i + 1, 3]));
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars }));
+    });
+    await page.reload();
+    await page.waitForSelector('.level-btn[data-level="27"].current');
+    await page.waitForTimeout(200);
+    const autoScrollCheck = await page.evaluate(() => {
+      const list = document.querySelector('.screen.list');
+      const btn = document.querySelector('.level-btn[data-level="27"]');
+      const pill = document.querySelector('.world-pill[data-world="2"]');
+      const rect = btn?.getBoundingClientRect();
+      return {
+        target: list?.getAttribute('data-auto-scroll-target'),
+        pillActive: pill?.classList.contains('active') ?? false,
+        inView: Boolean(rect && rect.top >= 0 && rect.bottom <= window.innerHeight),
+      };
+    });
+    if (autoScrollCheck.target !== '27' || !autoScrollCheck.pillActive || !autoScrollCheck.inView) {
+      throw new Error(`world auto-scroll failed: ${JSON.stringify(autoScrollCheck)}`);
+    }
+    await capture(page, { path: `${OUT}/20b-worlds-autoscroll.png` });
+    console.log('worlds 20a-20b: jump pills + returning-player auto-scroll to L27 ok');
+  });
 
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);

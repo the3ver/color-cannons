@@ -1,7 +1,7 @@
 import { LEVEL_COUNT } from '../core/types';
 
-/** Wire protocol version for Online PvP. Bump on breaking message changes. */
-export const PVP_PROTOCOL_VERSION = 1;
+/** Wire protocol version for Online PvP. Bump on breaking message or level-catalog changes. */
+export const PVP_PROTOCOL_VERSION = 2;
 
 /** 32-char unambiguous room-code alphabet (omits 0, O, 1, I). */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

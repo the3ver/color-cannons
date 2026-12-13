@@ -1728,6 +1728,31 @@ try {
       }
       await shot({ path: `${OUT}/22${'abc'[i]}3-tablet-${t.tag}-game.png` });
     }
+    // Bonus HUD on a landscape tablet: below the HUD, clear of board and item bar, shape centre below it.
+    await gp.setViewportSize({ width: 1024, height: 768 });
+    await load('?bonusdemo=1');
+    await until(() => document.getElementById('app').dataset.mode === 'bonus', 'bonus mode');
+    await run(500);
+    const b = await gp.evaluate(() => {
+      const box = (sel) => {
+        const r = document.querySelector(sel).getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, height: r.height };
+      };
+      const lanes = [...document.querySelectorAll('.board, .slot, .cell')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+      return {
+        bonus: box('.bonus-hud'),
+        hud: box('.hud'),
+        bar: box('.item-bar'),
+        lanes: lanes.map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom })),
+        center: JSON.parse(document.getElementById('app').dataset.shapeCenter || 'null'),
+      };
+    });
+    const hitB = (a, c) => a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom;
+    if (b.bonus.height === 0 || hitB(b.bonus, b.bar) || hitB(b.bonus, b.hud) || b.lanes.some((l) => hitB(b.bonus, l)) || b.center[1] <= b.bonus.bottom) {
+      throw new Error(`bonus HUD at 1024x768 overlaps HUD, item bar or board, or the shape sits under it: ${JSON.stringify(b)}`);
+    }
+    console.log(`tablet 1024x768 bonus: HUD ${[b.bonus.left, b.bonus.top, b.bonus.right, b.bonus.bottom].map(Math.round)} clear of item bar, board and HUD, shape centre ${b.center}`);
+    await shot({ path: `${OUT}/22d-tablet-1024x768-bonus.png` });
     await gp.setViewportSize(phone.viewport);
   });
 

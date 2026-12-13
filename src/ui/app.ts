@@ -482,7 +482,7 @@ export class App {
     const layout = screenLayout(w, h);
     if (layout === 'phone' || this.root.dataset.screen !== 'game') return undefined;
     let hudBottom = 0;
-    for (const e of this.gameScreen.querySelectorAll<HTMLElement>('.hud, .pvp-hud')) {
+    for (const e of this.gameScreen.querySelectorAll<HTMLElement>('.hud, .pvp-hud, .bonus-hud')) {
       const r = e.getBoundingClientRect();
       if (r.height > 0) hudBottom = Math.max(hudBottom, r.bottom);
     }

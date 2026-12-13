@@ -1881,12 +1881,14 @@ button {
 
 @media (orientation: portrait) and (min-width: 600px) {
   .game .hud,
-  .game .pvp-hud {
+  .game .pvp-hud,
+  .game .bonus-hud {
     align-self: center;
     width: min(100% - 28px, 900px);
   }
 
-  .game .hud {
+  .game .hud,
+  .game .bonus-hud {
     padding-left: 0;
     padding-right: 0;
   }
@@ -1911,7 +1913,9 @@ button {
     grid-row: 1;
   }
 
-  .game .pvp-hud {
+  /* PvP and bonus HUD never show together; both sit below the HUD over the full width. */
+  .game .pvp-hud,
+  .game .bonus-hud {
     grid-column: 1 / -1;
     grid-row: 2;
   }

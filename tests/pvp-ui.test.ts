@@ -38,6 +38,7 @@ function makeSnapshot(overrides: Partial<PvpSnapshot> = {}): PvpSnapshot {
     localTotal: 0,
     opponentCleared: 0,
     opponentTotal: 0,
+    rematchRequestedByOpponent: false,
     outcome: null,
     ...overrides,
   };
@@ -168,5 +169,25 @@ describe('pvp-ui helpers', () => {
     const openDetails = createConnectionTipsEl({ collapsible: true, open: true }) as HTMLDetailsElement;
     expect(openDetails.tagName).toBe('DETAILS');
     expect(openDetails.open).toBe(true);
+  });
+
+  it('renders Nochmal button when onRematch is provided and rematch hint in lobby', () => {
+    const onRematch = vi.fn();
+    const card = buildPvpMatchResultCard(
+      { kind: 'win', localElapsedMs: 10000, localCleared: 100, localTotal: 100, opponentCleared: 40, opponentTotal: 100 },
+      100,
+      { onBackToOnline: () => {}, onBackToList: () => {}, onRematch },
+    );
+    const btn = card.querySelector<HTMLButtonElement>('[data-pvp-rematch="1"]');
+    expect(btn?.textContent).toBe('Nochmal');
+    btn!.click();
+    expect(onRematch).toHaveBeenCalledTimes(1);
+
+    const lobby = buildPvpLobbyView(makeSnapshot({ rematchRequestedByOpponent: true }), {
+      onPickLevel: () => {},
+      onToggleReady: () => {},
+      onLeave: () => {},
+    });
+    expect(lobby.querySelector('[data-pvp-rematch-hint="1"]')?.textContent).toBe('Gegner möchte nochmal');
   });
 });

@@ -241,7 +241,13 @@ export function buildPvpLobbyView(snap: PvpSnapshot, cb: PvpLobbyCallbacks): HTM
   leaveBtn.addEventListener('click', () => cb.onLeave());
   actions.append(leaveBtn, readyBtn);
 
-  headCard.append(roomRow, selectedTitle, readyBadges, actions);
+  headCard.append(roomRow);
+  if (snap.rematchRequestedByOpponent) {
+    const rematchHint = el('div', 'pvp-rematch-hint', 'Gegner möchte nochmal');
+    rematchHint.dataset.pvpRematchHint = '1';
+    headCard.append(rematchHint);
+  }
+  headCard.append(selectedTitle, readyBadges, actions);
 
   const pickerCard = el('div', 'pvp-card pvp-picker-card');
   pickerCard.append(
@@ -269,6 +275,7 @@ export function buildPvpLobbyView(snap: PvpSnapshot, cb: PvpLobbyCallbacks): HTM
 export interface PvpOutcomeCallbacks {
   onBackToOnline: () => void;
   onBackToList: () => void;
+  onRematch?: () => void;
 }
 
 function outcomeTexts(outcome: PvpOutcome): { title: string; body: string; showTips: boolean } {
@@ -386,14 +393,27 @@ export function buildPvpMatchResultCard(
     }
   }
 
+  const isMatchResult = outcome.kind === 'win' || outcome.kind === 'loss';
+  if (isMatchResult && !cb.onRematch) {
+    card.append(el('div', 'pvp-result-note', 'Verbindung getrennt – neues Match nötig.'));
+  }
+
   const buttons = el('div', 'win-buttons');
   const listBtn = el('button', 'btn secondary', 'Level-Liste');
   listBtn.type = 'button';
   listBtn.addEventListener('click', () => cb.onBackToList());
-  const onlineBtn = el('button', 'btn', 'Neues Match');
-  onlineBtn.type = 'button';
-  onlineBtn.addEventListener('click', () => cb.onBackToOnline());
-  buttons.append(listBtn, onlineBtn);
+  if (isMatchResult && cb.onRematch) {
+    const rematchBtn = el('button', 'btn', 'Nochmal');
+    rematchBtn.type = 'button';
+    rematchBtn.dataset.pvpRematch = '1';
+    rematchBtn.addEventListener('click', () => cb.onRematch?.());
+    buttons.append(listBtn, rematchBtn);
+  } else {
+    const onlineBtn = el('button', 'btn', 'Neues Match');
+    onlineBtn.type = 'button';
+    onlineBtn.addEventListener('click', () => cb.onBackToOnline());
+    buttons.append(listBtn, onlineBtn);
+  }
   card.append(buttons);
   return card;
 }

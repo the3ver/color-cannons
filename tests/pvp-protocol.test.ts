@@ -67,6 +67,8 @@ describe('parsePvpMessage', () => {
       .toEqual({ type: 'win', elapsedMs: 42150, cleared: 120, total: 120 });
     expect(parsePvpMessage({ type: 'final', cleared: 85, total: 120 }))
       .toEqual({ type: 'final', cleared: 85, total: 120 });
+    expect(parsePvpMessage({ type: 'rematch' }))
+      .toEqual({ type: 'rematch' });
     expect(parsePvpMessage({ type: 'leave' })).toEqual({ type: 'leave' });
     expect(parsePvpMessage({ type: 'leave', reason: 'room_full' })).toEqual({ type: 'leave', reason: 'room_full' });
   });

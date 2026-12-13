@@ -58,6 +58,11 @@ export function angleAtTick(tick: number): number {
   return ((tick % ROTATION_TICKS) / ROTATION_TICKS) * Math.PI * 2;
 }
 
+/** Elapsed simulation time in milliseconds (derived from `state.tick` at TICK_HZ). */
+export function elapsedMs(state: Pick<GameState, 'tick'>): number {
+  return Math.round((state.tick / TICK_HZ) * 1000);
+}
+
 export interface Cannon {
   kind: 'cannon';
   id: number;

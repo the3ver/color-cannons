@@ -76,10 +76,14 @@ describe('Rng', () => {
 });
 
 describe('version', () => {
-  it('package.json, index.html (and android build.gradle if present) agree', () => {
+  it('package.json, index.html, app.ts fallback (and android build.gradle if present) agree', () => {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
     const html = readFileSync('index.html', 'utf8').match(/name="app-version" content="([^"]+)"/)?.[1];
     expect(html).toBe(pkg);
+    const appFallback = readFileSync('src/ui/app.ts', 'utf8').match(
+      /meta\[name="app-version"\][^;\n]*\|\|\s*'([^']+)'/,
+    )?.[1];
+    expect(appFallback).toBe(pkg);
     if (!existsSync('android/app/build.gradle')) return; // android project not generated yet
     const gradle = readFileSync('android/app/build.gradle', 'utf8');
     expect(gradle.match(/versionName "([^"]+)"/)?.[1]).toBe(pkg);

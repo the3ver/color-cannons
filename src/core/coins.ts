@@ -24,14 +24,19 @@ export function levelReward(levelNumber: number, stars: number, firstClear: bool
 }
 
 /**
- * Coin reward for completing a bonus level, based on collected coin cubes.
- * - First clear: `coinsPerCubeFirst` (3) coins per coin cube
- * - Repeat clear: `coinsPerCubeRepeat` (1) coin per coin cube
+ * Coin reward for completing a bonus level, based on collected coin cubes and optional full clear.
+ * - First clear: `coinsPerCubeFirst` (5) coins per coin cube (+ `fullClearBonusFirst` (100) if full clear)
+ * - Repeat clear: `coinsPerCubeRepeat` (1) coin per coin cube (+ `fullClearBonusRepeat` (20) if full clear)
  */
-export function bonusReward(coinCubesCollected: number, firstClear: boolean): number {
+export function bonusReward(coinCubesCollected: number, firstClear: boolean, fullClear = false): number {
   if (!Number.isInteger(coinCubesCollected) || coinCubesCollected < 0) {
     throw new RangeError(`coinCubesCollected must be a non-negative integer, got ${coinCubesCollected}`);
   }
   const perCube = firstClear ? BALANCE.bonus.coinsPerCubeFirst : BALANCE.bonus.coinsPerCubeRepeat;
-  return coinCubesCollected * perCube;
+  const clearBonus = fullClear
+    ? firstClear
+      ? BALANCE.bonus.fullClearBonusFirst
+      : BALANCE.bonus.fullClearBonusRepeat
+    : 0;
+  return coinCubesCollected * perCube + clearBonus;
 }

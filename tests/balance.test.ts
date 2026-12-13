@@ -94,6 +94,11 @@ describe('centralized balance config', () => {
     expect(BALANCE.deck.hiddenColorLead).toBeGreaterThan(0);
     expect(BALANCE.deck.hiddenColorLead).toBeLessThan(1);
     expect(BALANCE.bonus.durationSeconds).toBe(60);
+    expect(BALANCE.bonus.coinsPerCubeFirst).toBe(5);
+    expect(BALANCE.bonus.coinsPerCubeRepeat).toBe(1);
+    expect(BALANCE.bonus.fullClearBonusFirst).toBe(100);
+    expect(BALANCE.bonus.fullClearBonusRepeat).toBe(20);
+    expect(BALANCE.bonus.starThresholds).toEqual([0.65, 0.35]);
     expect(BALANCE.bonus.starThresholds[0]).toBeGreaterThan(BALANCE.bonus.starThresholds[1]);
     expect(BALANCE.bonus.coinsPerCubeFirst).toBeGreaterThan(BALANCE.bonus.coinsPerCubeRepeat);
   });

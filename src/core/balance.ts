@@ -149,10 +149,13 @@ export const BALANCE = {
     minRocketCells: 6,
     maxRocketCells: 18,
     /** Coins awarded per collected coin cube on first clear vs. repeat clear. */
-    coinsPerCubeFirst: 3,
+    coinsPerCubeFirst: 5,
     coinsPerCubeRepeat: 1,
+    /** Extra coin bonus for clearing the entire shape before the timer expires (first vs. repeat clear). */
+    fullClearBonusFirst: 100,
+    fullClearBonusRepeat: 20,
     /** Cleared-cube share thresholds for [3 stars, 2 stars]; any cleared cube below yields 1 star, 0 cleared yields 0. */
-    starThresholds: [0.5, 0.25] as readonly [number, number],
+    starThresholds: [0.65, 0.35] as readonly [number, number],
   },
 } as const;
 

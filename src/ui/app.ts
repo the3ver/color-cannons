@@ -1,4 +1,5 @@
 import { createAudio, type GameAudio } from '../audio';
+import { BALANCE } from '../core/balance';
 import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
 import { bonusReward, levelReward } from '../core/coins';
 import {
@@ -1436,10 +1437,11 @@ export class App {
     }
     const special = this.activeSpecial;
     const isBonus = state.mode === 'bonus';
+    const fullClear = state.grid.count === 0;
     const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
     recordWin(localStorage, state.level.id, state.stars);
     const reward = isBonus
-      ? bonusReward(state.bonusCoinsCollected, firstClear)
+      ? bonusReward(state.bonusCoinsCollected, firstClear, fullClear)
       : levelReward(special ? special.rewardTier : state.level.id, state.stars, firstClear);
     addCoins(localStorage, reward);
     this.root.dataset.status = 'won';
@@ -1464,7 +1466,15 @@ export class App {
     } else if (isBonus) {
       const total = state.level.voxels.length;
       const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
-      card.append(el('div', 'win-bonus-summary', `${state.bonusCoinsCollected} Münzwürfel · ${pct} % abgeräumt`));
+      const clearBonus = fullClear
+        ? firstClear
+          ? BALANCE.bonus.fullClearBonusFirst
+          : BALANCE.bonus.fullClearBonusRepeat
+        : 0;
+      const clearSuffix = clearBonus > 0 ? ` · +${clearBonus} Räum-Bonus` : '';
+      card.append(
+        el('div', 'win-bonus-summary', `${state.bonusCoinsCollected} Münzwürfel · ${pct} % abgeräumt${clearSuffix}`),
+      );
     }
     card.append(coinsEl);
     const buttons = el('div', 'win-buttons');
@@ -1611,7 +1621,7 @@ export class App {
       const text = `${mins}:${String(rem).padStart(2, '0')}`;
       if (this.bonusTimerEl.textContent !== text) this.bonusTimerEl.textContent = text;
       this.bonusTimerEl.classList.toggle('urgent', sec <= 10);
-      const liveCoins = String(bonusReward(state.bonusCoinsCollected, this.bonusFirstClear));
+      const liveCoins = String(bonusReward(state.bonusCoinsCollected, this.bonusFirstClear, state.grid.count === 0));
       const amt = this.bonusCoinsEl.querySelector('.bonus-coins-amount');
       if (amt && amt.textContent !== liveCoins) amt.textContent = liveCoins;
       this.root.dataset.bonusTime = String(sec);

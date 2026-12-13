@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BALANCE } from '../src/core/balance';
 import { bonusReward } from '../src/core/coins';
+import { attentiveAct } from '../src/core/eval';
 import {
   BONUS_TICKS,
   DECAY_TICKS,
@@ -161,8 +162,10 @@ describe('bonus mode core', () => {
   it('computes bonus stars from cleared share and does not lose stars on discard', () => {
     expect(starsForBonus(0, 100)).toBe(0);
     expect(starsForBonus(1, 100)).toBe(1);
-    expect(starsForBonus(25, 100)).toBe(2);
-    expect(starsForBonus(50, 100)).toBe(3);
+    expect(starsForBonus(34, 100)).toBe(1);
+    expect(starsForBonus(35, 100)).toBe(2);
+    expect(starsForBonus(64, 100)).toBe(2);
+    expect(starsForBonus(65, 100)).toBe(3);
 
     const state = createGame(getBonusDemoLevel());
     expect(tapFront(state, 0)).toBe(true);
@@ -171,11 +174,45 @@ describe('bonus mode core', () => {
     expect(state.stars).toBe(2);
   });
 
-  it('computes bonusReward with first-clear vs repeat-clear factor', () => {
+  it('computes bonusReward with first-clear, repeat-clear, and full-clear bonus', () => {
     expect(bonusReward(0, true)).toBe(0);
-    expect(bonusReward(10, true)).toBe(10 * BALANCE.bonus.coinsPerCubeFirst);
-    expect(bonusReward(10, false)).toBe(10 * BALANCE.bonus.coinsPerCubeRepeat);
+    expect(bonusReward(10, true)).toBe(50);
+    expect(bonusReward(10, false)).toBe(10);
+    expect(bonusReward(10, true, true)).toBe(150);
+    expect(bonusReward(10, false, true)).toBe(30);
+    expect(bonusReward(0, true, true)).toBe(100);
+    expect(bonusReward(0, false, true)).toBe(20);
     expect(() => bonusReward(-1, true)).toThrow();
+  });
+
+  it('measures attentive bot yield on demo level 901 over 5 seeds and reaches >= 2 stars on average', () => {
+    const level = getBonusDemoLevel();
+    const total = level.voxels.length;
+    const seeds = 5;
+    let starSum = 0;
+    const rows: string[] = [];
+
+    for (let k = 0; k < seeds; k++) {
+      const seed = (level.seed + k) >>> 0;
+      const state = createGame(level, { seed });
+      while (state.status === 'playing' && state.tick < BONUS_TICKS) {
+        attentiveAct(state);
+        step(state);
+        state.events.length = 0;
+      }
+      expect(state.status).toBe('won');
+      const cleared = total - state.grid.count;
+      const pct = ((cleared / total) * 100).toFixed(1);
+      const rewardFirst = bonusReward(state.bonusCoinsCollected, true, state.grid.count === 0);
+      starSum += state.stars;
+      rows.push(
+        `seed=${seed}: cleared=${cleared}/${total} (${pct}%), coins=${state.bonusCoinsCollected} (+${rewardFirst}), stars=${state.stars}`,
+      );
+    }
+
+    const avgStars = starSum / seeds;
+    console.log(`[bonus-901 attentive 5-seed]\n${rows.join('\n')}\navgStars=${avgStars.toFixed(2)}`);
+    expect(avgStars).toBeGreaterThanOrEqual(2);
   });
 
   it('updates coinMarkers mesh in CubeInstances', () => {
@@ -283,7 +320,7 @@ describe('bonus mode App & wallet integration', () => {
     // Still untouched in wallet.v1.items
     expect(loadWallet(localStorage)).toEqual({ coins: 100, items: { rocket: 1 } });
 
-    // Trigger timer end (first clear: 12 * 3 = 36 coins)
+    // Trigger timer end (first clear: 12 * 5 = 60 coins)
     state.timeLeftTicks = 1;
     step(state);
     consumeAppEvents(app);
@@ -330,5 +367,65 @@ describe('bonus mode App & wallet integration', () => {
     expect(timer.classList.contains('urgent')).toBe(true);
     expect(root.dataset.bonusTime).toBe('9');
     expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
+  });
+
+  it('awards 3 stars and +100 (first) / +20 (repeat) full-clear bonus when grid empties before timeout', () => {
+    saveWallet(localStorage, { coins: 50, items: {} });
+    const app = new App(root, { bonusDemo: true });
+    const state = getAppState(app);
+
+    // Clear all cubes except one, then destroy the last cube via rocket well before timeout
+    const last = state.level.voxels[0]!;
+    for (let i = 1; i < state.level.voxels.length; i++) {
+      const v = state.level.voxels[i]!;
+      state.grid.remove(v.x, v.y, v.z);
+      state.remaining[v.color]!--;
+    }
+    state.coinCells.clear();
+    state.bonusCoinsCollected = 10;
+    state.inventory.rocket = 1;
+    expect(useItem(state, 'rocket', last)).toBe(true);
+    for (let i = 0; i < ROCKET_TICKS + 1; i++) {
+      step(state);
+    }
+    consumeAppEvents(app);
+    renderAppDom(app);
+
+    expect(state.grid.count).toBe(0);
+    expect(state.timeLeftTicks).toBeGreaterThan(0);
+    expect(state.status).toBe('won');
+    expect(state.stars).toBe(3);
+    // First clear: 10 * 5 + 100 = 150
+    expect(loadWallet(localStorage).coins).toBe(50 + 150);
+    expect(root.querySelector('.win-coins')?.getAttribute('data-reward')).toBe('150');
+    expect(root.querySelector('.win-bonus-summary')?.textContent).toContain('+100 Räum-Bonus');
+
+    // Repeat clear: full clear again -> 10 * 1 + 20 = 30
+    const replayBtn = root.querySelector<HTMLButtonElement>('.win-card .btn:not(.secondary)')!;
+    replayBtn.click();
+    const state2 = getAppState(app);
+    const last2 = state2.level.voxels[0]!;
+    for (let i = 1; i < state2.level.voxels.length; i++) {
+      const v = state2.level.voxels[i]!;
+      state2.grid.remove(v.x, v.y, v.z);
+      state2.remaining[v.color]!--;
+    }
+    state2.coinCells.clear();
+    state2.bonusCoinsCollected = 10;
+    state2.inventory.rocket = 1;
+    expect(useItem(state2, 'rocket', last2)).toBe(true);
+    for (let i = 0; i < ROCKET_TICKS + 1; i++) {
+      step(state2);
+    }
+    consumeAppEvents(app);
+    renderAppDom(app);
+
+    expect(state2.grid.count).toBe(0);
+    expect(state2.timeLeftTicks).toBeGreaterThan(0);
+    expect(state2.status).toBe('won');
+    expect(state2.stars).toBe(3);
+    expect(loadWallet(localStorage).coins).toBe(50 + 150 + 30);
+    expect(root.querySelector('.win-coins')?.getAttribute('data-reward')).toBe('30');
+    expect(root.querySelector('.win-bonus-summary')?.textContent).toContain('+20 Räum-Bonus');
   });
 });

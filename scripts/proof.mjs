@@ -1567,6 +1567,88 @@ try {
     console.log('worlds 20a-20b: jump pills + returning-player auto-scroll to L27 ok');
   });
 
+  // 22. Issue #38: tablet layouts. Portrait: board centred and at most 35 % of the height. Landscape: shape left,
+  // board right, clear of item bar, HUD and the shape centre. Projectile starts inside their cannons everywhere.
+  const TABLETS = [
+    { width: 768, height: 1024, tag: '768x1024', portrait: true },
+    { width: 1024, height: 768, tag: '1024x768', portrait: false },
+    { width: 1280, height: 800, tag: '1280x800', portrait: false },
+  ];
+  section('22', 'tablet-list-shop', 'page', async () => {
+    for (const [i, t] of TABLETS.entries()) {
+      await page.setViewportSize({ width: t.width, height: t.height });
+      await seedStorage(page, { wallet: { coins: 500, items: {} }, progress: { stars: { 1: 3, 2: 2, 3: 3, 4: 1 } } });
+      const cols = await page.evaluate(
+        () => getComputedStyle(document.querySelector('.level-grid')).gridTemplateColumns.split(' ').length,
+      );
+      const wantCols = t.width >= 960 ? 4 : 3;
+      if (cols !== wantCols) throw new Error(`level list at ${t.tag}: ${cols} columns, want ${wantCols}`);
+      await capture(page, { path: `${OUT}/22${'abc'[i]}1-tablet-${t.tag}-list.png` });
+      await page.click('.level-btn[data-level="1"]');
+      await page.waitForSelector('#app[data-screen="shop"]');
+      const shopCols = await page.evaluate(() => getComputedStyle(document.querySelector('.shop-items')).gridTemplateColumns.split(' ').length);
+      if (shopCols !== 2) throw new Error(`shop at ${t.tag}: ${shopCols} item columns, want 2`);
+      await capture(page, { path: `${OUT}/22${'abc'[i]}2-tablet-${t.tag}-shop.png` });
+      console.log(`tablet ${t.tag}: level list ${cols} columns, shop 2 columns`);
+    }
+    await page.setViewportSize(phone.viewport);
+  });
+
+  section('22', 'tablet-game', 'game', async () => {
+    for (const [i, t] of TABLETS.entries()) {
+      await gp.setViewportSize({ width: t.width, height: t.height });
+      await load('?level=6&items=rocket:2,turbo:1,joker:1,decay:1');
+      const lanes = await gp.locator('.row-front .cell').count();
+      for (let c = 0; c < lanes; c++) await gp.tap(`.row-front .cell[data-col="${c}"]`);
+      await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');
+      await run(150);
+      const m = await gp.evaluate(() => {
+        const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        const union = (els) =>
+          els
+            .map((e) => e.getBoundingClientRect())
+            .filter((r) => r.width > 0)
+            .reduce(
+              (a, r) => ({ left: Math.min(a.left, r.left), top: Math.min(a.top, r.top), right: Math.max(a.right, r.right), bottom: Math.max(a.bottom, r.bottom) }),
+              { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
+            );
+        const board = union([...document.querySelectorAll('.board, .slot, .cell')]);
+        const app = document.getElementById('app');
+        const starts = JSON.parse(app.dataset.origins || '[]');
+        const slots = [...document.querySelectorAll('.slot')].map((s, i) => {
+          const r = s.getBoundingClientRect();
+          const [x, y] = starts[i] ?? [NaN, NaN];
+          return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        });
+        return {
+          board,
+          bar: box(document.querySelector('.item-bar').getBoundingClientRect()),
+          hud: box(document.querySelector('.hud').getBoundingClientRect()),
+          center: JSON.parse(app.dataset.shapeCenter || 'null'),
+          origins: starts.length,
+          startsInside: slots.length > 0 && slots.every(Boolean),
+        };
+      });
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const r = (b) => [b.left, b.top, b.right, b.bottom].map(Math.round);
+      if (m.origins !== lanes || !m.startsInside) throw new Error(`tablet ${t.tag}: projectile starts not in their cannons: ${JSON.stringify(m)}`);
+      if (t.portrait) {
+        const share = (m.board.bottom - m.board.top) / t.height;
+        if (share > 0.35) throw new Error(`tablet ${t.tag}: board takes ${(share * 100).toFixed(1)} % of the height (max 35 %)`);
+        console.log(`tablet ${t.tag}: board ${r(m.board)} = ${(share * 100).toFixed(1)} % of the height, shape centre ${m.center}`);
+      } else {
+        const [cx, cy] = m.center;
+        const centerInBoard = cx >= m.board.left && cx <= m.board.right && cy >= m.board.top && cy <= m.board.bottom;
+        if (hit(m.board, m.bar) || hit(m.board, m.hud) || centerInBoard || cx >= m.board.left) {
+          throw new Error(`tablet ${t.tag}: board overlaps item bar, HUD or shape: ${JSON.stringify(m)}`);
+        }
+        console.log(`tablet ${t.tag}: board ${r(m.board)} clear of item bar ${r(m.bar)}, HUD ${r(m.hud)} and shape centre ${m.center}`);
+      }
+      await shot({ path: `${OUT}/22${'abc'[i]}3-tablet-${t.tag}-game.png` });
+    }
+    await gp.setViewportSize(phone.viewport);
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

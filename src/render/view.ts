@@ -9,7 +9,7 @@ import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex } from './cube-instances';
-import { cameraFrame, SHAPE_SHIFT_UP } from './framing';
+import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
 
 /** Start point (world) of item projectiles per item slot. */
@@ -135,6 +135,8 @@ export class GameView {
   lastShapeMs = 0;
   private width = 1;
   private height = 1;
+  /** Free area for the shape in tablet layouts (see cameraFrame); undefined on phones. */
+  private stage: StageRect | undefined;
   private readonly tmpMatrix = new THREE.Matrix4();
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpColor = new THREE.Color();
@@ -249,7 +251,7 @@ export class GameView {
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
     this.renderer.setPixelRatio(this.pixelRatio.ratio);
-    this.resize(this.width, this.height);
+    this.resize(this.width, this.height, this.stage);
   }
 
   /** Cubes at these cells left the grid (hit or explosion); instances follow on the next render. */
@@ -257,7 +259,8 @@ export class GameView {
     this.instances?.removed(cells);
   }
 
-  resize(width: number, height: number): void {
+  /** Canvas size in CSS px; `stage` centres and fits the shape in that area (tablet layouts). */
+  resize(width: number, height: number, stage?: StageRect): void {
     // The device pixel ratio can change at runtime (zoom, other screen): start over from the new cap.
     const cap = pixelRatioCap(window.devicePixelRatio);
     if (cap !== this.maxPixelRatio) {
@@ -267,13 +270,14 @@ export class GameView {
     }
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
+    this.stage = stage;
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     let offsetX = 0;
     let offsetY = this.height * SHAPE_SHIFT_UP;
     if (this.state) {
       const { size } = this.state.level;
-      const frame = cameraFrame(0.5 * Math.hypot(size.x, size.y, size.z), cameraDistance(size), this.width, this.height);
+      const frame = cameraFrame(0.5 * Math.hypot(size.x, size.y, size.z), cameraDistance(size), this.width, this.height, stage);
       this.camera.fov = frame.fov;
       offsetX = frame.offsetX;
       offsetY = frame.offsetY;

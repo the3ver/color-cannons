@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameAudio } from '../src/audio';
 import { LEVEL_COUNT } from '../src/core/types';
-import { dragRadians } from '../src/ui/gesture';
+import { dragRadians, dragRefPx } from '../src/ui/gesture';
 
 // --- Capacitor mocks ---
 let nativePlatform = true;
@@ -1259,7 +1259,7 @@ describe('App (jsdom)', () => {
       expect(app.state.dragging).toBe(false);
       pointer(gameEl, 'pointermove', 105, 200, 12);
       expect(app.state.dragging).toBe(true);
-      expect(app.state.dragAngle).toBeCloseTo(dragRadians(5, window.innerWidth), 10);
+      expect(app.state.dragAngle).toBeCloseTo(dragRadians(5, dragRefPx(window.innerWidth, window.innerHeight)), 10);
       pointer(gameEl, 'pointerup', 105, 200, 12);
       expect(app.state.dragPauseTicks).toBe(120);
     });

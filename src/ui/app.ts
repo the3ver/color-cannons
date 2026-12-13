@@ -4,6 +4,7 @@ import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/b
 import { bonusReward, levelReward } from '../core/coins';
 import {
   createGame,
+  elapsedMs,
   EXPLOSION_RADIUS,
   discard,
   LANES,
@@ -49,7 +50,16 @@ import { screenLayout, stageRect } from './layout';
 import type { StageRect } from '../render/framing';
 import { rocketSvg } from '../render/rocket-icon';
 import { rocketDemoCells } from './rocket-demo';
-import { isSpecialUnlocked, isUnlocked, loadProgress, maxUnlockedLevel, recordWin, setUnlockAll } from './progress';
+import {
+  displayedSeconds,
+  formatLevelTime,
+  isSpecialUnlocked,
+  isUnlocked,
+  loadProgress,
+  maxUnlockedLevel,
+  recordWin,
+  setUnlockAll,
+} from './progress';
 import {
   PVP_CONNECTION_FAILED_HINT,
   PVP_WAIT_HINT_MS,
@@ -544,6 +554,7 @@ export class App {
     this.root.dataset.bonusTime = '';
     this.root.dataset.bonusCoins = '';
     this.root.dataset.coinCubes = '';
+    this.root.dataset.elapsedMs = '';
     this.root.dataset.pvpPhase = '';
     this.root.dataset.pvpOpponent = '';
     this.root.dataset.pvpView = '';
@@ -585,7 +596,15 @@ export class App {
         const stars = progress.stars[spec.id];
         const sub =
           stars !== undefined ? starText(stars) : open ? '∞ Raketen' : `Ab Level ${spec.unlockAfterLevel}`;
-        b.append(icon, el('span', 'special-name', spec.name), el('span', 'special-stars', sub));
+        const specialMeta = el('span', 'special-meta');
+        specialMeta.append(el('span', 'special-stars', sub));
+        const specialBestMs = progress.bestTimeMs[spec.id];
+        if (specialBestMs !== undefined) {
+          const timeEl = el('span', 'level-time', formatLevelTime(specialBestMs));
+          timeEl.dataset.bestTimeMs = String(specialBestMs);
+          specialMeta.append(timeEl);
+        }
+        b.append(icon, el('span', 'special-name', spec.name), specialMeta);
         if (!open) b.setAttribute('aria-disabled', 'true');
         b.addEventListener('click', () => {
           if (!open) return;
@@ -663,7 +682,15 @@ export class App {
         if (isCurrent) b.dataset.current = '1';
         b.append(el('span', 'level-num', String(spec.id)), el('span', 'level-name', spec.name));
         const stars = progress.stars[spec.id];
-        b.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
+        const meta = el('span', 'level-meta');
+        meta.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
+        const bestMs = progress.bestTimeMs[spec.id];
+        if (bestMs !== undefined) {
+          const timeEl = el('span', 'level-time', formatLevelTime(bestMs));
+          timeEl.dataset.bestTimeMs = String(bestMs);
+          meta.append(timeEl);
+        }
+        b.append(meta);
         if (!open) b.setAttribute('aria-disabled', 'true');
         b.addEventListener('click', () => {
           if (open) {
@@ -1473,13 +1500,25 @@ export class App {
     const special = this.activeSpecial;
     const isBonus = state.mode === 'bonus';
     const fullClear = state.grid.count === 0;
-    const firstClear = loadProgress(localStorage).stars[state.level.id] === undefined;
-    recordWin(localStorage, state.level.id, state.stars);
+    const runTimeMs = elapsedMs(state);
+    const prevProgress = loadProgress(localStorage);
+    const firstClear = prevProgress.stars[state.level.id] === undefined;
+    const prevBestMs = prevProgress.bestTimeMs[state.level.id];
+    const isAutoplay = this.bot !== null;
+    const displayTimeMs = fullClear && runTimeMs > 0 ? runTimeMs : undefined;
+    const recordableTimeMs = !isAutoplay ? displayTimeMs : undefined;
+    const updatedProgress = recordWin(localStorage, state.level.id, state.stars, recordableTimeMs);
+    const bestTimeMs = updatedProgress.bestTimeMs[state.level.id];
+    const isNewBest =
+      recordableTimeMs !== undefined &&
+      prevBestMs !== undefined &&
+      displayedSeconds(recordableTimeMs) < displayedSeconds(prevBestMs);
     const reward = isBonus
       ? bonusReward(state.bonusCoinsCollected, firstClear, fullClear)
       : levelReward(special ? special.rewardTier : state.level.id, state.stars, firstClear);
     addCoins(localStorage, reward);
     this.root.dataset.status = 'won';
+    this.root.dataset.elapsedMs = String(runTimeMs);
     const nextSpec = special ? undefined : LEVEL_SPECS[state.level.id];
     this.winOverlay.replaceChildren();
     const card = el('div', 'win-card');
@@ -1510,6 +1549,19 @@ export class App {
       card.append(
         el('div', 'win-bonus-summary', `${state.bonusCoinsCollected} Münzwürfel · ${pct} % abgeräumt${clearSuffix}`),
       );
+    }
+    if (displayTimeMs !== undefined) {
+      const timeEl = el('div', `win-time${isNewBest ? ' new-best' : ''}`);
+      timeEl.dataset.timeMs = String(displayTimeMs);
+      if (bestTimeMs !== undefined) timeEl.dataset.bestMs = String(bestTimeMs);
+      timeEl.dataset.newBest = String(isNewBest);
+      timeEl.append(el('span', 'win-time-text', `Zeit: ${formatLevelTime(displayTimeMs)}`));
+      if (isNewBest) {
+        timeEl.append(el('span', 'win-time-badge', 'Neue Bestzeit!'));
+      } else if (prevBestMs !== undefined && bestTimeMs !== undefined) {
+        timeEl.append(el('span', 'win-time-best', `Bestzeit: ${formatLevelTime(bestTimeMs)}`));
+      }
+      card.append(timeEl);
     }
     card.append(coinsEl);
     const buttons = el('div', 'win-buttons');
@@ -1771,7 +1823,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.0';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.1';
   }
 
   private cleanupPvpSession(): void {

@@ -1769,6 +1769,106 @@ try {
     await gp.setViewportSize(phone.viewport);
   });
 
+  section('23', 'level-time', 'page', async () => {
+    // 23. Level time & best time (Issue #36 E1): legacy save without bestTimeMs loads cleanly,
+    // first manual clear records bestTimeMs and displays it in win overlay + level list (persists across reload),
+    // faster repeat clear shows "Neue Bestzeit!", slower repeat clear keeps old best time.
+    async function playLevel1Manually() {
+      await page.goto(`${BASE}?level=1&speed=8`);
+      await page.waitForSelector('.row-front .cell .cannon');
+      const deadline = Date.now() + 60000;
+      let col = 0;
+      while (Date.now() < deadline) {
+        const status = await page.getAttribute('#app', 'data-status');
+        if (status === 'won') break;
+        const sel = `.row-front .cell[data-col="${col % 4}"]`;
+        col++;
+        if (await page.locator(`${sel} .cannon`).count()) {
+          await page.tap(sel).catch(() => {});
+        }
+        await page.waitForTimeout(80);
+      }
+      await page.waitForSelector('#app[data-status="won"]', { timeout: 10000 });
+      await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    }
+
+    await seedStorage(page, { progress: { stars: { 2: 3 } } });
+    const legacyOk = await page.evaluate(() => {
+      const l2 = document.querySelector('.level-btn[data-level="2"]');
+      return l2?.querySelector('.level-stars')?.textContent === '★★★' && l2.querySelector('.level-time') === null;
+    });
+    if (!legacyOk) throw new Error('legacy progress.v1 without bestTimeMs did not render cleanly');
+
+    await playLevel1Manually();
+    const first = await page.evaluate(() => {
+      const el = document.querySelector('.win-time');
+      return {
+        text: el?.textContent?.trim() ?? '',
+        timeMs: Number(el?.getAttribute('data-time-ms') ?? '0'),
+        newBest: el?.getAttribute('data-new-best'),
+      };
+    });
+    if (!/^Zeit: \d+:\d{2}$/.test(first.text) || !(first.timeMs > 0) || first.newBest !== 'false') {
+      throw new Error(`unexpected first-clear .win-time: ${JSON.stringify(first)}`);
+    }
+    await page.waitForTimeout(500);
+    await capture(page, { path: `${OUT}/23a-time-first-win.png` });
+
+    await page.click('.win-card .btn.secondary');
+    await page.waitForSelector('#app[data-screen="list"]');
+    const listTime = await page.evaluate(() => {
+      const el = document.querySelector('.level-btn[data-level="1"] .level-time');
+      return { text: el?.textContent?.trim() ?? '', bestMs: Number(el?.getAttribute('data-best-time-ms') ?? '0') };
+    });
+    if (listTime.bestMs !== first.timeMs || !/^\d+:\d{2}$/.test(listTime.text)) {
+      throw new Error(`unexpected level list .level-time: ${JSON.stringify(listTime)} vs ${first.timeMs}`);
+    }
+    await capture(page, { path: `${OUT}/23b-time-list.png` });
+
+    await page.goto(BASE);
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    const reloadedMs = await page.evaluate(() =>
+      Number(document.querySelector('.level-btn[data-level="1"] .level-time')?.getAttribute('data-best-time-ms') ?? '0'),
+    );
+    if (reloadedMs !== first.timeMs) throw new Error(`bestTimeMs did not persist across reload: ${reloadedMs} vs ${first.timeMs}`);
+
+    // Faster repeat clear -> Neue Bestzeit!
+    const slowerSeedMs = first.timeMs + 60000;
+    await seedStorage(page, { progress: { stars: { 1: 3 }, bestTimeMs: { 1: slowerSeedMs } } });
+    await playLevel1Manually();
+    const faster = await page.evaluate(() => {
+      const el = document.querySelector('.win-time');
+      return {
+        isNewBest: el?.classList.contains('new-best') ?? false,
+        badge: el?.querySelector('.win-time-badge')?.textContent?.trim() ?? '',
+        bestMs: Number(el?.getAttribute('data-best-ms') ?? '0'),
+      };
+    });
+    if (!faster.isNewBest || faster.badge !== 'Neue Bestzeit!' || !(faster.bestMs > 0 && faster.bestMs < slowerSeedMs)) {
+      throw new Error(`expected Neue Bestzeit! on faster clear, got ${JSON.stringify(faster)}`);
+    }
+    await page.waitForTimeout(500);
+    await capture(page, { path: `${OUT}/23c-time-new-best.png` });
+
+    // Slower repeat clear -> keeps 0:01 best time.
+    await seedStorage(page, { progress: { stars: { 1: 3 }, bestTimeMs: { 1: 1000 } } });
+    await playLevel1Manually();
+    const slower = await page.evaluate(() => {
+      const el = document.querySelector('.win-time');
+      const saved = JSON.parse(localStorage.getItem('color-cannons.progress.v1') || '{}');
+      return {
+        isNewBest: el?.classList.contains('new-best') ?? false,
+        bestLabel: el?.querySelector('.win-time-best')?.textContent?.trim() ?? '',
+        savedBestMs: saved.bestTimeMs?.[1],
+      };
+    });
+    if (slower.isNewBest || slower.bestLabel !== 'Bestzeit: 0:01' || slower.savedBestMs !== 1000) {
+      throw new Error(`expected preserved 0:01 best time on slower clear, got ${JSON.stringify(slower)}`);
+    }
+    console.log(`level-time: first=${first.text} (${first.timeMs} ms), list=${listTime.text}, new-best + slower-preserved ok`);
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

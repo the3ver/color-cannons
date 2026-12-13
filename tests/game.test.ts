@@ -6,6 +6,7 @@ import {
   createGame,
   DRAG_PAUSE_TICKS,
   dragShape,
+  elapsedMs,
   releaseShape,
   setAiming,
   shapeAngle,
@@ -687,5 +688,13 @@ describe('createGame seed override', () => {
     expect(() => createGame(lvl, { seed: 0x1_0000_0000 })).toThrow(RangeError);
     expect(() => createGame(lvl, { seed: 1.5 })).toThrow(RangeError);
     expect(() => createGame(lvl, { seed: Number.NaN })).toThrow(RangeError);
+  });
+});
+
+describe('elapsedMs', () => {
+  it('derives elapsed simulation milliseconds from tick and TICK_HZ', () => {
+    expect(elapsedMs({ tick: 0 })).toBe(0);
+    expect(elapsedMs({ tick: TICK_HZ })).toBe(1000);
+    expect(elapsedMs({ tick: TICK_HZ * 18 + Math.round(TICK_HZ / 2) })).toBe(18500);
   });
 });

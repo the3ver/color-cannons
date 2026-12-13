@@ -26,6 +26,7 @@ jobs:
         with:
           # Fully qualified, so a missing tag or a same-named branch fails right here.
           ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.sha }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
 
       - uses: actions/setup-node@v7
         with:
@@ -42,6 +43,10 @@ jobs:
 
       - name: Tests
         run: npm run typecheck && npm test
+
+      - name: Check for deleted tests
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-deleted-tests.ts "origin/${{ github.base_ref }}" HEAD
 
       - name: Version matches tag
         if: env.TAG != ''

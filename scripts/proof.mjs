@@ -109,11 +109,14 @@ try {
     const cdp = cdpSessions.get(p);
     const { width, height } = p.viewportSize();
     // The page must lay out at the Playwright viewport, or clips and the DPR override use the wrong size.
-    const inner = await p.evaluate(() => [window.innerWidth, window.innerHeight]);
+    const inner = await p.evaluate(() => [window.innerWidth, window.innerHeight, window.devicePixelRatio]);
     if (inner[0] !== width || inner[1] !== height) {
-      throw new Error(`viewport drift before ${path}: page ${inner.join('x')}, Playwright ${width}x${height}`);
+      throw new Error(`viewport drift before ${path}: page ${inner[0]}x${inner[1]}, Playwright ${width}x${height}`);
     }
     const overrideDpr = dpr !== 1;
+    if (!overrideDpr && inner[2] !== 1) {
+      throw new Error(`expected device pixel ratio 1 before ${path}, got ${inner[2]}`);
+    }
     try {
       if (overrideDpr) {
         await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -308,17 +311,29 @@ try {
   const load = async (query) => {
     await gp.goto(`${BASE}${query}`);
     await gp.waitForSelector('#app[data-screen="game"]');
+    // Skip WebGL draw calls during fake-clock fast-forward; simulation, DOM and CPU-side effects still
+    // advance every frame, and `shot()` draws the exact target frame via `__redraw()`.
+    await gp.evaluate(() => window.__setSkipRender?.(true));
     await gp.clock.pauseAt((await gp.evaluate(() => Date.now())) + 250);
   };
-  // Fake time runs faster than SwiftShader draws: drain the GPU queue after every step, or later screenshots
-  // and pointer events wait behind hundreds of queued frames. gl.finish() does not drain it (SwiftShader defers
-  // the drawing until someone reads the image; the queue grew to 30 s by screenshot 7c), a 1-pixel readPixels does.
+  // Advance the fake clock without WebGL draws (`__setSkipRender(true)` in `load`), so SwiftShader never
+  // queues intermediate frames and no `gl.readPixels` drain is needed. Running WAAPI animations (card FLIPs,
+  // `.found-icon`) use Chromium's real compositor clock, so advance those that were already running in lockstep.
   const run = async (ms) => {
-    await gp.clock.runFor(ms);
-    await gp.evaluate(() => {
-      const gl = document.querySelector('canvas').getContext('webgl2');
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    const active = await gp.evaluate(() => {
+      const anims = document.getAnimations().filter((a) => a.playState === 'running' && typeof a.currentTime === 'number');
+      window.__proofAnims = anims;
+      return anims.length;
     });
+    await gp.clock.runFor(ms);
+    if (active > 0) {
+      await gp.evaluate((dt) => {
+        for (const a of window.__proofAnims ?? []) {
+          if (a.playState === 'running' && typeof a.currentTime === 'number') a.currentTime += dt;
+        }
+        window.__proofAnims = null;
+      }, ms);
+    }
   };
   /** Advance the game in 50 ms steps until `cond` (evaluated in the page) holds. */
   const until = async (cond, what, arg, maxMs = 20000) => {
@@ -406,15 +421,14 @@ try {
 
   section('5', 'outer-lanes', 'game', async () => {
     // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
-    // Slow motion so a projectile is mid-flight when the screenshot is taken.
-    await load(`?level=${PROOF_LEVELS.fun}&speed=0.25`);
+    await load(`?level=${PROOF_LEVELS.fun}`);
     const lanes = await gp.locator('.row-front .cell').count();
     for (let c = 0; c < lanes; c++) {
       await gp.tap(`.row-front .cell[data-col="${c}"]`);
     }
     for (let s = 1; s < lanes - 1; s++) await swipeOn(`.slot[data-slot="${s}"]`, 70);
     await until(() => Number(document.getElementById('app').dataset.projectiles) >= 2, '2 projectiles');
-    await run(300);
+    await run(75);
     await shot({ path: `${OUT}/5-outer-lanes.png` });
     // Projectiles must leave from their cannon: each start point lies inside its slot on screen.
     const origins = await gp.evaluate(() => {
@@ -702,7 +716,7 @@ try {
   section('18', 'decay', 'game', async () => {
     // 18. Decay item (Verfall): drag from its slot onto a cube like the rocket, the cube turns dark green,
     // the infection spreads to neighbours, infected cubes crumble 1.5 s after their infection.
-    await load(`?level=${PROOF_LEVELS.fun}&items=decay:1&speed=0.25`);
+    await load(`?level=${PROOF_LEVELS.fun}&items=decay:1`);
     const DECAY_SLOT = '.item-slot[data-item="decay"]';
     {
       await pressRocket(DECAY_SLOT);
@@ -717,16 +731,16 @@ try {
     const decayAimed = await ds('aim');
     const decayCubesBefore = Number(await ds('cubes'));
     await gp.mouse.up();
-    await run(200);
+    await run(50);
     if ((await ds('items')) !== 'rocket:0,turbo:0,joker:0,decay:0') throw new Error(`throw did not use the decay item: ${await ds('items')}`);
     if (!(await gp.$(`${DECAY_SLOT}.empty`))) throw new Error('decay slot not greyed out after the throw');
     await shot({ path: `${OUT}/18b-decay-throw.png` });
-    // Flight 0.6 s game time = 2.4 s at speed 0.25; then wait for the spread (several infected at once).
-    await until(() => Number(document.getElementById('app').dataset.infectedNow) >= 1, 'the first infected cube', undefined, 20000);
+    // Flight 0.6 s game time; then wait for the spread (several infected at once).
+    await until(() => Number(document.getElementById('app').dataset.infectedNow) >= 1, 'the first infected cube', undefined, 5000);
     // Screenshot once many cubes are infected at the same time (spread takes a few 0.5 s beats).
     let infectedNow = 0;
-    for (let t = 0; t < 12000 && infectedNow < 10; t += 100) {
-      await run(100);
+    for (let t = 0; t < 3000 && infectedNow < 10; t += 50) {
+      await run(50);
       infectedNow = Number(await ds('infectedNow'));
     }
     if (infectedNow < 4) throw new Error(`only ${infectedNow} cubes infected at once`);
@@ -735,9 +749,9 @@ try {
       () => Number(document.getElementById('app').dataset.infectedNow) === 0 && Number(document.getElementById('app').dataset.decayed) > 0,
       'decay to finish',
       undefined,
-      60000,
+      20000,
     );
-    await run(1500);
+    await run(400);
     const decayed = Number(await ds('decayed'));
     const infectedTotal = Number(await ds('infected'));
     await shot({ path: `${OUT}/18d-decay-crater.png` });
@@ -748,15 +762,15 @@ try {
   });
 
   section('15', 'cannon-look', 'game', async () => {
-    // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
-    await load(`?level=${PROOF_LEVELS.fun}&items=joker:1&speed=0.25`);
+    // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & recoil over 3 frames.
+    await load(`?level=${PROOF_LEVELS.fun}&items=joker:1`);
     const lanes = await gp.locator('.row-front .cell').count();
     await gp.click('.item-slot[data-item="joker"]');
     for (let c = 1; c < lanes; c++) {
       await gp.tap(`.row-front .cell[data-col="${c}"]`);
     }
     await until(() => Boolean(document.querySelector('.slot[data-slot="0"][data-mode="active"]')), 'joker active');
-    await run(100);
+    await run(50);
     const cannonDom = await gp.evaluate(() => {
       const all = [...document.querySelectorAll('.cannon')];
       const joker = document.querySelector('.slot[data-slot="0"] .cannon.joker');
@@ -775,8 +789,8 @@ try {
     await shot({ path: `${OUT}/15b-cannons-360.png` });
     await gp.setViewportSize(phone.viewport);
 
-    // Slow-motion (fake clock, speed=0.1 -> 1200 ms recoil) over 3 frames of a firing cannon.
-    await load(`?level=${PROOF_LEVELS.fun}&speed=0.1`);
+    // Recoil (fake clock, 120 ms at 1x speed; seekRecoil sets currentTime directly) over 3 frames of a firing cannon.
+    await load(`?level=${PROOF_LEVELS.fun}`);
     await gp.tap('.row-front .cell[data-col="0"]');
     await until(() => Boolean(document.querySelector('.slot[data-slot="0"] .cannon.recoiling')), 'recoil started');
     const boardBox = await (await gp.$('.board')).boundingBox();
@@ -806,9 +820,9 @@ try {
       }, ms);
     const f1 = await seekRecoil(0);
     await shot({ path: `${OUT}/15c-recoil-1.png`, clip: boardClip, dpr: 1 });
-    const f2 = await seekRecoil(260);
+    const f2 = await seekRecoil(26);
     await shot({ path: `${OUT}/15c-recoil-2.png`, clip: boardClip, dpr: 1 });
-    const f3 = await seekRecoil(670);
+    const f3 = await seekRecoil(67);
     await shot({ path: `${OUT}/15c-recoil-3.png`, clip: boardClip, dpr: 1 });
     if (
       f2.rigCount !== 1 ||

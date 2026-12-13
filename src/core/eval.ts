@@ -110,11 +110,23 @@ export function attentiveAct(state: GameState): void {
   const eye = cameraInGrid(state.level.size, state.angle);
   const { grid } = state;
   const counts = [0, 0, 0, 0, 0, 0];
-  grid.forEachSurfaceCell(null, (i, x, y, z, c) => {
-    if ((frontMask & (1 << c)) !== 0 && !state.reserved.has(i) && isVisible(grid, x, y, z, eye)) {
-      counts[c]!++;
+  const sx = grid.size.x;
+  const sxz = sx * grid.size.z;
+  const hasReserved = state.reserved.size > 0;
+  for (let c = 0; c < 6; c++) {
+    if ((frontMask & (1 << c)) === 0) continue;
+    const list = grid.surfaceIndices(c as 0 | 1 | 2 | 3 | 4 | 5);
+    let n = 0;
+    for (let k = 0; k < list.length; k++) {
+      const i = list[k]!;
+      if (hasReserved && state.reserved.has(i)) continue;
+      const y = (i / sxz) | 0;
+      const rest = i - y * sxz;
+      const z = (rest / sx) | 0;
+      if (isVisible(grid, rest - z * sx, y, z, eye)) n++;
     }
-  });
+    counts[c] = n;
+  }
 
   let bestCol = -1;
   let bestCount = 0;

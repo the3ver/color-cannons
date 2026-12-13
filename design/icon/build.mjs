@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { adaptiveTileHtml, svgDataUri } from '../../scripts/render-icon.mjs';
 
 const OUT = dirname(fileURLToPath(import.meta.url));
 
@@ -189,7 +190,7 @@ function draft3() {
   <circle cx="29.5" cy="0" r="3.6" fill="${dark(c, 0.25)}" stroke="${INK}" stroke-width="1.5"/>
 </g>`;
   }).join('\n');
-  const fg = svg(fit(0.92, `
+  const fg = svg(fit(0.86, `
 <circle cx="54" cy="54" r="12.5" fill="#ffffff" stroke="${INK}" stroke-opacity="0.12" stroke-width="1"/>
 ${cannons}
 ${voxelSvg(blob(3), 54, 54, 3.6, { sw: 0.7 })}
@@ -211,7 +212,7 @@ for (const d of DRAFTS) {
   writeFileSync(join(OUT, d.dir, 'foreground.svg'), fg);
 }
 
-const uri = (file) => 'data:image/svg+xml;base64,' + readFileSync(file).toString('base64');
+const uri = (file) => svgDataUri(readFileSync(file, 'utf8'));
 const layers = (d) => `<img src="${uri(join(OUT, d.dir, 'background.svg'))}"><img src="${uri(join(OUT, d.dir, 'foreground.svg'))}">`;
 
 // Launchers show the middle 72 of 108 dp; masks clip that area.
@@ -221,7 +222,12 @@ const MASKS = [
   { name: 'Quadrat', css: 'border-radius:8%' },
 ];
 const tile = (d, size, css) =>
-  `<div class="icon" style="width:${size}px;height:${size}px;${css}"><div class="layers" style="width:${size * 1.5}px;height:${size * 1.5}px;margin:${-size * 0.25}px">${layers(d)}</div></div>`;
+  adaptiveTileHtml(
+    size,
+    css,
+    uri(join(OUT, d.dir, 'background.svg')),
+    uri(join(OUT, d.dir, 'foreground.svg')),
+  );
 
 const html = `<!doctype html><html><head><style>
 body{margin:0;font:600 15px system-ui,sans-serif;color:#2b2150;background:#f3f0fa}

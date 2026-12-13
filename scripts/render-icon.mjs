@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { inflateSync } from 'node:zlib';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const ICON_SOURCE_DIR = join(ROOT, 'design', 'icon', '3-karussell');
@@ -61,8 +62,94 @@ export function readPngSize(filePath) {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
-function svgDataUri(svgText) {
+function paethPredictor(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  return pb <= pc ? b : c;
+}
+
+/**
+ * Decodes an 8-bit non-interlaced RGBA PNG and returns the maximum distance (in px)
+ * from the image centre to any non-transparent pixel (`alpha > 0`).
+ */
+export function maxOpaqueRadiusPx(filePath) {
+  const buf = readFileSync(filePath);
+  if (buf.length < 33 || buf.toString('ascii', 1, 4) !== 'PNG') {
+    throw new Error(`Not a valid PNG: ${filePath}`);
+  }
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  const bitDepth = buf[24];
+  const colorType = buf[25];
+  const interlace = buf[28];
+  if (bitDepth !== 8 || colorType !== 6 || interlace !== 0) {
+    throw new Error(`Expected 8-bit non-interlaced RGBA PNG (${filePath}), got depth=${bitDepth} type=${colorType} interlace=${interlace}`);
+  }
+  const idat = [];
+  let offset = 8;
+  while (offset + 8 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.toString('ascii', offset + 4, offset + 8);
+    if (type === 'IDAT') idat.push(buf.subarray(offset + 8, offset + 8 + len));
+    else if (type === 'IEND') break;
+    offset += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const bpp = 4;
+  const stride = width * bpp;
+  const prev = new Uint8Array(stride);
+  const curr = new Uint8Array(stride);
+  const cx = width / 2;
+  const cy = height / 2;
+  let maxDistSq = 0;
+
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (stride + 1);
+    const filter = raw[rowStart];
+    for (let i = 0; i < stride; i++) {
+      const x = raw[rowStart + 1 + i];
+      const a = i >= bpp ? curr[i - bpp] : 0;
+      const b = prev[i];
+      const c = i >= bpp ? prev[i - bpp] : 0;
+      if (filter === 0) curr[i] = x;
+      else if (filter === 1) curr[i] = (x + a) & 255;
+      else if (filter === 2) curr[i] = (x + b) & 255;
+      else if (filter === 3) curr[i] = (x + ((a + b) >> 1)) & 255;
+      else if (filter === 4) curr[i] = (x + paethPredictor(a, b, c)) & 255;
+      else throw new Error(`Unsupported PNG filter ${filter} in ${filePath}`);
+    }
+    const dy = y + 0.5 - cy;
+    const dySq = dy * dy;
+    for (let x = 0; x < width; x++) {
+      if (curr[x * bpp + 3] > 0) {
+        const dx = x + 0.5 - cx;
+        const dSq = dx * dx + dySq;
+        if (dSq > maxDistSq) maxDistSq = dSq;
+      }
+    }
+    prev.set(curr);
+  }
+  return Math.sqrt(maxDistSq);
+}
+
+export function svgDataUri(svgText) {
   return 'data:image/svg+xml;base64,' + Buffer.from(svgText, 'utf8').toString('base64');
+}
+
+/** Adaptive-icon 108dp -> 72dp centre crop tile shared between draft overview and production renderer. */
+export function adaptiveTileHtml(size, maskCss, bgUri, fgUri, id = '') {
+  const layerSize = size * 1.5;
+  const offset = -size * 0.25;
+  const idAttr = id ? ` id="${id}"` : '';
+  return `<div${idAttr} class="icon" style="width:${size}px;height:${size}px;position:relative;overflow:hidden;${maskCss}">
+  <div class="layers" style="position:relative;width:${layerSize}px;height:${layerSize}px;margin:${offset}px">
+    <img src="${bgUri}" style="position:absolute;inset:0;width:100%;height:100%;display:block">
+    <img src="${fgUri}" style="position:absolute;inset:0;width:100%;height:100%;display:block">
+  </div>
+</div>`;
 }
 
 function renderHtml(kind, size, bgUri, fgUri) {
@@ -72,16 +159,10 @@ function renderHtml(kind, size, bgUri, fgUri) {
   <img src="${fgUri}" style="position:absolute;inset:0;width:100%;height:100%;display:block">
 </div></body></html>`;
   }
-  const radius = kind === 'round' ? '50%' : '20%';
-  const layerSize = size * 1.5;
-  const offset = -size * 0.25;
+  const maskCss = kind === 'round' ? 'border-radius:50%' : 'border-radius:20%';
   return `<!doctype html><html><body style="margin:0;background:transparent">
-<div id="icon" style="width:${size}px;height:${size}px;position:relative;overflow:hidden;border-radius:${radius}">
-  <div style="position:relative;width:${layerSize}px;height:${layerSize}px;margin:${offset}px">
-    <img src="${bgUri}" style="position:absolute;inset:0;width:100%;height:100%;display:block">
-    <img src="${fgUri}" style="position:absolute;inset:0;width:100%;height:100%;display:block">
-  </div>
-</div></body></html>`;
+${adaptiveTileHtml(size, maskCss, bgUri, fgUri, 'icon')}
+</body></html>`;
 }
 
 export async function main(argv = process.argv.slice(2)) {

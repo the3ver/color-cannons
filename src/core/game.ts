@@ -824,21 +824,43 @@ function pickNearestTarget(
 ): Voxel | null {
   let bestD = Infinity;
   let bestIndex = Infinity;
-  let best: Voxel | null = null;
-  grid.forEachSurfaceCell(color, (i, x, y, z, cubeColor) => {
-    // Same float evaluation order as before the surface index: (dy² + dz²) + dx².
-    const dy = y + 0.5 - from.y;
-    const dz = z + 0.5 - from.z;
-    const dx = x + 0.5 - from.x;
-    const d = dy * dy + dz * dz + dx * dx;
-    if (d > bestD || (d === bestD && i > bestIndex)) return;
-    if (reserved.has(i)) return;
-    if (!isVisible(grid, x, y, z, eye)) return;
-    bestD = d;
-    bestIndex = i;
-    best = { x, y, z, color: cubeColor };
-  });
-  return best;
+  let bestX = 0;
+  let bestY = 0;
+  let bestZ = 0;
+  let bestColor: ColorId = 0;
+  const sx = grid.size.x;
+  const sxz = sx * grid.size.z;
+  const fromX = from.x;
+  const fromY = from.y;
+  const fromZ = from.z;
+  const hasReserved = reserved.size > 0;
+  const cFrom = color === null ? 0 : color;
+  const cTo = color === null ? 5 : color;
+  for (let c = cFrom; c <= cTo; c++) {
+    const list = grid.surfaceIndices(c as ColorId);
+    for (let k = 0; k < list.length; k++) {
+      const i = list[k]!;
+      const y = (i / sxz) | 0;
+      const rest = i - y * sxz;
+      const z = (rest / sx) | 0;
+      const x = rest - z * sx;
+      // Same float evaluation order as before the surface index: (dy² + dz²) + dx².
+      const dy = y + 0.5 - fromY;
+      const dz = z + 0.5 - fromZ;
+      const dx = x + 0.5 - fromX;
+      const d = dy * dy + dz * dz + dx * dx;
+      if (d > bestD || (d === bestD && i > bestIndex)) continue;
+      if (hasReserved && reserved.has(i)) continue;
+      if (!isVisible(grid, x, y, z, eye)) continue;
+      bestD = d;
+      bestIndex = i;
+      bestX = x;
+      bestY = y;
+      bestZ = z;
+      bestColor = c as ColorId;
+    }
+  }
+  return bestIndex === Infinity ? null : { x: bestX, y: bestY, z: bestZ, color: bestColor };
 }
 
 /**

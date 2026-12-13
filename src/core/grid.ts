@@ -47,6 +47,16 @@ export class VoxelGrid {
     return this.filled;
   }
 
+  /** Direct read-only view of the occupancy buffer (0 = empty, color + 1 = filled) for hot raycasts. */
+  get rawCells(): Readonly<Uint8Array> {
+    return this.cells;
+  }
+
+  /** Direct read-only list of surface cell indices for a single color (unordered). */
+  surfaceIndices(color: ColorId): readonly number[] {
+    return this.surface[color]!;
+  }
+
   inBounds(x: number, y: number, z: number): boolean {
     return x >= 0 && y >= 0 && z >= 0 && x < this.size.x && y < this.size.y && z < this.size.z;
   }
@@ -157,9 +167,9 @@ export class VoxelGrid {
       if (!list) continue;
       for (let k = 0; k < list.length; k++) {
         const i = list[k]!;
-        const y = Math.floor(i / sxz);
+        const y = (i / sxz) | 0;
         const rest = i - y * sxz;
-        const z = Math.floor(rest / sx);
+        const z = (rest / sx) | 0;
         if (fn(i, rest - z * sx, y, z, c as ColorId) === true) return true;
       }
     }

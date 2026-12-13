@@ -14,6 +14,7 @@ import {
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
 import { getLevel, LEVEL_SPECS, LEVELS } from '../src/levels/index';
+import { worldForLevel } from '../src/levels/worlds';
 
 function distinctColors(level: Level): number {
   return new Set(level.voxels.map((v) => v.color)).size;
@@ -48,15 +49,23 @@ describe('shipped LEVELS', () => {
     expect(last.voxels.length).toBeLessThanOrEqual(7000);
     expect(distinctColors(last)).toBe(MAX_COLORS);
 
+    const WORLD_MAX_CUBES: Readonly<Record<number, number>> = {
+      1: 3600,
+      2: 5800,
+      3: 6400,
+      4: 7000,
+    };
+
     for (let i = 0; i < LEVELS.length; i++) {
       const curr = LEVELS[i]!;
       const spec = LEVEL_SPECS[i]!;
       expect(curr.voxels.length, `L${curr.id} cubes <= 7000`).toBeLessThanOrEqual(7000);
-      if (curr.id <= 25) {
-        expect(curr.voxels.length, `Welt 1 L${curr.id} corridor <= 3600`).toBeLessThanOrEqual(3600);
-      } else if (curr.id <= 50) {
-        expect(curr.voxels.length, `Welt 2 L${curr.id} corridor <= 5800`).toBeLessThanOrEqual(5800);
-      }
+      const world = worldForLevel(curr.id);
+      const cap = WORLD_MAX_CUBES[world.id];
+      expect(cap, `Welt ${world.id} (${world.name}) corridor cap defined`).toBeDefined();
+      expect(curr.voxels.length, `Welt ${world.id} (${world.name}) L${curr.id} corridor <= ${cap}`).toBeLessThanOrEqual(
+        cap!,
+      );
       if (i > 0) {
         const prev = LEVELS[i - 1]!;
         const prevSpec = LEVEL_SPECS[i - 1]!;

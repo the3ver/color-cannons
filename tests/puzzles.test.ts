@@ -1,15 +1,19 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   attentiveAct,
   greedyAct,
   isAttentiveBlocked,
   isBlocked,
+  passesLevelThresholds,
   playWithStrategy,
   randomAct,
+  type LevelEval,
 } from '../src/core/eval';
 import { createGame, PLACE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { Rng } from '../src/core/rng';
-import type { ColorId, Level, Voxel } from '../src/core/types';
+import type { ColorId, Level, LevelKind, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 
 describe('puzzle evaluator helpers', () => {
@@ -105,5 +109,53 @@ describe('shipped LEVELS puzzle/fun/bonus classification', () => {
     expect(funs).toHaveLength(15);
     expect(bonuses).toHaveLength(4);
     expect(LEVEL_SPECS.slice(0, 3).every((s) => s.kind === 'fun')).toBe(true);
+  });
+
+  it('covers every shipped LEVEL_SPECS kind in bench thresholds and rejects unknown kinds', () => {
+    const puzzleEv: LevelEval = {
+      greedyWins: 0,
+      greedyBlocked: 10,
+      greedyRuns: 10,
+      randomWins: 0,
+      randomBlocked: 10,
+      randomRuns: 10,
+      attentiveWins: 10,
+      attentiveBlocked: 0,
+      attentiveRuns: 10,
+    };
+    const funEv: LevelEval = {
+      greedyWins: 10,
+      greedyBlocked: 0,
+      greedyRuns: 10,
+      randomWins: 10,
+      randomBlocked: 0,
+      randomRuns: 10,
+      attentiveWins: 10,
+      attentiveBlocked: 0,
+      attentiveRuns: 10,
+    };
+    const bonusEv = { wins: 5, runs: 5, avgStars: 2 };
+    const kinds = new Set(LEVEL_SPECS.map((s) => s.kind));
+    for (const kind of kinds) {
+      const ok = passesLevelThresholds(
+        kind,
+        { won: true, discards: 0, stars: kind === 'bonus' ? 1 : 3 },
+        kind === 'puzzle' ? puzzleEv : kind === 'fun' ? funEv : null,
+        kind === 'bonus' ? bonusEv : null,
+      );
+      expect(ok, `kind "${kind}" must pass`).toBe(true);
+    }
+    expect(
+      passesLevelThresholds('bonus', { won: true, discards: 0, stars: 1 }, null, { wins: 5, runs: 5, avgStars: 1.8 }),
+    ).toBe(false);
+    expect(() =>
+      passesLevelThresholds('mystery' as LevelKind, { won: true, discards: 0, stars: 3 }, funEv, bonusEv),
+    ).toThrow(/Unsupported level kind/);
+
+    const benchSrc = readFileSync(resolve(process.cwd(), 'scripts/bench-puzzles.mjs'), 'utf8');
+    expect(benchSrc).toContain('passesLevelThresholds');
+    for (const kind of kinds) {
+      expect(benchSrc, `bench-puzzles.mjs must handle kind "${kind}"`).toContain(`'${kind}'`);
+    }
   });
 });

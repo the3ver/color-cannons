@@ -5,7 +5,20 @@ import { spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import { acquireLock, parseOnly, planSections } from './proof-lib.ts';
+import { createServer } from 'vite';
+import { acquireLock, parseOnly, pickProofLevels, planSections } from './proof-lib.ts';
+
+async function loadProofLevels() {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  try {
+    const { LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
+    return pickProofLevels(LEVEL_SPECS);
+  } finally {
+    await vite.close();
+  }
+}
+
+const PROOF_LEVELS = await loadProofLevels();
 
 const PORT = Number(process.env.PROOF_PORT ?? 4179);
 const BASE = `http://127.0.0.1:${PORT}/`;
@@ -236,8 +249,8 @@ try {
     if (await page.$('.settings-dialog')) throw new Error('settings dialog did not close');
     console.log('settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately');
 
-    // Game page at level 5 on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
-    await page.goto(`${BASE}?level=5&perf=1`);
+    // Game page at a mid-sized fun level on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
+    await page.goto(`${BASE}?level=${PROOF_LEVELS.fun}&perf=1`);
     await page.waitForSelector('#app[data-screen="game"]');
     await page.waitForFunction(() => (document.querySelector('.perf-overlay')?.textContent?.trim().length ?? 0) > 0, null, {
       timeout: 5000,
@@ -376,7 +389,7 @@ try {
 
   section('2', 'game-projectiles', 'game', async () => {
     // 2. Running game: real taps on the first front cannons, then the bot keeps going.
-    await load('?level=6');
+    await load(`?level=${PROOF_LEVELS.fun}`);
     const lanes = await gp.locator('.row-front .cell').count();
     for (let c = 0; c < lanes; c++) {
       await gp.tap(`.row-front .cell[data-col="${c}"]`);
@@ -389,7 +402,7 @@ try {
   section('5', 'outer-lanes', 'game', async () => {
     // 5. Only the outer lanes fire: their projectiles must come in from the flanks.
     // Slow motion so a projectile is mid-flight when the screenshot is taken.
-    await load('?level=6&speed=0.25');
+    await load(`?level=${PROOF_LEVELS.fun}&speed=0.25`);
     const lanes = await gp.locator('.row-front .cell').count();
     for (let c = 0; c < lanes; c++) {
       await gp.tap(`.row-front .cell[data-col="${c}"]`);
@@ -415,7 +428,7 @@ try {
   section('6', 'drag-gestures', 'game', async () => {
     // 6. Free 2D drag (rotate + tilt without axis lock): stays at dragged pose for 2 s after release,
     //    then carousel auto-spin resumes while tilt persists until changed again.
-    await load('?level=8');
+    await load(`?level=${PROOF_LEVELS.funAlt}`);
     const drag = async () => Number(await app('drag'));
     const tilt = async () => Number(await app('tilt'));
     const dragPause = async () => Number(await app('dragPause'));
@@ -495,7 +508,7 @@ try {
 
     // Holding a slot and sliding sideways must not discard (no star lost).
     // Slow motion so the auto-firing cannon cannot run empty meanwhile.
-    await load('?level=9&speed=0.25');
+    await load(`?level=${PROOF_LEVELS.funAlt}&speed=0.25`);
     await gp.tap('.row-front .cell[data-col="2"]');
     const starsBefore = await gp.textContent('.hud-stars');
     const box = await (await gp.$('.slot[data-slot="0"]')).boundingBox();
@@ -509,7 +522,7 @@ try {
     console.log('slide + hold keeps the cannon');
 
     // Losing the pointer capture on a waiting cell or a slot (no pointerup) must not block later gestures.
-    await load('?level=9&speed=0.25');
+    await load(`?level=${PROOF_LEVELS.funAlt}&speed=0.25`);
     await lostCapture('.row-front .cell[data-col="2"]');
     await gp.tap('.row-front .cell[data-col="2"]');
     await run(200);
@@ -526,9 +539,9 @@ try {
   });
 
   section('7', 'rockets', 'game', async () => {
-    // 7. Rockets as items, the real chain on level 6 in slow motion. ?rocketdemo=1 puts rockets into every surface
+    // 7. Rockets as items, the real chain on a fun level in slow motion. ?rocketdemo=1 puts rockets into every surface
     // cube in the colour of lane 1's first cannon, so its first hit releases one whenever it fires.
-    await load('?level=6&rocketdemo=1&speed=0.25');
+    await load(`?level=${PROOF_LEVELS.fun}&rocketdemo=1&speed=0.25`);
     await run(600);
     if (!(await gp.$(`${ROCKET_SLOT}.empty`))) throw new Error('rocket item slot not greyed out at 0');
     await shot({ path: `${OUT}/7a-rocket-cubes.png` });
@@ -601,7 +614,7 @@ try {
     if (montage.status !== 0) throw new Error('montage failed');
 
     // Release beside the shape: nothing happens, the rocket stays in the inventory.
-    await load('?level=4&items=rocket:3&speed=0.25');
+    await load(`?level=${PROOF_LEVELS.fun}&items=rocket:3&speed=0.25`);
     await pressRocket();
     await gp.mouse.move(vp.width - 40, 150, { steps: 8 });
     await run(50);
@@ -644,7 +657,7 @@ try {
     ];
     for (const tc of itemBarCases) {
       await gp.setViewportSize({ width: tc.width, height: tc.height });
-      await load('?level=4&items=rocket:2,turbo:1,joker:1,decay:1');
+      await load(`?level=${PROOF_LEVELS.fun}&items=rocket:2,turbo:1,joker:1,decay:1`);
       await gp.evaluate((px) => {
         document.documentElement.style.setProperty('--safe-top', `${px}px`);
       }, tc.safeTop);
@@ -684,7 +697,7 @@ try {
   section('18', 'decay', 'game', async () => {
     // 18. Decay item (Verfall): drag from its slot onto a cube like the rocket, the cube turns dark green,
     // the infection spreads to neighbours, infected cubes crumble 1.5 s after their infection.
-    await load('?level=6&items=decay:1&speed=0.25');
+    await load(`?level=${PROOF_LEVELS.fun}&items=decay:1&speed=0.25`);
     const DECAY_SLOT = '.item-slot[data-item="decay"]';
     {
       await pressRocket(DECAY_SLOT);
@@ -731,7 +744,7 @@ try {
 
   section('15', 'cannon-look', 'game', async () => {
     // 15. Cannon look (412 px and 360 px, slots + waiting rows, including Joker) & slow-motion recoil over 3 frames.
-    await load('?level=6&items=joker:1&speed=0.25');
+    await load(`?level=${PROOF_LEVELS.fun}&items=joker:1&speed=0.25`);
     const lanes = await gp.locator('.row-front .cell').count();
     await gp.click('.item-slot[data-item="joker"]');
     for (let c = 1; c < lanes; c++) {
@@ -758,7 +771,7 @@ try {
     await gp.setViewportSize(phone.viewport);
 
     // Slow-motion (fake clock, speed=0.1 -> 1200 ms recoil) over 3 frames of a firing cannon.
-    await load('?level=6&speed=0.1');
+    await load(`?level=${PROOF_LEVELS.fun}&speed=0.1`);
     await gp.tap('.row-front .cell[data-col="0"]');
     await until(() => Boolean(document.querySelector('.slot[data-slot="0"] .cannon.recoiling')), 'recoil started');
     const boardBox = await (await gp.$('.board')).boundingBox();
@@ -813,7 +826,7 @@ try {
 
   section('4', 'context-restore', 'page', async () => {
     // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
-    await page.goto(`${BASE}?level=5`);
+    await page.goto(`${BASE}?level=${PROOF_LEVELS.fun}`);
     await page.waitForSelector('#app[data-screen="game"]');
     await page.evaluate(() => {
       const gl = document.querySelector('canvas').getContext('webgl2');
@@ -1054,7 +1067,7 @@ try {
 
   section('15', 'puzzle', 'page', async () => {
     // 15. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
-    for (const puzzleId of [4, 7, 10]) {
+    for (const puzzleId of PROOF_LEVELS.puzzles) {
       await page.goto(`${BASE}?level=${puzzleId}`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
       const initialCubes = await page.waitForFunction(() => {
@@ -1679,7 +1692,7 @@ try {
   section('22', 'tablet-game', 'game', async () => {
     for (const [i, t] of TABLETS.entries()) {
       await gp.setViewportSize({ width: t.width, height: t.height });
-      await load('?level=6&items=rocket:2,turbo:1,joker:1,decay:1');
+      await load(`?level=${PROOF_LEVELS.fun}&items=rocket:2,turbo:1,joker:1,decay:1`);
       const lanes = await gp.locator('.row-front .cell').count();
       for (let c = 0; c < lanes; c++) await gp.tap(`.row-front .cell[data-col="${c}"]`);
       await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');

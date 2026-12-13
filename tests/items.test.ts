@@ -31,7 +31,6 @@ function makeMultiColorBox(size = 5): Level {
     size: { x: size, y: size, z: size },
     voxels,
     seed: 1,
-    bufferPct: 0.2,
   };
 }
 
@@ -88,7 +87,7 @@ describe('turbo item', () => {
         }
       }
     }
-    const level: Level = { format: 1, id: 1, name: 'Big', size: { x: 8, y: 8, z: 8 }, voxels, seed: 1, bufferPct: 0.2 };
+    const level: Level = { format: 1, id: 1, name: 'Big', size: { x: 8, y: 8, z: 8 }, voxels, seed: 1 };
     const normal = createGame(level);
     const boosted = createGame(level);
 
@@ -191,7 +190,7 @@ describe('joker cannon item', () => {
       { x: 0, y: 1, z: 0, color: 1 },
       { x: 1, y: 1, z: 0, color: 1 },
     ];
-    const level: Level = { format: 1, id: 1, name: 'Tiny', size: { x: 2, y: 2, z: 2 }, voxels, seed: 1, bufferPct: 0.2 };
+    const level: Level = { format: 1, id: 1, name: 'Tiny', size: { x: 2, y: 2, z: 2 }, voxels, seed: 1 };
     const state = createGame(level);
     state.inventory.joker = 1;
     expect(useItem(state, 'joker')).toBe(true);

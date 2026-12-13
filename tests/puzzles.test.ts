@@ -32,7 +32,6 @@ describe('puzzle evaluator helpers', () => {
       size: { x: 5, y: 5, z: 5 },
       voxels,
       seed: 42,
-      bufferPct: 0.15,
       kind: 'puzzle',
     };
     const s = createGame(level);

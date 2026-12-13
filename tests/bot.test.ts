@@ -38,7 +38,7 @@ describe('bot stall fallback', () => {
           voxels.push({ x, y, z, color: (isBuried ? 1 : 0) as ColorId });
         }
     voxels.push({ x: 5, y: 5, z: 3, color: 1 as ColorId });
-    const lvl: Level = { format: 1, id: 1, name: 'progress', size: { x: 10, y: 10, z: 4 }, voxels, seed: 7, bufferPct: 0.1 };
+    const lvl: Level = { format: 1, id: 1, name: 'progress', size: { x: 10, y: 10, z: 4 }, voxels, seed: 7 };
     const s = createGame(lvl);
     s.slots = [{ kind: 'cannon', id: 9001, color: 0, shots: 300, active: true, landingTicks: 0, cooldown: 0 }, null, null, null];
     s.rows[0] = [null, { kind: 'cannon', id: 9002, color: 1, shots: 50 }, null, null];
@@ -68,7 +68,7 @@ describe('bot stall fallback', () => {
         }
       }
     }
-    const lvl: Level = { format: 1, id: 1, name: 'buried', size: { x: 5, y: 5, z: 5 }, voxels, seed: 9, bufferPct: 0.1 };
+    const lvl: Level = { format: 1, id: 1, name: 'buried', size: { x: 5, y: 5, z: 5 }, voxels, seed: 9 };
     const s = createGame(lvl);
     // Clog all slots and front row with buried color 1; put surface color 0 in back row.
     for (let i = 0; i < SLOT_COUNT; i++) {

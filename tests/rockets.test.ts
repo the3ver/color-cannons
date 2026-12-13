@@ -19,7 +19,7 @@ import type { ColorId, Level, Voxel } from '../src/core/types';
 import { LEVELS } from '../src/levels';
 
 function level(voxels: Voxel[], size = { x: 5, y: 5, z: 5 }): Level {
-  return { format: 1, id: 1, name: 't', size, voxels, seed: 7, bufferPct: 0.15 };
+  return { format: 1, id: 1, name: 't', size, voxels, seed: 7 };
 }
 
 /** Full 5x5x5 block, colors 0..2 striped by x+y+z. */
@@ -86,8 +86,8 @@ describe('rocket cubes', () => {
   });
 
   it('do not change the deck: same cannons as before rockets existed (own Rng)', () => {
-    // Snapshot of color * 100 + shots for level 5 (re-pinned in v0.2.7 for puzzle deck ordering).
-    const deck = [505, 210, 320, 325, 310, 325, 310, 310, 340, 108, 105, 115, 105, 125, 105, 115, 120, 110, 110, 115, 125, 510, 515, 515, 510, 515];
+    // Snapshot of color * 100 + shots for level 5 (re-pinned in v0.3.5 for exact shots, issue #42).
+    const deck = [105, 105, 330, 309, 325, 325, 310, 16, 25, 5, 25, 15, 25, 15, 10, 410, 405, 405, 410, 409, 405, 410, 405];
     expect(createGame(LEVELS[4]!).deck.map((c) => c.color * 100 + c.shots)).toEqual(deck);
   });
 

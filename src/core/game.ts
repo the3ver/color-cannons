@@ -211,12 +211,6 @@ export interface GameState {
   rng: Rng;
 }
 
-/** Shots in the deck for a color: cube count plus buffer, rounded up. */
-export function deckShots(cubes: number, bufferPct: number): number {
-  // Round away float noise first: 100 * 1.1 = 110.00000000000001 must stay 110.
-  return cubes > 0 ? Math.ceil(Math.round(cubes * (1 + bufferPct) * 1e6) / 1e6) : 0;
-}
-
 const SHOT_STEP = BALANCE.deck.shotStep;
 /** Per-color shot totals up to this threshold keep the original 5..40 range (preserves Levels 1..10). */
 const SMALL_COLOR_SHOTS = BALANCE.deck.smallColorShots;
@@ -578,7 +572,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
       return { kind: 'cannon', id: state.nextId++, color: spec.color, shots: spec.shots };
     });
   } else {
-    const rawDeck = makeCannons(state, remaining.map((n) => deckShots(n, level.bufferPct)));
+    // Exactly one shot per cube (issue #42); discarded shots come back via refillIfNeeded.
+    const rawDeck = makeCannons(state, remaining);
     state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck) : orderDeckBySurface(grid, rawDeck);
   }
   fillRows(state);

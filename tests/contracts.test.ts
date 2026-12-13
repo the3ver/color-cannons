@@ -33,13 +33,11 @@ describe('level format', () => {
         { x: 0, y: 5, z: 0, color: 2 },
       ],
       seed: 1,
-      bufferPct: 0.5,
     };
     const errors = validateLevelFormat(bad).join('\n');
     expect(errors).toMatch(new RegExp(`size\\.x=${MAX_SIZE + 1}`));
     expect(errors).toMatch(/duplicate/);
     expect(errors).toMatch(/out of bounds/);
-    expect(errors).toMatch(/bufferPct/);
     expect(errors).toMatch(/2 colors/);
   });
 
@@ -55,7 +53,6 @@ describe('level format', () => {
         { x: 1, y: 0, z: 0, color: 9 as never },
       ],
       seed: 1,
-      bufferPct: 0.15,
     };
     const errors = validateLevelFormat(level).join('\n');
     expect(errors).toMatch(/invalid color 9/);

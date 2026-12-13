@@ -35,7 +35,6 @@ describe('checkLevel rule 3 (peeling stall)', () => {
       size: { x: 3, y: 3, z: 3 },
       voxels,
       seed: 1,
-      bufferPct: 0.15,
     };
 
     const res = checkLevel(cube);

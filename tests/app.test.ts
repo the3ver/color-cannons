@@ -1724,4 +1724,89 @@ describe('App (jsdom)', () => {
       expect(viewCalls).toEqual(['adaptPixelRatio', 'render']);
     });
   });
+
+  describe('endspurt UI and turbo visuals', () => {
+    it('shows Endspurt banner and board turbo-fire optics without consuming turbo item, then hides on win', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { turbo: 1 } }));
+      new App(root, { level: 1, autoplay: { allowDiscard: false }, speed: 8 });
+      flushFrames(1000);
+
+      const banner = root.querySelector<HTMLElement>('.endspurt-banner')!;
+      const board = root.querySelector<HTMLElement>('.board')!;
+      expect(banner.hidden).toBe(true);
+      expect(board.classList.contains('turbo-fire')).toBe(false);
+      expect(root.dataset.endspurt).toBe('0');
+
+      let now = 1000;
+      let sawEndspurt = false;
+      for (let i = 0; i < 600 && root.dataset.status === 'playing'; i++) {
+        now += 50;
+        flushFrames(now);
+        if (root.dataset.endspurt === '1' && root.dataset.status === 'playing') {
+          sawEndspurt = true;
+          expect(banner.hidden).toBe(false);
+          expect(banner.textContent).toContain('Endspurt!');
+          expect(board.classList.contains('turbo-fire')).toBe(true);
+          expect(root.dataset.turbo).toBe('0');
+          expect(root.dataset.items).toBe('rocket:0,turbo:1,joker:0,decay:0');
+          break;
+        }
+      }
+      expect(sawEndspurt).toBe(true);
+
+      // Finish the level: banner and turbo-fire turn off on win; turbo wallet stays at 1.
+      for (let i = 0; i < 600 && root.dataset.status === 'playing'; i++) {
+        now += 50;
+        flushFrames(now);
+      }
+      expect(root.dataset.status).toBe('won');
+      expect(banner.hidden).toBe(true);
+      expect(board.classList.contains('turbo-fire')).toBe(false);
+      expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({ coins: 125, items: { turbo: 1 } });
+    });
+
+    it('applies the same board turbo-fire optics when the Turbo item is activated', () => {
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { turbo: 1 } }));
+      new App(root, { level: 1 });
+      flushFrames(1000);
+
+      const board = root.querySelector<HTMLElement>('.board')!;
+      const banner = root.querySelector<HTMLElement>('.endspurt-banner')!;
+      expect(board.classList.contains('turbo-fire')).toBe(false);
+
+      root.querySelector<HTMLElement>('.item-slot[data-item="turbo"]')!.click();
+      flushFrames(1050);
+
+      expect(Number(root.dataset.turbo)).toBeGreaterThan(0);
+      expect(board.classList.contains('turbo-fire')).toBe(true);
+      expect(banner.hidden).toBe(true);
+    });
+
+    it('never activates Endspurt during a PvP match', () => {
+      const app = new App(root, { autoplay: { allowDiscard: false }, speed: 8 }) as unknown as {
+        startPvpMatch(snap: unknown): void;
+      };
+      app.startPvpMatch({
+        selectedLevelId: 1,
+        matchSeed: 7,
+        phase: 'playing',
+        opponentCleared: 0,
+        opponentTotal: 100,
+        countdownRemainingMs: 0,
+      });
+      flushFrames(1000);
+
+      const banner = root.querySelector<HTMLElement>('.endspurt-banner')!;
+      const board = root.querySelector<HTMLElement>('.board')!;
+      let now = 1000;
+      for (let i = 0; i < 1200 && root.dataset.status === 'playing'; i++) {
+        now += 50;
+        flushFrames(now);
+        expect(root.dataset.endspurt).toBe('0');
+        expect(banner.hidden).toBe(true);
+        expect(board.classList.contains('turbo-fire')).toBe(false);
+      }
+      expect(root.dataset.status).toBe('won');
+    });
+  });
 });

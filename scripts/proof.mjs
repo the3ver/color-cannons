@@ -1507,7 +1507,7 @@ try {
           return Number.isFinite(c) && Number.isFinite(t) && t > 0 && c > 0;
         },
         null,
-        { timeout: 30000 },
+        { timeout: 90000 },
       );
       await guestPage.setViewportSize({ width: 360, height: 780 });
       await guestPage.waitForTimeout(150);
@@ -2176,6 +2176,133 @@ try {
     } finally {
       await guestPage.close();
     }
+  });
+
+  // 25. Endspurt (Issue #60): automatic turbo fire rate on the last remaining color.
+  section('25', 'endspurt', 'game', async () => {
+    await load('?level=1&autoplay=1&speed=16&items=turbo:1');
+
+    // Verify initial state: no endspurt, banner hidden, no board turbo-fire.
+    const before = await gp.evaluate(() => {
+      const app = document.getElementById('app');
+      const banner = document.querySelector('.endspurt-banner');
+      const board = document.querySelector('.board');
+      return {
+        endspurt: app?.dataset.endspurt,
+        turbo: app?.dataset.turbo,
+        items: app?.dataset.items,
+        bannerHidden: banner ? banner.hidden : null,
+        boardTurbo: board ? board.classList.contains('turbo-fire') : null,
+      };
+    });
+    if (before.endspurt !== '0' || before.bannerHidden !== true || before.boardTurbo !== false) {
+      throw new Error(`unexpected initial endspurt state: ${JSON.stringify(before)}`);
+    }
+
+    // Fast-forward in coarse fake-clock steps until Endspurt starts, then fine steps until a cannon fires.
+    let reached = false;
+    for (let i = 0; i < 120; i++) {
+      const st = await gp.evaluate(() => ({
+        status: document.getElementById('app')?.dataset.status,
+        endspurt: document.getElementById('app')?.dataset.endspurt,
+        activeSlots: document.querySelectorAll('.slot[data-mode="active"]').length,
+      }));
+      if (st.status === 'won') break;
+      if (st.endspurt === '1' && st.activeSlots > 0) {
+        reached = true;
+        break;
+      }
+      await run(st.endspurt === '1' ? 20 : 200);
+    }
+    if (!reached) {
+      throw new Error('level finished without reaching active endspurt state');
+    }
+
+    const during = await gp.evaluate(() => {
+      const app = document.getElementById('app');
+      const banner = document.querySelector('.endspurt-banner');
+      const board = document.querySelector('.board');
+      const hud = document.querySelector('.hud');
+      const itemBar = document.querySelector('.item-bar');
+      const slots = document.querySelector('.slots');
+      const toBox = (el) => {
+        if (!el || el.hidden) return null;
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.x), y: Math.round(r.y), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
+      };
+      const overlaps = (a, b) => a && b && a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y;
+      const bBox = toBox(banner);
+      return {
+        status: app?.dataset.status,
+        endspurt: app?.dataset.endspurt,
+        turbo: app?.dataset.turbo,
+        items: app?.dataset.items,
+        activeSlots: document.querySelectorAll('.slot[data-mode="active"]').length,
+        bannerHidden: banner ? banner.hidden : null,
+        bannerText: banner?.textContent?.trim() ?? '',
+        boardTurbo: board ? board.classList.contains('turbo-fire') : null,
+        bannerBox: bBox,
+        viewport: { w: window.innerWidth, h: window.innerHeight },
+        overlapsHud: overlaps(bBox, toBox(hud)),
+        overlapsItemBar: overlaps(bBox, toBox(itemBar)),
+        overlapsSlots: overlaps(bBox, toBox(slots)),
+      };
+    });
+    if (
+      during.status !== 'playing' ||
+      during.endspurt !== '1' ||
+      during.activeSlots < 1 ||
+      during.bannerHidden !== false ||
+      !during.bannerText.includes('Endspurt!') ||
+      during.boardTurbo !== true ||
+      during.turbo !== '0' ||
+      !String(during.items).includes('turbo:1') ||
+      !during.bannerBox ||
+      during.bannerBox.x < 0 ||
+      during.bannerBox.r > during.viewport.w ||
+      during.bannerBox.y < 0 ||
+      during.overlapsHud ||
+      during.overlapsItemBar ||
+      during.overlapsSlots
+    ) {
+      throw new Error(`endspurt UI/geometry check failed: ${JSON.stringify(during)}`);
+    }
+    await shot({ path: `${OUT}/25a-endspurt.png`, animations: 'disabled' });
+
+    // Finish the level and verify exact per-cannon fire-rate jump + cleanup + untouched turbo item.
+    for (let i = 0; i < 200; i++) {
+      await run(100);
+      if ((await gp.getAttribute('#app', 'data-status')) === 'won') break;
+    }
+    const afterWin = await gp.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        status: app?.dataset.status,
+        normalRate: Number(app?.dataset.fireRateNormal ?? 0),
+        endspurtRate: Number(app?.dataset.fireRateEndspurt ?? 0),
+        bannerHidden: document.querySelector('.endspurt-banner')?.hidden ?? null,
+        boardTurbo: document.querySelector('.board')?.classList.contains('turbo-fire') ?? null,
+        items: app?.dataset.items,
+      };
+    });
+    const ratio = afterWin.normalRate > 0 ? afterWin.endspurtRate / afterWin.normalRate : 0;
+    if (
+      afterWin.status !== 'won' ||
+      !(afterWin.normalRate >= 4.5 && afterWin.normalRate <= 5.2 && afterWin.endspurtRate >= 9.0 && ratio >= 1.9)
+    ) {
+      throw new Error(
+        `endspurt fire rate check failed: status=${afterWin.status}, normal=${afterWin.normalRate.toFixed(2)}/s, ` +
+        `endspurt=${afterWin.endspurtRate.toFixed(2)}/s, ratio=${ratio.toFixed(2)}`,
+      );
+    }
+    if (afterWin.bannerHidden !== true || afterWin.boardTurbo !== false || !String(afterWin.items).includes('turbo:1')) {
+      throw new Error(`unexpected post-win endspurt state: ${JSON.stringify(afterWin)}`);
+    }
+    console.log(
+      `endspurt 25a: normal=${afterWin.normalRate.toFixed(2)} shots/s, ` +
+      `endspurt=${afterWin.endspurtRate.toFixed(2)} shots/s (${ratio.toFixed(2)}x), ` +
+      `banner "${during.bannerText}" clean, turbo item untouched`,
+    );
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

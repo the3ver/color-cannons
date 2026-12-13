@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="64" height="64">
+<defs><clipPath id="fav-clip"><rect x="18" y="18" width="72" height="72" rx="16"/></clipPath></defs>
+<g clip-path="url(#fav-clip)">
+<defs><linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#fff4e6"/><stop offset="0.5" stop-color="#ffe9f3"/><stop offset="1" stop-color="#e3e8ff"/></linearGradient></defs>
+<rect width="108" height="108" fill="url(#bg3)"/>
+<g transform="translate(54 54) scale(0.92) translate(-54 -54)">
+<circle cx="54" cy="54" r="12.5" fill="#ffffff" stroke="#1b1433" stroke-opacity="0.12" stroke-width="1"/>
+<g transform="translate(54 54) rotate(-60)">
+  <rect x="16" y="-4.8" width="12" height="9.6" rx="2" fill="#ff4d6d" stroke="#1b1433" stroke-width="1.5"/>
+  <rect x="18" y="-3.4" width="9" height="2.4" rx="1.2" fill="#ffafbd"/>
+  <rect x="14" y="-6.2" width="4.4" height="12.4" rx="1.6" fill="#d9415d" stroke="#1b1433" stroke-width="1.5"/>
+  <circle cx="29.5" cy="0" r="3.6" fill="#bf3a52" stroke="#1b1433" stroke-width="1.5"/>
+</g>
+<g transform="translate(54 54) rotate(0)">
+  <rect x="16" y="-4.8" width="12" height="9.6" rx="2" fill="#ff9f1c" stroke="#1b1433" stroke-width="1.5"/>
+  <rect x="18" y="-3.4" width="9" height="2.4" rx="1.2" fill="#ffd499"/>
+  <rect x="14" y="-6.2" width="4.4" height="12.4" rx="1.6" fill="#d98718" stroke="#1b1433" stroke-width="1.5"/>
+  <circle cx="29.5" cy="0" r="3.6" fill="#bf7715" stroke="#1b1433" stroke-width="1.5"/>
+</g>
+<g transform="translate(54 54) rotate(60)">
+  <rect x="16" y="-4.8" width="12" height="9.6" rx="2" fill="#ffd60a" stroke="#1b1433" stroke-width="1.5"/>
+  <rect x="18" y="-3.4" width="9" height="2.4" rx="1.2" fill="#ffed91"/>
+  <rect x="14" y="-6.2" width="4.4" height="12.4" rx="1.6" fill="#d9b609" stroke="#1b1433" stroke-width="1.5"/>
+  <circle cx="29.5" cy="0" r="3.6" fill="#bfa108" stroke="#1b1433" stroke-width="1.5"/>
+</g>
+<g transform="translate(54 54) rotate(120)">
+  <rect x="16" y="-4.8" width="12" height="9.6" rx="2" fill="#52d273" stroke="#1b1433" stroke-width="1.5"/>
+  <rect x="18" y="-3.4" width="9" height="2.4" rx="1.2" fill="#b1ebc0"/>
+  <rect x="14" y="-6.2" width="4.4" height="12.4" rx="1.6" fill="#46b362" stroke="#1b1433" stroke-width="1.5"/>
+  <circle cx="29.5" cy="0" r="3.6" fill="#3e9e56" stroke="#1b1433" stroke-width="1.5"/>
+</g>
+<g transform="translate(54 54) rotate(180)">
+  <rect x="16" y="-4.8" width="12" height="9.6" rx="2" fill="#3a86ff" stroke="#1b1433" stroke-width="1.5"/>
+  <rect x="18" y="-3.4" width="9" height="2.4" rx="1.2" fill="#a6c9ff"/>
+  <rect x="14" y="-6.2" width="4.4" height="12.4" rx="1.6" fill="#3172d9" stroke="#1b1433" stroke-width="1.5"/>
+  <circle cx="29.5" cy="0" r="3.6" fill="#2c65bf" stroke="#1b1433" stroke-width="1.5"/>
+</g>
+<g transform="translate(54 54) rotate(240)">
+  <rect x="16" y="-4.8" width="12" height="9.6" rx="2" fill="#9b5de5" stroke="#1b1433" stroke-width="1.5"/>
+  <rect x="18" y="-3.4" width="9" height="2.4" rx="1.2" fill="#d2b6f3"/>
+  <rect x="14" y="-6.2" width="4.4" height="12.4" rx="1.6" fill="#844fc3" stroke="#1b1433" stroke-width="1.5"/>
+  <circle cx="29.5" cy="0" r="3.6" fill="#7446ac" stroke="#1b1433" stroke-width="1.5"/>
+</g>
+<polygon points="54.00,50.40 57.12,52.20 54.00,54.00 50.88,52.20" fill="#c19bef" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,52.20 54.00,54.00 54.00,57.60 50.88,55.80" fill="#9b5de5" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,52.20 54.00,54.00 54.00,57.60 57.12,55.80" fill="#7043a5" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="57.12,52.20 60.24,54.00 57.12,55.80 54.00,54.00" fill="#c19bef" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,54.00 57.12,55.80 57.12,59.40 54.00,57.60" fill="#9b5de5" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="60.24,54.00 57.12,55.80 57.12,59.40 60.24,57.60" fill="#7043a5" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="50.88,52.20 54.00,54.00 50.88,55.80 47.76,54.00" fill="#c19bef" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="47.76,54.00 50.88,55.80 50.88,59.40 47.76,57.60" fill="#9b5de5" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,54.00 50.88,55.80 50.88,59.40 54.00,57.60" fill="#7043a5" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="54.00,46.80 57.12,48.60 54.00,50.40 50.88,48.60" fill="#ffe667" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,48.60 54.00,50.40 54.00,54.00 50.88,52.20" fill="#ffd60a" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,48.60 54.00,50.40 54.00,54.00 57.12,52.20" fill="#b89a07" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="60.24,54.00 63.35,55.80 60.24,57.60 57.12,55.80" fill="#85b4ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,55.80 60.24,57.60 60.24,61.20 57.12,59.40" fill="#3a86ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="63.35,55.80 60.24,57.60 60.24,61.20 63.35,59.40" fill="#2a60b8" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="54.00,54.00 57.12,55.80 54.00,57.60 50.88,55.80" fill="#85b4ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,55.80 54.00,57.60 54.00,61.20 50.88,59.40" fill="#3a86ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,55.80 54.00,57.60 54.00,61.20 57.12,59.40" fill="#2a60b8" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="47.76,54.00 50.88,55.80 47.76,57.60 44.65,55.80" fill="#94e3a8" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="44.65,55.80 47.76,57.60 47.76,61.20 44.65,59.40" fill="#52d273" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,55.80 47.76,57.60 47.76,61.20 50.88,59.40" fill="#3b9753" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="57.12,48.60 60.24,50.40 57.12,52.20 54.00,50.40" fill="#ffc372" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,50.40 57.12,52.20 57.12,55.80 54.00,54.00" fill="#ff9f1c" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="60.24,50.40 57.12,52.20 57.12,55.80 60.24,54.00" fill="#b87214" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="50.88,48.60 54.00,50.40 50.88,52.20 47.76,50.40" fill="#ffe667" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="47.76,50.40 50.88,52.20 50.88,55.80 47.76,54.00" fill="#ffd60a" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,50.40 50.88,52.20 50.88,55.80 54.00,54.00" fill="#b89a07" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="54.00,43.20 57.12,45.00 54.00,46.80 50.88,45.00" fill="#ff91a4" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,45.00 54.00,46.80 54.00,50.40 50.88,48.60" fill="#ff4d6d" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,45.00 54.00,46.80 54.00,50.40 57.12,48.60" fill="#b8374e" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="57.12,55.80 60.24,57.60 57.12,59.40 54.00,57.60" fill="#85b4ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,57.60 57.12,59.40 57.12,63.00 54.00,61.20" fill="#3a86ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="60.24,57.60 57.12,59.40 57.12,63.00 60.24,61.20" fill="#2a60b8" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="50.88,55.80 54.00,57.60 50.88,59.40 47.76,57.60" fill="#94e3a8" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="47.76,57.60 50.88,59.40 50.88,63.00 47.76,61.20" fill="#52d273" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,57.60 50.88,59.40 50.88,63.00 54.00,61.20" fill="#3b9753" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="60.24,50.40 63.35,52.20 60.24,54.00 57.12,52.20" fill="#ffc372" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,52.20 60.24,54.00 60.24,57.60 57.12,55.80" fill="#ff9f1c" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="63.35,52.20 60.24,54.00 60.24,57.60 63.35,55.80" fill="#b87214" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="54.00,50.40 57.12,52.20 54.00,54.00 50.88,52.20" fill="#ffe667" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,52.20 54.00,54.00 54.00,57.60 50.88,55.80" fill="#ffd60a" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,52.20 54.00,54.00 54.00,57.60 57.12,55.80" fill="#b89a07" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="47.76,50.40 50.88,52.20 47.76,54.00 44.65,52.20" fill="#ffe667" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="44.65,52.20 47.76,54.00 47.76,57.60 44.65,55.80" fill="#ffd60a" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,52.20 47.76,54.00 47.76,57.60 50.88,55.80" fill="#b89a07" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="57.12,45.00 60.24,46.80 57.12,48.60 54.00,46.80" fill="#ff91a4" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,46.80 57.12,48.60 57.12,52.20 54.00,50.40" fill="#ff4d6d" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="60.24,46.80 57.12,48.60 57.12,52.20 60.24,50.40" fill="#b8374e" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="50.88,45.00 54.00,46.80 50.88,48.60 47.76,46.80" fill="#ff91a4" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="47.76,46.80 50.88,48.60 50.88,52.20 47.76,50.40" fill="#ff4d6d" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="54.00,46.80 50.88,48.60 50.88,52.20 54.00,50.40" fill="#b8374e" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+<polygon points="54.00,57.60 57.12,59.40 54.00,61.20 50.88,59.40" fill="#85b4ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="50.88,59.40 54.00,61.20 54.00,64.80 50.88,63.00" fill="#3a86ff" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/><polygon points="57.12,59.40 54.00,61.20 54.00,64.80 57.12,63.00" fill="#2a60b8" stroke="#1b1433" stroke-width="0.7" stroke-linejoin="round"/>
+</g>
+</g>
+</svg>

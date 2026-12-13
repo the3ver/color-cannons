@@ -127,6 +127,8 @@ export type GameEvent =
   | { type: 'decay'; removed: Voxel[] }
   /** A shot (or decay throw) whose target is already gone lands without effect. */
   | { type: 'fizzle'; projectile: Projectile }
+  /** Only one cube color remains: cannons automatically fire at turbo rate. */
+  | { type: 'endspurt' }
   | { type: 'win' };
 
 /** A cube infected by the decay item. */
@@ -199,6 +201,8 @@ export interface GameState {
   inventory: Inventory;
   /** Remaining ticks of double fire rate (Turbo item), 0 when inactive. */
   turboTicks: number;
+  /** True once only a single cube color remains (automatic turbo fire rate until level end). */
+  endspurt: boolean;
   /** Decay item: infected cubes by grid index, in infection order. */
   infected: Map<number, Infection>;
   /** Total rockets launched during this run. */
@@ -552,6 +556,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     timeLeftTicks: mode === 'bonus' ? BONUS_TICKS : null,
     inventory: emptyInventory(),
     turboTicks: 0,
+    endspurt: false,
     infected: new Map(),
     rocketsUsed: 0,
     rocketCooldownTicks: 0,
@@ -1061,6 +1066,15 @@ export function setAiming(state: GameState, on: boolean): void {
   state.aiming = on && state.status === 'playing';
 }
 
+/** Count how many colors still have at least one cube left. */
+function remainingColorCount(remaining: readonly number[]): number {
+  let count = 0;
+  for (let i = 0; i < remaining.length; i++) {
+    if (remaining[i]! > 0) count++;
+  }
+  return count;
+}
+
 /** Advance the simulation by one tick. Input functions may be called between steps. */
 export function step(state: GameState): void {
   if (state.status !== 'playing') return;
@@ -1070,6 +1084,7 @@ export function step(state: GameState): void {
     else state.spinTick++;
   }
   state.angle = shapeAngle(state, 0);
+  const colorsBefore = remainingColorCount(state.remaining);
 
   // 1. Land projectiles. A shot destroys its reserved target unless an explosion got there first.
   const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);
@@ -1101,8 +1116,19 @@ export function step(state: GameState): void {
   }
   updateInfection(state);
 
+  if (
+    !state.endspurt &&
+    state.mode !== 'rockets-only' &&
+    colorsBefore > 1 &&
+    remainingColorCount(state.remaining) === 1
+  ) {
+    state.endspurt = true;
+    state.events.push({ type: 'endspurt' });
+  }
+
   // 2. Landing cannons activate automatically, then active cannons fire.
-  const fireRate = state.turboTicks > 0 ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;
+  const fireRate =
+    state.turboTicks > 0 || state.endspurt ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const cannon = state.slots[i];
     if (!cannon) continue;

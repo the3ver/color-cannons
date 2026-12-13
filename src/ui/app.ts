@@ -186,6 +186,7 @@ export class App {
   private readonly slotEls: HTMLElement[] = [];
   private readonly rowEls: [HTMLElement[], HTMLElement[]] = [[], []];
   private readonly boardEl = el('div', 'board');
+  private readonly endspurtBanner = el('div', 'endspurt-banner');
   private activeSpecial: SpecialLevelSpec | null = null;
   private readonly winOverlay = el('div', 'overlay');
   /** Flying DOM effects (rising rocket icons) above the board, never takes input. */
@@ -204,6 +205,11 @@ export class App {
   /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
   private infected = 0;
   private decayed = 0;
+  private lastShotTickBySlot: (number | null)[] = Array<number | null>(SLOT_COUNT).fill(null);
+  private normalShotGaps = 0;
+  private normalShotGapSum = 0;
+  private endspurtShotGaps = 0;
+  private endspurtShotGapSum = 0;
   private state: GameState | null = null;
   private acc = 0;
   private last = 0;
@@ -543,6 +549,8 @@ export class App {
     this.bonusHud.hidden = true;
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
+    this.endspurtBanner.hidden = true;
+    this.boardEl.classList.remove('turbo-fire');
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
@@ -550,6 +558,10 @@ export class App {
     this.root.dataset.screen = 'list';
     this.root.dataset.mode = '';
     this.root.dataset.status = '';
+    this.root.dataset.endspurt = '';
+    this.root.dataset.fireRateNormal = '';
+    this.root.dataset.fireRateEndspurt = '';
+    this.root.dataset.tick = '';
     this.root.dataset.bonusTime = '';
     this.root.dataset.bonusCoins = '';
     this.root.dataset.coinCubes = '';
@@ -915,6 +927,11 @@ export class App {
     hud.append(back, mid, this.hudStars, this.tutorialSkipBtn, this.makeSettingsButton());
 
     const board = this.boardEl;
+    this.endspurtBanner.setAttribute('role', 'status');
+    this.endspurtBanner.setAttribute('aria-live', 'polite');
+    this.endspurtBanner.innerHTML = `${turboSvg()}<span>Endspurt!</span>`;
+    this.endspurtBanner.hidden = true;
+    board.append(this.endspurtBanner);
     const grid = laneGrid(LANES.map((l) => l.yaw));
     const slots = el('div', 'slots');
     slots.style.gridTemplateColumns = grid.template;
@@ -1251,12 +1268,17 @@ export class App {
     });
   }
 
-  /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`) start at 0 with every level. */
+  /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`, fire rates) start at 0 with every level. */
   private resetLevelCounters(): void {
     this.found = 0;
     this.explosions = 0;
     this.infected = 0;
     this.decayed = 0;
+    this.lastShotTickBySlot.fill(null);
+    this.normalShotGaps = 0;
+    this.normalShotGapSum = 0;
+    this.endspurtShotGaps = 0;
+    this.endspurtShotGapSum = 0;
   }
 
   private startSpecialLevel(spec: SpecialLevelSpec): void {
@@ -1307,27 +1329,48 @@ export class App {
 
   private onEvent(state: GameState, e: GameEvent): void {
     switch (e.type) {
-      case 'shot':
+      case 'shot': {
+        const prevTick = this.lastShotTickBySlot[e.projectile.slot] ?? null;
+        this.lastShotTickBySlot[e.projectile.slot] = state.tick;
+        if (prevTick !== null) {
+          const gap = state.tick - prevTick;
+          // Exclude hold-fire pauses; normal interval is ~12.4 ticks, turbo/endspurt ~6.2 ticks.
+          const maxGap = state.endspurt ? 10 : 18;
+          if (gap > 0 && gap <= maxGap) {
+            if (state.endspurt) {
+              this.endspurtShotGaps++;
+              this.endspurtShotGapSum += gap;
+            } else if (state.turboTicks === 0) {
+              this.normalShotGaps++;
+              this.normalShotGapSum += gap;
+            }
+          }
+        }
         this.audio.play('shot', e.projectile.color);
         this.recoilCannon(e.projectile.slot);
         break;
+      }
       case 'hit':
         this.audio.play('hit', e.voxel.color);
         this.view.burst(e.voxel, state.angle, state.tilt);
         this.view.cubesRemoved([e.voxel]);
         break;
       case 'place':
+        this.lastShotTickBySlot[e.slot] = null;
         this.audio.play('place', e.cannon.color);
         vibrate(HAPTICS.place);
         break;
       case 'activate':
+        this.lastShotTickBySlot[e.slot] = null;
         this.audio.play('activate', cannonColor(state.slots[e.slot]));
         vibrate(HAPTICS.activate);
         break;
       case 'empty':
+        this.lastShotTickBySlot[e.slot] = null;
         this.audio.play('empty');
         break;
       case 'discard':
+        this.lastShotTickBySlot[e.slot] = null;
         this.audio.play('discard');
         vibrate(HAPTICS.discard);
         break;
@@ -1372,6 +1415,7 @@ export class App {
         vibrate(HAPTICS.activate);
         break;
       case 'jokerPlace':
+        this.lastShotTickBySlot[e.slot] = null;
         if (this.persistsItems(state)) changeItemCount(localStorage, 'joker', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
@@ -1386,6 +1430,11 @@ export class App {
         break;
       case 'fizzle':
         this.view.fizzle(e.projectile.target, state.angle, state.tilt);
+        break;
+      case 'endspurt':
+        this.lastShotTickBySlot.fill(null);
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
         break;
       case 'win':
         this.onWin(state);
@@ -1700,6 +1749,14 @@ export class App {
       (id) => `${id}:${state.mode === 'rockets-only' && id === 'rocket' ? 'inf' : state.inventory[id]}`,
     ).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
+    this.root.dataset.endspurt = state.endspurt ? '1' : '0';
+    this.root.dataset.fireRateNormal =
+      this.normalShotGaps > 0 ? (TICK_HZ / (this.normalShotGapSum / this.normalShotGaps)).toFixed(2) : '';
+    this.root.dataset.fireRateEndspurt =
+      this.endspurtShotGaps > 0 ? (TICK_HZ / (this.endspurtShotGapSum / this.endspurtShotGaps)).toFixed(2) : '';
+    const turboFire = (state.turboTicks > 0 || state.endspurt) && state.status === 'playing';
+    this.boardEl.classList.toggle('turbo-fire', turboFire);
+    this.endspurtBanner.hidden = !(state.endspurt && state.status === 'playing');
     if (state.timeLeftTicks !== null) {
       const sec = Math.ceil(state.timeLeftTicks / TICK_HZ);
       const mins = Math.floor(sec / 60);
@@ -1822,7 +1879,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.7';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.9';
   }
 
   private cleanupPvpSession(): void {
@@ -1846,6 +1903,8 @@ export class App {
     this.winOverlay.hidden = true;
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
+    this.endspurtBanner.hidden = true;
+    this.boardEl.classList.remove('turbo-fire');
     this.winAwarded = false;
     this.tutorial = null;
     this.activeSpecial = null;

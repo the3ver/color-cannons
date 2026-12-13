@@ -9,6 +9,7 @@ import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex } from './cube-instances';
+import { CoinMarkers } from './coin-fx';
 import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
 
 /** Start point (world) of item projectiles per item slot. */
@@ -105,6 +106,8 @@ export class GameView {
   private shadowCubes: THREE.InstancedMesh | null = null;
   private readonly markers = new RocketMarkers();
   private markerMesh: THREE.InstancedMesh | null = null;
+  private readonly coinMarkers = new CoinMarkers();
+  private coinMarkerMesh: THREE.InstancedMesh | null = null;
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   /** Highlight around the cube under the aiming crosshair. */
@@ -241,12 +244,21 @@ export class GameView {
     this.markerMesh = this.markers.create(state.rocketCells.size);
     this.markerMesh.position.copy(this.cubes.position);
     this.pivot.add(this.markerMesh);
+    if (this.coinMarkerMesh) {
+      this.pivot.remove(this.coinMarkerMesh);
+      this.coinMarkerMesh.dispose();
+    }
+    this.coinMarkerMesh = state.coinCells.size > 0 ? this.coinMarkers.create(state.coinCells.size) : null;
+    if (this.coinMarkerMesh) {
+      this.coinMarkerMesh.position.copy(this.cubes.position);
+      this.pivot.add(this.coinMarkerMesh);
+    }
     this.flashes.clear();
     this.particles.clear();
     this.crumbs.clear();
     this.setAim(null);
     this.pivot.rotation.set(state.tilt, state.angle, 0);
-    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh);
+    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh, this.coinMarkerMesh);
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
     this.renderer.setPixelRatio(this.pixelRatio.ratio);
@@ -423,6 +435,7 @@ export class GameView {
     this.particles.update(dt);
     this.crumbs.update(dt);
     this.markers.update(dt);
+    if (this.coinMarkerMesh) this.coinMarkers.update(dt);
     this.flashes.update(dt);
     if (this.aimFill.visible) {
       const m = this.aimFill.material as THREE.MeshBasicMaterial;
@@ -472,6 +485,8 @@ export class GameView {
     this.crumbs.dispose();
     this.markers.dispose();
     this.markerMesh?.dispose();
+    this.coinMarkers.dispose();
+    this.coinMarkerMesh?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();
     for (const o of [this.aimBox, this.aimFill]) {

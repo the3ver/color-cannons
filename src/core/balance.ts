@@ -133,6 +133,30 @@ export const BALANCE = {
       rewardTier: 5,
     },
   },
+
+  /** Bonus-level balancing: 1-minute timed coin & rocket frenzy. */
+  bonus: {
+    /** Timer duration in seconds (3600 ticks at 60 Hz). */
+    durationSeconds: 60,
+    /** Target share of cubes carrying a coin. */
+    coinRatio: 0.04,
+    /** Minimum and maximum coin cubes spawned in a bonus level. */
+    minCoinCells: 20,
+    maxCoinCells: 240,
+    /** About one rocket cube per this many cubes in a bonus level. */
+    cubesPerRocket: 300,
+    /** Minimum and maximum rocket cubes spawned in a bonus level. */
+    minRocketCells: 6,
+    maxRocketCells: 18,
+    /** Coins awarded per collected coin cube on first clear vs. repeat clear. */
+    coinsPerCubeFirst: 5,
+    coinsPerCubeRepeat: 1,
+    /** Extra coin bonus for clearing the entire shape before the timer expires (first vs. repeat clear). */
+    fullClearBonusFirst: 100,
+    fullClearBonusRepeat: 20,
+    /** Cleared-cube share thresholds for [3 stars, 2 stars]; any cleared cube below yields 1 star, 0 cleared yields 0. */
+    starThresholds: [0.65, 0.35] as readonly [number, number],
+  },
 } as const;
 
 export type BalanceConfig = typeof BALANCE;

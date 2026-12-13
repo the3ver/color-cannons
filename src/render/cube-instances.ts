@@ -58,6 +58,7 @@ export class CubeInstances {
     readonly cubes: THREE.InstancedMesh,
     private readonly shadow: THREE.InstancedMesh | null,
     private readonly markers: THREE.InstancedMesh | null,
+    private readonly coinMarkers: THREE.InstancedMesh | null = null,
   ) {
     const { size } = state.grid;
     this.instanceOf = new Int32Array(size.x * size.y * size.z).fill(-1);
@@ -202,24 +203,28 @@ export class CubeInstances {
     if (this.shadow) this.shadow.count = this.count;
   }
 
-  /** Markers on rocket cubes at the surface. Few cells, so a full pass is cheap. */
+  /** Markers on rocket and coin cubes at the surface. Few cells, so a full pass is cheap. */
   private rebuildMarkers(): void {
-    const { markers } = this;
-    if (!markers) return;
-    const { grid, rocketCells } = this.state;
+    this.writeMarkers(this.markers, this.state.rocketCells);
+    this.writeMarkers(this.coinMarkers, this.state.coinCells);
+  }
+
+  private writeMarkers(mesh: THREE.InstancedMesh | null, cells: ReadonlySet<number>): void {
+    if (!mesh) return;
+    const { grid } = this.state;
     const sx = grid.size.x;
     const sxz = sx * grid.size.z;
     let m = 0;
-    for (const i of rocketCells) {
-      if (m >= markers.instanceMatrix.count) break;
+    for (const i of cells) {
+      if (m >= mesh.instanceMatrix.count) break;
       if (!grid.isSurfaceIndex(i)) continue;
       const y = Math.floor(i / sxz);
       const rest = i - y * sxz;
       const z = Math.floor(rest / sx);
       this.tmpMatrix.makeTranslation(rest - z * sx + 0.5, y + 0.5, z + 0.5);
-      markers.setMatrixAt(m++, this.tmpMatrix);
+      mesh.setMatrixAt(m++, this.tmpMatrix);
     }
-    markers.count = m;
-    markers.instanceMatrix.needsUpdate = true;
+    mesh.count = m;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 }

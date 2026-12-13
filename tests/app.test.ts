@@ -41,10 +41,12 @@ vi.mock('../src/render/view', () => ({
   GameView: class {
     contextLost = false;
     renderer = { info: { render: { calls: 0, triangles: 0 } }, getPixelRatio: () => 1 };
-    resize() {}
+    resize() {
+      viewCalls.push('resize');
+    }
     setState() {}
-    render() {
-      viewCalls.push('render');
+    render(_alpha: number, dt: number) {
+      viewCalls.push(dt === 0 ? 'render dt=0' : 'render');
     }
     adaptPixelRatio() {
       viewCalls.push('adaptPixelRatio');
@@ -99,6 +101,7 @@ const { PROGRESS_KEY } = await import('../src/ui/progress');
 const { SETTINGS_KEY } = await import('../src/ui/settings');
 const { TUTORIAL_KEY } = await import('../src/ui/tutorial');
 const { WALLET_KEY } = await import('../src/ui/wallet');
+const { SPECIAL_LEVEL_SPECS } = await import('../src/levels/special');
 
 // --- Helpers ---
 
@@ -298,6 +301,17 @@ describe('App (jsdom)', () => {
     viewCalls.length = 0;
     flushFrames(32);
     expect(viewCalls).toEqual(['adaptPixelRatio', 'render']);
+  });
+
+  it('__redraw resizes and draws the current state without advancing the game', () => {
+    const app = new App(root, { level: 1 }) as unknown as { state: { tick: number } };
+    flushFrames(16);
+    flushFrames(32);
+    const tick = app.state.tick;
+    viewCalls.length = 0;
+    (window as unknown as { __redraw: () => void }).__redraw();
+    expect(viewCalls).toEqual(['resize', 'render dt=0']);
+    expect(app.state.tick).toBe(tick);
   });
 
   describe('FLIP card animations', () => {
@@ -503,6 +517,32 @@ describe('App (jsdom)', () => {
       expect(thrown?.target).toMatchObject(cell);
       for (let t = 1032; t <= 2000; t += 16) flushFrames(t);
       expect(Number(root.dataset.infected)).toBeGreaterThan(0);
+    });
+
+    it('PvP start and special level start reset the infected/decayed counters of a previous decay level', () => {
+      type Starts = Inner & { startPvpMatch(snap: unknown): void; startSpecialLevel(spec: unknown): void };
+      const playDecay = (): Starts => {
+        document.body.replaceChildren((root = document.createElement('div')));
+        const app = new App(root, { level: 1, items: { decay: 1 } }) as unknown as Starts;
+        flushFrames(1000);
+        pointer(root.querySelector<HTMLElement>('.item-slot[data-item="decay"]')!, 'pointerdown', 20, 120);
+        pickResult = someCube(app.state);
+        pointer(root.querySelector<HTMLElement>('.item-slot[data-item="decay"]')!, 'pointermove', 200, 300);
+        pointer(root.querySelector<HTMLElement>('.item-slot[data-item="decay"]')!, 'pointerup', 200, 300);
+        for (let t = 1016; t <= 6000 && root.dataset.decayed === '0'; t += 16) flushFrames(t);
+        expect(Number(root.dataset.infected)).toBeGreaterThan(0);
+        expect(Number(root.dataset.decayed)).toBeGreaterThan(0);
+        return app;
+      };
+      const pvp = playDecay();
+      pvp.startPvpMatch({ selectedLevelId: 1, matchSeed: 7, phase: 'playing', opponentCleared: 0, opponentTotal: 0, countdownRemainingMs: 0 });
+      flushFrames(7000);
+      expect([root.querySelector<HTMLElement>('.pvp-hud')!.hidden, root.dataset.infected, root.dataset.decayed]).toEqual([false, '0', '0']);
+
+      const special = playDecay();
+      special.startSpecialLevel(SPECIAL_LEVEL_SPECS[0]);
+      flushFrames(7000);
+      expect([root.dataset.level, root.dataset.infected, root.dataset.decayed]).toEqual(['201', '0', '0']);
     });
 
     it('drag over a cube: crosshair follows, cube highlighted, spin paused; release fires at that cube', () => {

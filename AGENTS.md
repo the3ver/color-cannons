@@ -7,7 +7,7 @@ Android-Handyspiel (Hochformat). Eine Voxel-Form dreht sich in der Mitte, Kanone
 - `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 30 Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
-- `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915)
+- `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915). Prüfschritte laufen mit Pixeldichte 1, jeder Screenshot schaltet per CDP auf 2 um (Bilder 824 px breit). Jeder Abschnitt meldet `[proof] <id> <name>: <s> s`, am Ende eine Tabelle, langsamste zuerst. `npm run proof -- --only 17,18` (oder `PROOF_ONLY=17,18`) läuft nur diese Abschnitte plus Grundcheck 1 und 3; Abschnitte mit `after` setzen ihren Startzustand dann selbst. Nur ein Proof gleichzeitig: Sperrdatei `/tmp/color-cannons-proof.lock` (PID, `PROOF_LOCK`), ein zweiter Lauf meldet `wartet auf Proof PID n` und wartet.
 - `npm run bench`: Build, dann zwei Tabellen für Level 1, 20, 30. Core (`scripts/bench-core.ts`, ohne Browser): Bot spielt das Level durch, ms je Tick, µs je zerstörtem Würfel, µs je `findTarget`. Browser: Bot spielt je 8 s mit `?perf=1` (Chromium SwiftShader, 412x915, dpr 2), Frame-ms p50/p95, CPU-ms je Frame, Dauer der Würfel-Instanz-Updates, Dreiecke, Draw Calls, Pixelratio. Env: `BENCH_PORT` (4212), `BENCH_LEVELS`, `BENCH_SECONDS`.
 - `npm run bench:puzzles`: Bewertet alle 30 Level (`scripts/bench-puzzles.mjs`, `src/core/eval.ts`) gegen gierig (10 Deck-Seeds), zufällig (10 Spieler-Seeds) und Autoplay-Bot ohne Verwerfen. Env: `BENCH_LEVELS`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
@@ -29,7 +29,8 @@ src/platform.ts  Capacitor-Lebenszyklus, Vibration, Zurück-Taste
 src/vibrator.ts  JS-Seite des lokalen Android-Plugins GameVibrator (android/app/src/main/java/.../GameVibratorPlugin.java)
 src/main.ts  Einstieg, URL-Parameter
 android/     Capacitor-Projekt (AGP 9.5.3, Gradle 9.9.3)
-scripts/proof.mjs  Screenshots + Context-Loss- und Pause-Prüfung
+scripts/proof.mjs  Screenshots + Context-Loss- und Pause-Prüfung, Abschnitte per `section(id, ...)`
+scripts/proof-lib.ts  `--only`-Auswahl und Sperrdatei für den Proof (Node lädt die Datei direkt)
 tests/       vitest
 ```
 - `src/core` importiert nie `three` oder DOM-APIs. Rendering liest nur den Zustand.

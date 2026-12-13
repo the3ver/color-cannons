@@ -3,6 +3,7 @@ import {
   FAST_HOLD_MS,
   initialPixelRatio,
   nextPixelRatio,
+  pixelRatioCap,
   type PixelRatioState,
   SLOW_HOLD_MS,
 } from '../src/render/pixel-ratio';
@@ -78,5 +79,11 @@ describe('nextPixelRatio', () => {
       s = next;
     }
     expect(changes).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('pixelRatioCap', () => {
+  it('follows the device pixel ratio up to 2', () => {
+    expect([pixelRatioCap(1), pixelRatioCap(1.5), pixelRatioCap(2), pixelRatioCap(3), pixelRatioCap(0)]).toEqual([1, 1.5, 2, 2, 1]);
   });
 });

@@ -47,6 +47,11 @@ export interface PixelRatioState {
   sinceUpMs: number;
 }
 
+/** Highest render ratio for a device pixel ratio: the DPR, capped at 2. */
+export function pixelRatioCap(devicePixelRatio: number): number {
+  return Math.min(devicePixelRatio || 1, 2);
+}
+
 export function initialPixelRatio(maxRatio: number): PixelRatioState {
   return { ratio: maxRatio, avgMs: 1000 / 60, slowMs: 0, fastMs: 0, avgCpuMs: 0, lockMs: 0, nextLockMs: UP_LOCK_MS, sinceUpMs: Infinity };
 }

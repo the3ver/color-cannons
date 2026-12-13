@@ -1609,8 +1609,9 @@ export class App {
 
     if (state.status === 'playing' && !this.isPvpInputBlocked()) {
       this.acc += dt * this.speed;
+      const maxSteps = MAX_STEPS_PER_FRAME * Math.max(1, this.speed);
       let steps = 0;
-      while (this.acc >= DT && steps < MAX_STEPS_PER_FRAME * this.speed) {
+      while (this.acc >= DT && steps < maxSteps) {
         if (this.bot) botAct(state, this.bot.opts, this.bot.mem);
         step(state);
         this.consumeEvents();
@@ -1618,7 +1619,7 @@ export class App {
         steps++;
         if (state.status !== 'playing' || this.isPvpInputBlocked()) break;
       }
-      if (this.acc > DT * MAX_STEPS_PER_FRAME) this.acc = 0; // drop backlog after stalls
+      if (this.acc > DT * maxSteps) this.acc = 0; // drop backlog after stalls
       if (this.pvpSession && this.pvpSession.snapshot().phase === 'playing') {
         const total = state.level.voxels.length;
         this.pvpSession.reportProgress(total - state.grid.count, total);
@@ -1823,7 +1824,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.2';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.3';
   }
 
   private cleanupPvpSession(): void {

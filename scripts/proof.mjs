@@ -104,7 +104,7 @@ try {
     lastCapture.set(p, next);
     return next;
   };
-  const captureNow = async (p, { path, clip, animations } = {}) => {
+  const captureNow = async (p, { path, clip, animations, dpr = 2 } = {}) => {
     if (!cdpSessions.has(p)) cdpSessions.set(p, await p.context().newCDPSession(p));
     const cdp = cdpSessions.get(p);
     const { width, height } = p.viewportSize();
@@ -113,17 +113,20 @@ try {
     if (inner[0] !== width || inner[1] !== height) {
       throw new Error(`viewport drift before ${path}: page ${inner.join('x')}, Playwright ${width}x${height}`);
     }
+    const overrideDpr = dpr !== 1;
     try {
-      await cdp.send('Emulation.setDeviceMetricsOverride', {
-        width,
-        height,
-        deviceScaleFactor: 2,
-        mobile: true,
-        screenWidth: width,
-        screenHeight: height,
-        screenOrientation: { angle: 0, type: 'portraitPrimary' },
-        dontSetVisibleSize: true,
-      });
+      if (overrideDpr) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+          width,
+          height,
+          deviceScaleFactor: dpr,
+          mobile: true,
+          screenWidth: width,
+          screenHeight: height,
+          screenOrientation: { angle: 0, type: 'portraitPrimary' },
+          dontSetVisibleSize: true,
+        });
+      }
       await p.evaluate((finish) => {
         if (finish) for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations !== Infinity) a.finish();
         window.__redraw?.();
@@ -131,14 +134,16 @@ try {
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
       writeFileSync(path, Buffer.from(data, 'base64'));
     } finally {
-      // Clear instead of setting DPR 1: a leftover override keeps its size after a later setViewportSize,
-      // and the next navigation lays out at that stale size.
-      await cdp.send('Emulation.clearDeviceMetricsOverride');
-      const dpr = await p.evaluate(() => {
-        window.__redraw?.();
-        return window.devicePixelRatio;
-      });
-      if (dpr !== 1) throw new Error(`checks after ${path} would run at device pixel ratio ${dpr}, not 1`);
+      if (overrideDpr) {
+        // Clear instead of setting DPR 1: a leftover override keeps its size after a later setViewportSize,
+        // and the next navigation lays out at that stale size.
+        await cdp.send('Emulation.clearDeviceMetricsOverride');
+        const restoredDpr = await p.evaluate(() => {
+          window.__redraw?.();
+          return window.devicePixelRatio;
+        });
+        if (restoredDpr !== 1) throw new Error(`checks after ${path} would run at device pixel ratio ${restoredDpr}, not 1`);
+      }
     }
   };
   // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the level list.
@@ -594,7 +599,7 @@ try {
     for (let i = 0; i < 24; i++) {
       await run(250);
       const f = `${OUT}/seq-${String(i).padStart(2, '0')}-${(i * 0.25).toFixed(2)}s.png`;
-      await shot({ path: f, clip: { x: 0, y: 60, width: vp.width, height: 640 } });
+      await shot({ path: f, clip: { x: 0, y: 60, width: vp.width, height: 640 }, dpr: 1 });
       frames.push(f);
       if (i === 3) await shot({ path: `${OUT}/7e-rocket-flight.png` });
       if (boomAt < 0 && Number(await ds('explosions')) >= 1) boomAt = i;
@@ -610,7 +615,7 @@ try {
     console.log(`rocket from the item bar exploded at the aimed cube ${aimed} (frame ${boomAt})`);
     console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
     const picked = frames.slice(-16);
-    const montage = spawnSync('python3', ['scripts/montage.py', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });
+    const montage = spawnSync('python3', ['scripts/montage.py', '--scale', '1', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });
     if (montage.status !== 0) throw new Error('montage failed');
 
     // Release beside the shape: nothing happens, the rocket stays in the inventory.
@@ -800,11 +805,11 @@ try {
         };
       }, ms);
     const f1 = await seekRecoil(0);
-    await shot({ path: `${OUT}/15c-recoil-1.png`, clip: boardClip });
+    await shot({ path: `${OUT}/15c-recoil-1.png`, clip: boardClip, dpr: 1 });
     const f2 = await seekRecoil(260);
-    await shot({ path: `${OUT}/15c-recoil-2.png`, clip: boardClip });
+    await shot({ path: `${OUT}/15c-recoil-2.png`, clip: boardClip, dpr: 1 });
     const f3 = await seekRecoil(670);
-    await shot({ path: `${OUT}/15c-recoil-3.png`, clip: boardClip });
+    await shot({ path: `${OUT}/15c-recoil-3.png`, clip: boardClip, dpr: 1 });
     if (
       f2.rigCount !== 1 ||
       f2.barrelCount !== 1 ||
@@ -816,7 +821,7 @@ try {
     }
     const recoilMontage = spawnSync(
       'python3',
-      ['scripts/montage.py', `${OUT}/15c-recoil-montage.png`, '3', `${OUT}/15c-recoil-1.png`, `${OUT}/15c-recoil-2.png`, `${OUT}/15c-recoil-3.png`],
+      ['scripts/montage.py', '--scale', '1', `${OUT}/15c-recoil-montage.png`, '3', `${OUT}/15c-recoil-1.png`, `${OUT}/15c-recoil-2.png`, `${OUT}/15c-recoil-3.png`],
       { stdio: 'inherit' },
     );
     if (recoilMontage.status !== 0) throw new Error('recoil montage failed');
@@ -854,15 +859,15 @@ try {
   });
 
   section('3', 'win', 'page', async () => {
-    // 3. Win screen: bot plays level 1 at 8x speed.
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    // 3. Win screen: bot plays level 1 at 16x speed.
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.waitForTimeout(500);
     await capture(page, { path: `${OUT}/3-win.png` });
 
     // Leaving right after a win must not show the old win overlay over the next level.
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.click('.hud-back');
     await page.click('.level-btn[data-level="1"]');
@@ -920,7 +925,7 @@ try {
       }
     };
 
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     const firstCoins = await page.textContent('.win-coins');
@@ -948,7 +953,7 @@ try {
       throw new Error(`coin balance did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
     }
 
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     const repeatCoins = await page.textContent('.win-coins');
@@ -1036,7 +1041,7 @@ try {
   section('14', 'next-level-shop', 'page', async () => {
     // 14. Issue #13 & shop-skip: after winning a level, "Weiter" opens the shop when >= 50 coins (40 + 25 = 65)
     // and skips directly to Level 2 when < 50 coins (0 + 25 = 25), keeping owned items in the item bar.
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.click('.win-card .btn:not(.secondary)');
@@ -1052,7 +1057,7 @@ try {
     await page.evaluate(() => {
       localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 0, items: { rocket: 1 } }));
     });
-    await page.goto(`${BASE}?level=1&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.click('.win-card .btn:not(.secondary)');
@@ -1079,7 +1084,7 @@ try {
       await capture(page, { path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
 
       const targetCubes = Math.floor(startCount * 0.55);
-      await page.goto(`${BASE}?level=${puzzleId}&autoplay=1&speed=8`);
+      await page.goto(`${BASE}?level=${puzzleId}&autoplay=1&speed=16`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
       await page.waitForFunction(
         (limit) => {
@@ -1774,7 +1779,7 @@ try {
     // first manual clear records bestTimeMs and displays it in win overlay + level list (persists across reload),
     // faster repeat clear shows "Neue Bestzeit!", slower repeat clear keeps old best time.
     async function playLevel1Manually() {
-      await page.goto(`${BASE}?level=1&speed=8`);
+      await page.goto(`${BASE}?level=1&speed=16`);
       await page.waitForSelector('.row-front .cell .cannon');
       const deadline = Date.now() + 60000;
       let col = 0;

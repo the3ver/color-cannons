@@ -1460,7 +1460,7 @@ try {
 
     const guestPage = watch(await context.newPage());
     try {
-      await guestPage.goto(`${BASE}?pvpTransport=broadcast&speed=8`);
+      await guestPage.goto(`${BASE}?pvpTransport=broadcast&autoplay=1&speed=2`);
       await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
       await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
       await guestPage.waitForSelector('.pvp-code-input');
@@ -1537,11 +1537,65 @@ try {
       await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png`, animations: 'disabled' });
       await guestPage.setViewportSize(phone.viewport);
 
-      // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, progress.v1 & wallet.v1 untouched.
+      // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, both show identical numbers, storage untouched.
       await page.waitForSelector('.pvp-result-card[data-pvp-outcome="win"]', { timeout: 60000 });
       await guestPage.waitForSelector('.pvp-result-card[data-pvp-outcome="loss"]', { timeout: 60000 });
+      // Wait briefly for loser's final cube count sync to settle on winner's card
+      await page.waitForTimeout(150);
+
+      const readResult = (p) =>
+        p.evaluate(() => {
+          const card = document.querySelector('.pvp-result-card');
+          return {
+            outcome: card?.dataset.pvpOutcome ?? '',
+            winnerElapsedMs: card?.dataset.winnerElapsedMs ?? '',
+            localCubes: card?.dataset.localCubes ?? '',
+            opponentCubes: card?.dataset.opponentCubes ?? '',
+            timeText: card?.querySelector('.pvp-result-time')?.textContent ?? '',
+            hudOpponent: document.getElementById('app')?.dataset.pvpOpponent ?? '',
+          };
+        });
+      const hostRes = await readResult(page);
+      const guestRes = await readResult(guestPage);
+      const hostTimeVal = hostRes.timeText.split(':').slice(1).join(':').trim();
+      const guestTimeVal = guestRes.timeText.split(':').slice(1).join(':').trim();
+      const [loserCleared] = guestRes.localCubes.split('/').map(Number);
+      if (
+        hostRes.winnerElapsedMs !== guestRes.winnerElapsedMs ||
+        !hostRes.winnerElapsedMs ||
+        hostTimeVal !== guestTimeVal ||
+        hostRes.localCubes !== guestRes.opponentCubes ||
+        hostRes.opponentCubes !== guestRes.localCubes ||
+        guestRes.hudOpponent !== hostRes.localCubes ||
+        !(loserCleared > 0)
+      ) {
+        throw new Error(`PvP result mismatch (#54): host=${JSON.stringify(hostRes)} guest=${JSON.stringify(guestRes)}`);
+      }
       await capture(page, { path: `${OUT}/19e-pvp-result-win.png` });
       await capture(guestPage, { path: `${OUT}/19f-pvp-result-loss.png` });
+
+      // 19g: Issue #55: "Nochmal" keeps connection, moves both to lobby ("Gegner möchte nochmal" on guest), starts round 2 without code.
+      await page.waitForSelector('[data-pvp-rematch="1"]');
+      await page.click('[data-pvp-rematch="1"]');
+      await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await guestPage.waitForSelector('[data-pvp-rematch-hint="1"]', { timeout: 5000 });
+      const rematchCheck = await guestPage.evaluate((expectedCode) => ({
+        hint: document.querySelector('[data-pvp-rematch-hint="1"]')?.textContent ?? '',
+        code: document.querySelector('.pvp-code-pill')?.dataset.roomCode ?? '',
+        sameCode: document.querySelector('.pvp-code-pill')?.dataset.roomCode === expectedCode,
+      }), roomCode);
+      if (rematchCheck.hint !== 'Gegner möchte nochmal' || !rematchCheck.sameCode) {
+        throw new Error(`unexpected PvP rematch lobby state (#55): ${JSON.stringify(rematchCheck)}`);
+      }
+      await capture(guestPage, { path: `${OUT}/19g-pvp-rematch-lobby.png` });
+
+      // Start second round directly from lobby without re-entering room code
+      await guestPage.click('.pvp-level-btn[data-pvp-level="2"]');
+      await page.waitForSelector('[data-pvp-remote-ready="true"]', { timeout: 5000 });
+      await page.click('[data-pvp-ready="1"]');
+      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', { timeout: 15000 });
+      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', { timeout: 15000 });
 
       const postPvpStorage = await page.evaluate(() => ({
         wallet: localStorage.getItem('color-cannons.wallet.v1'),
@@ -1550,7 +1604,7 @@ try {
       if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
         throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
       }
-      console.log(`pvp 19a-19f: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live two-bar HUD (Du ${pvpHudCheck.localCount}, Gegner ${pvpHudCheck.oppCount}, delta ${pvpHudCheck.delta}), win/loss, storage untouched ok`);
+      console.log(`pvp 19a-19g: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live two-bar HUD (Du ${pvpHudCheck.localCount}, Gegner ${pvpHudCheck.oppCount}, delta ${pvpHudCheck.delta}), synced win/loss (${hostTimeVal}, host ${hostRes.localCubes}, guest ${guestRes.localCubes}), rematch->L2 ok, storage untouched ok`);
     } finally {
       await guestPage.close();
     }
@@ -1910,6 +1964,7 @@ try {
         const localCountEl = document.querySelector('[data-pvp-count="local"]');
         const oppCountEl = document.querySelector('[data-pvp-count="opponent"]');
         const deltaEl = document.querySelector('.pvp-hud-delta');
+        const leadEl = document.querySelector('[data-pvp-lead-text="1"]');
         const labels = [...document.querySelectorAll('.pvp-hud-label')].map((n) => n.textContent?.trim());
 
         const hud = hudEl.getBoundingClientRect();
@@ -1935,6 +1990,8 @@ try {
           delta: deltaEl?.getAttribute('data-pvp-delta') ?? '',
           deltaState: deltaEl?.getAttribute('data-pvp-delta-state') ?? '',
           deltaText: deltaEl?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+          leadText: leadEl?.textContent?.trim() ?? '',
+          leadState: leadEl?.getAttribute('data-pvp-lead-state') ?? '',
           localFillPct: parseFloat(localFillEl?.style.width ?? 'NaN'),
           oppFillPct: parseFloat(oppFillEl?.style.width ?? 'NaN'),
           expectedLocalPct,
@@ -2010,11 +2067,18 @@ try {
       await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
       await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
 
-      // 24a: Start (0/N vs 0/N, delta 0) at 412x915.
+      // 24a: Start (0/N vs 0/N, delta 0, "Gleichauf") at 412x915.
       const startInfo = await inspectPvpBars(page);
       assertBarsClean(startInfo, 'start@412');
-      if (startInfo.localCleared !== 0 || startInfo.opponentCleared !== 0 || startInfo.delta !== '0' || startInfo.deltaState !== 'tied') {
-        throw new Error(`expected 0/N tied start state: ${JSON.stringify(startInfo)}`);
+      if (
+        startInfo.localCleared !== 0 ||
+        startInfo.opponentCleared !== 0 ||
+        startInfo.delta !== '0' ||
+        startInfo.deltaState !== 'tied' ||
+        startInfo.leadText !== 'Gleichauf' ||
+        startInfo.leadState !== 'tied'
+      ) {
+        throw new Error(`expected 0/N tied start state ("Gleichauf"): ${JSON.stringify(startInfo)}`);
       }
       await capture(page, { path: `${OUT}/24a-pvp-bars-start.png`, animations: 'disabled' });
 
@@ -2050,10 +2114,20 @@ try {
       const midGuest360 = await inspectPvpBars(guestPage);
       assertBarsClean(midHost360, 'mid-host@360');
       assertBarsClean(midGuest360, 'mid-guest@360');
-      if (midHost360.deltaState !== 'ahead' || !midHost360.delta.startsWith('+') || midGuest360.deltaState !== 'behind' || !midGuest360.delta.startsWith('-')) {
-        throw new Error(`expected opposite lead states: host=${JSON.stringify(midHost360)} guest=${JSON.stringify(midGuest360)}`);
+      const expectedHostLead = `Du liegst ${midHost360.localCleared - midHost360.opponentCleared} Würfel vorn`;
+      const expectedGuestLead = `Gegner liegt ${midGuest360.opponentCleared - midGuest360.localCleared} Würfel vorn`;
+      if (
+        midHost360.deltaState !== 'ahead' ||
+        !midHost360.delta.startsWith('+') ||
+        midHost360.leadText !== expectedHostLead ||
+        midGuest360.deltaState !== 'behind' ||
+        !midGuest360.delta.startsWith('-') ||
+        midGuest360.leadText !== expectedGuestLead
+      ) {
+        throw new Error(`expected opposite lead states & Klartext: host=${JSON.stringify(midHost360)} guest=${JSON.stringify(midGuest360)}`);
       }
       await capture(page, { path: `${OUT}/24b-pvp-bars-mid-360.png`, animations: 'disabled' });
+      await capture(guestPage, { path: `${OUT}/24b2-pvp-bars-behind-360.png`, animations: 'disabled' });
 
       // 24c: Near end (>= 70% local, < 100%) at 412x915, then 24d at Tablet landscape (1024x768).
       await page.setViewportSize(phone.viewport);

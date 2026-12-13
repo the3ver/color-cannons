@@ -247,6 +247,8 @@ describe('PvpSession lifecycle', () => {
     expect(host.snapshot().outcome).toEqual({
       kind: 'win',
       localElapsedMs: 50 + PVP_PROGRESS_THROTTLE_MS + 10 + 500,
+      localCleared: 100,
+      localTotal: 100,
       opponentCleared: 42,
       opponentTotal: 100,
     });
@@ -254,9 +256,211 @@ describe('PvpSession lifecycle', () => {
     expect(guest.snapshot().outcome).toEqual({
       kind: 'loss',
       opponentElapsedMs: 50 + PVP_PROGRESS_THROTTLE_MS + 10 + 500,
+      opponentCleared: 100,
+      opponentTotal: 100,
       localCleared: 42,
       localTotal: 100,
     });
+  });
+
+  it('converges winner and loser on identical cube counts and winner time even with throttled progress', () => {
+    const { room, host, guest, advance } = makePair();
+    room.connect('host-1', 'guest-1');
+    host.pickLevel(1);
+    guest.setReady(true);
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+
+    // Guest reports 40/100 (sent immediately), then 48/100 within throttle window (not yet sent)
+    guest.reportProgress(40, 100);
+    advance(50);
+    guest.reportProgress(48, 100);
+    expect(host.snapshot().opponentCleared).toBe(40);
+
+    // Host reports 80/100, then wins without another progress broadcast arriving first
+    host.reportProgress(80, 100);
+    advance(100);
+    host.reportProgress(100, 100);
+    expect(host.reportWin()).toBe(true);
+
+    const hostSnap = host.snapshot();
+    const guestSnap = guest.snapshot();
+    expect(hostSnap.phase).toBe('finished');
+    expect(guestSnap.phase).toBe('finished');
+    expect(hostSnap.outcome?.kind).toBe('win');
+    expect(guestSnap.outcome?.kind).toBe('loss');
+
+    if (hostSnap.outcome?.kind === 'win' && guestSnap.outcome?.kind === 'loss') {
+      // Both sides must agree on the winner's time and both players' final cube counts
+      expect(hostSnap.outcome.localElapsedMs).toBe(guestSnap.outcome.opponentElapsedMs);
+      expect(hostSnap.outcome.opponentCleared).toBe(guestSnap.outcome.localCleared);
+      expect(hostSnap.outcome.opponentCleared).toBe(48);
+      expect(hostSnap.outcome.opponentTotal).toBe(100);
+      expect(guestSnap.outcome.localTotal).toBe(100);
+      expect(guestSnap.opponentCleared).toBe(100);
+      expect(guestSnap.opponentTotal).toBe(100);
+    }
+
+    // Loser progress after finish must be frozen/ignored
+    guest.reportProgress(75, 100);
+    expect(guest.snapshot().localCleared).toBe(48);
+    expect(host.snapshot().opponentCleared).toBe(48);
+  });
+
+  it('updates loser opponent count from win payload even without prior 100% progress and uses explicit elapsedMs', () => {
+    const { room, host, guest, advance } = makePair();
+    room.connect('host-1', 'guest-1');
+    host.pickLevel(1);
+    guest.setReady(true);
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+
+    host.reportProgress(20, 100);
+    guest.reportProgress(12, 100);
+    advance(50);
+    // Host wins directly with explicit simulation time (e.g. elapsedMs(state) = 12345)
+    expect(host.reportWin(12345)).toBe(true);
+
+    expect(host.snapshot().outcome).toEqual({
+      kind: 'win',
+      localElapsedMs: 12345,
+      localCleared: 100,
+      localTotal: 100,
+      opponentCleared: 12,
+      opponentTotal: 100,
+    });
+    expect(guest.snapshot().outcome).toEqual({
+      kind: 'loss',
+      opponentElapsedMs: 12345,
+      opponentCleared: 100,
+      opponentTotal: 100,
+      localCleared: 12,
+      localTotal: 100,
+    });
+    expect(guest.snapshot().opponentCleared).toBe(100);
+  });
+
+  it('resolves simultaneous win race deterministically by lower elapsedMs', () => {
+    const { room, host, guest, hostTransport, guestTransport, advance } = makePair();
+    room.connect('host-1', 'guest-1');
+    host.pickLevel(1);
+    guest.setReady(true);
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+
+    host.reportProgress(100, 100);
+    guest.reportProgress(100, 100);
+
+    // Defer delivery so both call reportWin() before receiving the other's win message
+    const queued: { from: string; msg: PvpMessage; to?: string }[] = [];
+    const origDeliver = room.deliver.bind(room);
+    room.deliver = (fromId, raw, targetPeerId) => {
+      queued.push({ from: fromId, msg: raw as PvpMessage, to: targetPeerId });
+    };
+
+    host.reportWin(12500);
+    guest.reportWin(12300);
+
+    // Now deliver queued messages in order
+    room.deliver = origDeliver;
+    while (queued.length > 0) {
+      const next = queued.shift()!;
+      origDeliver(next.from, next.msg, next.to);
+    }
+
+    // Guest had lower elapsedMs (12300 < 12500), so BOTH converge on Guest winning with 12300ms
+    expect(guest.snapshot().outcome).toMatchObject({ kind: 'win', localElapsedMs: 12300 });
+    expect(host.snapshot().outcome).toMatchObject({ kind: 'loss', opponentElapsedMs: 12300 });
+    expect(hostTransport.closed).toBe(false);
+    expect(guestTransport.closed).toBe(false);
+  });
+
+  it('keeps connection on rematch, resets round state, notifies peer, and starts a second round without reconnecting', () => {
+    const { room, host, guest, hostTransport, guestTransport, advance } = makePair();
+    room.connect('host-1', 'guest-1');
+    host.pickLevel(2);
+    guest.setReady(true);
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+
+    host.reportProgress(100, 100);
+    guest.reportProgress(35, 100);
+    expect(host.reportWin(9800)).toBe(true);
+    expect(host.snapshot().phase).toBe('finished');
+    expect(guest.snapshot().phase).toBe('finished');
+
+    // Host requests rematch -> BOTH return directly to lobby over the same transport
+    expect(host.requestRematch()).toBe(true);
+    expect(hostTransport.closed).toBe(false);
+    expect(guestTransport.closed).toBe(false);
+
+    expect(host.snapshot()).toMatchObject({
+      phase: 'lobby',
+      peerConnected: true,
+      roomCode: 'AB2CD3',
+      selectedLevelId: 2,
+      localReady: false,
+      remoteReady: false,
+      localCleared: 0,
+      localTotal: 0,
+      opponentCleared: 0,
+      opponentTotal: 0,
+      matchSeed: null,
+      outcome: null,
+      rematchRequestedByOpponent: false,
+    });
+    expect(guest.snapshot()).toMatchObject({
+      phase: 'lobby',
+      peerConnected: true,
+      roomCode: 'AB2CD3',
+      selectedLevelId: 2,
+      localReady: false,
+      remoteReady: false,
+      localCleared: 0,
+      localTotal: 0,
+      opponentCleared: 0,
+      opponentTotal: 0,
+      matchSeed: null,
+      outcome: null,
+      rematchRequestedByOpponent: true,
+    });
+
+    // Second round starts cleanly without reconnecting
+    expect(guest.pickLevel(3)).toBe(true);
+    expect(host.setReady(true)).toBe(true);
+    expect(host.snapshot().phase).toBe('countdown');
+    expect(guest.snapshot().phase).toBe('countdown');
+    expect(guest.snapshot().rematchRequestedByOpponent).toBe(false);
+
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+    expect(host.snapshot().phase).toBe('playing');
+    expect(guest.snapshot().phase).toBe('playing');
+  });
+
+  it('rejects rematch after peer leaves or disconnects on the result screen', () => {
+    const { room, host, guest, advance } = makePair();
+    room.connect('host-1', 'guest-1');
+    host.pickLevel(1);
+    guest.setReady(true);
+    advance(PVP_COUNTDOWN_MS);
+    host.tick();
+    guest.tick();
+
+    host.reportProgress(100, 100);
+    host.reportWin(5000);
+    expect(host.snapshot().peerConnected).toBe(true);
+
+    // Guest leaves while on result screen -> Host keeps win outcome, peerConnected becomes false, rematch rejected
+    guest.leave();
+    expect(host.snapshot().outcome?.kind).toBe('win');
+    expect(host.snapshot().peerConnected).toBe(false);
+    expect(host.requestRematch()).toBe(false);
   });
 
   it('ignores stale ready messages for a previous levelId', () => {

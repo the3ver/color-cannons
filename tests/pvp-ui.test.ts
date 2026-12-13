@@ -20,6 +20,7 @@ import {
   createPvpHud,
   formatOpponentProgress,
   formatPvpDuration,
+  formatPvpLeadText,
 } from '../src/ui/pvp-ui';
 
 function makeSnapshot(overrides: Partial<PvpSnapshot> = {}): PvpSnapshot {
@@ -40,6 +41,7 @@ function makeSnapshot(overrides: Partial<PvpSnapshot> = {}): PvpSnapshot {
     localTotal: 0,
     opponentCleared: 0,
     opponentTotal: 0,
+    rematchRequestedByOpponent: false,
     outcome: null,
     ...overrides,
   };
@@ -133,22 +135,30 @@ describe('pvp-ui helpers', () => {
   it('renders match result cards for win, loss, and disconnected', () => {
     const cb = { onBackToOnline: () => {}, onBackToList: () => {} };
     const winCard = buildPvpMatchResultCard(
-      { kind: 'win', localElapsedMs: 15200, opponentCleared: 80, opponentTotal: 120 },
+      { kind: 'win', localElapsedMs: 15200, localCleared: 120, localTotal: 120, opponentCleared: 80, opponentTotal: 120 },
       120,
       cb,
     );
     expect(winCard.textContent).toContain('Gewonnen!');
     expect(winCard.textContent).toContain('15,2 s');
+    expect(winCard.textContent).toContain('Du: 120/120 Würfel');
     expect(winCard.textContent).toContain('Gegner: 80/120 Würfel');
+    expect(winCard.dataset.winnerElapsedMs).toBe('15200');
+    expect(winCard.dataset.localCubes).toBe('120/120');
+    expect(winCard.dataset.opponentCubes).toBe('80/120');
 
     const lossCard = buildPvpMatchResultCard(
-      { kind: 'loss', opponentElapsedMs: 14100, localCleared: 95, localTotal: 120 },
+      { kind: 'loss', opponentElapsedMs: 14100, opponentCleared: 120, opponentTotal: 120, localCleared: 95, localTotal: 120 },
       120,
       cb,
     );
     expect(lossCard.textContent).toContain('Verloren');
     expect(lossCard.textContent).toContain('14,1 s');
+    expect(lossCard.textContent).toContain('Gegner: 120/120 Würfel');
     expect(lossCard.textContent).toContain('Du: 95/120 Würfel');
+    expect(lossCard.dataset.winnerElapsedMs).toBe('14100');
+    expect(lossCard.dataset.localCubes).toBe('95/120');
+    expect(lossCard.dataset.opponentCubes).toBe('120/120');
 
     const discCard = buildPvpMatchResultCard(
       { kind: 'disconnected', hint: PVP_CONNECTION_FAILED_HINT },
@@ -164,6 +174,15 @@ describe('pvp-ui helpers', () => {
     expect(openDetails.open).toBe(true);
   });
 
+  it('formats plain-German lead text for ahead, behind, tied, and singular 1 Würfel', () => {
+    expect(formatPvpLeadText(0)).toBe('Gleichauf');
+    expect(formatPvpLeadText(1)).toBe('Du liegst 1 Würfel vorn');
+    expect(formatPvpLeadText(-1)).toBe('Gegner liegt 1 Würfel vorn');
+    expect(formatPvpLeadText(13)).toBe('Du liegst 13 Würfel vorn');
+    expect(formatPvpLeadText(-7)).toBe('Gegner liegt 7 Würfel vorn');
+    expect(formatPvpLeadText(Number.NaN)).toBe('Gleichauf');
+  });
+
   it('computes PvP bar fill percentages, lead state and delta labels', () => {
     expect(computePvpBarMetrics(0, 0, 120)).toEqual({
       total: 120,
@@ -177,6 +196,7 @@ describe('pvp-ui helpers', () => {
       opponentText: '0/120',
       deltaSigned: '0',
       deltaLabel: '0 Würfel',
+      leadText: 'Gleichauf',
     });
 
     expect(computePvpBarMetrics(85, 40, 120)).toEqual({
@@ -191,6 +211,7 @@ describe('pvp-ui helpers', () => {
       opponentText: '40/120',
       deltaSigned: '+45',
       deltaLabel: '+45 Würfel',
+      leadText: 'Du liegst 45 Würfel vorn',
     });
 
     expect(computePvpBarMetrics(20, 75, 100)).toEqual({
@@ -205,6 +226,7 @@ describe('pvp-ui helpers', () => {
       opponentText: '75/100',
       deltaSigned: '-55',
       deltaLabel: '-55 Würfel',
+      leadText: 'Gegner liegt 55 Würfel vorn',
     });
 
     expect(computePvpBarMetrics(120, 119, 120)).toMatchObject({
@@ -214,6 +236,7 @@ describe('pvp-ui helpers', () => {
       lead: 'ahead',
       deltaSigned: '+1',
       deltaLabel: '+1 Würfel',
+      leadText: 'Du liegst 1 Würfel vorn',
     });
   });
 
@@ -271,15 +294,45 @@ describe('pvp-ui helpers', () => {
     expect(deltaEl.dataset.pvpDeltaState).toBe('ahead');
     expect(deltaEl.textContent).toContain('+40');
     expect(deltaEl.textContent).toContain('Würfel');
+    const leadEl = hud.root.querySelector<HTMLElement>('[data-pvp-lead-text="1"]')!;
+    expect(leadEl.textContent).toBe('Du liegst 40 Würfel vorn');
+    expect(leadEl.dataset.pvpLeadState).toBe('ahead');
 
     hud.update(30, 50, 100);
     expect(localFill.style.width).toBe('30%');
     expect(oppFill.style.width).toBe('50%');
     expect(deltaEl.dataset.pvpDelta).toBe('-20');
     expect(deltaEl.dataset.pvpDeltaState).toBe('behind');
+    expect(leadEl.textContent).toBe('Gegner liegt 20 Würfel vorn');
+    expect(leadEl.dataset.pvpLeadState).toBe('behind');
 
     hud.update(50, 50, 100);
     expect(deltaEl.dataset.pvpDelta).toBe('0');
     expect(deltaEl.dataset.pvpDeltaState).toBe('tied');
+    expect(leadEl.textContent).toBe('Gleichauf');
+    expect(leadEl.dataset.pvpLeadState).toBe('tied');
+
+    hud.update(51, 50, 100);
+    expect(leadEl.textContent).toBe('Du liegst 1 Würfel vorn');
+  });
+
+  it('renders Nochmal button when onRematch is provided and rematch hint in lobby', () => {
+    const onRematch = vi.fn();
+    const card = buildPvpMatchResultCard(
+      { kind: 'win', localElapsedMs: 10000, localCleared: 100, localTotal: 100, opponentCleared: 40, opponentTotal: 100 },
+      100,
+      { onBackToOnline: () => {}, onBackToList: () => {}, onRematch },
+    );
+    const btn = card.querySelector<HTMLButtonElement>('[data-pvp-rematch="1"]');
+    expect(btn?.textContent).toBe('Nochmal');
+    btn!.click();
+    expect(onRematch).toHaveBeenCalledTimes(1);
+
+    const lobby = buildPvpLobbyView(makeSnapshot({ rematchRequestedByOpponent: true }), {
+      onPickLevel: () => {},
+      onToggleReady: () => {},
+      onLeave: () => {},
+    });
+    expect(lobby.querySelector('[data-pvp-rematch-hint="1"]')?.textContent).toBe('Gegner möchte nochmal');
   });
 });

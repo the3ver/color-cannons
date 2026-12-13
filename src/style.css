@@ -1479,7 +1479,7 @@ button {
 .pvp-hud {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto auto auto;
   column-gap: 8px;
   row-gap: 4px;
   align-items: center;
@@ -1570,7 +1570,7 @@ button {
 
 .pvp-hud-delta {
   grid-column: 4;
-  grid-row: 1 / -1;
+  grid-row: 1 / 3;
   align-self: center;
   display: flex;
   flex-direction: column;
@@ -1604,6 +1604,26 @@ button {
   font-size: 9px;
   font-weight: 700;
   opacity: 0.85;
+}
+
+.pvp-hud-lead {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.88);
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.pvp-hud-lead[data-pvp-lead-state='ahead'] {
+  color: #9cefb3;
+}
+
+.pvp-hud-lead[data-pvp-lead-state='behind'] {
+  color: #ffb3c1;
 }
 
 .pvp-countdown {
@@ -1646,8 +1666,26 @@ button {
   font-size: 15px;
   font-weight: 700;
   opacity: 0.8;
-  margin-bottom: 18px;
+  margin-bottom: 8px;
   font-variant-numeric: tabular-nums;
+}
+
+.pvp-result-note {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.pvp-rematch-hint {
+  margin: 8px 0 4px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(52, 199, 89, 0.14);
+  color: #166534;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
 }
 
 .pvp-result-card .pvp-tips {

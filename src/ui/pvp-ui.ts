@@ -44,6 +44,18 @@ export interface PvpBarMetrics {
   readonly opponentText: string;
   readonly deltaSigned: string;
   readonly deltaLabel: string;
+  readonly leadText: string;
+}
+
+/** Formats a plain-German lead summary shown below the two PvP bars (handles singular "1 Würfel" and ties). */
+export function formatPvpLeadText(delta: number): string {
+  const safeDelta = Number.isFinite(delta) ? Math.trunc(delta) : 0;
+  if (safeDelta === 0) return 'Gleichauf';
+  const count = Math.abs(safeDelta);
+  const unit = count === 1 ? 'Würfel' : 'Würfel';
+  return safeDelta > 0
+    ? `Du liegst ${count} ${unit} vorn`
+    : `Gegner liegt ${count} ${unit} vorn`;
 }
 
 /** Computes fill percentages, lead delta and display labels for the two-bar PvP HUD. */
@@ -71,6 +83,7 @@ export function computePvpBarMetrics(
     opponentText: `${safeOpponent}/${safeTotal}`,
     deltaSigned,
     deltaLabel: `${deltaSigned} Würfel`,
+    leadText: formatPvpLeadText(delta),
   };
 }
 
@@ -111,6 +124,10 @@ export function createPvpHud(): PvpHudView {
   const deltaUnit = el('span', 'pvp-hud-delta-unit', 'Würfel');
   deltaBox.append(deltaVal, ' ', deltaUnit);
 
+  const leadEl = el('div', 'pvp-hud-lead', formatPvpLeadText(0));
+  leadEl.dataset.pvpLeadText = '1';
+  leadEl.dataset.pvpLeadState = 'tied';
+
   root.append(
     localRow.label,
     localRow.bar,
@@ -119,6 +136,7 @@ export function createPvpHud(): PvpHudView {
     oppRow.bar,
     oppRow.count,
     deltaBox,
+    leadEl,
   );
 
   let lastKey = '';
@@ -141,7 +159,10 @@ export function createPvpHud(): PvpHudView {
     deltaVal.textContent = m.deltaSigned;
     deltaBox.dataset.pvpDelta = m.deltaSigned;
     deltaBox.dataset.pvpDeltaState = m.lead;
-    deltaBox.setAttribute('aria-label', `Abstand: ${m.deltaLabel}`);
+    deltaBox.setAttribute('aria-label', m.leadText);
+
+    leadEl.textContent = m.leadText;
+    leadEl.dataset.pvpLeadState = m.lead;
     return m;
   };
 
@@ -364,7 +385,13 @@ export function buildPvpLobbyView(snap: PvpSnapshot, cb: PvpLobbyCallbacks): HTM
   leaveBtn.addEventListener('click', () => cb.onLeave());
   actions.append(leaveBtn, readyBtn);
 
-  headCard.append(roomRow, selectedTitle, readyBadges, actions);
+  headCard.append(roomRow);
+  if (snap.rematchRequestedByOpponent) {
+    const rematchHint = el('div', 'pvp-rematch-hint', 'Gegner möchte nochmal');
+    rematchHint.dataset.pvpRematchHint = '1';
+    headCard.append(rematchHint);
+  }
+  headCard.append(selectedTitle, readyBadges, actions);
 
   const pickerCard = el('div', 'pvp-card pvp-picker-card');
   pickerCard.append(
@@ -392,6 +419,7 @@ export function buildPvpLobbyView(snap: PvpSnapshot, cb: PvpLobbyCallbacks): HTM
 export interface PvpOutcomeCallbacks {
   onBackToOnline: () => void;
   onBackToList: () => void;
+  onRematch?: () => void;
 }
 
 function outcomeTexts(outcome: PvpOutcome): { title: string; body: string; showTips: boolean } {
@@ -476,17 +504,29 @@ export function buildPvpMatchResultCard(
   card.dataset.pvpOutcome = outcome.kind;
 
   if (outcome.kind === 'win') {
+    const ownTotal = outcome.localTotal > 0 ? outcome.localTotal : fallbackTotal;
+    const ownCleared = outcome.localTotal > 0 ? outcome.localCleared : ownTotal;
     const oppTotal = outcome.opponentTotal > 0 ? outcome.opponentTotal : fallbackTotal;
+    card.dataset.winnerElapsedMs = String(outcome.localElapsedMs);
+    card.dataset.localCubes = `${ownCleared}/${ownTotal}`;
+    card.dataset.opponentCubes = `${outcome.opponentCleared}/${oppTotal}`;
     card.append(
       el('h2', '', 'Gewonnen!'),
       el('div', 'pvp-result-time', `Deine Zeit: ${formatPvpDuration(outcome.localElapsedMs)}`),
+      el('div', 'pvp-result-detail', `Du: ${ownCleared}/${ownTotal} Würfel`),
       el('div', 'pvp-result-detail', formatOpponentProgress(outcome.opponentCleared, oppTotal)),
     );
   } else if (outcome.kind === 'loss') {
     const ownTotal = outcome.localTotal > 0 ? outcome.localTotal : fallbackTotal;
+    const oppTotal = outcome.opponentTotal > 0 ? outcome.opponentTotal : fallbackTotal;
+    const oppCleared = outcome.opponentTotal > 0 ? outcome.opponentCleared : oppTotal;
+    card.dataset.winnerElapsedMs = String(outcome.opponentElapsedMs);
+    card.dataset.localCubes = `${outcome.localCleared}/${ownTotal}`;
+    card.dataset.opponentCubes = `${oppCleared}/${oppTotal}`;
     card.append(
       el('h2', '', 'Verloren'),
       el('div', 'pvp-result-time', `Gegner-Zeit: ${formatPvpDuration(outcome.opponentElapsedMs)}`),
+      el('div', 'pvp-result-detail', formatOpponentProgress(oppCleared, oppTotal)),
       el('div', 'pvp-result-detail', `Du: ${outcome.localCleared}/${ownTotal} Würfel`),
     );
   } else {
@@ -497,14 +537,27 @@ export function buildPvpMatchResultCard(
     }
   }
 
+  const isMatchResult = outcome.kind === 'win' || outcome.kind === 'loss';
+  if (isMatchResult && !cb.onRematch) {
+    card.append(el('div', 'pvp-result-note', 'Verbindung getrennt – neues Match nötig.'));
+  }
+
   const buttons = el('div', 'win-buttons');
   const listBtn = el('button', 'btn secondary', 'Level-Liste');
   listBtn.type = 'button';
   listBtn.addEventListener('click', () => cb.onBackToList());
-  const onlineBtn = el('button', 'btn', 'Neues Match');
-  onlineBtn.type = 'button';
-  onlineBtn.addEventListener('click', () => cb.onBackToOnline());
-  buttons.append(listBtn, onlineBtn);
+  if (isMatchResult && cb.onRematch) {
+    const rematchBtn = el('button', 'btn', 'Nochmal');
+    rematchBtn.type = 'button';
+    rematchBtn.dataset.pvpRematch = '1';
+    rematchBtn.addEventListener('click', () => cb.onRematch?.());
+    buttons.append(listBtn, rematchBtn);
+  } else {
+    const onlineBtn = el('button', 'btn', 'Neues Match');
+    onlineBtn.type = 'button';
+    onlineBtn.addEventListener('click', () => cb.onBackToOnline());
+    buttons.append(listBtn, onlineBtn);
+  }
   card.append(buttons);
   return card;
 }

@@ -89,6 +89,16 @@ describe('version', () => {
     expect(gradle.match(/versionName "([^"]+)"/)?.[1]).toBe(pkg);
   });
 
+  it('package-lock.json version and root package version agree with package.json', () => {
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
+    const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')) as {
+      version?: string;
+      packages?: { ''?: { version?: string } };
+    };
+    expect(lock.version).toBe(pkg);
+    expect(lock.packages?.['']?.version).toBe(pkg);
+  });
+
   it('android versionCode = major*10000 + minor*100 + patch of package.json version (monotonic)', () => {
     if (!existsSync('android/app/build.gradle')) return;
     const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version as string;

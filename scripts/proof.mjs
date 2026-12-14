@@ -2449,6 +2449,50 @@ try {
     }
   });
 
+  section('27', 'world-themes', 'page', async () => {
+    // 27. Level worlds 1..4: own background (data-world, CSS) and cube/cannon palette per world.
+    await page.setViewportSize(phone.viewport);
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: { stars: {} } });
+    const listTitles = await page.$$eval('.world-title', (els) => els.map((e) => e.textContent));
+    for (const name of ['Blumenwiese', 'Wüste', 'Eiswelt', 'Vulkanwelt']) {
+      if (!listTitles.some((t) => t?.includes(name))) throw new Error(`world title ${name} missing: ${listTitles}`);
+    }
+    const listWorld = await page.getAttribute('#app', 'data-world');
+    if (listWorld !== null) throw new Error(`level list must not carry a world theme, got ${listWorld}`);
+    await capture(page, { path: `${OUT}/27a-world-list.png` });
+
+    const worlds = [
+      [1, 1],
+      [2, 26],
+      [3, 51],
+      [4, 76],
+    ];
+    for (const [world, level] of worlds) {
+      await page.goto(`${BASE}?level=${level}&autoplay=1&speed=4`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
+      const start = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      await page.waitForFunction(
+        (limit) => {
+          const n = Number(document.getElementById('app')?.dataset.cubes ?? Infinity);
+          return n > 0 && n <= limit;
+        },
+        Math.floor(start * 0.85),
+        { timeout: 60000 },
+      );
+      const look = await page.evaluate(() => {
+        const app = document.getElementById('app');
+        const cs = getComputedStyle(app);
+        const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c'));
+        return { bg: cs.backgroundImage, top: cs.getPropertyValue('--bg-top').trim(), cannons };
+      });
+      if (!look.bg.includes('svg') || !look.bg.includes('gradient')) throw new Error(`world ${world}: no themed background: ${look.bg.slice(0, 120)}`);
+      if (look.cannons.length === 0) throw new Error(`world ${world}: no cannons on the board`);
+      await capture(page, { path: `${OUT}/27${'bcde'[world - 1]}-world${world}-level${level}.png` });
+      console.log(`world-themes 27: world ${world} level ${level}: bg-top ${look.top}, cannons ${[...new Set(look.cannons)].join(' ')}`);
+    }
+    // Cannon colors come from the world palette (checked against src/core/palette.ts in tests/app.test.ts).
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

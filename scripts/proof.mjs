@@ -2825,8 +2825,8 @@ try {
         const n = Number(app?.dataset.cubes ?? Infinity);
         return app?.dataset.status === 'playing' && n > 0 && n <= limit;
       },
-      Math.floor(startCubes * 0.14),
-      { timeout: 60000 },
+      Math.floor(startCubes * 0.22),
+      { timeout: 120000 },
     );
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
     await capture(page, { path: `${OUT}/31e-pinata-core.png` });

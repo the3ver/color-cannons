@@ -47,6 +47,9 @@ export interface Level {
   kind?: LevelKind;
 }
 
+/** Kinds of marked cubes with an effect when destroyed (registry: src/core/cell-marks.ts). */
+export type CellMarkId = 'rocket' | 'coin';
+
 /** Position in grid space (units = cubes, origin = grid corner, y up). */
 export interface Vec3 {
   x: number;

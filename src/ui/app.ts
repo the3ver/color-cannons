@@ -16,6 +16,7 @@ import {
   type GameEvent,
   type GameMode,
   type GameState,
+  type Lane,
   type SlotCannon,
   dragShape,
   setAiming,
@@ -26,7 +27,7 @@ import {
 } from '../core/game';
 import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
 import { paletteHex, PALETTE } from '../core/palette';
-import type { Level, Vec3 } from '../core/types';
+import type { Level, SlotCount, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
@@ -110,6 +111,8 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
+  /** Proof only: cannon slots for every normal level (`?slots=3`). */
+  slots?: SlotCount;
   /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
   bonusDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
@@ -145,10 +148,10 @@ function starText(n: number): string {
 }
 
 /** Place a slot or waiting cell in its lane column and apply the lane's pose. */
-function styleLane(e: HTMLElement, lane: number, column: number): void {
+function styleLane(e: HTMLElement, lane: number, column: number, lanes: readonly Lane[]): void {
   e.style.gridColumn = String(column);
-  e.style.setProperty('--tilt', `${laneTiltDeg(lane)}deg`);
-  const arc = laneArc(lane);
+  e.style.setProperty('--tilt', `${laneTiltDeg(lane, lanes)}deg`);
+  const arc = laneArc(lane, lanes);
   e.style.setProperty('--lift', `${-arc.liftPx}px`);
   e.style.setProperty('--depth', String(arc.scale));
 }
@@ -190,6 +193,11 @@ export class App {
   private tutorialNudgeTimer = 0;
   private readonly slotEls: HTMLElement[] = [];
   private readonly rowEls: [HTMLElement[], HTMLElement[]] = [[], []];
+  /** Containers of the slot cells and the front/back waiting rows; filled by `buildLanes`. */
+  private readonly slotsEl = el('div', 'slots');
+  private readonly rowContainers: [HTMLElement, HTMLElement] = [el('div', 'row row-front'), el('div', 'row row-back')];
+  /** Lane layout the board cells were built for. */
+  private boardLanes: readonly Lane[] | null = null;
   private readonly boardEl = el('div', 'board');
   private readonly endspurtBanner = el('div', 'endspurt-banner');
   private activeSpecial: SpecialLevelSpec | null = null;
@@ -1111,6 +1119,40 @@ export class App {
 
   // ---------- game screen ----------
 
+  /** (Re)builds slot and waiting-row cells for `lanes`; no-op when the layout is unchanged. */
+  private buildLanes(lanes: readonly Lane[]): void {
+    if (lanes === this.boardLanes) return;
+    this.boardLanes = lanes;
+    const grid = laneGrid(lanes.map((l) => l.yaw));
+    const slots = this.slotsEl;
+    slots.replaceChildren();
+    this.slotEls.length = 0;
+    slots.style.gridTemplateColumns = grid.template;
+    for (let i = 0; i < lanes.length; i++) {
+      const s = el('div', 'slot');
+      s.dataset.slot = String(i);
+      this.bindSlotGesture(s, i);
+      slots.append(s);
+      styleLane(s, i, grid.columns[i]!, lanes);
+      this.slotEls.push(s);
+    }
+    for (const r of [0, 1] as const) {
+      const row = this.rowContainers[r];
+      row.replaceChildren();
+      this.rowEls[r].length = 0;
+      row.style.gridTemplateColumns = grid.template;
+      for (let c = 0; c < lanes.length; c++) {
+        const cell = el('div', 'cell');
+        cell.dataset.col = String(c);
+        styleLane(cell, c, grid.columns[c]!, lanes);
+        this.bindRowGesture(cell, c, r === 0);
+        row.append(cell);
+        this.rowEls[r].push(cell);
+      }
+    }
+    this.lastShotTickBySlot = Array<number | null>(lanes.length).fill(null);
+  }
+
   private buildGameScreen(): void {
     const hud = el('header', 'hud');
     const back = el('button', 'hud-back', '‹');
@@ -1141,31 +1183,8 @@ export class App {
     this.endspurtBanner.innerHTML = `${turboSvg()}<span>Endspurt!</span>`;
     this.endspurtBanner.hidden = true;
     board.append(this.endspurtBanner);
-    const grid = laneGrid(LANES.map((l) => l.yaw));
-    const slots = el('div', 'slots');
-    slots.style.gridTemplateColumns = grid.template;
-    for (let i = 0; i < SLOT_COUNT; i++) {
-      const s = el('div', 'slot');
-      s.dataset.slot = String(i);
-      this.bindSlotGesture(s, i);
-      slots.append(s);
-      styleLane(s, i, grid.columns[i]!);
-      this.slotEls.push(s);
-    }
-    board.append(slots);
-    for (const r of [0, 1] as const) {
-      const row = el('div', `row row-${r === 0 ? 'front' : 'back'}`);
-      row.style.gridTemplateColumns = grid.template;
-      for (let c = 0; c < SLOT_COUNT; c++) {
-        const cell = el('div', 'cell');
-        cell.dataset.col = String(c);
-        styleLane(cell, c, grid.columns[c]!);
-        this.bindRowGesture(cell, c, r === 0);
-        row.append(cell);
-        this.rowEls[r].push(cell);
-      }
-      board.append(row);
-    }
+    board.append(this.slotsEl, this.rowContainers[0], this.rowContainers[1]);
+    this.buildLanes(LANES);
     for (const id of ITEM_IDS) {
       const def = ITEMS[id];
       const slot = el('div', 'item-slot empty');
@@ -1433,7 +1452,8 @@ export class App {
     this.pvpCountdownOverlay.hidden = true;
     if (tutorialStage === undefined) {
       this.tutorial = null;
-      this.state = createGame(level);
+      const slots = this.opts.slots;
+      this.state = createGame(slots ? { ...level, mechanics: { ...level.mechanics, slots } } : level);
       this.bonusFirstClear = loadProgress(localStorage).stars[level.id] === undefined;
       if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
       this.state.inventory = this.opts.items
@@ -1455,6 +1475,7 @@ export class App {
     this.boardReady = false;
     this.fxLayer.replaceChildren();
     this.bot = tutorialStage === undefined && this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
+    this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
@@ -1536,6 +1557,7 @@ export class App {
     this.boardReady = false;
     this.fxLayer.replaceChildren();
     this.bot = null;
+    this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
@@ -2041,8 +2063,8 @@ export class App {
 
     for (const { cell, item, mode, lane, kind } of specs) {
       const pose: CellPose = {
-        scale: laneArc(lane).scale * (kind === 'back' ? BACK_ROW_SCALE : 1),
-        rotDeg: laneTiltDeg(lane),
+        scale: laneArc(lane, state.lanes).scale * (kind === 'back' ? BACK_ROW_SCALE : 1),
+        rotDeg: laneTiltDeg(lane, state.lanes),
       };
       const prev = item ? this.itemLoc.get(item.id) : undefined;
       const card = this.renderItem(cell, item, mode, prev?.card ?? null);
@@ -2116,7 +2138,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.16';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.19';
   }
 
   private cleanupPvpSession(): void {
@@ -2412,6 +2434,7 @@ export class App {
     this.boardReady = false;
     this.fxLayer.replaceChildren();
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
+    this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';

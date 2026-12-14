@@ -1,4 +1,5 @@
 import { BALANCE } from './balance';
+import { pickCellMarks, triggerCellMarks, type CellMarks } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { VoxelGrid } from './grid';
 import { emptyInventory, type Inventory, type ItemId } from './items';
@@ -20,6 +21,14 @@ export interface Lane {
 /** Two central lanes face the shape; the outer two are swung to the flanks (yaw in rad around Y). */
 export const LANES: readonly Lane[] = BALANCE.lanes.positions;
 export const SLOT_COUNT = LANES.length;
+
+/** Lane layout for levels with `mechanics.slots: 3`. */
+export const LANES_3: readonly Lane[] = BALANCE.lanes.positions3;
+
+/** Lanes of a level: `mechanics.slots` picks the layout, default `LANES` (4). */
+export function lanesFor(level: Level): readonly Lane[] {
+  return level.mechanics?.slots === 3 ? LANES_3 : LANES;
+}
 /** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
 export const FIRE_SHOTS = BALANCE.timing.fireShots;
 export const FIRE_PERIOD_TICKS = TICK_HZ * BALANCE.timing.firePeriodSeconds; // 1500 ticks (25 s)
@@ -164,6 +173,8 @@ export function starsForBonus(
 
 export interface GameState {
   readonly level: Level;
+  /** Lanes of this run, left to right; `slots` and both `rows` have one entry per lane. */
+  readonly lanes: readonly Lane[];
   readonly mode: GameMode;
   readonly rocketPar: readonly [number, number] | null;
   tick: number;
@@ -189,9 +200,11 @@ export interface GameState {
   deck: Cannon[];
   /** True when a draw found only hidden-color cannons in `deck` and left a waiting cell empty. */
   deckDeferred: boolean;
-  /** Grid indices of cubes that release a rocket when destroyed. */
+  /** Grid indices of marked cubes per kind (src/core/cell-marks.ts); a mark acts once when its cube is destroyed. */
+  marks: CellMarks;
+  /** Alias for `marks.rocket`: cubes that release a rocket when destroyed. */
   rocketCells: Set<number>;
-  /** Grid indices of cubes that release a coin when destroyed (bonus mode). */
+  /** Alias for `marks.coin`: cubes that release a coin when destroyed (bonus mode). */
   coinCells: Set<number>;
   /** Number of coin cubes collected during this bonus run. */
   bonusCoinsCollected: number;
@@ -314,41 +327,6 @@ function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[], tilt = 0): Cannon[]
     result.push(wantHidden ? hidden[hi++]! : tailOuter[oi++]!);
   }
   return result;
-}
-
-/** Rocket cubes: normal mode uses min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), bonus mode spawns more for chains. */
-function pickRocketCells(level: Level, grid: VoxelGrid, seed: number, mode: GameMode): Set<number> {
-  if (mode === 'rockets-only') return new Set();
-  const n = level.voxels.length;
-  const count =
-    mode === 'bonus'
-      ? Math.min(
-          n,
-          Math.min(
-            BALANCE.bonus.maxRocketCells,
-            Math.max(BALANCE.bonus.minRocketCells, Math.round(n / BALANCE.bonus.cubesPerRocket)),
-          ),
-        )
-      : Math.min(MAX_ROCKET_CELLS, Math.round(n / CUBES_PER_ROCKET));
-  if (count === 0) return new Set();
-  const picked = new Rng((seed ^ 0x5eed) >>> 0).shuffle(level.voxels.map((_, i) => i)).slice(0, count);
-  return new Set(picked.map((i) => grid.index(level.voxels[i]!.x, level.voxels[i]!.y, level.voxels[i]!.z)));
-}
-
-/** Coin cubes in bonus mode: deterministic separate seed, strictly disjoint from rocketCells. */
-function pickCoinCells(level: Level, grid: VoxelGrid, seed: number, rocketCells: ReadonlySet<number>): Set<number> {
-  const candidates: number[] = [];
-  for (const v of level.voxels) {
-    const idx = grid.index(v.x, v.y, v.z);
-    if (!rocketCells.has(idx)) candidates.push(idx);
-  }
-  const target = Math.min(
-    BALANCE.bonus.maxCoinCells,
-    Math.max(BALANCE.bonus.minCoinCells, Math.round(level.voxels.length * BALANCE.bonus.coinRatio)),
-  );
-  const count = Math.min(candidates.length, target);
-  if (count === 0) return new Set();
-  return new Set(new Rng((seed ^ 0xc014) >>> 0).shuffle(candidates).slice(0, count));
 }
 
 /**
@@ -534,10 +512,11 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
-  const rocketCells = pickRocketCells(level, grid, seed, mode);
-  const coinCells = mode === 'bonus' ? pickCoinCells(level, grid, seed, rocketCells) : new Set<number>();
+  const marks = pickCellMarks(level, grid, seed, mode);
+  const lanes = lanesFor(level);
   const state: GameState = {
     level,
+    lanes,
     mode,
     rocketPar,
     tick: 0,
@@ -550,12 +529,23 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     aiming: false,
     grid,
     remaining,
-    slots: Array<SlotCannon | null>(SLOT_COUNT).fill(null),
-    rows: [Array<Cannon | null>(SLOT_COUNT).fill(null), Array<Cannon | null>(SLOT_COUNT).fill(null)],
+    slots: Array<SlotCannon | null>(lanes.length).fill(null),
+    rows: [Array<Cannon | null>(lanes.length).fill(null), Array<Cannon | null>(lanes.length).fill(null)],
     deck: [],
     deckDeferred: false,
-    rocketCells,
-    coinCells,
+    marks,
+    get rocketCells() {
+      return this.marks.rocket;
+    },
+    set rocketCells(cells: Set<number>) {
+      this.marks.rocket = cells;
+    },
+    get coinCells() {
+      return this.marks.coin;
+    },
+    set coinCells(cells: Set<number>) {
+      this.marks.coin = cells;
+    },
     bonusCoinsCollected: 0,
     timeLeftTicks: mode === 'bonus' ? BONUS_TICKS : null,
     inventory: emptyInventory(),
@@ -588,7 +578,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     });
   } else {
     // Exactly one shot per cube (issue #42); discarded shots come back via refillIfNeeded.
-    const rawDeck = makeCannons(state, remaining);
+    const rawDeck = makeCannons(state, shotsNeeded(state));
     state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck) : orderDeckBySurface(grid, rawDeck);
   }
   fillRows(state);
@@ -599,8 +589,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
  * World position of a lane's cannon relative to the shape centre: below the shape,
  * towards the camera, swung around the vertical axis by the lane's yaw.
  */
-export function slotWorldPosition(level: Level, slot: number): Vec3 {
-  const lane = LANES[slot];
+export function slotWorldPosition(level: Level, slot: number, lanes: readonly Lane[] = LANES): Vec3 {
+  const lane = lanes[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
   const m = Math.max(level.size.x, level.size.y, level.size.z);
   return rotateY({ x: lane.x * m, y: -m * 0.9, z: m * 0.8 }, lane.yaw);
@@ -611,8 +601,8 @@ export function slotWorldPosition(level: Level, slot: number): Vec3 {
  * A lane swung left (yaw < 0) sits left of the shape, so its barrel turns clockwise towards it.
  */
 export const LANE_TILT_DEG_PER_RAD = 16;
-export function laneTiltDeg(slot: number): number {
-  const lane = LANES[slot];
+export function laneTiltDeg(slot: number, lanes: readonly Lane[] = LANES): number {
+  const lane = lanes[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
   return lane.yaw === 0 ? 0 : -lane.yaw * LANE_TILT_DEG_PER_RAD;
 }
@@ -623,10 +613,10 @@ export function laneTiltDeg(slot: number): number {
  */
 export const LANE_ARC_LIFT_PX = 26;
 export const LANE_ARC_BACK_SCALE = 0.92;
-export function laneArc(slot: number): { liftPx: number; scale: number } {
-  const lane = LANES[slot];
+export function laneArc(slot: number, lanes: readonly Lane[] = LANES): { liftPx: number; scale: number } {
+  const lane = lanes[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
-  const maxYaw = Math.max(...LANES.map((l) => Math.abs(l.yaw)));
+  const maxYaw = Math.max(...lanes.map((l) => Math.abs(l.yaw)));
   const t = maxYaw > 0 ? Math.abs(lane.yaw) / maxYaw : 0;
   return { liftPx: LANE_ARC_LIFT_PX * t, scale: LANE_ARC_BACK_SCALE + (1 - LANE_ARC_BACK_SCALE) * t };
 }
@@ -664,7 +654,7 @@ function drawVisibleCannon(state: GameState, knownVisibleMask?: number): Cannon 
 
 function hasEmptyRowCell(state: GameState): boolean {
   for (const row of state.rows) {
-    for (let c = 0; c < SLOT_COUNT; c++) if (row[c] === null) return true;
+    for (let c = 0; c < row.length; c++) if (row[c] === null) return true;
   }
   return false;
 }
@@ -676,7 +666,7 @@ function fillRows(state: GameState): void {
       ? visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt)
       : 0;
   for (const row of state.rows) {
-    for (let c = 0; c < SLOT_COUNT; c++) row[c] ??= drawVisibleCannon(state, mask);
+    for (let c = 0; c < row.length; c++) row[c] ??= drawVisibleCannon(state, mask);
   }
   if (state.deck.length === 0 || !hasEmptyRowCell(state)) state.deckDeferred = false;
 }
@@ -688,20 +678,40 @@ function advanceColumn(state: GameState, column: number): void {
   if (!state.rows[0][column] && state.rows[1][column]) advanceColumn(state, column);
 }
 
-/** A destroyed cube held a rocket: it goes into the inventory. */
-function claimRocket(state: GameState, voxel: Voxel): void {
-  if (state.mode === 'rockets-only') return;
-  if (!state.rocketCells.delete(state.grid.index(voxel.x, voxel.y, voxel.z))) return;
-  state.inventory.rocket++;
-  state.events.push({ type: 'itemFound', item: 'rocket', voxel });
+/**
+ * The single way cubes leave the grid (shot, explosion, decay): removes them, runs their cell-mark
+ * effects, updates bonus stars and drops cannons of colors that are now finished.
+ * Cubes already gone are skipped. Callers push their own event (`hit`, `explosion`, `decay`) before.
+ */
+export function destroyCubes(state: GameState, voxels: readonly Voxel[]): void {
+  const { grid } = state;
+  for (const v of voxels) {
+    // A mark effect earlier in this batch (or a nested call) may already have removed it.
+    if (!grid.has(v.x, v.y, v.z)) continue;
+    grid.remove(v.x, v.y, v.z);
+    state.remaining[v.color]!--;
+    triggerCellMarks(state, grid.index(v.x, v.y, v.z), v);
+  }
+  syncBonusStars(state);
+  for (const c of new Set(voxels.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
 }
 
-/** A destroyed cube held a bonus coin: counts toward this run's payout (credited only on completion). */
-function claimCoin(state: GameState, voxel: Voxel): void {
-  if (state.coinCells.size === 0) return;
-  if (!state.coinCells.delete(state.grid.index(voxel.x, voxel.y, voxel.z))) return;
-  state.bonusCoinsCollected++;
-  state.events.push({ type: 'coinFound', voxel });
+/**
+ * A cannon shot lands on a cube that is still there. Today every cube breaks with one hit;
+ * multi-stage cubes (recolor on hit, ice shell) decide here whether the hit only changes the cube.
+ */
+function hitCube(state: GameState, voxel: Voxel): void {
+  state.events.push({ type: 'hit', voxel });
+  destroyCubes(state, [voxel]);
+}
+
+/**
+ * Cannon shots still needed per color (index = ColorId) to clear the shape: the deck at level
+ * start and every refill are sized from this. Today one shot per cube, so it equals `remaining`;
+ * multi-stage cubes add their extra hits here.
+ */
+export function shotsNeeded(state: Pick<GameState, 'remaining'>): number[] {
+  return state.remaining.slice();
 }
 
 /** Updates bonus-mode stars from the fraction of cubes cleared so far. */
@@ -881,7 +891,7 @@ export function findTarget(state: GameState, slot: number, color: ColorId | null
   const { grid, level } = state;
   const eye = cameraInGrid(level.size, state.angle, state.tilt);
   const center = shapeCenter(level.size);
-  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle, state.tilt);
+  const off = worldToGridOffset(slotWorldPosition(level, slot, state.lanes), state.angle, state.tilt);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
   return pickNearestTarget(grid, state.reserved, eye, color, from);
 }
@@ -913,7 +923,7 @@ function refillIfNeeded(state: GameState): void {
     (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) !== 0)
   )
     return;
-  const need = state.remaining.map((n, color) =>
+  const need = shotsNeeded(state).map((n, color) =>
     Math.max(0, n - shotsInPlay(state, color as ColorId) - shotsInDeck(state, color as ColorId)),
   );
   if (need.every((n) => n === 0)) return;
@@ -933,7 +943,7 @@ function dropFinishedColor(state: GameState, color: ColorId): void {
     }
   });
   state.deck = state.deck.filter((c) => c.color !== color);
-  for (let c = 0; c < SLOT_COUNT; c++) {
+  for (let c = 0; c < state.rows[0].length; c++) {
     if (state.rows[1][c]?.color === color) state.rows[1][c] = drawVisibleCannon(state);
     while (state.rows[0][c]?.color === color) advanceColumn(state, c);
   }
@@ -959,14 +969,7 @@ function explode(state: GameState, center: Voxel): void {
         removed.push({ x, y, z, color });
       }
   state.events.push({ type: 'explosion', center, removed });
-  for (const v of removed) {
-    grid.remove(v.x, v.y, v.z);
-    state.remaining[v.color]!--;
-    claimRocket(state, v);
-    claimCoin(state, v);
-  }
-  syncBonusStars(state);
-  for (const c of new Set(removed.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
+  destroyCubes(state, removed);
 }
 
 /** Marks `voxels` infected at the current tick; they spread within DECAY_RADIUS of `origin`. */
@@ -1024,15 +1027,8 @@ function updateInfection(state: GameState): void {
   if (removed.length === 0) return;
   const beforeCount = grid.count;
   state.events.push({ type: 'decay', removed });
-  for (const v of removed) {
-    state.infected.delete(grid.index(v.x, v.y, v.z));
-    grid.remove(v.x, v.y, v.z);
-    state.remaining[v.color]!--;
-    claimRocket(state, v);
-    claimCoin(state, v);
-  }
-  syncBonusStars(state);
-  for (const c of new Set(removed.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
+  for (const v of removed) state.infected.delete(grid.index(v.x, v.y, v.z));
+  destroyCubes(state, removed);
   if (state.deckDeferred && grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) fillRows(state);
 }
 
@@ -1097,7 +1093,7 @@ export function step(state: GameState): void {
     const beforeCount = state.grid.count;
     state.projectiles = state.projectiles.filter((p) => p.hitTick > state.tick);
     for (const p of landed) {
-      const { x, y, z, color } = p.target;
+      const { x, y, z } = p.target;
       state.reserved.delete(state.grid.index(x, y, z));
       if (p.kind === 'rocket') {
         explode(state, p.target);
@@ -1106,13 +1102,7 @@ export function step(state: GameState): void {
       } else if (!state.grid.has(x, y, z)) {
         state.events.push({ type: 'fizzle', projectile: p });
       } else {
-        state.grid.remove(x, y, z);
-        state.remaining[color]!--;
-        state.events.push({ type: 'hit', voxel: p.target });
-        claimRocket(state, p.target);
-        claimCoin(state, p.target);
-        syncBonusStars(state);
-        if (state.remaining[color] === 0) dropFinishedColor(state, color);
+        hitCube(state, p.target);
       }
     }
     if (state.deckDeferred && state.grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) {
@@ -1135,7 +1125,7 @@ export function step(state: GameState): void {
   // 2. Landing cannons activate automatically, then active cannons fire.
   const fireRate =
     state.turboTicks > 0 || state.endspurt ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;
-  for (let i = 0; i < SLOT_COUNT; i++) {
+  for (let i = 0; i < state.slots.length; i++) {
     const cannon = state.slots[i];
     if (!cannon) continue;
     if (!cannon.active) {

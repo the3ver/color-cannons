@@ -57,7 +57,7 @@ describe('CubeInstances', () => {
     it(`stays equal to a full rebuild through a whole bot game, hits and explosions (level ${id})`, () => {
       const state = createGame(LEVELS[id - 1]!);
       const { cubes, shadow, markers } = meshes(state);
-      const inst = new CubeInstances(state, cubes, shadow, markers);
+      const inst = new CubeInstances(state, cubes, shadow, { rocket: markers });
       expect(inst.update()).toBe(true);
       expect(instanceSet(cubes, true)).toEqual(expectedCubes(state));
       const mem = newBotMemory();
@@ -106,7 +106,7 @@ describe('CubeInstances', () => {
   it('decay: infected cubes turn dark green, crumbled ones leave, equal to a full rebuild', () => {
     const state = createGame(LEVELS[5]!);
     const { cubes, shadow, markers } = meshes(state);
-    const inst = new CubeInstances(state, cubes, shadow, markers);
+    const inst = new CubeInstances(state, cubes, shadow, { rocket: markers });
     inst.update();
     state.inventory.decay = 1;
     const target = state.grid.voxels().find((v) => state.grid.isSurface(v.x, v.y, v.z) && v.y === state.level.size.y - 1)!;
@@ -137,7 +137,7 @@ describe('CubeInstances', () => {
   it('does nothing without changes and rebuilds fully after invalidate', () => {
     const state = createGame(LEVELS[2]!);
     const { cubes, shadow, markers } = meshes(state);
-    const inst = new CubeInstances(state, cubes, shadow, markers);
+    const inst = new CubeInstances(state, cubes, shadow, { rocket: markers });
     inst.update();
     expect(inst.update()).toBe(false);
     inst.invalidate();

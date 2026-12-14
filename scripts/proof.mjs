@@ -444,6 +444,33 @@ try {
     console.log('projectile starts inside their cannons');
   });
 
+  section('35', 'three-slots', 'game', async () => {
+    // 35. Level with mechanics.slots = 3 (proof param ?slots=3): 3 slots and 3 waiting columns,
+    // every lane fires and each projectile starts inside its cannon.
+    await load(`?level=${PROOF_LEVELS.fun}&slots=3`);
+    const counts = await gp.evaluate(() => ({
+      slots: document.querySelectorAll('.slot').length,
+      front: document.querySelectorAll('.row-front .cell').length,
+      back: document.querySelectorAll('.row-back .cell').length,
+    }));
+    if (counts.slots !== 3 || counts.front !== 3 || counts.back !== 3) throw new Error(`three-slots: ${JSON.stringify(counts)}`);
+    for (let c = 0; c < 3; c++) await gp.tap(`.row-front .cell[data-col="${c}"]`);
+    await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');
+    await run(150);
+    await shot({ path: `${OUT}/35-three-slots.png` });
+    const origins = await gp.evaluate(() => {
+      const starts = JSON.parse(document.getElementById('app').dataset.origins);
+      return [...document.querySelectorAll('.slot')].map((s, i) => {
+        const r = s.getBoundingClientRect();
+        const [x, y] = starts[i];
+        return { i, x, y, inside: x >= r.left && x <= r.right && y >= r.top && y <= r.bottom };
+      });
+    });
+    const outside = origins.filter((o) => !o.inside);
+    if (origins.length !== 3 || outside.length) throw new Error(`three-slots origins: ${JSON.stringify(origins)}`);
+    console.log(`three-slots: ${JSON.stringify(counts)}, 3 projectile starts inside their cannons`);
+  });
+
   section('6', 'drag-gestures', 'game', async () => {
     // 6. Free 2D drag (rotate + tilt without axis lock): stays at dragged pose for 2 s after release,
     //    then carousel auto-spin resumes while tilt persists until changed again.

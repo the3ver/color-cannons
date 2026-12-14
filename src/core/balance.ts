@@ -51,6 +51,12 @@ export const BALANCE = {
       { x: 0.2, yaw: 0 },
       { x: 0, yaw: 0.75 },
     ] as const,
+    /** Layout for levels with 3 slots: both flanks plus one central lane. */
+    positions3: [
+      { x: 0, yaw: -0.75 },
+      { x: 0, yaw: 0 },
+      { x: 0, yaw: 0.75 },
+    ] as const,
   },
 
   /** Deck generation, cannon sizing, stars, and puzzle trap distribution. */

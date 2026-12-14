@@ -56,7 +56,12 @@ export type CellMarkId = 'rocket' | 'coin';
 export interface LevelMechanics {
   /** Marked-cube kinds that may appear in this level; absent = all kinds by their own mode rules. */
   marks?: readonly CellMarkId[];
+  /** Cannon slots (lanes) of this level; absent = 4. */
+  slots?: SlotCount;
 }
+
+/** Supported lane counts (layouts in BALANCE.lanes). */
+export type SlotCount = 3 | 4;
 
 /** Position in grid space (units = cubes, origin = grid corner, y up). */
 export interface Vec3 {

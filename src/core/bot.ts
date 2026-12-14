@@ -45,19 +45,19 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
 
   let colorMask = 0;
   if (opts.allowDiscard) {
-    for (let i = 0; i < SLOT_COUNT; i++) {
+    for (let i = 0; i < state.slots.length; i++) {
       const s = state.slots[i];
       if (s?.active && s.color !== null) colorMask |= 1 << s.color;
       else mem.idleSince[i] = null;
     }
   }
-  for (let c = 0; c < SLOT_COUNT; c++) {
+  for (let c = 0; c < state.rows[0].length; c++) {
     const front = state.rows[0][c];
     if (front) colorMask |= 1 << front.color;
   }
   const stalled = state.tick - mem.lastInput >= ROTATION_TICKS;
   if (freeSlot >= 0 && stalled) {
-    for (let c = 0; c < SLOT_COUNT; c++) {
+    for (let c = 0; c < state.rows[0].length; c++) {
       const back = state.rows[1][c];
       if (back) colorMask |= 1 << back.color;
     }
@@ -67,7 +67,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   const counts = colorMask !== 0 ? visibleCounts(state, colorMask) : [0, 0, 0, 0, 0, 0];
 
   if (opts.allowDiscard) {
-    for (let i = 0; i < SLOT_COUNT; i++) {
+    for (let i = 0; i < state.slots.length; i++) {
       const s = state.slots[i];
       if (!s?.active) continue;
       if (s.color === null || counts[s.color]! > 0) mem.idleSince[i] = null;
@@ -78,7 +78,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   if (freeSlot >= 0) {
     let best = -1;
     let bestScore = -Infinity;
-    for (let c = 0; c < SLOT_COUNT; c++) {
+    for (let c = 0; c < state.rows[0].length; c++) {
       const front = state.rows[0][c];
       if (!front || counts[front.color]! === 0) continue;
       // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
@@ -99,14 +99,14 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     // any camera angle (avoids resonating with ROTATION_TICKS when a front color is facing away).
     if (best < 0 && stalled) {
       let frontMask = 0;
-      for (let c = 0; c < SLOT_COUNT; c++) {
+      for (let c = 0; c < state.rows[0].length; c++) {
         const front = state.rows[0][c];
         if (front) frontMask |= 1 << front.color;
       }
       if (frontMask !== 0 && visibleColorMask(state.grid, frontMask) !== 0) return;
       let dig = -1;
       let digScore = -Infinity;
-      for (let c = 0; c < SLOT_COUNT; c++) {
+      for (let c = 0; c < state.rows[0].length; c++) {
         const front = state.rows[0][c];
         if (!front) continue;
         const back = state.rows[1][c];
@@ -134,7 +134,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   let usefulFront: boolean | null = null;
   let longestIdleSlot = -1;
   let longestIdleSince = Infinity;
-  for (let i = 0; i < SLOT_COUNT; i++) {
+  for (let i = 0; i < state.slots.length; i++) {
     const since = mem.idleSince[i] ?? null;
     if (since === null || state.tick - since < STALL_TICKS) continue;
     if (since < longestIdleSince) {

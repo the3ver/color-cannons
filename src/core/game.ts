@@ -21,6 +21,11 @@ export interface Lane {
 /** Two central lanes face the shape; the outer two are swung to the flanks (yaw in rad around Y). */
 export const LANES: readonly Lane[] = BALANCE.lanes.positions;
 export const SLOT_COUNT = LANES.length;
+
+/** Lanes of a level: today always `LANES`. Per-level lane layouts plug in here. */
+export function lanesFor(_level: Level): readonly Lane[] {
+  return LANES;
+}
 /** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
 export const FIRE_SHOTS = BALANCE.timing.fireShots;
 export const FIRE_PERIOD_TICKS = TICK_HZ * BALANCE.timing.firePeriodSeconds; // 1500 ticks (25 s)
@@ -165,6 +170,8 @@ export function starsForBonus(
 
 export interface GameState {
   readonly level: Level;
+  /** Lanes of this run, left to right; `slots` and both `rows` have one entry per lane. */
+  readonly lanes: readonly Lane[];
   readonly mode: GameMode;
   readonly rocketPar: readonly [number, number] | null;
   tick: number;
@@ -503,8 +510,10 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
   const marks = pickCellMarks(level, grid, seed, mode);
+  const lanes = lanesFor(level);
   const state: GameState = {
     level,
+    lanes,
     mode,
     rocketPar,
     tick: 0,
@@ -517,8 +526,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     aiming: false,
     grid,
     remaining,
-    slots: Array<SlotCannon | null>(SLOT_COUNT).fill(null),
-    rows: [Array<Cannon | null>(SLOT_COUNT).fill(null), Array<Cannon | null>(SLOT_COUNT).fill(null)],
+    slots: Array<SlotCannon | null>(lanes.length).fill(null),
+    rows: [Array<Cannon | null>(lanes.length).fill(null), Array<Cannon | null>(lanes.length).fill(null)],
     deck: [],
     deckDeferred: false,
     marks,
@@ -577,8 +586,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
  * World position of a lane's cannon relative to the shape centre: below the shape,
  * towards the camera, swung around the vertical axis by the lane's yaw.
  */
-export function slotWorldPosition(level: Level, slot: number): Vec3 {
-  const lane = LANES[slot];
+export function slotWorldPosition(level: Level, slot: number, lanes: readonly Lane[] = LANES): Vec3 {
+  const lane = lanes[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
   const m = Math.max(level.size.x, level.size.y, level.size.z);
   return rotateY({ x: lane.x * m, y: -m * 0.9, z: m * 0.8 }, lane.yaw);
@@ -589,8 +598,8 @@ export function slotWorldPosition(level: Level, slot: number): Vec3 {
  * A lane swung left (yaw < 0) sits left of the shape, so its barrel turns clockwise towards it.
  */
 export const LANE_TILT_DEG_PER_RAD = 16;
-export function laneTiltDeg(slot: number): number {
-  const lane = LANES[slot];
+export function laneTiltDeg(slot: number, lanes: readonly Lane[] = LANES): number {
+  const lane = lanes[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
   return lane.yaw === 0 ? 0 : -lane.yaw * LANE_TILT_DEG_PER_RAD;
 }
@@ -601,10 +610,10 @@ export function laneTiltDeg(slot: number): number {
  */
 export const LANE_ARC_LIFT_PX = 26;
 export const LANE_ARC_BACK_SCALE = 0.92;
-export function laneArc(slot: number): { liftPx: number; scale: number } {
-  const lane = LANES[slot];
+export function laneArc(slot: number, lanes: readonly Lane[] = LANES): { liftPx: number; scale: number } {
+  const lane = lanes[slot];
   if (!lane) throw new Error(`no lane ${slot}`);
-  const maxYaw = Math.max(...LANES.map((l) => Math.abs(l.yaw)));
+  const maxYaw = Math.max(...lanes.map((l) => Math.abs(l.yaw)));
   const t = maxYaw > 0 ? Math.abs(lane.yaw) / maxYaw : 0;
   return { liftPx: LANE_ARC_LIFT_PX * t, scale: LANE_ARC_BACK_SCALE + (1 - LANE_ARC_BACK_SCALE) * t };
 }
@@ -861,7 +870,7 @@ export function findTarget(state: GameState, slot: number, color: ColorId | null
   const { grid, level } = state;
   const eye = cameraInGrid(level.size, state.angle, state.tilt);
   const center = shapeCenter(level.size);
-  const off = worldToGridOffset(slotWorldPosition(level, slot), state.angle, state.tilt);
+  const off = worldToGridOffset(slotWorldPosition(level, slot, state.lanes), state.angle, state.tilt);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
   return pickNearestTarget(grid, state.reserved, eye, color, from);
 }

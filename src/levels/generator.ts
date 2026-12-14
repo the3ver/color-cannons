@@ -26,7 +26,11 @@ export type ShapeKind =
   | 'colosseum'
   | 'hourglass'
   | 'prism'
-  | 'crown';
+  | 'crown'
+  | 'flower'
+  | 'cactus'
+  | 'penguin'
+  | 'volcano';
 export type PatternKind =
   | 'stripes'
   | 'checker'
@@ -38,7 +42,8 @@ export type PatternKind =
   | 'cap-shells'
   | 'band-shells'
   | 'wave-shells'
-  | 'chomper-core';
+  | 'chomper-core'
+  | 'pinata';
 
 export interface LevelSpec {
   id: number;
@@ -264,6 +269,98 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const distToPeak = Math.abs((((angle % sector) + sector) % sector) - sector / 2);
       const halfWidth = (sector / 2) * (1 - 0.68 * t);
       return distToPeak <= halfWidth;
+    }
+    case 'flower': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const r = Math.hypot(nx, nz);
+      // Rounded meadow base / pot foot.
+      if (ny < 0.14 && r <= 0.64) return true;
+      // Central stem.
+      if (ny < 0.6 && r <= 0.24) return true;
+      // Two upward-angled leaves along +/-x.
+      if (ny >= 0.22 && ny <= 0.44 && Math.abs(nz) <= 0.22) {
+        const ax = Math.abs(nx);
+        const leafY = 0.28 + 0.14 * ((ax - 0.2) / 0.54);
+        if (ax >= 0.18 && ax <= 0.74 && Math.abs(ny - leafY) <= 0.09) return true;
+      }
+      // Blossom center bud + 5 radiating petals.
+      if (ny >= 0.54 && ny <= 0.96) {
+        const budDy = (ny - 0.76) / 0.18;
+        if (r * r / (0.42 * 0.42) + budDy * budDy <= 1) return true;
+        const angle = Math.atan2(nz, nx);
+        const petalR = 0.56 + 0.42 * Math.max(0, Math.cos(5 * angle));
+        const petalY = 0.73 + 0.08 * r;
+        if (r <= petalR && Math.abs(ny - petalY) <= 0.13) return true;
+      }
+      return false;
+    }
+    case 'cactus': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const r = Math.hypot(nx, nz);
+      const az = Math.abs(nz);
+      // Desert base mound.
+      if (ny < 0.12 && r <= 0.72) return true;
+      // Central saguaro trunk with rounded top.
+      if (ny < 0.86 && r <= 0.3) return true;
+      if (ny >= 0.86 && ny <= 0.98) {
+        const dy = (ny - 0.86) / 0.12;
+        if (r * r / (0.3 * 0.3) + dy * dy <= 1) return true;
+      }
+      // Left arm (lower elbow + vertical forearm).
+      if (az <= 0.22) {
+        if (ny >= 0.34 && ny <= 0.5 && nx >= -0.88 && nx <= -0.2) return true;
+        if (ny >= 0.42 && ny <= 0.82 && nx >= -0.9 && nx <= -0.54) return true;
+        // Right arm (higher elbow + vertical forearm).
+        if (ny >= 0.48 && ny <= 0.64 && nx >= 0.2 && nx <= 0.88) return true;
+        if (ny >= 0.56 && ny <= 0.92 && nx >= 0.54 && nx <= 0.9) return true;
+      }
+      return false;
+    }
+    case 'penguin': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const ax = Math.abs(nx);
+      // Two webbed feet at the base.
+      if (ny < 0.12 && ax >= 0.1 && ax <= 0.54 && nz >= -0.25 && nz <= 0.66) return true;
+      // Plump oval torso.
+      const torsoDy = (ny - 0.42) / 0.34;
+      if ((nx / 0.66) ** 2 + torsoDy ** 2 + (nz / 0.58) ** 2 <= 1) return true;
+      // Two side flippers angling outward.
+      if (ny >= 0.22 && ny <= 0.6 && Math.abs(nz) <= 0.22) {
+        const t = (ny - 0.22) / 0.38;
+        const maxX = 0.88 - 0.22 * t;
+        if (ax >= 0.46 && ax <= maxX) return true;
+      }
+      // Round head.
+      const headDy = (ny - 0.79) / 0.2;
+      if ((nx / 0.48) ** 2 + headDy ** 2 + (nz / 0.46) ** 2 <= 1) return true;
+      // Pointed beak facing +z.
+      if (ny >= 0.72 && ny <= 0.84 && nz >= 0.36 && nz <= 0.78) {
+        const beakHalfW = 0.24 * (1 - (nz - 0.36) / 0.46);
+        if (ax <= Math.max(0.06, beakHalfW)) return true;
+      }
+      return false;
+    }
+    case 'volcano': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const r = Math.hypot(nx, nz);
+      const angle = Math.atan2(nz, nx);
+      const ridge = 1 + 0.05 * Math.cos(6 * angle);
+      const outerR = 0.96 * (1 - 0.48 * Math.pow(ny, 0.85)) * ridge;
+      if (r > outerR) return false;
+      // Deep open crater at the summit.
+      if (ny > 0.64) {
+        const craterR = 0.32 * ((ny - 0.64) / 0.36);
+        if (r < craterR) return false;
+      }
+      return true;
     }
   }
 }
@@ -556,6 +653,52 @@ function makePatternColor(
         if (innerRest.length === 0) return palette[1]!;
         const idx = Math.floor(x / cell) + Math.floor(y / cell) + Math.floor(z / cell);
         return innerRest[idx % innerRest.length]!;
+      };
+    }
+    case 'pinata': {
+      // Colorful radial-sector outer piñata shell (palette[1..n-1]) concealing a single-colored
+      // inner motif (heart or 5-pointed star in palette[0]); uncovering it leaves one color for Endspurt.
+      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+      const shellDepth = maxDepth >= 5 ? 2 : 1;
+      const coreColor = palette[0]!;
+      const shellColors = palette.length > 1 ? palette.slice(1) : palette;
+      const motif = rng.int(0, 1); // 0 = 3D heart, 1 = 3D 5-pointed star
+      const phase = rng.next() * 2 * Math.PI;
+      const twoPi = 2 * Math.PI;
+      const { x: sx, y: sy, z: sz } = size;
+      const cy = sy / 2;
+      const rx = Math.max(1, (cx - shellDepth) * 0.68);
+      const ry = Math.max(1, (cy - shellDepth) * 0.68);
+      const rz = Math.max(1, (cz - shellDepth) * 0.68);
+      const sector = (2 * Math.PI) / 5;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d >= shellDepth) {
+          const u = (x + 0.5 - cx) / rx;
+          const v = (y + 0.5 - cy) / ry;
+          const w = (z + 0.5 - cz) / rz;
+          if (motif === 0) {
+            const hu = u * 1.1;
+            const hv = (v - 0.06) * 1.1;
+            const hw = w * 1.1;
+            const a = hu * hu + 2.25 * hw * hw + hv * hv - 1;
+            if (a * a * a - hu * hu * hv * hv * hv - 0.1125 * hw * hw * hv * hv * hv <= 0) {
+              return coreColor;
+            }
+          } else {
+            const r = Math.hypot(u, w);
+            const theta = Math.atan2(w, u);
+            const local = Math.abs((((theta % sector) + sector) % sector) - sector / 2) / (sector / 2);
+            const starR = 0.56 + 0.38 * (1 - local);
+            const rn = r / starR;
+            if (rn <= 1 && Math.abs(v) <= 0.72 * (1 - 0.3 * rn)) {
+              return coreColor;
+            }
+          }
+        }
+        const angle = Math.atan2(z + 0.5 - cz, x + 0.5 - cx) + Math.PI;
+        const norm = (((angle + phase) % twoPi) + twoPi) % twoPi;
+        return shellColors[Math.floor((norm / twoPi) * shellColors.length) % shellColors.length]!;
       };
     }
   }

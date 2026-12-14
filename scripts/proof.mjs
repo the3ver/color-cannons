@@ -2795,6 +2795,44 @@ try {
     }
   });
 
+  section('31', 'fun-motifs', 'page', async () => {
+    // 31. Fun world motifs (flower W1, cactus W2, penguin W3, volcano W4) + Piñata core uncovered.
+    await page.setViewportSize(phone.viewport);
+    const motifs = [
+      [1, 12, '31a-w1-flower.png'],
+      [2, 34, '31b-w2-cactus.png'],
+      [3, 55, '31c-w3-penguin.png'],
+      [4, 79, '31d-w4-volcano.png'],
+    ];
+    for (const [world, level, file] of motifs) {
+      await page.goto(`${BASE}?level=${level}`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
+      const cubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      if (cubes <= 0) throw new Error(`fun-motifs 31: W${world} L${level} rendered 0 cubes`);
+      await page.waitForTimeout(250);
+      await capture(page, { path: `${OUT}/${file}` });
+      console.log(`fun-motifs 31: W${world} L${level} (${file}) cubes=${cubes}`);
+    }
+
+    // Piñata (L17 Herzens-Piñata): peel colorful shell via autoplay until inner core is exposed.
+    const pinataId = 17;
+    await page.goto(`${BASE}?level=${pinataId}&autoplay=1&speed=16`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
+    const startCubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+    await page.waitForFunction(
+      (limit) => {
+        const app = document.getElementById('app');
+        const n = Number(app?.dataset.cubes ?? Infinity);
+        return app?.dataset.status === 'playing' && n > 0 && n <= limit;
+      },
+      Math.floor(startCubes * 0.14),
+      { timeout: 60000 },
+    );
+    const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
+    await capture(page, { path: `${OUT}/31e-pinata-core.png` });
+    console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31e-pinata-core.png)`);
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

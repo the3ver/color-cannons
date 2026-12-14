@@ -1,0 +1,105 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { PALETTE, paletteHex, colorHex, WORLD_PALETTES } from '../src/core/palette';
+import { WORLDS } from '../src/levels/worlds';
+
+/** OKLab distance thresholds (OKLab units, L in 0..1). */
+const MIN_PAIR = 0.12;
+const MIN_PAIR_CVD = 0.06;
+const MIN_BACKGROUND = 0.12;
+
+type Rgb = [number, number, number];
+
+function linear(hex: number): Rgb {
+  const ch = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return [ch((hex >> 16) & 255), ch((hex >> 8) & 255), ch(hex & 255)];
+}
+
+function oklab([r, g, b]: Rgb): Rgb {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** Machado et al. 2009, severity 1.0, applied in linear sRGB. */
+const DEUTERANOPIA = [
+  [0.367322, 0.860646, -0.227968],
+  [0.280085, 0.672501, 0.047413],
+  [-0.01182, 0.04294, 1.968881],
+];
+const PROTANOPIA = [
+  [0.152286, 1.052583, -0.204868],
+  [0.114503, 0.786281, 0.099216],
+  [-0.003882, -0.048116, 1.051998],
+];
+
+function simulate(rgb: Rgb, m: number[][] | null): Rgb {
+  if (!m) return rgb;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return [0, 1, 2].map((i) => clamp(m[i]![0]! * rgb[0] + m[i]![1]! * rgb[1] + m[i]![2]! * rgb[2])) as Rgb;
+}
+
+function distance(a: number, b: number, m: number[][] | null = null): number {
+  const pa = oklab(simulate(linear(a), m));
+  const pb = oklab(simulate(linear(b), m));
+  return Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
+}
+
+function minPairDistance(pal: readonly number[], m: number[][] | null): number {
+  let min = Infinity;
+  for (let i = 0; i < pal.length; i++) for (let j = i + 1; j < pal.length; j++) min = Math.min(min, distance(pal[i]!, pal[j]!, m));
+  return min;
+}
+
+/** `--bg-top` / `--bg-bottom` of `#app[data-world='n']` in src/style.css. */
+function worldBackground(worldId: number): number[] {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const block = css.match(new RegExp(`#app\\[data-world='${worldId}'\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  return ['--bg-top', '--bg-bottom'].map((name) => {
+    const hex = block.match(new RegExp(`${name}:\\s*#([0-9a-fA-F]{6})`))?.[1];
+    if (!hex) throw new Error(`world ${worldId}: ${name} missing in style.css`);
+    return parseInt(hex, 16);
+  });
+}
+
+describe('world palettes', () => {
+  it('every world 1..4 has its own 6-color palette; other ids use the default', () => {
+    for (const w of WORLDS) {
+      expect(WORLD_PALETTES[w.id]).toHaveLength(PALETTE.length);
+      expect(paletteHex(w.id)).not.toEqual(paletteHex());
+    }
+    expect(paletteHex()).toEqual(PALETTE.map((e) => e.hex));
+    expect(paletteHex(99)).toEqual(paletteHex());
+    expect(colorHex(0)).toBe(PALETTE[0]!.hex);
+    expect(colorHex(3, 2)).toBe(WORLD_PALETTES[2]![3]);
+  });
+
+  for (const w of WORLDS) {
+    describe(`world ${w.id} (${w.name})`, () => {
+      const pal = paletteHex(w.id);
+
+      it(`colors are pairwise distinct (OKLab >= ${MIN_PAIR})`, () => {
+        expect(minPairDistance(pal, null)).toBeGreaterThanOrEqual(MIN_PAIR);
+      });
+
+      it(`colors stay distinct with deuteranopia and protanopia (OKLab >= ${MIN_PAIR_CVD})`, () => {
+        expect(minPairDistance(pal, DEUTERANOPIA)).toBeGreaterThanOrEqual(MIN_PAIR_CVD);
+        expect(minPairDistance(pal, PROTANOPIA)).toBeGreaterThanOrEqual(MIN_PAIR_CVD);
+      });
+
+      it(`colors stand out from the sky and ground (OKLab >= ${MIN_BACKGROUND})`, () => {
+        for (const bg of worldBackground(w.id)) {
+          for (const c of pal) expect(distance(c, bg)).toBeGreaterThanOrEqual(MIN_BACKGROUND);
+        }
+      });
+    });
+  }
+});

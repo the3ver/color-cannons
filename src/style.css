@@ -2416,3 +2416,56 @@ button {
     padding-top: 14px;
   }
 }
+
+/* ---------- world themes (data-world on #app, set while a level of world 1..4 runs) ----------
+   --bg-top / --bg-bottom: sky and ground color; tests/world-palettes.test.ts checks every cube
+   color of WORLD_PALETTES (src/core/palette.ts) against both. Scenery is inline SVG, no downloads. */
+
+#app[data-world='1'] {
+  --bg-top: #8fd3ff;
+  --bg-bottom: #4f9e3e;
+  --world-scenery: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' preserveAspectRatio='none'%3E%3Cellipse cx='70' cy='120' rx='190' ry='70' fill='%237cc95a'/%3E%3Cellipse cx='330' cy='105' rx='170' ry='75' fill='%236cbd4e'/%3E%3Crect y='130' width='400' height='170' fill='%235aae45'/%3E%3Cellipse cx='200' cy='150' rx='260' ry='45' fill='%2363b54b'/%3E%3Cg fill='%23ffffff'%3E%3Ccircle cx='40' cy='170' r='3'/%3E%3Ccircle cx='120' cy='200' r='3'/%3E%3Ccircle cx='260' cy='185' r='3'/%3E%3Ccircle cx='350' cy='215' r='3'/%3E%3C/g%3E%3Cg fill='%23ffd23f'%3E%3Ccircle cx='80' cy='230' r='3'/%3E%3Ccircle cx='190' cy='170' r='3'/%3E%3Ccircle cx='310' cy='160' r='3'/%3E%3C/g%3E%3Cg fill='%23ff8fb8'%3E%3Ccircle cx='160' cy='245' r='3'/%3E%3Ccircle cx='230' cy='225' r='3'/%3E%3Ccircle cx='380' cy='175' r='3'/%3E%3C/g%3E%3C/svg%3E");
+  background:
+    var(--world-scenery) bottom / 100% 48% no-repeat,
+    radial-gradient(circle at 82% 12%, rgba(255, 246, 190, 0.95) 0 28px, rgba(255, 246, 190, 0) 70px),
+    linear-gradient(180deg, var(--bg-top) 0%, #cdeeff 55%, var(--bg-bottom) 100%);
+}
+
+#app[data-world='2'] {
+  --bg-top: #2d2350;
+  --bg-bottom: #f3dcb0;
+  --world-scenery: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' preserveAspectRatio='none'%3E%3Cpath d='M0 90 Q90 30 180 85 T400 70 V300 H0Z' fill='%23d9965a'/%3E%3Cpath d='M0 140 Q110 80 230 135 T400 120 V300 H0Z' fill='%23e8b678'/%3E%3Cpath d='M0 200 Q140 150 260 195 T400 185 V300 H0Z' fill='%23f3dcb0'/%3E%3C/svg%3E");
+  background:
+    var(--world-scenery) bottom / 100% 50% no-repeat,
+    radial-gradient(ellipse 70% 18% at 50% 52%, rgba(255, 140, 70, 0.85), rgba(255, 140, 70, 0)),
+    linear-gradient(180deg, var(--bg-top) 0%, #6a2f5c 26%, #d4573f 44%, #f59a52 54%, var(--bg-bottom) 100%);
+}
+
+#app[data-world='3'] {
+  --bg-top: #0e2a4f;
+  --bg-bottom: #dff3fb;
+  --world-scenery: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' preserveAspectRatio='none'%3E%3Cpath d='M-10 150 L40 60 L75 110 L120 30 L170 120 L210 80 L260 140 L300 50 L350 115 L410 70 V300 H-10Z' fill='%23a9d8f0'/%3E%3Cpath d='M120 30 L135 75 L105 60Z M300 50 L318 95 L285 80Z' fill='%23ffffff'/%3E%3Cpath d='M-10 190 L60 140 L130 180 L200 130 L280 185 L350 150 L410 175 V300 H-10Z' fill='%23cbe9f7'/%3E%3Crect y='220' width='400' height='80' fill='%23dff3fb'/%3E%3C/svg%3E");
+  background:
+    var(--world-scenery) bottom / 100% 50% no-repeat,
+    radial-gradient(ellipse 60% 14% at 30% 18%, rgba(80, 255, 170, 0.45), rgba(80, 255, 170, 0)),
+    radial-gradient(ellipse 50% 12% at 72% 26%, rgba(170, 110, 255, 0.4), rgba(170, 110, 255, 0)),
+    linear-gradient(180deg, var(--bg-top) 0%, #1d4f7e 45%, #7fbbdc 62%, var(--bg-bottom) 100%);
+}
+
+#app[data-world='4'] {
+  --bg-top: #17131c;
+  --bg-bottom: #4a1d14;
+  --world-scenery: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' preserveAspectRatio='none'%3E%3Cpath d='M0 150 L90 120 L160 40 L240 40 L310 115 L400 140 V300 H0Z' fill='%23261c22'/%3E%3Cpath d='M160 40 Q200 62 240 40 L232 52 Q200 70 168 52Z' fill='%23ff6a1f'/%3E%3Cpath d='M196 52 Q188 95 205 130 Q190 160 210 200' stroke='%23ff7a1f' stroke-width='6' fill='none' opacity='0.85'/%3E%3Cpath d='M0 210 Q100 185 200 205 T400 200 V300 H0Z' fill='%23331a18'/%3E%3Cpath d='M0 230 Q120 215 220 232 T400 228' stroke='%23ff5a1f' stroke-width='3' fill='none' opacity='0.7'/%3E%3C/svg%3E");
+  background:
+    var(--world-scenery) bottom / 100% 50% no-repeat,
+    radial-gradient(ellipse 80% 16% at 50% 52%, rgba(255, 90, 30, 0.55), rgba(255, 90, 30, 0)),
+    linear-gradient(180deg, var(--bg-top) 0%, #2b1e26 40%, #5a2418 55%, var(--bg-bottom) 100%);
+}
+
+/* HUD text stays readable on dark skies (desert dusk, polar night, basalt). */
+#app[data-world] .hud-mid {
+  background: var(--card);
+  border-radius: 14px;
+  padding: 4px 10px;
+  box-shadow: 0 4px 12px rgba(40, 30, 70, 0.14);
+}

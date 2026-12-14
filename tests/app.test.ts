@@ -296,6 +296,17 @@ describe('App (jsdom)', () => {
     vi.restoreAllMocks();
   });
 
+  it('marks the running level with its world theme and colors cannons from the world palette', async () => {
+    const { paletteHex } = await import('../src/core/palette');
+    new App(root, { level: 26 });
+    flushFrames(16);
+    expect(root.dataset.world).toBe('2');
+    const css = [...root.querySelectorAll<HTMLElement>('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c'));
+    expect(css.length).toBeGreaterThan(0);
+    const world2 = paletteHex(2).map((h) => `#${h.toString(16).padStart(6, '0')}`);
+    for (const c of css) expect(world2).toContain(c);
+  });
+
   it('adapts the pixel ratio before rendering, so a resize never ends a frame with a cleared canvas', () => {
     new App(root, { level: 1 });
     flushFrames(16);

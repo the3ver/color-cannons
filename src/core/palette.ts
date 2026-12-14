@@ -23,7 +23,16 @@ const DEFAULT_HEX: readonly number[] = PALETTE.map((e) => e.hex);
  * Display hex per ColorId for each themed world (`WORLDS` in src/levels/worlds.ts).
  * Only the look changes: ColorId keeps its index and meaning everywhere else.
  */
-export const WORLD_PALETTES: Readonly<Record<number, readonly number[]>> = {};
+export const WORLD_PALETTES: Readonly<Record<number, readonly number[]>> = {
+  // Blumenwiese: Himbeere, Ringelblume, Butterblume, Frühlingsgrün, Kornblume, Flieder
+  1: [0xbf0062, 0xe86a00, 0xffeb5c, 0x3fd86a, 0x2960a3, 0xc77bed],
+  // Wüste: Ziegel, Terrakotta, Safran, Kaktus, Oase, Abendpflaume
+  2: [0xb3261e, 0xee8a2e, 0xf6c21a, 0x4f8f3a, 0x43b9d0, 0x9c3487],
+  // Eiswelt: Polarrot, Bernstein, Polarlicht-Gelb, Polarlicht-Grün, Gletscherblau, Polarnacht-Violett
+  3: [0xb80045, 0xcb7900, 0xddd000, 0x07b888, 0x1a98ff, 0x6e28a8],
+  // Vulkanwelt: Magma, Lava, Glut, Schwefelgrün, Stichflamme, Amethyst
+  4: [0xbf024c, 0xfe8100, 0xfff070, 0x36c868, 0x2796e8, 0x7a05d4],
+};
 
 /** Hex values indexed by ColorId for `worldId`; the default palette if the world has no theme. */
 export function paletteHex(worldId?: number | null): readonly number[] {

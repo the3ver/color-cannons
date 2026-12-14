@@ -2,7 +2,7 @@ import type { Level, LevelKind } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
 
 export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
-  // Welt 1: Anfang (1–25)
+  // Welt 1: Blumenwiese (1–25)
   { id: 1, name: 'Würfelstart', kind: 'fun', shape: 'box', pattern: 'checker', size: { x: 5, y: 4, z: 5 }, colors: 3, seed: 101 },
   { id: 2, name: 'Kleine Pyramide', kind: 'fun', shape: 'pyramid', pattern: 'rings', size: { x: 8, y: 6, z: 8 }, colors: 3, seed: 205 },
   { id: 3, name: 'Farbkugel', kind: 'fun', shape: 'sphere', pattern: 'sectors', size: { x: 8, y: 8, z: 8 }, colors: 4, seed: 303 },
@@ -29,7 +29,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 24, name: 'D20-Kristall', kind: 'puzzle', shape: 'd20', pattern: 'shells', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 2424 },
   { id: 25, name: 'Königskrone', kind: 'puzzle', shape: 'crown', pattern: 'band-shells', size: { x: 19, y: 16, z: 19 }, colors: 6, seed: 2525 },
 
-  // Welt 2: Aufstieg (26–50)
+  // Welt 2: Wüste (26–50)
   { id: 26, name: 'Festung', kind: 'puzzle', shape: 'castle', pattern: 'cap-shells', size: { x: 20, y: 13, z: 20 }, colors: 6, seed: 2626 },
   { id: 27, name: 'Goldkammer', kind: 'bonus', shape: 'octagon', pattern: 'rings', size: { x: 15, y: 12, z: 15 }, colors: 6, seed: 2727 },
   { id: 28, name: 'Sphinx', kind: 'puzzle', shape: 'sphinx', pattern: 'wave-shells', size: { x: 20, y: 18, z: 22 }, colors: 6, seed: 2828 },
@@ -56,7 +56,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 49, name: 'Schatzregen', kind: 'bonus', shape: 'dome', pattern: 'rings', size: { x: 17, y: 14, z: 17 }, colors: 6, seed: 4949 },
   { id: 50, name: 'Himmelsturm', kind: 'puzzle', shape: 'layers', pattern: 'cap-shells', size: { x: 24, y: 20, z: 24 }, colors: 6, seed: 5050 },
 
-  // Welt 3: Meister (51–75)
+  // Welt 3: Eiswelt (51–75)
   { id: 51, name: 'Eispalast', kind: 'puzzle', shape: 'castle', pattern: 'shells', size: { x: 19, y: 19, z: 19 }, colors: 6, seed: 5151 },
   { id: 52, name: 'Drehkugel', kind: 'fun', shape: 'sphere', pattern: 'sectors', size: { x: 20, y: 20, z: 20 }, colors: 6, seed: 5252 },
   { id: 53, name: 'Stufenkreuz', kind: 'puzzle', shape: 'cross', pattern: 'cap-shells', size: { x: 20, y: 20, z: 20 }, colors: 6, seed: 5353 },
@@ -83,7 +83,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 74, name: 'Mampferkoloss', kind: 'puzzle', shape: 'box', pattern: 'chomper-core', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 7474 },
   { id: 75, name: 'Meisterzitadelle', kind: 'puzzle', shape: 'layers', pattern: 'band-shells', size: { x: 23, y: 24, z: 23 }, colors: 6, seed: 7575 },
 
-  // Welt 4: Legende (76–100)
+  // Welt 4: Vulkanwelt (76–100)
   { id: 76, name: 'Diamantspitze', kind: 'fun', shape: 'diamond', pattern: 'sectors', size: { x: 24, y: 24, z: 24 }, colors: 6, seed: 7676 },
   { id: 77, name: 'Kaiserfestung', kind: 'puzzle', shape: 'castle', pattern: 'wave-shells', size: { x: 22, y: 21, z: 22 }, colors: 6, seed: 7777 },
   { id: 78, name: 'Donnerkuppel', kind: 'puzzle', shape: 'dome', pattern: 'shells', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 7878 },

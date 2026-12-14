@@ -1414,6 +1414,7 @@ export class App {
     this.fxLayer.replaceChildren();
     this.bot = tutorialStage === undefined && this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
+    this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
     this.root.dataset.mode = this.state.mode;
@@ -1433,6 +1434,13 @@ export class App {
       this.updateSlotOrigins();
       this.syncTutorialUi();
     });
+  }
+
+  /** Background theme (`data-world`, CSS in style.css) of the running level; none for tutorial and special levels. */
+  private syncWorldTheme(): void {
+    const world = this.state ? themeWorldId(this.state.level.id) : undefined;
+    if (world === undefined) delete this.root.dataset.world;
+    else this.root.dataset.world = String(world);
   }
 
   /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`, fire rates) start at 0 with every level. */
@@ -1471,6 +1479,7 @@ export class App {
     this.fxLayer.replaceChildren();
     this.bot = null;
     this.view.setState(this.state);
+    this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(spec.id);
     this.root.dataset.mode = spec.mode;
@@ -2343,6 +2352,7 @@ export class App {
     this.fxLayer.replaceChildren();
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
+    this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(level.id);
     this.root.dataset.mode = 'pvp';

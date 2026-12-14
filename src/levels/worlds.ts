@@ -15,10 +15,10 @@ export interface WorldGroup<T extends { id: number }> {
 export const WORLD_SIZE = 25;
 
 export const WORLDS: readonly WorldDef[] = [
-  { id: 1, name: 'Anfang', start: 1, end: 25 },
-  { id: 2, name: 'Aufstieg', start: 26, end: 50 },
-  { id: 3, name: 'Meister', start: 51, end: 75 },
-  { id: 4, name: 'Legende', start: 76, end: 100 },
+  { id: 1, name: 'Blumenwiese', start: 1, end: 25 },
+  { id: 2, name: 'Wüste', start: 26, end: 50 },
+  { id: 3, name: 'Eiswelt', start: 51, end: 75 },
+  { id: 4, name: 'Vulkanwelt', start: 76, end: 100 },
 ];
 
 export function worldForLevel(levelId: number): WorldDef {

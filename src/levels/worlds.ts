@@ -26,6 +26,12 @@ export function worldForLevel(levelId: number): WorldDef {
   return WORLDS[idx]!;
 }
 
+/** World whose theme (colors, background) level `levelId` uses; undefined outside 1..100 (tutorial, special levels). */
+export function themeWorldId(levelId: number): number | undefined {
+  const last = WORLDS[WORLDS.length - 1]!;
+  return levelId >= 1 && levelId <= last.end ? worldForLevel(levelId).id : undefined;
+}
+
 /** Groups level specs into non-empty world sections, preserving spec order. */
 export function groupSpecsByWorld<T extends { id: number }>(specs: readonly T[]): WorldGroup<T>[] {
   const byWorld = new Map<number, T[]>();

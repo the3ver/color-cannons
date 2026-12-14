@@ -16,10 +16,24 @@ export const PALETTE: readonly PaletteEntry[] = [
   { id: 5, name: 'lila', hex: 0x9b5de5 },
 ];
 
-export function colorHex(id: ColorId): number {
-  const entry = PALETTE[id];
-  if (!entry) throw new Error(`unknown color ${id}`);
-  return entry.hex;
+/** Default hex per ColorId (tutorial, special levels, anything outside a themed world). */
+const DEFAULT_HEX: readonly number[] = PALETTE.map((e) => e.hex);
+
+/**
+ * Display hex per ColorId for each themed world (`WORLDS` in src/levels/worlds.ts).
+ * Only the look changes: ColorId keeps its index and meaning everywhere else.
+ */
+export const WORLD_PALETTES: Readonly<Record<number, readonly number[]>> = {};
+
+/** Hex values indexed by ColorId for `worldId`; the default palette if the world has no theme. */
+export function paletteHex(worldId?: number | null): readonly number[] {
+  return (worldId != null ? WORLD_PALETTES[worldId] : undefined) ?? DEFAULT_HEX;
+}
+
+export function colorHex(id: ColorId, worldId?: number | null): number {
+  const hex = paletteHex(worldId)[id];
+  if (hex === undefined) throw new Error(`unknown color ${id}`);
+  return hex;
 }
 
 export function isColorId(n: number): n is ColorId {

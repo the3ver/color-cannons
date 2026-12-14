@@ -566,7 +566,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     });
   } else {
     // Exactly one shot per cube (issue #42); discarded shots come back via refillIfNeeded.
-    const rawDeck = makeCannons(state, remaining);
+    const rawDeck = makeCannons(state, shotsNeeded(state));
     state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck) : orderDeckBySurface(grid, rawDeck);
   }
   fillRows(state);
@@ -682,6 +682,24 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[]): void {
   }
   syncBonusStars(state);
   for (const c of new Set(voxels.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
+}
+
+/**
+ * A cannon shot lands on a cube that is still there. Today every cube breaks with one hit;
+ * multi-stage cubes (recolor on hit, ice shell) decide here whether the hit only changes the cube.
+ */
+function hitCube(state: GameState, voxel: Voxel): void {
+  state.events.push({ type: 'hit', voxel });
+  destroyCubes(state, [voxel]);
+}
+
+/**
+ * Cannon shots still needed per color (index = ColorId) to clear the shape: the deck at level
+ * start and every refill are sized from this. Today one shot per cube, so it equals `remaining`;
+ * multi-stage cubes add their extra hits here.
+ */
+export function shotsNeeded(state: Pick<GameState, 'remaining'>): number[] {
+  return state.remaining.slice();
 }
 
 /** Updates bonus-mode stars from the fraction of cubes cleared so far. */
@@ -893,7 +911,7 @@ function refillIfNeeded(state: GameState): void {
     (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) !== 0)
   )
     return;
-  const need = state.remaining.map((n, color) =>
+  const need = shotsNeeded(state).map((n, color) =>
     Math.max(0, n - shotsInPlay(state, color as ColorId) - shotsInDeck(state, color as ColorId)),
   );
   if (need.every((n) => n === 0)) return;
@@ -1072,8 +1090,7 @@ export function step(state: GameState): void {
       } else if (!state.grid.has(x, y, z)) {
         state.events.push({ type: 'fizzle', projectile: p });
       } else {
-        state.events.push({ type: 'hit', voxel: p.target });
-        destroyCubes(state, [p.target]);
+        hitCube(state, p.target);
       }
     }
     if (state.deckDeferred && state.grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) {

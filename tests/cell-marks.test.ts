@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CELL_MARKS, pickCellMarks } from '../src/core/cell-marks';
-import { createGame, step, tapFront, useItem, type GameState } from '../src/core/game';
+import { createGame, destroyCubes, step, tapFront, useItem, type GameState } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
@@ -108,5 +108,29 @@ describe('single destroy path triggers marks', () => {
       if (found) expect(s.events.some((e) => e.type === 'decay')).toBe(true);
     }
     expect(found).toBe(true);
+  });
+});
+
+describe('review nits', () => {
+  it('destroyCubes skips cubes already gone (no double remaining count)', () => {
+    const s = createGame(block());
+    const v = { x: 2, y: 4, z: 2, color: s.grid.color(2, 4, 2)! };
+    const before = s.remaining[v.color]!;
+    destroyCubes(s, [v, v]);
+    destroyCubes(s, [v]);
+    expect(s.remaining[v.color]).toBe(before - 1);
+    expect(s.remaining.reduce((a, b) => a + b, 0)).toBe(s.grid.count);
+  });
+
+  it('every CellMarkDef.pick respects ctx.taken', () => {
+    const lvl = bonusLevel();
+    const grid = VoxelGrid.fromLevel(lvl);
+    const all = lvl.voxels.map((v) => grid.index(v.x, v.y, v.z));
+    // Everything except 40 cells is taken.
+    const taken = new Set(all.slice(40));
+    for (const def of CELL_MARKS) {
+      const cells = def.pick({ level: lvl, grid, seed: lvl.seed, mode: 'bonus', taken });
+      for (const i of cells) expect(taken.has(i), `${def.id} picked taken cell ${i}`).toBe(false);
+    }
   });
 });

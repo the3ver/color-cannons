@@ -30,7 +30,7 @@ export interface CellMarkDef {
 /** Rocket cubes: normal mode uses min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), bonus mode spawns more for chains. */
 const rocketMark: CellMarkDef = {
   id: 'rocket',
-  pick({ level, grid, seed, mode }) {
+  pick({ level, grid, seed, mode, taken }) {
     if (mode === 'rockets-only') return new Set();
     const n = level.voxels.length;
     const { rocket } = BALANCE.items;
@@ -45,8 +45,10 @@ const rocketMark: CellMarkDef = {
           )
         : Math.min(rocket.maxRocketCells, Math.round(n / rocket.cubesPerRocket));
     if (count === 0) return new Set();
-    const picked = new Rng((seed ^ 0x5eed) >>> 0).shuffle(level.voxels.map((_, i) => i)).slice(0, count);
-    return new Set(picked.map((i) => grid.index(level.voxels[i]!.x, level.voxels[i]!.y, level.voxels[i]!.z)));
+    // Shuffle all cubes first (same Rng draws as without `taken`), then skip taken cells.
+    const shuffled = new Rng((seed ^ 0x5eed) >>> 0).shuffle(level.voxels.map((_, i) => i));
+    const cells = shuffled.map((i) => grid.index(level.voxels[i]!.x, level.voxels[i]!.y, level.voxels[i]!.z));
+    return new Set(cells.filter((i) => !taken.has(i)).slice(0, count));
   },
   /** The rocket goes into the inventory. */
   onDestroy(state, voxel) {

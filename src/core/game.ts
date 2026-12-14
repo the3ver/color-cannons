@@ -669,11 +669,13 @@ function advanceColumn(state: GameState, column: number): void {
 /**
  * The single way cubes leave the grid (shot, explosion, decay): removes them, runs their cell-mark
  * effects, updates bonus stars and drops cannons of colors that are now finished.
- * Callers push their own event (`hit`, `explosion`, `decay`) before.
+ * Cubes already gone are skipped. Callers push their own event (`hit`, `explosion`, `decay`) before.
  */
-function destroyCubes(state: GameState, voxels: readonly Voxel[]): void {
+export function destroyCubes(state: GameState, voxels: readonly Voxel[]): void {
   const { grid } = state;
   for (const v of voxels) {
+    // A mark effect earlier in this batch (or a nested call) may already have removed it.
+    if (!grid.has(v.x, v.y, v.z)) continue;
     grid.remove(v.x, v.y, v.z);
     state.remaining[v.color]!--;
     triggerCellMarks(state, grid.index(v.x, v.y, v.z), v);

@@ -1096,10 +1096,10 @@ export class App {
       this.showList();
     });
     const mid = el('div', 'hud-mid');
-    const hudHead = el('div', 'hud-head');
+    const hudSub = el('div', 'hud-sub');
     this.hudLabel.hidden = true;
-    hudHead.append(this.hudName, this.hudLabel);
-    mid.append(hudHead, this.hudLeft);
+    hudSub.append(this.hudLeft, this.hudLabel);
+    mid.append(this.hudName, hudSub);
     this.tutorialSkipBtn.type = 'button';
     this.tutorialSkipBtn.dataset.tutorialSkip = '1';
     this.tutorialSkipBtn.hidden = true;

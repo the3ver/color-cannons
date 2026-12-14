@@ -2511,6 +2511,7 @@ try {
         await lp.waitForTimeout(250);
         const info = await lp.evaluate(() => {
           const badge = document.querySelector('.hud .hud-label');
+          const name = document.querySelector('.hud .hud-name');
           const bg = badge ? getComputedStyle(badge).backgroundColor : '';
           return {
             hidden: badge ? badge.hidden : true,
@@ -2518,6 +2519,9 @@ try {
             text: badge?.querySelector('.level-label-text')?.textContent?.trim() ?? '',
             hasSvg: Boolean(badge?.querySelector('.level-label-icon svg')),
             bg,
+            nameText: name?.textContent?.trim() ?? '',
+            nameScrollWidth: name?.scrollWidth ?? 0,
+            nameClientWidth: name?.clientWidth ?? 0,
           };
         });
         if (
@@ -2525,7 +2529,8 @@ try {
           info.id !== expectedId ||
           info.text !== expectedText ||
           !info.hasSvg ||
-          info.bg === 'rgba(0, 0, 0, 0)'
+          info.bg === 'rgba(0, 0, 0, 0)' ||
+          info.nameScrollWidth > info.nameClientWidth
         ) {
           throw new Error(`level-labels HUD check failed for ${selector}: ${JSON.stringify(info)}`);
         }

@@ -861,13 +861,6 @@ button {
   min-width: 0;
 }
 
-.hud-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
 .hud-name {
   min-width: 0;
   font-weight: 800;
@@ -875,6 +868,13 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.hud-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .hud-label {
@@ -889,8 +889,12 @@ button {
 }
 
 .hud-left {
+  min-width: 0;
   font-size: 13px;
   opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-stars {

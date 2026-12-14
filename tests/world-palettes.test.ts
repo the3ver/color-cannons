@@ -59,10 +59,10 @@ function minPairDistance(pal: readonly number[], m: number[][] | null): number {
   return min;
 }
 
-/** `--bg-top` / `--bg-bottom` of `#app[data-world='n']` in src/style.css. */
+/** `--bg-top` / `--bg-bottom` of `[data-world='n']` in src/style.css. */
 function worldBackground(worldId: number): number[] {
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  const block = css.match(new RegExp(`#app\\[data-world='${worldId}'\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  const block = css.match(new RegExp(`\\[data-world='${worldId}'\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
   return ['--bg-top', '--bg-bottom'].map((name) => {
     const hex = block.match(new RegExp(`${name}:\\s*#([0-9a-fA-F]{6})`))?.[1];
     if (!hex) throw new Error(`world ${worldId}: ${name} missing in style.css`);
@@ -99,6 +99,13 @@ describe('world palettes', () => {
       it(`colors stay distinct with deuteranopia and protanopia (OKLab >= ${MIN_PAIR_CVD})`, () => {
         expect(minPairDistance(pal, DEUTERANOPIA)).toBeGreaterThanOrEqual(MIN_PAIR_CVD);
         expect(minPairDistance(pal, PROTANOPIA)).toBeGreaterThanOrEqual(MIN_PAIR_CVD);
+      });
+
+      it('defines its full background (--world-bg) with scenery SVG and gradient, shared by game and level list', () => {
+        const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+        const block = css.match(new RegExp(`\\[data-world='${w.id}'\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+        expect(block).toMatch(/--world-bg:[^;]*var\(--world-scenery\)[^;]*linear-gradient/s);
+        expect(css).toMatch(/#app\[data-world\]\s*\{\s*background:\s*var\(--world-bg\)/);
       });
 
       it(`colors stand out from the sky and ground (OKLab >= ${MIN_BACKGROUND})`, () => {

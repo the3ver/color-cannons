@@ -316,6 +316,20 @@ describe('App (jsdom)', () => {
     expect(root.dataset.world).toBeUndefined();
   });
 
+  it('level list: every world section carries its world id and palette variables', async () => {
+    const { paletteHex } = await import('../src/core/palette');
+    new App(root);
+    const sections = [...root.querySelectorAll<HTMLElement>('.world-section')];
+    expect(sections.map((s) => s.dataset.world)).toEqual(['1', '2', '3', '4']);
+    expect(root.dataset.world).toBeUndefined();
+    for (const s of sections) {
+      const world = Number(s.dataset.world);
+      paletteHex(world).forEach((hex, i) =>
+        expect(s.style.getPropertyValue(`--wc${i}`)).toBe(`#${hex.toString(16).padStart(6, '0')}`),
+      );
+    }
+  });
+
   it('adapts the pixel ratio before rendering, so a resize never ends a frame with a cleared canvas', () => {
     new App(root, { level: 1 });
     flushFrames(16);

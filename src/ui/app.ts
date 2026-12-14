@@ -695,6 +695,8 @@ export class App {
     for (const group of groups) {
       const section = el('section', 'world-section');
       section.dataset.world = String(group.world.id);
+      // World palette as CSS variables (--wc0..--wc5, index = ColorId) for themed list styling.
+      paletteHex(group.world.id).forEach((hex, i) => section.style.setProperty(`--wc${i}`, hexCss(hex)));
       const earnedStars = group.specs.reduce((sum, s) => sum + (progress.stars[s.id] ?? 0), 0);
       const maxStars = group.specs.length * 3;
       const header = el('div', 'world-header');

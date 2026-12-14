@@ -2449,14 +2449,63 @@ try {
     }
   });
 
-  section('27', 'level-labels', 'page', async () => {
-    // 27. Level labels: every level card (1..100 + special) and in-game HUD shows exactly one
+  section('27', 'world-themes', 'page', async () => {
+    // 27. Level worlds 1..4: own background (data-world, CSS) and cube/cannon palette per world.
+    await page.setViewportSize(phone.viewport);
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: { stars: {} } });
+    const listTitles = await page.$$eval('.world-title', (els) => els.map((e) => e.textContent));
+    for (const name of ['Blumenwiese', 'Wüste', 'Eiswelt', 'Vulkanwelt']) {
+      if (!listTitles.some((t) => t?.includes(name))) throw new Error(`world title ${name} missing: ${listTitles}`);
+    }
+    const listWorld = await page.getAttribute('#app', 'data-world');
+    if (listWorld !== null) throw new Error(`level list must not carry a world theme, got ${listWorld}`);
+    await capture(page, { path: `${OUT}/27a-world-list.png` });
+
+    const worlds = [
+      [1, 1],
+      [2, 26],
+      [3, 51],
+      [4, 76],
+    ];
+    for (const [world, level] of worlds) {
+      await page.goto(`${BASE}?level=${level}&autoplay=1&speed=4`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
+      const start = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      await page.waitForFunction(
+        (limit) => {
+          const n = Number(document.getElementById('app')?.dataset.cubes ?? Infinity);
+          return n > 0 && n <= limit;
+        },
+        Math.floor(start * 0.85),
+        { timeout: 60000 },
+      );
+      const look = await page.evaluate(() => {
+        const app = document.getElementById('app');
+        const cs = getComputedStyle(app);
+        const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c'));
+        return { bg: cs.backgroundImage, top: cs.getPropertyValue('--bg-top').trim(), cannons };
+      });
+      if (!look.bg.includes('svg') || !look.bg.includes('gradient')) throw new Error(`world ${world}: no themed background: ${look.bg.slice(0, 120)}`);
+      if (look.cannons.length === 0) throw new Error(`world ${world}: no cannons on the board`);
+      await capture(page, { path: `${OUT}/27${'bcde'[world - 1]}-world${world}-level${level}.png` });
+      console.log(`world-themes 27: world ${world} level ${level}: bg-top ${look.top}, cannons ${[...new Set(look.cannons)].join(' ')}`);
+    }
+    // Cannon colors come from the world palette (checked against src/core/palette.ts in tests/app.test.ts).
+    await page.click('.game .hud-back');
+    await page.waitForSelector('#app[data-screen="list"]');
+    const backWorld = await page.getAttribute('#app', 'data-world');
+    if (backWorld !== null) throw new Error(`world theme sticks to the level list after leaving level 76: ${backWorld}`);
+  });
+
+  section('28', 'level-labels', 'page', async () => {
+    // 28. Level labels: every level card (1..100 + special) and in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
     const ctx = await browser.newContext(phone);
     const lp = watch(await ctx.newPage());
     try {
-      const stars15 = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, 3]));
-      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: stars15 } });
+      // Levels 1..80 cleared: HUD labels are checked in all four worlds (themed backgrounds, data-world).
+      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, 3]));
+      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: stars80 } });
       await lp.waitForSelector('.level-btn[data-level="100"]');
 
       const listCheck = await lp.evaluate(() => {
@@ -2501,14 +2550,16 @@ try {
       await lp.evaluate(() => {
         document.querySelector('.screen.list')?.scrollTo({ top: 0, behavior: 'instant' });
       });
-      await capture(lp, { path: `${OUT}/27a-labels-list.png` });
+      await capture(lp, { path: `${OUT}/28a-labels-list.png` });
 
-      const checkGameLabel = async (selector, expectedId, expectedText, shotFile) => {
+      const checkGameLabel = async (selector, expectedId, expectedText, shotFile, expectedWorld = null) => {
         await lp.setViewportSize({ width: 412, height: 915 });
         await lp.locator(selector).scrollIntoViewIfNeeded();
         await lp.click(selector);
         await lp.waitForSelector('#app[data-screen="game"]');
         await lp.waitForTimeout(250);
+        const world = await lp.getAttribute('#app', 'data-world');
+        if (world !== expectedWorld) throw new Error(`level-labels: ${selector} expected world ${expectedWorld}, got ${world}`);
         const info = await lp.evaluate(() => {
           const badge = document.querySelector('.hud .hud-label');
           const name = document.querySelector('.hud .hud-name');
@@ -2560,13 +2611,16 @@ try {
         await lp.waitForSelector('#app[data-screen="list"]');
       };
 
-      await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '27b-labels-game-bonus.png');
-      await checkGameLabel('.level-btn[data-level="4"]', 'puzzle', 'Rätsel', '27c-labels-game-puzzle.png');
-      await checkGameLabel('.special-btn[data-special="rockets-only"]', 'special', 'Spezial', '27d-labels-game-special.png');
+      await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '28b-labels-game-bonus.png', '1');
+      await checkGameLabel('.level-btn[data-level="4"]', 'puzzle', 'Rätsel', '28c-labels-game-puzzle.png', '1');
+      await checkGameLabel('.special-btn[data-special="rockets-only"]', 'special', 'Spezial', '28d-labels-game-special.png');
+      await checkGameLabel('.level-btn[data-level="27"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
+      await checkGameLabel('.level-btn[data-level="52"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
+      await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
 
       console.log(
-        `level-labels 27: 100 levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
-        `HUD Bonus, Rätsel, Spezial clean at 412px & 360px`,
+        `level-labels 28: 100 levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
+        `HUD Bonus, Rätsel, Spezial + worlds 2-4 (Bonus, Fun, Rätsel) clean at 412px & 360px`,
       );
     } finally {
       await ctx.close();

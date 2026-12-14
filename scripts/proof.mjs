@@ -2814,77 +2814,89 @@ try {
       console.log(`fun-motifs 31: W${world} L${level} (${file}) cubes=${cubes}`);
     }
 
-    // Piñata (L82 Glut-Piñata, 18x18x18): tap non-heart shell cannons (not #bf024c) until the
-    // colorful outer shell is peeled away and the flat horizontal red 3D heart core stands alone.
-    const pinataId = 82;
-    await page.goto(`${BASE}?level=${pinataId}&speed=16`);
+    // Piñata (L17 Herzens-Piñata, 14x14x14): capture full form at start, then peel all non-heart
+    // shell cannons (not #bf0062). When all 4 front cannons are heart-colored, dig by placing the
+    // red cannon and swiping it down (discard) so the upright red 3D heart stands alone and intact.
+    const pinataId = 17;
+    await page.goto(`${BASE}?level=${pinataId}&speed=8`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
     const startCubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
-    const heartHex = '#bf024c';
+    await page.waitForTimeout(250);
+    await capture(page, { path: `${OUT}/31e-pinata-start.png` });
+    console.log(`fun-motifs 31: L${pinataId} pinata full start (31e-pinata-start.png) cubes=${startCubes}`);
+    const heartHex = '#bf0062';
+    const swipeSlotDown = async (slotIdx) => {
+      const b = await page.locator(`.slots .slot[data-slot="${slotIdx}"]`).boundingBox();
+      if (!b) return;
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx, cy + 75, { steps: 3 });
+      await page.mouse.up();
+    };
     const deadline = Date.now() + 90000;
     while (Date.now() < deadline) {
       const state = await page.evaluate((hex) => {
         const app = document.getElementById('app');
         const cubes = Number(app?.dataset.cubes ?? Infinity);
         const status = app?.dataset.status ?? '';
-        const freeSlot = [...document.querySelectorAll('.slots .slot')].some((s) => !s.querySelector('.cannon'));
-        const slotCannons = [...document.querySelectorAll('.slots .slot .cannon')];
-        const activeSlots = slotCannons.length;
-        const heartOnSlot = slotCannons.some((c) => getComputedStyle(c).getPropertyValue('--c').trim().toLowerCase() === hex);
+        const slotEls = [...document.querySelectorAll('.slots .slot')];
+        const freeSlotIdx = slotEls.findIndex((s) => !s.querySelector('.cannon'));
+        const heartSlotIdx = slotEls.findIndex((s) => {
+          const c = s.querySelector('.cannon');
+          return c && getComputedStyle(c).getPropertyValue('--c').trim().toLowerCase() === hex;
+        });
+        const activeSlots = slotEls.filter((s) => s.querySelector('.cannon')).length;
         const readRow = (sel) => [...document.querySelectorAll(sel)].map((cell) => {
           const cannon = cell.querySelector('.cannon');
           if (!cannon) return null;
           return {
             col: Number(cell.dataset.col),
-            shots: Number(cannon.textContent?.trim() ?? 999),
             color: getComputedStyle(cannon).getPropertyValue('--c').trim().toLowerCase(),
           };
         }).filter(Boolean);
         const front = readRow('.row-front .cell');
         const back = readRow('.row-back .cell');
-        const nonHeartFront = front.find((c) => c.color !== hex);
         const backNonHeartCols = new Set(back.filter((c) => c.color !== hex).map((c) => c.col));
-        const digCandidate = front
-          .filter((c) => backNonHeartCols.has(c.col))
-          .sort((a, b) => a.shots - b.shots)[0] ?? null;
+        const bestNonHeart =
+          front.find((c) => c.color !== hex && backNonHeartCols.has(c.col)) ??
+          front.find((c) => c.color !== hex) ??
+          null;
+        const digCol = front.find((c) => backNonHeartCols.has(c.col))?.col ?? null;
         return {
           cubes,
           status,
-          freeSlot,
+          freeSlotIdx,
+          heartSlotIdx,
           activeSlots,
-          heartOnSlot,
-          nonHeartFrontCol: nonHeartFront?.col ?? null,
-          nonHeartBackCol: digCandidate?.col ?? null,
+          nonHeartFrontCol: bestNonHeart?.col ?? null,
+          digCol,
         };
       }, heartHex);
       if (state.status !== 'playing') break;
-      if (state.nonHeartFrontCol === null && state.nonHeartBackCol === null && state.activeSlots === 0) break;
-      if (state.freeSlot) {
+      if (state.heartSlotIdx >= 0) {
+        await swipeSlotDown(state.heartSlotIdx);
+        continue;
+      }
+      if (state.nonHeartFrontCol === null && state.digCol === null && state.activeSlots === 0) break;
+      if (state.freeSlotIdx >= 0) {
         if (state.nonHeartFrontCol !== null) {
           await page.tap(`.row-front .cell[data-col="${state.nonHeartFrontCol}"]`);
-        } else if (state.nonHeartBackCol !== null && !state.heartOnSlot) {
-          await page.tap(`.row-front .cell[data-col="${state.nonHeartBackCol}"]`);
+        } else if (state.digCol !== null) {
+          await page.tap(`.row-front .cell[data-col="${state.digCol}"]`);
+          await swipeSlotDown(state.freeSlotIdx);
+          continue;
         }
       }
-      await page.waitForTimeout(40);
-    }
-    // Tilt the camera upward (~60 deg elevation) so the flat horizontal 3D heart core is clearly readable.
-    const box = await page.locator('canvas').boundingBox();
-    if (box) {
-      const cx = box.x + box.width * 0.5;
-      const cy = box.y + box.height * 0.35;
-      await page.mouse.move(cx, cy);
-      await page.mouse.down();
-      await page.mouse.move(cx, cy + 160, { steps: 8 });
-      await page.mouse.up();
-      await page.waitForTimeout(120);
+      await page.waitForTimeout(30);
     }
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
     if (peeledCubes <= 0 || peeledCubes >= startCubes * 0.25) {
       throw new Error(`fun-motifs 31: L${pinataId} expected peeled heart core (<25%), got ${peeledCubes}/${startCubes}`);
     }
-    await capture(page, { path: `${OUT}/31e-pinata-core.png` });
-    console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31e-pinata-core.png)`);
+    await capture(page, { path: `${OUT}/31f-pinata-core.png` });
+    console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31f-pinata-core.png)`);
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

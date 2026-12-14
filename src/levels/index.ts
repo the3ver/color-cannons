@@ -19,6 +19,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 14, name: 'Sternwarte', kind: 'puzzle', shape: 'dome', pattern: 'wave-shells', size: { x: 17, y: 13, z: 17 }, colors: 6, seed: 1414 },
   { id: 15, name: 'Münzrausch', kind: 'bonus', shape: 'box', pattern: 'checker', size: { x: 14, y: 11, z: 14 }, colors: 6, seed: 1515 },
   { id: 16, name: 'Kristall', kind: 'puzzle', shape: 'diamond', pattern: 'cap-shells', size: { x: 20, y: 20, z: 20 }, colors: 6, seed: 1616 },
+  // Seed 1719 (statt 1717): 1717/1718 lagen bei Gierig-Quote unter dem >= 95%-Ziel.
   { id: 17, name: 'Herzens-Piñata', kind: 'fun', shape: 'cube', pattern: 'pinata', size: { x: 14, y: 14, z: 14 }, colors: 6, seed: 1719 },
   { id: 18, name: 'Achteckturm', kind: 'puzzle', shape: 'octagon', pattern: 'shells', size: { x: 17, y: 12, z: 17 }, colors: 6, seed: 1818 },
   { id: 19, name: 'Sanduhr', kind: 'puzzle', shape: 'hourglass', pattern: 'wave-shells', size: { x: 19, y: 19, z: 19 }, colors: 6, seed: 1919 },
@@ -38,7 +39,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 31, name: 'Farbwürfel', kind: 'fun', shape: 'cube', pattern: 'magic-cube', size: { x: 12, y: 12, z: 12 }, colors: 6, seed: 3131 },
   { id: 32, name: 'Große Pyramide', kind: 'puzzle', shape: 'pyramid', pattern: 'shells', size: { x: 23, y: 17, z: 23 }, colors: 6, seed: 3232 },
   { id: 33, name: 'Kuppelsaal', kind: 'puzzle', shape: 'dome', pattern: 'wave-shells', size: { x: 20, y: 15, z: 20 }, colors: 6, seed: 3333 },
-  { id: 34, name: 'Wüstenkaktus', kind: 'fun', shape: 'cactus', pattern: 'stripes', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 3434 },
+  { id: 34, name: 'Wüstenkaktus', kind: 'fun', shape: 'cactus', pattern: 'motif', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 3434 },
   { id: 35, name: 'Große Matroschka', kind: 'puzzle', shape: 'matryoshka', pattern: 'shells', size: { x: 20, y: 22, z: 20 }, colors: 6, seed: 3535 },
   { id: 36, name: 'Stufentempel', kind: 'puzzle', shape: 'ziggurat', pattern: 'cap-shells', size: { x: 22, y: 15, z: 22 }, colors: 6, seed: 3636 },
   { id: 37, name: 'Wachturm', kind: 'puzzle', shape: 'lighthouse', pattern: 'wave-shells', size: { x: 20, y: 22, z: 20 }, colors: 6, seed: 3737 },
@@ -48,7 +49,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 41, name: 'Monolith', kind: 'puzzle', shape: 'obelisk', pattern: 'band-shells', size: { x: 18, y: 23, z: 18 }, colors: 6, seed: 4141 },
   { id: 42, name: 'Schatzkammer', kind: 'puzzle', shape: 'octagon', pattern: 'cap-shells', size: { x: 20, y: 15, z: 20 }, colors: 6, seed: 4242 },
   { id: 43, name: 'Kristallprisma', kind: 'puzzle', shape: 'prism', pattern: 'wave-shells', size: { x: 21, y: 17, z: 21 }, colors: 6, seed: 4343 },
-  { id: 44, name: 'Saguaro', kind: 'fun', shape: 'cactus', pattern: 'sectors', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 4444 },
+  { id: 44, name: 'Saguaro', kind: 'fun', shape: 'cactus', pattern: 'motif', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 4444 },
   { id: 45, name: 'Zwanzigflächner', kind: 'puzzle', shape: 'd20', pattern: 'cap-shells', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 4545 },
   { id: 46, name: 'Zeitglas', kind: 'puzzle', shape: 'hourglass', pattern: 'shells', size: { x: 23, y: 23, z: 23 }, colors: 6, seed: 4646 },
   { id: 47, name: 'Himmelsburg', kind: 'fun', shape: 'castle', pattern: 'sectors', size: { x: 23, y: 15, z: 23 }, colors: 6, seed: 4747 },
@@ -64,6 +65,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 55, name: 'Eispinguin', kind: 'fun', shape: 'penguin', pattern: 'motif', size: { x: 20, y: 21, z: 20 }, colors: 6, seed: 5555 },
   { id: 56, name: 'Sonnentempel', kind: 'puzzle', shape: 'ziggurat', pattern: 'wave-shells', size: { x: 21, y: 20, z: 21 }, colors: 6, seed: 5656 },
   { id: 57, name: 'Mampferturm', kind: 'puzzle', shape: 'cube', pattern: 'chomper-core', size: { x: 17, y: 17, z: 17 }, colors: 6, seed: 5757 },
+  // Seed 5859 (statt 5858): 5858 lag bei Gierig-Quote unter dem Fun-Gate.
   { id: 58, name: 'Eiskern-Piñata', kind: 'fun', shape: 'octagon', pattern: 'pinata', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 5859 },
   { id: 59, name: 'Kaiserkugel', kind: 'puzzle', shape: 'sphere', pattern: 'cap-shells', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 5959 },
   { id: 60, name: 'Sternenpalast', kind: 'puzzle', shape: 'star', pattern: 'band-shells', size: { x: 24, y: 24, z: 24 }, colors: 6, seed: 6060 },

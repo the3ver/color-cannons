@@ -677,7 +677,7 @@ function makePatternColor(
       const { x: sx, y: sy, z: sz } = size;
       const cy = sy / 2;
       const rx = Math.max(1, (cx - shellDepth) * (motif === 0 ? 0.96 : 0.8));
-      const ry = Math.max(1, (cy - shellDepth) * (motif === 0 ? 0.32 : 0.8));
+      const ry = Math.max(1, (cy - shellDepth) * (motif === 0 ? 0.96 : 0.8));
       const rz = Math.max(1, (cz - shellDepth) * (motif === 0 ? 0.96 : 0.8));
       const sector = (2 * Math.PI) / 5;
       return (x, y, z) => {
@@ -687,13 +687,16 @@ function makePatternColor(
           const v = (y + 0.5 - cy) / ry;
           const w = (z + 0.5 - cz) / rz;
           if (motif === 0) {
-            // Crisp flat horizontal 3D heart plaque in X-Z: two rounded lobes + cleft + V-point.
-            // Horizontal orientation preserves the full heart silhouette even as bottom layers are shot.
-            if (Math.abs(v) <= 1) {
-              const au = Math.abs(u);
-              const inLobe = (au - 0.48) ** 2 + (w - 0.36) ** 2 <= 0.48 ** 2;
-              const inPoint = w <= 0.36 && w >= -0.92 && au <= 0.96 * ((w + 0.92) / 1.28);
-              if (inLobe || inPoint) return coreColor;
+            // Plump 3D upright heart standing vertically in X-Y (facing the game camera):
+            // crisp heart silhouette (two top lobes, cleft, V-point) with beveled Z thickness
+            // reaching d=1 on front, back, sides, and top so every radial sector uncovers it.
+            const au = Math.abs(u);
+            const dLobe = ((au - 0.48) ** 2 + (v - 0.42) ** 2) / (0.5 ** 2);
+            const dPoint =
+              v <= 0.42 && v >= -0.94 ? (au / Math.max(0.01, 0.98 * ((v + 0.94) / 1.36))) ** 2 : Infinity;
+            const d2 = Math.min(dLobe, dPoint);
+            if (d2 <= 1 && Math.abs(w) <= 0.16 + 0.84 * (1 - d2) ** 2) {
+              return coreColor;
             }
           } else {
             const r = Math.hypot(u, w);
@@ -755,10 +758,10 @@ function makePatternColor(
           return 5; // Polarnacht-Violett dark back & head
         }
         if (shape === 'cactus') {
-          if (ny < 0.12) return ((x + z) & 1) === 0 ? 1 : 2; // Terrakotta + Safran desert sand mound
-          if (ny >= 0.9) return 0; // Ziegel blossom on trunk tip
-          if (ny >= 0.76 && nx <= -0.5) return 5; // Abendpflaume blossom on left arm tip
-          if (ny >= 0.84 && nx >= 0.5) return 4; // Oase blossom on right arm tip
+          if (ny < 0.12 && r > 0.3) return ((x + z) & 1) === 0 ? 1 : 2; // Terrakotta + Safran desert sand rim
+          if (ny >= 0.86) return 0; // Ziegel blossom on trunk tip
+          if (ny >= 0.72 && nx <= -0.5) return 5; // Abendpflaume blossom on left arm tip
+          if (ny >= 0.8 && nx >= 0.5) return 4; // Oase blossom on right arm tip
           return 3; // Kaktus green trunk & arms
         }
         return palette[Math.floor((x + y + z) / 2) % n]!;

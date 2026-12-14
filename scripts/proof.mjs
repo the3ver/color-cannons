@@ -2713,6 +2713,88 @@ try {
     }
   });
 
+  section('30', 'world-jump', 'page', async () => {
+    // 30. World-pill jump: tapping each world pill 1..4 scrolls its .world-header cleanly below
+    // the sticky .world-nav (top >= nav.bottom - 1 px) on both phone (412x915) and tablet (768x1024),
+    // with safe-area-inset-top 0 px and 48 px (Android status bar / cutout).
+    const ctx = await browser.newContext({ ...phone, reducedMotion: 'reduce' });
+    const jp = watch(await ctx.newPage());
+    try {
+      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
+      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars: stars80, bestTimeMs: {} } });
+      await jp.waitForSelector('.world-section[data-world="4"] .level-btn[data-level="100"]');
+
+      const checkCase = async (label, width, height, safeTopPx, shotWorld, shotFile) => {
+        await jp.setViewportSize({ width, height });
+        await jp.evaluate((px) => {
+          document.documentElement.style.setProperty('--safe-top', `${px}px`);
+        }, safeTopPx);
+        await jp.waitForTimeout(100);
+        const failures = [];
+        const summary = [];
+        for (const wid of [1, 2, 3, 4]) {
+          await jp.click(`.world-pill[data-world="${wid}"]`);
+          // Wait for layout & scroll to settle.
+          await jp.evaluate(async () => {
+            const list = document.querySelector('.screen.list');
+            let prev = list?.scrollTop ?? -1;
+            for (let i = 0; i < 10; i++) {
+              await new Promise((r) => requestAnimationFrame(r));
+              const cur = list?.scrollTop ?? -1;
+              if (i >= 1 && cur === prev) break;
+              prev = cur;
+            }
+          });
+          const m = await jp.evaluate((id) => {
+            const nav = document.querySelector('.world-nav');
+            const header = document.querySelector(`.world-section[data-world="${id}"] .world-header`);
+            if (!nav || !header) return null;
+            const nr = nav.getBoundingClientRect();
+            const hr = header.getBoundingClientRect();
+            return {
+              world: id,
+              navBottom: Math.round(nr.bottom * 10) / 10,
+              navHeight: Math.round(nr.height * 10) / 10,
+              headerTop: Math.round(hr.top * 10) / 10,
+              gap: Math.round((hr.top - nr.bottom) * 10) / 10,
+            };
+          }, wid);
+          if (!m) {
+            failures.push(`${label} W${wid}: missing .world-nav or .world-header`);
+          } else {
+            summary.push(`W${wid}:gap=${m.gap}px`);
+            if (m.headerTop < m.navBottom - 1) {
+              failures.push(
+                `${label} W${wid}: header.top (${m.headerTop}) < nav.bottom (${m.navBottom}) [navH=${m.navHeight}, gap=${m.gap}px]`,
+              );
+            }
+          }
+          if (wid === shotWorld && shotFile) {
+            await capture(jp, { path: `${OUT}/${shotFile}` });
+          }
+        }
+        return { failures, summary };
+      };
+
+      const cases = [
+        await checkCase('phone 412x915 safe0', 412, 915, 0, null, null),
+        await checkCase('phone 412x915 safe48', 412, 915, 48, 3, '30b-world-jump-phone.png'),
+        await checkCase('tablet 768x1024 safe0', 768, 1024, 0, null, null),
+        await checkCase('tablet 768x1024 safe48', 768, 1024, 48, 3, '30c-world-jump-tablet.png'),
+      ];
+      const allFailures = cases.flatMap((c) => c.failures);
+      if (allFailures.length) {
+        throw new Error(`world-jump 30 failed:\n  ${allFailures.join('\n  ')}`);
+      }
+      console.log(
+        `world-jump 30: phone 412x915 safe0 (${cases[0].summary.join(', ')}), safe48 (${cases[1].summary.join(', ')}) + ` +
+        `tablet 768x1024 safe0 (${cases[2].summary.join(', ')}), safe48 (${cases[3].summary.join(', ')}) ok`,
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

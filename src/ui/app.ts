@@ -236,6 +236,7 @@ export class App {
   private readonly recoilAnims = new Map<HTMLElement, Animation[]>();
   private readonly activeAnims = new Set<Animation>();
   private shopCleanup: (() => void) | null = null;
+  private worldNavObserver: ResizeObserver | null = null;
   private boardReady = false;
   private winTimer = 0;
   private winAwarded = false;
@@ -588,6 +589,8 @@ export class App {
     const wallet = loadWallet(localStorage);
     const lastLevelId = LEVEL_SPECS[LEVEL_SPECS.length - 1]?.id;
     let tapCounter = createTapCounter();
+    this.worldNavObserver?.disconnect();
+    this.worldNavObserver = null;
     this.listScreen.replaceChildren();
     const listBar = el('div', 'list-bar');
     listBar.append(makeCoinBalanceEl(wallet.coins), this.makeSettingsButton());
@@ -666,6 +669,10 @@ export class App {
     if (groups.length > 1) {
       const worldNav = el('nav', 'world-nav');
       worldNav.setAttribute('aria-label', 'Welten');
+      const syncWorldNavHeight = (): void => {
+        const h = Math.ceil(worldNav.getBoundingClientRect().height);
+        if (h > 0) this.listScreen.style.setProperty('--world-nav-h', `${h}px`);
+      };
       for (const group of groups) {
         const pill = el('button', 'world-pill');
         pill.type = 'button';
@@ -678,6 +685,7 @@ export class App {
           tapCounter = createTapCounter();
           this.audio.play('tap');
           setActiveWorld(group.world.id);
+          syncWorldNavHeight();
           const section = sectionEls.get(group.world.id);
           section?.scrollIntoView?.({
             behavior: this.isReducedMotion() ? 'auto' : 'smooth',
@@ -689,6 +697,12 @@ export class App {
       }
       setActiveWorld(activeWorldId);
       this.listScreen.append(worldNav);
+      syncWorldNavHeight();
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(syncWorldNavHeight);
+        ro.observe(worldNav);
+        this.worldNavObserver = ro;
+      }
     }
 
     let targetBtn: HTMLButtonElement | null = null;
@@ -2100,7 +2114,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.14';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.15';
   }
 
   private cleanupPvpSession(): void {

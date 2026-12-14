@@ -27,7 +27,7 @@ import {
 } from '../core/game';
 import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
 import { paletteHex, PALETTE } from '../core/palette';
-import type { Level, Vec3 } from '../core/types';
+import type { Level, SlotCount, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
@@ -111,6 +111,8 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
+  /** Proof only: cannon slots for every normal level (`?slots=3`). */
+  slots?: SlotCount;
   /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
   bonusDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
@@ -1448,7 +1450,8 @@ export class App {
     this.pvpCountdownOverlay.hidden = true;
     if (tutorialStage === undefined) {
       this.tutorial = null;
-      this.state = createGame(level);
+      const slots = this.opts.slots;
+      this.state = createGame(slots ? { ...level, mechanics: { ...level.mechanics, slots } } : level);
       this.bonusFirstClear = loadProgress(localStorage).stars[level.id] === undefined;
       if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
       this.state.inventory = this.opts.items
@@ -2133,7 +2136,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.17';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.18';
   }
 
   private cleanupPvpSession(): void {

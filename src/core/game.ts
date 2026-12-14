@@ -22,9 +22,12 @@ export interface Lane {
 export const LANES: readonly Lane[] = BALANCE.lanes.positions;
 export const SLOT_COUNT = LANES.length;
 
-/** Lanes of a level: today always `LANES`. Per-level lane layouts plug in here. */
-export function lanesFor(_level: Level): readonly Lane[] {
-  return LANES;
+/** Lane layout for levels with `mechanics.slots: 3`. */
+export const LANES_3: readonly Lane[] = BALANCE.lanes.positions3;
+
+/** Lanes of a level: `mechanics.slots` picks the layout, default `LANES` (4). */
+export function lanesFor(level: Level): readonly Lane[] {
+  return level.mechanics?.slots === 3 ? LANES_3 : LANES;
 }
 /** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
 export const FIRE_SHOTS = BALANCE.timing.fireShots;

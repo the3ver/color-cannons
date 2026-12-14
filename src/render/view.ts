@@ -4,7 +4,8 @@ import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
 import { shapeAngle } from '../core/game';
 import type { ItemId } from '../core/items';
-import { colorHex } from '../core/palette';
+import { paletteHex } from '../core/palette';
+import { themeWorldId } from '../levels/worlds';
 import type { Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
@@ -133,6 +134,8 @@ export class GameView {
   /** Crumbs of decayed cubes. */
   private readonly crumbs: HitParticles;
   private state: GameState | null = null;
+  /** Hex per ColorId in the current level's world theme. */
+  private palette: readonly number[] = paletteHex();
   private instances: CubeInstances | null = null;
   /** Milliseconds the last render() spent updating the cube instances, 0 if unchanged (`?perf=1`). */
   lastShapeMs = 0;
@@ -198,6 +201,7 @@ export class GameView {
 
   setState(state: GameState): void {
     this.state = state;
+    this.palette = paletteHex(themeWorldId(state.level.id));
     const { size } = state.level;
     const d = cameraDistance(size);
     this.camera.position.set(0, d * Math.sin(CAMERA_ELEVATION), d * Math.cos(CAMERA_ELEVATION));
@@ -353,7 +357,7 @@ export class GameView {
   /** Spawn hit particles for a destroyed cube. */
   burst(v: Voxel, angle: number, tilt = 0): void {
     const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
-    this.particles.burst(p.x, p.y, p.z, colorHex(v.color));
+    this.particles.burst(p.x, p.y, p.z, this.palette[v.color]!);
   }
 
   /** Screen position (CSS px) of a cube centre at the given shape rotation and tilt. */
@@ -379,7 +383,7 @@ export class GameView {
   decay(removed: readonly Voxel[], angle: number, tilt = 0): void {
     for (const v of removed) {
       const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
-      this.crumbs.burst(p.x, p.y, p.z, infectedHex(colorHex(v.color)));
+      this.crumbs.burst(p.x, p.y, p.z, infectedHex(this.palette[v.color]!));
     }
     this.cubesRemoved(removed);
   }
@@ -434,7 +438,7 @@ export class GameView {
       }
       if (n >= MAX_PROJECTILES) continue;
       if (p.kind === 'decay') this.placeProjectile(n++, p, t, angle, tilt, itemOrigins.decay ?? FALLBACK_ORIGIN, DECAY_COLOR);
-      else this.placeProjectile(n++, p, t, angle, tilt, slotOrigins[p.slot] ?? FALLBACK_ORIGIN, colorHex(p.color));
+      else this.placeProjectile(n++, p, t, angle, tilt, slotOrigins[p.slot] ?? FALLBACK_ORIGIN, this.palette[p.color]!);
     }
     this.rockets.end();
     this.projectiles.count = n;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { botAct, newBotMemory } from '../src/core/bot';
 import { createGame, step, useItem, type GameState } from '../src/core/game';
 import { colorHex } from '../src/core/palette';
+import { themeWorldId } from '../src/levels/worlds';
 import { LEVELS } from '../src/levels';
 import { CubeInstances, infectedHex } from '../src/render/cube-instances';
 
@@ -36,7 +37,7 @@ function expectedCubes(state: GameState): string[] {
   const out: string[] = [];
   for (const v of state.grid.voxels()) {
     if (!state.grid.isSurface(v.x, v.y, v.z)) continue;
-    const hex = colorHex(v.color);
+    const hex = colorHex(v.color, themeWorldId(state.level.id));
     const shown = state.infected.has(state.grid.index(v.x, v.y, v.z)) ? infectedHex(hex) : hex;
     out.push(`${v.x},${v.y},${v.z}:${new THREE.Color(shown).getHex()}`);
   }

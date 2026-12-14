@@ -15,15 +15,21 @@ export interface WorldGroup<T extends { id: number }> {
 export const WORLD_SIZE = 25;
 
 export const WORLDS: readonly WorldDef[] = [
-  { id: 1, name: 'Anfang', start: 1, end: 25 },
-  { id: 2, name: 'Aufstieg', start: 26, end: 50 },
-  { id: 3, name: 'Meister', start: 51, end: 75 },
-  { id: 4, name: 'Legende', start: 76, end: 100 },
+  { id: 1, name: 'Blumenwiese', start: 1, end: 25 },
+  { id: 2, name: 'Wüste', start: 26, end: 50 },
+  { id: 3, name: 'Eiswelt', start: 51, end: 75 },
+  { id: 4, name: 'Vulkanwelt', start: 76, end: 100 },
 ];
 
 export function worldForLevel(levelId: number): WorldDef {
   const idx = Math.max(0, Math.min(WORLDS.length - 1, Math.floor((levelId - 1) / WORLD_SIZE)));
   return WORLDS[idx]!;
+}
+
+/** World whose theme (colors, background) level `levelId` uses; undefined outside 1..100 (tutorial, special levels). */
+export function themeWorldId(levelId: number): number | undefined {
+  const last = WORLDS[WORLDS.length - 1]!;
+  return levelId >= 1 && levelId <= last.end ? worldForLevel(levelId).id : undefined;
 }
 
 /** Groups level specs into non-empty world sections, preserving spec order. */

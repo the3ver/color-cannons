@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameState } from '../core/game';
-import { colorHex } from '../core/palette';
+import { paletteHex } from '../core/palette';
+import { themeWorldId } from '../levels/worlds';
 import type { ColorId, Vec3 } from '../core/types';
 
 /** Decay item: infected cubes turn this dark green... */
@@ -52,6 +53,8 @@ export class CubeInstances {
   private count = 0;
   private readonly tmpMatrix = new THREE.Matrix4();
   private readonly tmpColor = new THREE.Color();
+  /** Hex per ColorId in the level's world theme. */
+  private readonly palette: readonly number[];
 
   constructor(
     private readonly state: GameState,
@@ -63,6 +66,7 @@ export class CubeInstances {
     const { size } = state.grid;
     this.instanceOf = new Int32Array(size.x * size.y * size.z).fill(-1);
     this.cellOf = new Int32Array(cubes.instanceMatrix.count);
+    this.palette = paletteHex(themeWorldId(state.level.id));
   }
 
   /** Cubes at these cells were removed from the grid. */
@@ -158,7 +162,7 @@ export class CubeInstances {
   }
 
   private cellHex(cell: number, color: ColorId): number {
-    const hex = colorHex(color);
+    const hex = this.palette[color]!;
     return this.state.infected.has(cell) ? infectedHex(hex) : hex;
   }
 

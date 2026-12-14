@@ -25,10 +25,10 @@ import {
   laneTiltDeg,
 } from '../core/game';
 import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
-import { colorHex, PALETTE } from '../core/palette';
+import { paletteHex, PALETTE } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
-import { groupSpecsByWorld, nextPlayableLevelId, worldForLevel } from '../levels/worlds';
+import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
 import { getSpecialLevel, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS, type SpecialLevelSpec } from '../levels/special';
 import { getBonusDemoLevel } from '../levels/bonus-demo';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
@@ -567,6 +567,7 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'list';
+    delete this.root.dataset.world;
     this.root.dataset.mode = '';
     this.root.dataset.status = '';
     this.root.dataset.endspurt = '';
@@ -780,6 +781,7 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'shop';
+    delete this.root.dataset.world;
     this.root.dataset.level = tutorialMode ? 'tutorial' : String(spec!.id);
     this.root.dataset.status = '';
 
@@ -1414,6 +1416,7 @@ export class App {
     this.fxLayer.replaceChildren();
     this.bot = tutorialStage === undefined && this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
+    this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
     this.root.dataset.mode = this.state.mode;
@@ -1433,6 +1436,13 @@ export class App {
       this.updateSlotOrigins();
       this.syncTutorialUi();
     });
+  }
+
+  /** Background theme (`data-world`, CSS in style.css) of the running level; none for tutorial and special levels. */
+  private syncWorldTheme(): void {
+    const world = this.state ? themeWorldId(this.state.level.id) : undefined;
+    if (world === undefined) delete this.root.dataset.world;
+    else this.root.dataset.world = String(world);
   }
 
   /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`, fire rates) start at 0 with every level. */
@@ -1471,6 +1481,7 @@ export class App {
     this.fxLayer.replaceChildren();
     this.bot = null;
     this.view.setState(this.state);
+    this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(spec.id);
     this.root.dataset.mode = spec.mode;
@@ -2035,7 +2046,7 @@ export class App {
 
     let card: HTMLElement | null = null;
     if (item) {
-      card = existingCard ?? cannonEl(item);
+      card = existingCard ?? cannonEl(item, paletteHex(this.state && themeWorldId(this.state.level.id)));
       const shotsEl = card.querySelector('.shots');
       if (shotsEl) shotsEl.textContent = String(item.shots);
     }
@@ -2048,7 +2059,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.10';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.12';
   }
 
   private cleanupPvpSession(): void {
@@ -2083,6 +2094,7 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'pvp';
+    delete this.root.dataset.world;
     this.root.dataset.mode = 'pvp';
     this.root.dataset.status = '';
     this.root.dataset.pvpPhase = '';
@@ -2104,6 +2116,7 @@ export class App {
 
   private renderPvpScreen(body: HTMLElement, viewName: string): void {
     this.root.dataset.screen = 'pvp';
+    delete this.root.dataset.world;
     this.root.dataset.pvpView = viewName;
     this.pvpScreen.replaceChildren();
     const bar = el('div', 'pvp-bar');
@@ -2343,6 +2356,7 @@ export class App {
     this.fxLayer.replaceChildren();
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.view.setState(this.state);
+    this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(level.id);
     this.root.dataset.mode = 'pvp';
@@ -2819,9 +2833,9 @@ function jokerSvg(): string {
   );
 }
 
-function cannonEl(c: Cannon | SlotCannon): HTMLElement {
+function cannonEl(c: Cannon | SlotCannon, palette: readonly number[]): HTMLElement {
   const cannon = el('div', c.color === null ? 'cannon joker' : 'cannon');
-  if (c.color !== null) cannon.style.setProperty('--c', hexCss(colorHex(c.color)));
+  if (c.color !== null) cannon.style.setProperty('--c', hexCss(palette[c.color]!));
   const rig = el('div', 'cannon-rig');
   const carriage = el('div', 'cannon-carriage');
   const body = el('div', 'cannon-body');

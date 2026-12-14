@@ -59,9 +59,10 @@ describe('worlds', () => {
 });
 
 describe('themeWorldId', () => {
-  it('maps 1..100 to worlds and leaves tutorial/special ids unthemed', async () => {
+  it('maps 1..100 and special level ids to their worlds and leaves tutorial/unknown ids unthemed', async () => {
     const { themeWorldId } = await import('../src/levels/worlds');
     expect([1, 25, 26, 51, 76, 100].map(themeWorldId)).toEqual([1, 1, 2, 3, 4, 4]);
-    expect([0, 101, 103, 201].map(themeWorldId)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(themeWorldId(201)).toBe(4);
+    expect([0, 101, 103, 999].map(themeWorldId)).toEqual([undefined, undefined, undefined, undefined]);
   });
 });

@@ -1314,32 +1314,60 @@ try {
   });
 
   section('17', 'special', 'page', async () => {
-    // 17. Issue #15: Special level "Nur Raketen" (locked before L5, unlocked at L5, skips shop,
-    // ∞ rocket badge, hidden board/turbo/joker, no rocket cubes, wallet.v1.items untouched).
+    // 17. Special level "Nur Raketen" inside World 4 (Vulkanwelt):
+    // locked before L80, unlocked via unlock-all and after L80, skips shop,
+    // World 4 theme (data-world="4"), ∞ rocket badge, hidden board/turbo/joker/decay,
+    // no rocket cubes, wallet.v1.items untouched, automated rocket clear win.
     const specialWallet = JSON.stringify({ coins: 200, items: { rocket: 3, turbo: 1, joker: 0 } });
-    await page.evaluate((w) => {
-      localStorage.clear();
-      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
-      localStorage.setItem('color-cannons.wallet.v1', w);
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }));
-    }, specialWallet);
+    const stars79 = Object.fromEntries(Array.from({ length: 79 }, (_, i) => [i + 1, 3]));
+    const stars80 = { ...stars79, 80: 3 };
+    await page.evaluate(
+      ({ w, s79 }) => {
+        localStorage.clear();
+        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
+        localStorage.setItem('color-cannons.wallet.v1', w);
+        localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: s79 }));
+      },
+      { w: specialWallet, s79: stars79 },
+    );
     await page.goto(BASE);
-    await page.waitForSelector('.special-btn[data-special="rockets-only"].locked');
-    await page.click('.special-btn[data-special="rockets-only"]', { force: true });
+    await page.waitForSelector('.world-section[data-world="4"] .special-btn[data-special="rockets-only"].locked');
+    const placement = await page.evaluate(() => ({
+      hasStandaloneSection: Boolean(document.querySelector('.special-section')),
+      otherWorldSpecials: [1, 2, 3].reduce(
+        (n, w) => n + document.querySelectorAll(`.world-section[data-world="${w}"] .special-btn`).length,
+        0,
+      ),
+    }));
+    if (placement.hasStandaloneSection || placement.otherWorldSpecials !== 0) {
+      throw new Error(`special card must live only in world 4: ${JSON.stringify(placement)}`);
+    }
+    await page.click('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]', { force: true });
     if ((await page.getAttribute('#app', 'data-screen')) !== 'list') {
-      throw new Error('locked special level should not open before Level 5');
+      throw new Error('locked special level should not open before Level 80');
     }
 
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 } }));
-    });
+    // Verify unlock-all opens it even before Level 80.
+    await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
     await page.reload();
-    await page.waitForSelector('.special-btn[data-special="rockets-only"]:not(.locked)');
+    await page.waitForSelector('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]:not(.locked)');
+
+    // Verify clearing Level 80 unlocks it without unlock-all.
+    await page.evaluate((s80) => {
+      localStorage.removeItem('color-cannons.unlock-all.v1');
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: s80 }));
+    }, stars80);
+    await page.reload();
+    await page.waitForSelector('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]:not(.locked)');
+    await page.evaluate(() => {
+      document.querySelector('.world-section[data-world="4"]')?.scrollIntoView({ behavior: 'instant', block: 'start' });
+    });
+    await page.waitForTimeout(150);
     await capture(page, { path: `${OUT}/17a-special-list.png` });
 
-    // Clicking unlocked special level skips shop even with 200 coins.
-    await page.click('.special-btn[data-special="rockets-only"]');
-    await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"]');
+    // Clicking unlocked special level skips shop even with 200 coins and applies World 4 theme.
+    await page.click('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]');
+    await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]');
     await page.waitForTimeout(250);
     const specialUi = await page.evaluate(() => ({
       boardHidden: document.querySelector('.board')?.hidden ?? false,
@@ -1394,6 +1422,47 @@ try {
     await capture(page, { path: `${OUT}/17d-special-360.png` });
     await page.setViewportSize(phone.viewport);
 
+    // Automated rocket clear to victory at speed=8 -> win overlay, progress.v1[201] saved, wallet items untouched.
+    await page.goto(`${BASE}?special=rockets-only&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]');
+    await page.waitForTimeout(150);
+    const fastSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
+    for (let shot = 1; shot <= 50; shot++) {
+      if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
+      const target = await page.evaluate(() => window.__pickableCubeScreen?.());
+      if (!fastSlot || !target) {
+        await page.waitForTimeout(80);
+        continue;
+      }
+      const prevExplosions = Number((await page.getAttribute('#app', 'data-explosions')) ?? 0);
+      await page.mouse.move(fastSlot.x + fastSlot.width / 2, fastSlot.y + fastSlot.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(target.x, target.y + 48, { steps: 4 });
+      await page.mouse.up();
+      await page.waitForFunction(
+        (n) =>
+          document.getElementById('app').dataset.status === 'won' ||
+          Number(document.getElementById('app').dataset.explosions ?? 0) > n,
+        prevExplosions,
+        { timeout: 5000 },
+      );
+      await page.waitForTimeout(50);
+    }
+    await page.waitForSelector('#app[data-status="won"] .win-card', { timeout: 10000 });
+    const winState = await page.evaluate(() => {
+      const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
+      const wallet = JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}');
+      return {
+        stars201: progress.stars?.[201],
+        items: wallet.items,
+        coins: wallet.coins,
+      };
+    });
+    if (!winState.stars201 || winState.stars201 < 1 || winState.items?.rocket !== 3 || winState.items?.turbo !== 1) {
+      throw new Error(`unexpected rockets-only win state: ${JSON.stringify(winState)}`);
+    }
+    await capture(page, { path: `${OUT}/17e-special-win.png` });
+
     // Returning to Level 1 restores board, turbo/joker, and original wallet rocket count (3).
     await page.goto(`${BASE}?level=1`);
     await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-mode="normal"]');
@@ -1402,7 +1471,7 @@ try {
         !document.querySelector('.board')?.hidden &&
         document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
     );
-    console.log('special 17a-17d: locked before L5, unlocked at L5, skips shop, ∞ rocket, 2 explosions, found=0, wallet untouched, 360px clean, normal level restored ok');
+    console.log('special 17a-17e: in world 4, locked before L80, unlock-all + L80 open, data-world=4, skips shop, ∞ rocket, 2 explosions, 360px clean, automated win (stars201=' + winState.stars201 + '), wallet items untouched, normal level restored ok');
   });
 
   section('18', 'shop-decay', 'page', async () => {
@@ -2613,7 +2682,7 @@ try {
 
       await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '28b-labels-game-bonus.png', '1');
       await checkGameLabel('.level-btn[data-level="4"]', 'puzzle', 'Rätsel', '28c-labels-game-puzzle.png', '1');
-      await checkGameLabel('.special-btn[data-special="rockets-only"]', 'special', 'Spezial', '28d-labels-game-special.png');
+      await checkGameLabel('.special-btn[data-special="rockets-only"]', 'special', 'Spezial', '28d-labels-game-special.png', '4');
       await checkGameLabel('.level-btn[data-level="27"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
       await checkGameLabel('.level-btn[data-level="52"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');

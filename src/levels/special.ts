@@ -11,6 +11,8 @@ export interface SpecialLevelSpec {
   readonly name: string;
   /** Short subtitle shown on the level card when unlocked and unstarred. */
   readonly subtitle: string;
+  /** World ID (1..4) this special level belongs to (list placement, palette & background theme). */
+  readonly worldId: number;
   readonly mode: GameMode;
   /** Normal level ID that must be cleared to unlock this special level (or unlock-all). */
   readonly unlockAfterLevel: number;
@@ -22,7 +24,7 @@ export interface SpecialLevelSpec {
 }
 
 /**
- * Special levels outside the 30 regular levels (`LEVELS`, IDs 1..30) and tutorials (IDs 101..103).
+ * Special levels outside the regular levels (`LEVELS`, IDs 1..100) and tutorials (IDs 101..103).
  * Uses ID range 201+ so `progress.v1` can store stars without colliding with regular levels.
  */
 export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
@@ -31,6 +33,7 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     slug: 'rockets-only',
     name: 'Nur Raketen',
     subtitle: '∞ Raketen',
+    worldId: 4,
     mode: 'rockets-only',
     unlockAfterLevel: BALANCE.special.rocketsOnly.unlockAfterLevel,
     rocketPar: BALANCE.special.rocketsOnly.rocketPar,
@@ -38,7 +41,7 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     levelSpec: {
       id: 201,
       name: 'Nur Raketen',
-      shape: 'star',
+      shape: 'cone',
       pattern: 'sectors',
       size: { x: 10, y: 8, z: 10 },
       colors: 6,
@@ -68,4 +71,8 @@ export function getSpecialLevelBySlug(slug: string): SpecialLevelSpec | undefine
 
 export function getSpecialLevelById(id: number): SpecialLevelSpec | undefined {
   return SPECIAL_LEVEL_SPECS.find((s) => s.id === id);
+}
+
+export function getSpecialLevelsForWorld(worldId: number): readonly SpecialLevelSpec[] {
+  return SPECIAL_LEVEL_SPECS.filter((s) => s.worldId === worldId);
 }

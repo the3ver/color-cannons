@@ -30,7 +30,7 @@ import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
-import { getSpecialLevel, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS, type SpecialLevelSpec } from '../levels/special';
+import { getSpecialLevel, getSpecialLevelBySlug, getSpecialLevelsForWorld, type SpecialLevelSpec } from '../levels/special';
 import { getBonusDemoLevel } from '../levels/bonus-demo';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
@@ -644,16 +644,6 @@ export class App {
       });
       return b;
     };
-    if (SPECIAL_LEVEL_SPECS.length > 0) {
-      const specialSection = el('div', 'special-section');
-      specialSection.append(el('div', 'special-heading', 'Spezial-Level'));
-      const specialGrid = el('div', 'special-grid');
-      for (const spec of SPECIAL_LEVEL_SPECS) {
-        specialGrid.append(makeSpecialButton(spec));
-      }
-      specialSection.append(specialGrid);
-      this.listScreen.append(specialSection);
-    }
     const groups = groupSpecsByWorld(LEVEL_SPECS);
     const isSpecOpen = (id: number) => this.allOpen || isUnlocked(progress, id, localStorage);
     const targetLevelId = nextPlayableLevelId(LEVEL_SPECS, progress.stars, isSpecOpen);
@@ -728,6 +718,15 @@ export class App {
         el('span', 'world-meta', `${group.start}–${group.end} · ★ ${earnedStars}/${maxStars}`),
       );
       section.append(header);
+
+      const worldSpecials = getSpecialLevelsForWorld(group.world.id);
+      if (worldSpecials.length > 0) {
+        const specialGrid = el('div', 'special-grid');
+        for (const spec of worldSpecials) {
+          specialGrid.append(makeSpecialButton(spec));
+        }
+        section.append(specialGrid);
+      }
 
       const grid = el('div', 'level-grid');
       for (const spec of group.specs) {
@@ -1495,7 +1494,7 @@ export class App {
     fillLevelLabelEl(this.hudLabel, label);
   }
 
-  /** Background theme (`data-world`, CSS in style.css) of the running level; none for tutorial and special levels. */
+  /** Background theme (`data-world`, CSS in style.css) of the running level (regular 1..100 and special levels); none for tutorial. */
   private syncWorldTheme(): void {
     const world = this.state ? themeWorldId(this.state.level.id) : undefined;
     if (world === undefined) delete this.root.dataset.world;
@@ -2117,7 +2116,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.15';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.16';
   }
 
   private cleanupPvpSession(): void {

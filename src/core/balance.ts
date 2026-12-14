@@ -129,8 +129,8 @@ export const BALANCE = {
   /** Special-level balancing parameters. */
   special: {
     rocketsOnly: {
-      /** Regular level ID that must be cleared to unlock "Nur Raketen". */
-      unlockAfterLevel: 5,
+      /** Regular level ID that must be cleared to unlock "Nur Raketen" (5th level of Vulkanwelt). */
+      unlockAfterLevel: 80,
       /** Maximum rockets launched for [3 stars, 2 stars]; above yields 1 star. */
       rocketPar: [24, 34] as readonly [number, number],
       /** Effective level tier used for coin reward calculation. */

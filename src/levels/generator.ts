@@ -43,7 +43,8 @@ export type PatternKind =
   | 'band-shells'
   | 'wave-shells'
   | 'chomper-core'
-  | 'pinata';
+  | 'pinata'
+  | 'motif';
 
 export interface LevelSpec {
   id: number;
@@ -275,24 +276,25 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const nx = (x + 0.5 - cx) / cx;
       const nz = (z + 0.5 - cz) / cz;
       const r = Math.hypot(nx, nz);
-      // Rounded meadow base / pot foot.
-      if (ny < 0.14 && r <= 0.64) return true;
+      // Small meadow base.
+      if (ny < 0.11 && r <= 0.48) return true;
       // Central stem.
-      if (ny < 0.6 && r <= 0.24) return true;
+      if (ny < 0.56 && r <= 0.2) return true;
       // Two upward-angled leaves along +/-x.
-      if (ny >= 0.22 && ny <= 0.44 && Math.abs(nz) <= 0.22) {
+      if (ny >= 0.2 && ny <= 0.44 && Math.abs(nz) <= 0.18) {
         const ax = Math.abs(nx);
-        const leafY = 0.28 + 0.14 * ((ax - 0.2) / 0.54);
-        if (ax >= 0.18 && ax <= 0.74 && Math.abs(ny - leafY) <= 0.09) return true;
+        const leafY = 0.24 + 0.16 * ((ax - 0.14) / 0.58);
+        if (ax >= 0.14 && ax <= 0.72 && Math.abs(ny - leafY) <= 0.09) return true;
       }
-      // Blossom center bud + 5 radiating petals.
+      // Raised blossom center bud + 5 clearly separated radiating petals.
       if (ny >= 0.54 && ny <= 0.96) {
-        const budDy = (ny - 0.76) / 0.18;
-        if (r * r / (0.42 * 0.42) + budDy * budDy <= 1) return true;
+        const budDy = (ny - 0.78) / 0.19;
+        if ((r * r) / (0.36 * 0.36) + budDy * budDy <= 1) return true;
         const angle = Math.atan2(nz, nx);
-        const petalR = 0.56 + 0.42 * Math.max(0, Math.cos(5 * angle));
-        const petalY = 0.73 + 0.08 * r;
-        if (r <= petalR && Math.abs(ny - petalY) <= 0.13) return true;
+        const lobe = Math.max(0, Math.cos(5 * angle));
+        const petalR = 0.28 + 0.7 * Math.pow(lobe, 0.75);
+        const petalY = 0.72 + 0.06 * r;
+        if (r <= petalR && Math.abs(ny - petalY) <= 0.12) return true;
       }
       return false;
     }
@@ -352,12 +354,15 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const nz = (z + 0.5 - cz) / cz;
       const r = Math.hypot(nx, nz);
       const angle = Math.atan2(nz, nx);
-      const ridge = 1 + 0.05 * Math.cos(6 * angle);
-      const outerR = 0.96 * (1 - 0.48 * Math.pow(ny, 0.85)) * ridge;
+      const ridge = 1 + 0.04 * Math.cos(7 * angle);
+      // Steep volcanic cone tapering to a distinct summit rim.
+      const outerR = (0.98 - 0.52 * Math.pow(ny, 0.78)) * ridge;
       if (r > outerR) return false;
-      // Deep open crater at the summit.
-      if (ny > 0.64) {
-        const craterR = 0.32 * ((ny - 0.64) / 0.36);
+      // Deep, wide open crater bowl at the summit (clearly visible at default elevation).
+      if (ny > 0.48) {
+        const craterR = 0.36 * ((ny - 0.48) / 0.52);
+        // Bubbling lava dome at the crater floor.
+        if (ny < 0.6 && r <= 0.16) return true;
         if (r < craterR) return false;
       }
       return true;
@@ -657,19 +662,23 @@ function makePatternColor(
     }
     case 'pinata': {
       // Colorful radial-sector outer piñata shell (palette[1..n-1]) concealing a single-colored
-      // inner motif (heart or 5-pointed star in palette[0]); uncovering it leaves one color for Endspurt.
-      const { depth, maxDepth } = computeSurfaceDepth(shape, size);
-      const shellDepth = maxDepth >= 5 ? 2 : 1;
-      const coreColor = palette[0]!;
-      const shellColors = palette.length > 1 ? palette.slice(1) : palette;
-      const motif = rng.int(0, 1); // 0 = 3D heart, 1 = 3D 5-pointed star
+      // inner motif (large flat 3D heart or 5-pointed star in palette[0]); uncovering it leaves
+      // one color for Endspurt. shellDepth=1 keeps 100% of core hidden while ensuring high greedy win rate.
+      const { depth } = computeSurfaceDepth(shape, size);
+      const shellDepth = 1;
+      // Sphere gets the 5-pointed star (L40 Sternen-Piñata); cube/octagon get the heart (L17 Herzens-Piñata).
+      const motif = shape === 'sphere' ? 1 : 0; // 0 = 3D heart, 1 = 3D 5-pointed star
+      // Semantic core color: red (0) for heart, yellow/gold (2) for star.
+      const preferredCore: ColorId = motif === 0 ? 0 : 2;
+      const coreColor = palette.includes(preferredCore) ? preferredCore : palette[0]!;
+      const shellColors = palette.filter((c) => c !== coreColor);
       const phase = rng.next() * 2 * Math.PI;
       const twoPi = 2 * Math.PI;
       const { x: sx, y: sy, z: sz } = size;
       const cy = sy / 2;
-      const rx = Math.max(1, (cx - shellDepth) * 0.68);
-      const ry = Math.max(1, (cy - shellDepth) * 0.68);
-      const rz = Math.max(1, (cz - shellDepth) * 0.68);
+      const rx = Math.max(1, (cx - shellDepth) * (motif === 0 ? 0.96 : 0.8));
+      const ry = Math.max(1, (cy - shellDepth) * (motif === 0 ? 0.32 : 0.8));
+      const rz = Math.max(1, (cz - shellDepth) * (motif === 0 ? 0.96 : 0.8));
       const sector = (2 * Math.PI) / 5;
       return (x, y, z) => {
         const d = depth[(y * sz + z) * sx + x]!;
@@ -678,20 +687,21 @@ function makePatternColor(
           const v = (y + 0.5 - cy) / ry;
           const w = (z + 0.5 - cz) / rz;
           if (motif === 0) {
-            const hu = u * 1.1;
-            const hv = (v - 0.06) * 1.1;
-            const hw = w * 1.1;
-            const a = hu * hu + 2.25 * hw * hw + hv * hv - 1;
-            if (a * a * a - hu * hu * hv * hv * hv - 0.1125 * hw * hw * hv * hv * hv <= 0) {
-              return coreColor;
+            // Crisp flat horizontal 3D heart plaque in X-Z: two rounded lobes + cleft + V-point.
+            // Horizontal orientation preserves the full heart silhouette even as bottom layers are shot.
+            if (Math.abs(v) <= 1) {
+              const au = Math.abs(u);
+              const inLobe = (au - 0.48) ** 2 + (w - 0.36) ** 2 <= 0.48 ** 2;
+              const inPoint = w <= 0.36 && w >= -0.92 && au <= 0.96 * ((w + 0.92) / 1.28);
+              if (inLobe || inPoint) return coreColor;
             }
           } else {
             const r = Math.hypot(u, w);
             const theta = Math.atan2(w, u);
             const local = Math.abs((((theta % sector) + sector) % sector) - sector / 2) / (sector / 2);
-            const starR = 0.56 + 0.38 * (1 - local);
+            const starR = 0.52 + 0.42 * (1 - local);
             const rn = r / starR;
-            if (rn <= 1 && Math.abs(v) <= 0.72 * (1 - 0.3 * rn)) {
+            if (rn <= 1 && Math.abs(v) <= 0.34 * (1 - 0.25 * rn)) {
               return coreColor;
             }
           }
@@ -699,6 +709,59 @@ function makePatternColor(
         const angle = Math.atan2(z + 0.5 - cz, x + 0.5 - cx) + Math.PI;
         const norm = (((angle + phase) % twoPi) + twoPi) % twoPi;
         return shellColors[Math.floor((norm / twoPi) * shellColors.length) % shellColors.length]!;
+      };
+    }
+    case 'motif': {
+      // Semantic world-motif coloring: assigns colors to match the shape's recognizable parts
+      // (flower: green stem/leaves + yellow center + colorful petals; volcano: dark rock + glowing
+      // crater & lava streams; penguin: dark back/head + bright belly + orange beak/feet; cactus:
+      // green trunk/arms + desert base + colorful tip blossoms). Uses all 6 palette colors on surface.
+      const { y: sy } = size;
+      return (x, y, z) => {
+        const ny = (y + 0.5) / sy;
+        const nx = (x + 0.5 - cx) / cx;
+        const nz = (z + 0.5 - cz) / cz;
+        const r = Math.hypot(nx, nz);
+        const angle = Math.atan2(nz, nx);
+        if (shape === 'flower') {
+          if (ny < 0.54) return 3; // Frühlingsgrün stem, leaves & meadow base
+          if (r <= 0.33) return 2; // Butterblume yellow center bud
+          const petalIdx = Math.floor((((angle + Math.PI) / (2 * Math.PI)) * 5) % 5);
+          const petalColors: readonly ColorId[] = [0, 5, 1, 4, 0];
+          return petalColors[petalIdx]!;
+        }
+        if (shape === 'volcano') {
+          const craterR = ny > 0.48 ? 0.36 * ((ny - 0.48) / 0.52) : 0;
+          // Glowing crater interior, bubbling lava dome, and hottest rim edge.
+          if ((ny >= 0.48 && r <= craterR + 0.08) || ny >= 0.88) return 2; // Glut yellow
+          if (ny >= 0.82) return 1; // Lava orange summit rim
+          // 4 glowing lava streams cascading down the flanks (yellow core -> orange -> red magma).
+          const stream = Math.cos(4 * angle + 0.5 * ny);
+          if (ny >= 0.16 && stream > 0.85) return 2; // Glut yellow core
+          if (ny >= 0.12 && stream > 0.68) return 1; // Lava orange
+          if (ny >= 0.08 && stream > 0.48) return 0; // Magma red border
+          // Lower sulfur vents near the base.
+          if (ny < 0.3 && Math.cos(3 * angle) > 0.1) return 3; // Schwefelgrün
+          return Math.cos(7 * angle) >= 0 ? 5 : 4; // Dark basalt rock (Amethyst / Stichflamme)
+        }
+        if (shape === 'penguin') {
+          if (ny < 0.12) return 1; // Bernstein webbed feet
+          if (ny >= 0.72 && ny <= 0.84 && nz >= 0.36) return 1; // Bernstein beak
+          if (ny >= 0.76 && ny <= 0.86 && Math.abs(nx) >= 0.26 && nz >= 0.14) return 0; // Polarrot rosy cheeks
+          if (ny >= 0.22 && ny <= 0.6 && Math.abs(nx) >= 0.52) return 4; // Gletscherblau flippers
+          if (ny >= 0.18 && ny <= 0.68 && nz >= 0.22 && Math.abs(nx) <= 0.42) {
+            return ny >= 0.58 ? 3 : 2; // Polarlicht-Grün collar + Polarlicht-Gelb belly
+          }
+          return 5; // Polarnacht-Violett dark back & head
+        }
+        if (shape === 'cactus') {
+          if (ny < 0.12) return ((x + z) & 1) === 0 ? 1 : 2; // Terrakotta + Safran desert sand mound
+          if (ny >= 0.9) return 0; // Ziegel blossom on trunk tip
+          if (ny >= 0.76 && nx <= -0.5) return 5; // Abendpflaume blossom on left arm tip
+          if (ny >= 0.84 && nx >= 0.5) return 4; // Oase blossom on right arm tip
+          return 3; // Kaktus green trunk & arms
+        }
+        return palette[Math.floor((x + y + z) / 2) % n]!;
       };
     }
   }

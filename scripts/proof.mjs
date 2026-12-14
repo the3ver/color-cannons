@@ -2814,21 +2814,75 @@ try {
       console.log(`fun-motifs 31: W${world} L${level} (${file}) cubes=${cubes}`);
     }
 
-    // Piñata (L17 Herzens-Piñata): peel colorful shell via autoplay until inner core is exposed.
-    const pinataId = 17;
-    await page.goto(`${BASE}?level=${pinataId}&autoplay=1&speed=16`);
+    // Piñata (L82 Glut-Piñata, 18x18x18): tap non-heart shell cannons (not #bf024c) until the
+    // colorful outer shell is peeled away and the flat horizontal red 3D heart core stands alone.
+    const pinataId = 82;
+    await page.goto(`${BASE}?level=${pinataId}&speed=16`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
     const startCubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
-    await page.waitForFunction(
-      (limit) => {
+    const heartHex = '#bf024c';
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      const state = await page.evaluate((hex) => {
         const app = document.getElementById('app');
-        const n = Number(app?.dataset.cubes ?? Infinity);
-        return app?.dataset.status === 'playing' && n > 0 && n <= limit;
-      },
-      Math.floor(startCubes * 0.22),
-      { timeout: 120000 },
-    );
+        const cubes = Number(app?.dataset.cubes ?? Infinity);
+        const status = app?.dataset.status ?? '';
+        const freeSlot = [...document.querySelectorAll('.slots .slot')].some((s) => !s.querySelector('.cannon'));
+        const slotCannons = [...document.querySelectorAll('.slots .slot .cannon')];
+        const activeSlots = slotCannons.length;
+        const heartOnSlot = slotCannons.some((c) => getComputedStyle(c).getPropertyValue('--c').trim().toLowerCase() === hex);
+        const readRow = (sel) => [...document.querySelectorAll(sel)].map((cell) => {
+          const cannon = cell.querySelector('.cannon');
+          if (!cannon) return null;
+          return {
+            col: Number(cell.dataset.col),
+            shots: Number(cannon.textContent?.trim() ?? 999),
+            color: getComputedStyle(cannon).getPropertyValue('--c').trim().toLowerCase(),
+          };
+        }).filter(Boolean);
+        const front = readRow('.row-front .cell');
+        const back = readRow('.row-back .cell');
+        const nonHeartFront = front.find((c) => c.color !== hex);
+        const backNonHeartCols = new Set(back.filter((c) => c.color !== hex).map((c) => c.col));
+        const digCandidate = front
+          .filter((c) => backNonHeartCols.has(c.col))
+          .sort((a, b) => a.shots - b.shots)[0] ?? null;
+        return {
+          cubes,
+          status,
+          freeSlot,
+          activeSlots,
+          heartOnSlot,
+          nonHeartFrontCol: nonHeartFront?.col ?? null,
+          nonHeartBackCol: digCandidate?.col ?? null,
+        };
+      }, heartHex);
+      if (state.status !== 'playing') break;
+      if (state.nonHeartFrontCol === null && state.nonHeartBackCol === null && state.activeSlots === 0) break;
+      if (state.freeSlot) {
+        if (state.nonHeartFrontCol !== null) {
+          await page.tap(`.row-front .cell[data-col="${state.nonHeartFrontCol}"]`);
+        } else if (state.nonHeartBackCol !== null && !state.heartOnSlot) {
+          await page.tap(`.row-front .cell[data-col="${state.nonHeartBackCol}"]`);
+        }
+      }
+      await page.waitForTimeout(40);
+    }
+    // Tilt the camera upward (~60 deg elevation) so the flat horizontal 3D heart core is clearly readable.
+    const box = await page.locator('canvas').boundingBox();
+    if (box) {
+      const cx = box.x + box.width * 0.5;
+      const cy = box.y + box.height * 0.35;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx, cy + 160, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(120);
+    }
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
+    if (peeledCubes <= 0 || peeledCubes >= startCubes * 0.25) {
+      throw new Error(`fun-motifs 31: L${pinataId} expected peeled heart core (<25%), got ${peeledCubes}/${startCubes}`);
+    }
     await capture(page, { path: `${OUT}/31e-pinata-core.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31e-pinata-core.png)`);
   });

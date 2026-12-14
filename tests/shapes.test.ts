@@ -131,11 +131,11 @@ describe('new patterns', () => {
       id: 935,
       name: 'Pinata-Test',
       kind: 'fun',
-      shape: 'sphere',
+      shape: 'cube',
       pattern: 'pinata',
       size: { x: 18, y: 18, z: 18 },
       colors: 6,
-      seed: 4040,
+      seed: 8282,
     });
     expect(checkLevel(level)).toEqual({ ok: true, errors: [], unreachable: [] });
     const grid = VoxelGrid.fromLevel(level);
@@ -165,13 +165,18 @@ describe('new patterns', () => {
             break;
           }
         }
-        if (!tapped) {
+        if (!tapped && !state.slots.some((s) => s?.color === coreColor)) {
+          let bestCol = -1;
+          let bestShots = Infinity;
           for (let c = 0; c < SLOT_COUNT; c++) {
-            if (state.rows[0][c]) {
-              tapFront(state, c);
-              break;
+            const front = state.rows[0][c];
+            const back = state.rows[1][c];
+            if (front && back && back.color !== coreColor && front.shots < bestShots) {
+              bestCol = c;
+              bestShots = front.shots;
             }
           }
+          if (bestCol >= 0) tapFront(state, bestCol);
         }
       }
       step(state);

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { greedyAct, playWithStrategy } from '../src/core/eval';
 import { exposedColorMask } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import {
@@ -133,9 +134,23 @@ describe('shipped LEVELS', () => {
         'wave-shells',
         'chomper-core',
         'pinata',
+        'motif',
       ]),
     );
   });
+
+  it('keeps greedy win rate >= 95% over 20 seeds for all motif and pinata fun levels', () => {
+    const motifIds = [12, 17, 20, 34, 40, 44, 55, 58, 66, 79, 82, 93];
+    const seeds = 20;
+    for (const id of motifIds) {
+      const level = getLevel(id)!;
+      let wins = 0;
+      for (let k = 0; k < seeds; k++) {
+        if (playWithStrategy({ ...level, seed: (level.seed + k) >>> 0 }, greedyAct).won) wins++;
+      }
+      expect(wins / seeds, `L${id} (${level.name}) greedy win rate over ${seeds} seeds`).toBeGreaterThanOrEqual(0.95);
+    }
+  }, 120000);
 
   it('matches pinned voxel position+color hashes for all shipped levels', () => {
     const hashes = LEVELS.map((level) => `${level.id}:${hashLevel(level)}`);
@@ -151,15 +166,15 @@ describe('shipped LEVELS', () => {
       '9:3f7fdb7d25702f1f',
       '10:28cf454e85692eab',
       '11:d4e44eea3a3d350c',
-      '12:840473292b686968',
+      '12:0b539a0845401cc6',
       '13:ac7b597456a77e12',
       '14:a86644eb66224187',
       '15:24f2f0600dfc700c',
       '16:63ec11bb3270b2cf',
-      '17:46bb2184f90765b7',
+      '17:4702b38e42ee31ef',
       '18:e3048009b5626319',
       '19:7dc1c4ab5d35f4d3',
-      '20:de9ee51c55f4bfe0',
+      '20:a85cd22627add723',
       '21:c2298010e9e8c1f1',
       '22:e7bd6bb816112394',
       '23:e2e7ff0914d73894',
@@ -179,7 +194,7 @@ describe('shipped LEVELS', () => {
       '37:2aa4e6e4f92f6af6',
       '38:61cd645ddba9d459',
       '39:53ce04a265ba840b',
-      '40:3eb2ebb593eb57ef',
+      '40:fdd9fe4fe3e2e37a',
       '41:fcf3b1f55df686af',
       '42:c5fdd5aa09fc5515',
       '43:3d0904c97bfd1be0',
@@ -194,10 +209,10 @@ describe('shipped LEVELS', () => {
       '52:a146cdf08c3e03fb',
       '53:7cb19d9d950e3bf6',
       '54:d6998f8b7d046884',
-      '55:0cdd8da7cb57c3ca',
+      '55:95bcbf1d0b18e221',
       '56:cc50a2a4e63f8204',
       '57:343ed5cc28c8a5d8',
-      '58:e33f9b1d83fb6fe1',
+      '58:70e87349c1b27bc1',
       '59:774d96d7e2a74264',
       '60:4627becd2fa605d3',
       '61:077b3bdb9d4baba2',
@@ -205,7 +220,7 @@ describe('shipped LEVELS', () => {
       '63:829a5b2c0cbf5df8',
       '64:c9b3d770d8005dd5',
       '65:849c3ec0c64a01b8',
-      '66:b5dc424a6339ccdf',
+      '66:1e3aa8171f75b80f',
       '67:f13c12dea295b4ee',
       '68:5421a740ff5e588e',
       '69:46013882c15cbb27',
@@ -218,10 +233,10 @@ describe('shipped LEVELS', () => {
       '76:e5e8dbec4fad1c0b',
       '77:525f36c179422586',
       '78:4817830774eb0b33',
-      '79:939ea407f420d692',
+      '79:5898bf6dc3cd0ecd',
       '80:97c8f0f95248f3ce',
       '81:6405c09211195a06',
-      '82:a93a84cc93c698a8',
+      '82:6b7f8fbd8298e16d',
       '83:692bd5747915c529',
       '84:f1221b0cebfce62f',
       '85:f54efd24cd3d06b3',
@@ -232,7 +247,7 @@ describe('shipped LEVELS', () => {
       '90:52183dcd57f73520',
       '91:f62e819b97cc8b75',
       '92:6a22304481e6e489',
-      '93:5a0e7b15798ef2fc',
+      '93:928024c5225307ef',
       '94:203f7c344786bbaf',
       '95:59491f0f9c90f0b3',
       '96:fd516f1af8c99d5f',

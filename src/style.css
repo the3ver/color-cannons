@@ -264,7 +264,7 @@ button {
 
 .world-section {
   width: min(92vw, 420px);
-  scroll-margin-top: 96px;
+  scroll-margin-top: calc(var(--safe-top) + var(--world-nav-h, 96px) + 8px);
 }
 
 .world-section[data-world] {
@@ -2573,7 +2573,6 @@ button {
   }
 
   .world-section[data-world] {
-    scroll-margin-top: 60px;
     padding: 14px 14px 18px;
     margin-bottom: 22px;
   }

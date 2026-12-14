@@ -2024,4 +2024,60 @@ describe('App (jsdom)', () => {
       expect(tutBadge.hidden).toBe(true);
     });
   });
+
+  describe('world-nav scroll offset', () => {
+    it('measures .world-nav via ResizeObserver and sets --world-nav-h on .screen.list', () => {
+      const instances: Array<{ cb: ResizeObserverCallback; targets: Element[]; disconnected: boolean }> = [];
+      class FakeResizeObserver {
+        readonly targets: Element[] = [];
+        disconnected = false;
+        constructor(readonly cb: ResizeObserverCallback) {
+          instances.push(this);
+        }
+        observe(el: Element): void {
+          this.targets.push(el);
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          this.disconnected = true;
+        }
+      }
+      const origRO = globalThis.ResizeObserver;
+      globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+      try {
+        new App(root);
+        const list = root.querySelector<HTMLElement>('.screen.list')!;
+        const nav = root.querySelector<HTMLElement>('.world-nav')!;
+        const navObs = instances.find((o) => o.targets.includes(nav));
+        expect(navObs).toBeDefined();
+
+        let mockHeight = 84.2;
+        vi.spyOn(nav, 'getBoundingClientRect').mockImplementation(
+          () => ({ top: 0, bottom: mockHeight, left: 0, right: 380, width: 380, height: mockHeight, x: 0, y: 0, toJSON: () => ({}) }),
+        );
+        navObs!.cb([], navObs as unknown as ResizeObserver);
+        expect(list.style.getPropertyValue('--world-nav-h')).toBe('85px');
+
+        mockHeight = 47;
+        navObs!.cb([], navObs as unknown as ResizeObserver);
+        expect(list.style.getPropertyValue('--world-nav-h')).toBe('47px');
+
+        // Clicking a pill re-syncs height before scrollIntoView.
+        mockHeight = 92;
+        const sec3 = root.querySelector<HTMLElement>('.world-section[data-world="3"]')!;
+        const scrollSpy = vi.fn();
+        sec3.scrollIntoView = scrollSpy;
+        root.querySelector<HTMLButtonElement>('.world-pill[data-world="3"]')!.click();
+        expect(list.style.getPropertyValue('--world-nav-h')).toBe('92px');
+        expect(scrollSpy).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
+
+        // Opening a level and returning to list disconnects the previous observer.
+        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        root.querySelector<HTMLButtonElement>('.hud .hud-back')!.click();
+        expect(navObs!.disconnected).toBe(true);
+      } finally {
+        globalThis.ResizeObserver = origRO;
+      }
+    });
+  });
 });

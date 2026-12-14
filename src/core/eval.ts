@@ -1,4 +1,4 @@
-import { cameraInGrid } from './camera';
+import { cameraInGrid, MAX_TILT } from './camera';
 import { BONUS_TICKS, createGame, firstFreeSlot, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
 import { Rng } from './rng';
 import type { Level, LevelKind } from './types';
@@ -87,18 +87,44 @@ export function isAttentiveBlocked(state: GameState): boolean {
       if (f) mask |= 1 << f.color;
     }
   }
-  return mask === 0 || visibleColorMask(state.grid, mask) === 0;
+  return (
+    mask === 0 ||
+    (visibleColorMask(state.grid, mask, 0) === 0 && visibleColorMask(state.grid, mask, MAX_TILT) === 0)
+  );
+}
+
+/** Tilts between 0 and MAX_TILT when no active cannon (or front cannon if `includeFront`) is visible at current tilt. */
+function tryTiltForVisibility(state: GameState, includeFront: boolean): void {
+  let mask = 0;
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const s = state.slots[i];
+    if (s?.active && s.color !== null) mask |= 1 << s.color;
+  }
+  if (includeFront) {
+    for (let c = 0; c < SLOT_COUNT; c++) {
+      const front = state.rows[0][c];
+      if (front) mask |= 1 << front.color;
+    }
+  }
+  if (mask === 0) return;
+  const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
+  if (visibleColorMask(state.grid, mask, state.tilt) === 0 && visibleColorMask(state.grid, mask, altTilt) !== 0) {
+    state.tilt = altTilt;
+  }
 }
 
 /**
  * Attentive human-like strategy (no lookahead beyond the front row, no discarding):
  * whenever a slot is free, tap the front cannon whose color currently has the most
  * visible, unreserved cubes (ties: leftmost column). If no front cannon has a visible
- * cube, wait.
+ * cube, wait (tilting to MAX_TILT if a niche color only appears when tilted).
  */
 export function attentiveAct(state: GameState): void {
   if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
-  if (firstFreeSlot(state) < 0) return;
+  if (firstFreeSlot(state) < 0) {
+    if (state.projectiles.length === 0 && state.tick % TICK_HZ === 0) tryTiltForVisibility(state, false);
+    return;
+  }
 
   let frontMask = 0;
   for (let c = 0; c < SLOT_COUNT; c++) {
@@ -107,7 +133,7 @@ export function attentiveAct(state: GameState): void {
   }
   if (frontMask === 0) return;
 
-  const eye = cameraInGrid(state.level.size, state.angle);
+  const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
   const { grid } = state;
   const counts = [0, 0, 0, 0, 0, 0];
   const sx = grid.size.x;
@@ -139,7 +165,11 @@ export function attentiveAct(state: GameState): void {
       bestCol = c;
     }
   }
-  if (bestCol >= 0) tapFront(state, bestCol);
+  if (bestCol >= 0) {
+    tapFront(state, bestCol);
+    return;
+  }
+  if (state.projectiles.length === 0 && state.tick % TICK_HZ === 0) tryTiltForVisibility(state, true);
 }
 
 export interface StrategyResult {

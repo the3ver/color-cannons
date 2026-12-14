@@ -1,7 +1,9 @@
-import { TOP_SIDE_NEIGHBORS } from '../core/grid';
+import { cameraInGrid, MAX_TILT } from '../core/camera';
+import { TOP_SIDE_NEIGHBORS, VoxelGrid } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
 import type { ColorId, Level, LevelKind, Size3, Voxel } from '../core/types';
+import { isVisible, VISIBILITY_ANGLES } from '../core/visibility';
 import { checkLevel } from './check';
 
 export type ShapeKind =
@@ -26,7 +28,10 @@ export type ShapeKind =
   | 'colosseum'
   | 'hourglass'
   | 'prism'
-  | 'crown';
+  | 'crown'
+  | 'atrium'
+  | 'chalice'
+  | 'pavilion';
 export type PatternKind =
   | 'stripes'
   | 'checker'
@@ -38,7 +43,8 @@ export type PatternKind =
   | 'cap-shells'
   | 'band-shells'
   | 'wave-shells'
-  | 'chomper-core';
+  | 'chomper-core'
+  | 'niche-shells';
 
 export interface LevelSpec {
   id: number;
@@ -264,6 +270,60 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const distToPeak = Math.abs((((angle % sector) + sector) % sector) - sector / 2);
       const halfWidth = (sector / 2) * (1 - 0.68 * t);
       return distToPeak <= halfWidth;
+    }
+    case 'atrium': {
+      // Walled courtyard with bevelled outer corners, subtle corner battlements, and a deep
+      // central court whose floor is hidden at default camera elevation (28°) and revealed on tilt.
+      const ny = (y + 0.5) / sy;
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      if (dx > 1 || dz > 1 || dx + dz > 1.78) return false;
+      if (ny < 0.32) return true;
+      // Deep central courtyard open to the top.
+      if (dx < 0.42 && dz < 0.42) return false;
+      // Corner battlements on the top rim.
+      if (ny >= 0.88) {
+        return dx >= 0.58 || dz >= 0.58 ? ((x + z) & 1) === 0 || (dx >= 0.66 && dz >= 0.66) : true;
+      }
+      return true;
+    }
+    case 'chalice': {
+      // Deep ceremonial goblet / caldera: solid pedestal base, waist, thick rim, and a deep
+      // inner bowl whose bottom only becomes visible when tilting the camera above 45°.
+      const ny = (y + 0.5) / sy;
+      const dx = (x + 0.5 - cx) / cx;
+      const dz = (z + 0.5 - cz) / cz;
+      const rSq = dx * dx + dz * dz;
+      const rOut = ny < 0.18 ? 0.9 : ny < 0.36 ? 0.78 + 0.14 * ((ny - 0.18) / 0.18) : 0.96;
+      if (rSq > rOut * rOut) return false;
+      if (ny < 0.34) return true;
+      const rIn = 0.34 + 0.08 * ((ny - 0.34) / 0.66);
+      return rSq >= rIn * rIn;
+    }
+    case 'pavilion': {
+      // Arched pavilion with a solid lower parapet, four side arch openings in the upper
+      // gallery, and an overhanging roof pierced by a central oculus looking down into the niche.
+      const ny = (y + 0.5) / sy;
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      if (dx > 0.96 || dz > 0.96) return false;
+      // Solid base plinth.
+      if (ny < 0.3) return true;
+      // Lower parapet wall around the deep central court (blocks 28° side views into the court).
+      if (ny < 0.58) return dx >= 0.44 || dz >= 0.44;
+      // Upper arched gallery: four stout corner pillars with open side arches along X and Z.
+      if (ny < 0.86) {
+        const inPillar = dx >= 0.5 && dz >= 0.5;
+        if (inPillar) return true;
+        // Arch spandrels near the top of the gallery.
+        const archT = (ny - 0.58) / 0.28;
+        const archHalf = 0.5 * Math.sqrt(Math.max(0, 1 - archT * archT));
+        const onWallX = dx >= 0.6 && dz >= archHalf;
+        const onWallZ = dz >= 0.6 && dx >= archHalf;
+        return onWallX || onWallZ;
+      }
+      // Overhanging peristyle roof framing a wide central oculus open to the sky.
+      return dx >= 0.54 || dz >= 0.54;
     }
   }
 }
@@ -556,6 +616,82 @@ function makePatternColor(
         if (innerRest.length === 0) return palette[1]!;
         const idx = Math.floor(x / cell) + Math.floor(y / cell) + Math.floor(z / cell);
         return innerRest[idx % innerRest.length]!;
+      };
+    }
+    case 'niche-shells': {
+      // Dedicated niche puzzle pattern:
+      // - palette[1]: exposed surface cubes inside niches/courts that are hidden at default
+      //   camera tilt (28°) across all 32 angles, yet immediately visible when tilted (70°).
+      // - palette[0]: outer surface visible at default tilt.
+      // - palette[2..n-1]: buried interior shells (depth >= 1) so standard puzzle traps hold.
+      const { depth } = computeSurfaceDepth(shape, size);
+      const { x: sx, y: sy, z: sz } = size;
+      const total = sx * sy * sz;
+      const grid = new VoxelGrid(size);
+      for (let y = 0; y < sy; y++) {
+        for (let z = 0; z < sz; z++) {
+          for (let x = 0; x < sx; x++) {
+            if (depth[(y * sz + z) * sx + x]! >= 0) grid.set(x, y, z, 0);
+          }
+        }
+      }
+      const defaultEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
+        cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, 0),
+      );
+      const tiltedEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
+        cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, MAX_TILT),
+      );
+      const isNicheCell = new Uint8Array(total);
+      for (let y = 0; y < sy; y++) {
+        for (let z = 0; z < sz; z++) {
+          for (let x = 0; x < sx; x++) {
+            const idx = (y * sz + z) * sx + x;
+            if (depth[idx] !== 0) continue;
+            let seenDefault = false;
+            for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+              if (isVisible(grid, x, y, z, defaultEyes[k]!)) {
+                seenDefault = true;
+                break;
+              }
+            }
+            if (seenDefault) continue;
+            for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+              if (isVisible(grid, x, y, z, tiltedEyes[k]!)) {
+                isNicheCell[idx] = 1;
+                break;
+              }
+            }
+          }
+        }
+      }
+      const buriedPalette = palette.slice(2);
+      const innerDepth = new Int16Array(total).fill(-1);
+      let maxInner = 0;
+      for (let i = 0; i < total; i++) {
+        if (depth[i]! >= 1) {
+          const d = depth[i]! - 1;
+          innerDepth[i] = d;
+          if (d > maxInner) maxInner = d;
+        }
+      }
+      const { depthToShell: innerToShell, shells: innerShells } = partitionShells(
+        innerDepth,
+        maxInner,
+        Math.min(3, Math.max(1, buriedPalette.length)),
+      );
+      const innerGroups = splitPaletteByShell(buriedPalette, innerShells);
+      const width = maxDim >= 10 ? 2 : 1;
+      const offset = rng.int(0, n - 1);
+      return (x, y, z) => {
+        const idx = (y * sz + z) * sx + x;
+        if (depth[idx] === 0) {
+          return isNicheCell[idx] ? palette[1]! : palette[0]!;
+        }
+        if (buriedPalette.length === 0) return palette[0]!;
+        const s = innerToShell[innerDepth[idx]!]!;
+        const cols = innerGroups[s]!;
+        if (cols.length === 1) return cols[0]!;
+        return cols[(Math.floor((x + y + z) / width) + offset) % cols.length]!;
       };
     }
   }

@@ -36,7 +36,7 @@ const releaseLock = await acquireLock(LOCK, {
 });
 process.on('exit', releaseLock);
 
-const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], {
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'], {
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 await new Promise((resolve, reject) => {
@@ -2443,6 +2443,125 @@ try {
       console.log(
         `shop-feedback 26: buy mid-countdown=${buyMidCoins} (100->40), +1 & -60 & glow clean, ` +
         `reject shake clean, reduced-motion immediate (100->50)`,
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  section('27', 'level-labels', 'page', async () => {
+    // 27. Level labels: every level card (1..100 + special) and in-game HUD shows exactly one
+    // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
+    const ctx = await browser.newContext(phone);
+    const lp = watch(await ctx.newPage());
+    try {
+      const stars15 = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, 3]));
+      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: stars15 } });
+      await lp.waitForSelector('.level-btn[data-level="100"]');
+
+      const listCheck = await lp.evaluate(() => {
+        const levelBtns = [...document.querySelectorAll('.level-btn')];
+        const specialBtns = [...document.querySelectorAll('.special-btn')];
+        const bad = [];
+        const bgs = new Map();
+        for (const btn of [...specialBtns, ...levelBtns]) {
+          const labels = btn.querySelectorAll('.level-label');
+          if (labels.length !== 1) {
+            bad.push({ level: btn.dataset.level, count: labels.length });
+            continue;
+          }
+          const el = labels[0];
+          const id = el.dataset.levelLabel;
+          const text = el.querySelector('.level-label-text')?.textContent?.trim();
+          const hasSvg = Boolean(el.querySelector('.level-label-icon svg'));
+          const bg = getComputedStyle(el).backgroundColor;
+          if (!id || !text || !hasSvg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') {
+            bad.push({ level: btn.dataset.level, id, text, hasSvg, bg });
+          } else {
+            bgs.set(id, bg);
+          }
+        }
+        return {
+          levelCount: levelBtns.length,
+          specialCount: specialBtns.length,
+          bad,
+          distinctBgs: new Set(bgs.values()).size,
+          labels: Object.fromEntries(bgs),
+        };
+      });
+      if (
+        listCheck.levelCount !== 100 ||
+        listCheck.specialCount < 1 ||
+        listCheck.bad.length > 0 ||
+        listCheck.distinctBgs !== 4
+      ) {
+        throw new Error(`level-labels list check failed: ${JSON.stringify(listCheck)}`);
+      }
+      // Scroll to top so Special + Welt 1 (Fun, Rätsel) are clearly visible.
+      await lp.evaluate(() => {
+        document.querySelector('.screen.list')?.scrollTo({ top: 0, behavior: 'instant' });
+      });
+      await capture(lp, { path: `${OUT}/27a-labels-list.png` });
+
+      const checkGameLabel = async (selector, expectedId, expectedText, shotFile) => {
+        await lp.setViewportSize({ width: 412, height: 915 });
+        await lp.locator(selector).scrollIntoViewIfNeeded();
+        await lp.click(selector);
+        await lp.waitForSelector('#app[data-screen="game"]');
+        await lp.waitForTimeout(250);
+        const info = await lp.evaluate(() => {
+          const badge = document.querySelector('.hud .hud-label');
+          const bg = badge ? getComputedStyle(badge).backgroundColor : '';
+          return {
+            hidden: badge ? badge.hidden : true,
+            id: badge?.dataset.levelLabel ?? null,
+            text: badge?.querySelector('.level-label-text')?.textContent?.trim() ?? '',
+            hasSvg: Boolean(badge?.querySelector('.level-label-icon svg')),
+            bg,
+          };
+        });
+        if (
+          info.hidden ||
+          info.id !== expectedId ||
+          info.text !== expectedText ||
+          !info.hasSvg ||
+          info.bg === 'rgba(0, 0, 0, 0)'
+        ) {
+          throw new Error(`level-labels HUD check failed for ${selector}: ${JSON.stringify(info)}`);
+        }
+        await capture(lp, { path: `${OUT}/${shotFile}` });
+
+        // Verify no HUD overlap at narrow 360px viewport.
+        await lp.setViewportSize({ width: 360, height: 800 });
+        await lp.waitForTimeout(100);
+        const hud360 = await lp.evaluate(() => {
+          const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+          const stars = document.querySelector('.hud-stars').getBoundingClientRect();
+          const gear = document.querySelector('.game .settings-btn').getBoundingClientRect();
+          const badge = document.querySelector('.hud .hud-label').getBoundingClientRect();
+          return {
+            midRight: mid.right,
+            starsLeft: stars.left,
+            starsRight: stars.right,
+            gearLeft: gear.left,
+            badgeRight: badge.right,
+            badgeInsideMid: badge.right <= mid.right + 1,
+          };
+        });
+        if (hud360.midRight > hud360.starsLeft + 1 || hud360.starsRight > hud360.gearLeft + 1 || !hud360.badgeInsideMid) {
+          throw new Error(`level-labels 360px HUD overlap for ${selector}: ${JSON.stringify(hud360)}`);
+        }
+        await lp.click('.hud-back');
+        await lp.waitForSelector('#app[data-screen="list"]');
+      };
+
+      await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '27b-labels-game-bonus.png');
+      await checkGameLabel('.level-btn[data-level="4"]', 'puzzle', 'Rätsel', '27c-labels-game-puzzle.png');
+      await checkGameLabel('.special-btn[data-special="rockets-only"]', 'special', 'Spezial', '27d-labels-game-special.png');
+
+      console.log(
+        `level-labels 27: 100 levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
+        `HUD Bonus, Rätsel, Spezial clean at 412px & 360px`,
       );
     } finally {
       await ctx.close();

@@ -28,6 +28,7 @@ import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type
 import { colorHex, PALETTE } from '../core/palette';
 import type { Level, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
+import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, worldForLevel } from '../levels/worlds';
 import { getSpecialLevel, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS, type SpecialLevelSpec } from '../levels/special';
 import { getBonusDemoLevel } from '../levels/bonus-demo';
@@ -162,6 +163,7 @@ export class App {
   private readonly pvpScreen = el('section', 'screen pvp');
   private readonly gameScreen = el('section', 'screen game');
   private readonly hudName = el('div', 'hud-name');
+  private readonly hudLabel = el('span', 'level-label hud-label');
   private readonly hudStars = el('div', 'hud-stars');
   private readonly hudLeft = el('div', 'hud-left');
   private readonly bonusHud = el('div', 'bonus-hud');
@@ -626,7 +628,13 @@ export class App {
           timeEl.dataset.bestTimeMs = String(specialBestMs);
           specialMeta.append(timeEl);
         }
-        b.append(icon, el('span', 'special-name', spec.name), specialMeta);
+        const specialLabel = levelLabel(spec.id);
+        b.append(
+          icon,
+          el('span', 'special-name', spec.name),
+          ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []),
+          specialMeta,
+        );
         if (!open) b.setAttribute('aria-disabled', 'true');
         b.addEventListener('click', () => {
           if (!open) return;
@@ -702,7 +710,12 @@ export class App {
         const b = el('button', `level-btn${open ? '' : ' locked'}${isCurrent ? ' current' : ''}`);
         b.dataset.level = String(spec.id);
         if (isCurrent) b.dataset.current = '1';
-        b.append(el('span', 'level-num', String(spec.id)), el('span', 'level-name', spec.name));
+        const label = levelLabel(spec.id);
+        b.append(
+          el('span', 'level-num', String(spec.id)),
+          el('span', 'level-name', spec.name),
+          ...(label ? [makeLevelLabelEl(label)] : []),
+        );
         const stars = progress.stars[spec.id];
         const meta = el('span', 'level-meta');
         meta.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
@@ -1083,7 +1096,10 @@ export class App {
       this.showList();
     });
     const mid = el('div', 'hud-mid');
-    mid.append(this.hudName, this.hudLeft);
+    const hudHead = el('div', 'hud-head');
+    this.hudLabel.hidden = true;
+    hudHead.append(this.hudName, this.hudLabel);
+    mid.append(hudHead, this.hudLeft);
     this.tutorialSkipBtn.type = 'button';
     this.tutorialSkipBtn.dataset.tutorialSkip = '1';
     this.tutorialSkipBtn.hidden = true;
@@ -1424,6 +1440,11 @@ export class App {
         : this.opts.bonusDemo && this.state.mode === 'bonus'
           ? level.name
           : `${level.id}. ${level.name}`;
+    this.setHudLabel(
+      tutorialStage !== undefined
+        ? undefined
+        : (levelLabel(level.id) ?? (level.kind ? levelLabelForKind(level.kind) : undefined)),
+    );
     this.hudStars.hidden = tutorialStage !== undefined;
     this.tutorialSkipBtn.hidden = tutorialStage === undefined;
     this.winOverlay.hidden = true;
@@ -1433,6 +1454,17 @@ export class App {
       this.updateSlotOrigins();
       this.syncTutorialUi();
     });
+  }
+
+  private setHudLabel(label: LevelLabel | undefined): void {
+    if (!label) {
+      this.hudLabel.hidden = true;
+      delete this.hudLabel.dataset.levelLabel;
+      this.hudLabel.replaceChildren();
+      return;
+    }
+    this.hudLabel.hidden = false;
+    fillLevelLabelEl(this.hudLabel, label);
   }
 
   /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`, fire rates) start at 0 with every level. */
@@ -1476,6 +1508,7 @@ export class App {
     this.root.dataset.mode = spec.mode;
     this.root.dataset.status = 'playing';
     this.hudName.textContent = spec.name;
+    this.setHudLabel(levelLabel(spec.id));
     this.hudStars.hidden = false;
     this.tutorialSkipBtn.hidden = true;
     this.winOverlay.hidden = true;
@@ -2048,7 +2081,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.10';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.11';
   }
 
   private cleanupPvpSession(): void {
@@ -2349,6 +2382,7 @@ export class App {
     this.root.dataset.status = 'playing';
     this.root.dataset.pvpView = '';
     this.hudName.textContent = `PvP · ${level.id}. ${level.name}`;
+    this.setHudLabel(levelLabel(level.id));
     this.hudStars.hidden = true;
     this.tutorialSkipBtn.hidden = true;
     this.pvpHud.hidden = false;
@@ -2724,6 +2758,52 @@ export class App {
       this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
     }
   }
+}
+
+function levelLabelSvg(id: LevelLabelId): string {
+  switch (id) {
+    case 'fun':
+      return (
+        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+        '<circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+        '<circle cx="5.8" cy="6.6" r="1" fill="currentColor"/>' +
+        '<circle cx="10.2" cy="6.6" r="1" fill="currentColor"/>' +
+        '<path d="M5.2 9.5a3.2 3.2 0 0 0 5.6 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+        '</svg>'
+      );
+    case 'bonus':
+      return (
+        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+        '<circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+        '<path d="M8 4.2l1.1 2.3 2.5.4-1.8 1.7.4 2.5L8 9.9l-2.2 1.2.4-2.5-1.8-1.7 2.5-.4z" fill="currentColor"/>' +
+        '</svg>'
+      );
+    case 'special':
+      return (
+        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+        '<path d="M9.4 1.5L3.2 9h4.1l-1 5.5L12.8 7H8.7l.7-5.5z" fill="currentColor"/>' +
+        '</svg>'
+      );
+    case 'puzzle':
+      return (
+        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+        '<path d="M5.2 3.5a1.5 1.5 0 1 1 3 0h2.8a1 1 0 0 1 1 1v2.6a1.5 1.5 0 1 1 0 3V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a1.5 1.5 0 1 0 0-2.6V4.5a1 1 0 0 1 1-1h1.2z" fill="currentColor"/>' +
+        '</svg>'
+      );
+  }
+}
+
+function fillLevelLabelEl(target: HTMLElement, label: LevelLabel): void {
+  target.dataset.levelLabel = label.id;
+  const icon = el('span', 'level-label-icon');
+  icon.innerHTML = levelLabelSvg(label.id);
+  target.replaceChildren(icon, el('span', 'level-label-text', label.text));
+}
+
+function makeLevelLabelEl(label: LevelLabel): HTMLElement {
+  const badge = el('span', 'level-label');
+  fillLevelLabelEl(badge, label);
+  return badge;
 }
 
 function coinSvg(): string {

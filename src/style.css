@@ -145,9 +145,10 @@ button {
 .special-btn {
   display: grid;
   grid-template-columns: auto 1fr;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto auto auto;
   align-items: center;
   column-gap: 14px;
+  row-gap: 3px;
   padding: 12px 16px;
   border-radius: 20px;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(255, 240, 210, 0.85));
@@ -169,7 +170,7 @@ button {
 }
 
 .special-icon {
-  grid-row: span 2;
+  grid-row: span 3;
   width: 44px;
   height: 44px;
   border-radius: 14px;
@@ -305,9 +306,10 @@ button {
 .level-btn {
   display: grid;
   grid-template-columns: auto 1fr;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto auto auto;
   align-items: center;
   column-gap: 12px;
+  row-gap: 3px;
   padding: 14px 16px;
   border-radius: 20px;
   background: var(--card);
@@ -325,7 +327,7 @@ button {
 }
 
 .level-num {
-  grid-row: span 2;
+  grid-row: span 3;
   width: 44px;
   height: 44px;
   border-radius: 14px;
@@ -385,6 +387,62 @@ button {
   font-size: 16px;
   min-height: 1.2em;
   letter-spacing: 2px;
+}
+
+.level-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(24, 16, 48, 0.18);
+}
+
+.level-label[hidden] {
+  display: none;
+}
+
+.level-label-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.level-label-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.level-label[data-level-label='fun'] {
+  background: #178552;
+  color: #ffffff;
+}
+
+.level-label[data-level-label='bonus'] {
+  background: #f5b800;
+  color: #2b1800;
+}
+
+.level-label[data-level-label='special'] {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+.level-label[data-level-label='puzzle'] {
+  background: #2563eb;
+  color: #ffffff;
 }
 
 /* ---------- shop ---------- */
@@ -803,12 +861,31 @@ button {
   min-width: 0;
 }
 
+.hud-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .hud-name {
+  min-width: 0;
   font-weight: 800;
   font-size: 17px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.hud-label {
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.hud-label .level-label-icon {
+  width: 11px;
+  height: 11px;
 }
 
 .hud-left {

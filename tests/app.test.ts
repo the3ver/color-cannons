@@ -1953,4 +1953,56 @@ describe('App (jsdom)', () => {
       }
     });
   });
+
+  describe('level labels UI', () => {
+    it('renders exactly one level label with icon and text on every level card and special card', () => {
+      new App(root);
+      const levelBtns = [...root.querySelectorAll<HTMLElement>('.level-btn')];
+      expect(levelBtns.length).toBe(100);
+      for (const btn of levelBtns) {
+        const badges = btn.querySelectorAll<HTMLElement>('.level-label');
+        expect(badges.length, `level ${btn.dataset.level}`).toBe(1);
+        const badge = badges[0]!;
+        expect(badge.querySelector('.level-label-icon svg')).not.toBeNull();
+        expect(['Fun', 'Bonus', 'Rätsel']).toContain(badge.querySelector('.level-label-text')?.textContent);
+      }
+      expect(root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-label')?.dataset.levelLabel).toBe('fun');
+      expect(root.querySelector<HTMLElement>('.level-btn[data-level="4"] .level-label')?.dataset.levelLabel).toBe('puzzle');
+      expect(root.querySelector<HTMLElement>('.level-btn[data-level="15"] .level-label')?.dataset.levelLabel).toBe('bonus');
+
+      const specialBtns = [...root.querySelectorAll<HTMLElement>('.special-btn')];
+      expect(specialBtns.length).toBeGreaterThan(0);
+      for (const btn of specialBtns) {
+        const badges = btn.querySelectorAll<HTMLElement>('.level-label');
+        expect(badges.length, `special ${btn.dataset.special}`).toBe(1);
+        expect(badges[0]!.dataset.levelLabel).toBe('special');
+        expect(badges[0]!.querySelector('.level-label-text')?.textContent).toBe('Spezial');
+        expect(badges[0]!.querySelector('.level-label-icon svg')).not.toBeNull();
+      }
+    });
+
+    it('shows the matching label in the game HUD for Fun, Rätsel, Bonus, Spezial and hides it in Tutorial', () => {
+      const cases: Array<{ opts: ConstructorParameters<typeof App>[1]; expectedId: string; expectedText: string }> = [
+        { opts: { level: 1 }, expectedId: 'fun', expectedText: 'Fun' },
+        { opts: { level: 4 }, expectedId: 'puzzle', expectedText: 'Rätsel' },
+        { opts: { level: 15 }, expectedId: 'bonus', expectedText: 'Bonus' },
+        { opts: { special: 'rockets-only' }, expectedId: 'special', expectedText: 'Spezial' },
+      ];
+      for (const c of cases) {
+        root.innerHTML = '';
+        new App(root, c.opts);
+        const hudBadge = root.querySelector<HTMLElement>('.hud .hud-label')!;
+        expect(hudBadge.hidden).toBe(false);
+        expect(hudBadge.dataset.levelLabel).toBe(c.expectedId);
+        expect(hudBadge.querySelector('.level-label-text')?.textContent).toBe(c.expectedText);
+        expect(hudBadge.querySelector('.level-label-icon svg')).not.toBeNull();
+      }
+
+      root.innerHTML = '';
+      localStorage.removeItem(TUTORIAL_KEY);
+      new App(root);
+      const tutBadge = root.querySelector<HTMLElement>('.hud .hud-label')!;
+      expect(tutBadge.hidden).toBe(true);
+    });
+  });
 });

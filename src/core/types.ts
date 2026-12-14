@@ -45,9 +45,25 @@ export interface Level {
   seed: number;
   /** Optional gameplay style; 'puzzle' allows hidden-color cannons into waiting rows early. */
   kind?: LevelKind;
-  /** True when exposed niche colors require tilting the camera (niche-shells). */
-  hasNiches?: boolean;
+  /** Optional per-level mechanics; absent = defaults of the game mode. */
+  mechanics?: LevelMechanics;
 }
+
+/** Kinds of marked cubes with an effect when destroyed (registry: src/core/cell-marks.ts). */
+export type CellMarkId = 'rocket' | 'coin';
+
+/** Per-level mechanics switches. Every field optional; absent = default behaviour. */
+export interface LevelMechanics {
+  /** Marked-cube kinds that may appear in this level; absent = all kinds by their own mode rules. */
+  marks?: readonly CellMarkId[];
+  /** Cannon slots (lanes) of this level; absent = 4. */
+  slots?: SlotCount;
+  /** True when exposed niche colors require tilting the camera (niche-shells). */
+  tilt?: boolean;
+}
+
+/** Supported lane counts (layouts in BALANCE.lanes). */
+export type SlotCount = 3 | 4;
 
 /** Position in grid space (units = cubes, origin = grid corner, y up). */
 export interface Vec3 {

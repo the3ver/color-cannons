@@ -2,7 +2,7 @@ import { cameraInGrid, MAX_TILT } from '../core/camera';
 import { TOP_SIDE_NEIGHBORS, VoxelGrid } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
-import type { ColorId, Level, LevelKind, Size3, Voxel } from '../core/types';
+import type { ColorId, Level, LevelKind, LevelMechanics, Size3, Voxel } from '../core/types';
 import { isVisible, VISIBILITY_ANGLES } from '../core/visibility';
 import { checkLevel } from './check';
 
@@ -55,6 +55,7 @@ export interface LevelSpec {
   colors: number;
   seed: number;
   kind?: LevelKind;
+  mechanics?: LevelMechanics;
 }
 
 const MAX_SEED_ATTEMPTS = 64;
@@ -719,6 +720,10 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     }
   }
 
+  const mechanics: LevelMechanics | undefined =
+    spec.pattern === 'niche-shells'
+      ? { ...spec.mechanics, tilt: true }
+      : spec.mechanics;
   return {
     format: 1,
     id: spec.id,
@@ -727,7 +732,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     voxels,
     seed,
     ...(spec.kind ? { kind: spec.kind } : {}),
-    ...(spec.pattern === 'niche-shells' ? { hasNiches: true } : {}),
+    ...(mechanics ? { mechanics } : {}),
   };
 }
 

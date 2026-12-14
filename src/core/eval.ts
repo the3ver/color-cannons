@@ -1,5 +1,5 @@
 import { cameraInGrid, MAX_TILT } from './camera';
-import { BONUS_TICKS, createGame, firstFreeSlot, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
+import { BONUS_TICKS, createGame, firstFreeSlot, step, tapFront, TICK_HZ, type GameState } from './game';
 import { Rng } from './rng';
 import type { Level, LevelKind } from './types';
 import { isVisible, visibleColorMask } from './visibility';
@@ -27,7 +27,7 @@ export const BONUS_MIN_AVG_STARS = 2;
 export function isBlocked(state: GameState): boolean {
   if (state.status !== 'playing' || state.projectiles.length > 0) return false;
   let mask = 0;
-  for (let i = 0; i < SLOT_COUNT; i++) {
+  for (let i = 0; i < state.slots.length; i++) {
     const s = state.slots[i];
     if (!s || !s.active || s.landingTicks > 0) return false;
     if (s.color === null) return false; // Joker hits any color
@@ -40,7 +40,7 @@ export function isBlocked(state: GameState): boolean {
 export function greedyAct(state: GameState): void {
   if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
   if (firstFreeSlot(state) < 0) return;
-  for (let c = 0; c < SLOT_COUNT; c++) {
+  for (let c = 0; c < state.rows[0].length; c++) {
     if (state.rows[0][c] !== null) {
       tapFront(state, c);
       return;
@@ -53,7 +53,7 @@ export function randomAct(state: GameState, rng: Rng): void {
   if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
   if (firstFreeSlot(state) < 0) return;
   const cols: number[] = [];
-  for (let c = 0; c < SLOT_COUNT; c++) {
+  for (let c = 0; c < state.rows[0].length; c++) {
     if (state.rows[0][c] !== null) cols.push(c);
   }
   if (cols.length > 0) {
@@ -71,7 +71,7 @@ export function isAttentiveBlocked(state: GameState): boolean {
   if (state.status !== 'playing' || state.projectiles.length > 0) return false;
   let mask = 0;
   let freeSlots = 0;
-  for (let i = 0; i < SLOT_COUNT; i++) {
+  for (let i = 0; i < state.slots.length; i++) {
     const s = state.slots[i];
     if (!s) {
       freeSlots++;
@@ -82,14 +82,14 @@ export function isAttentiveBlocked(state: GameState): boolean {
     mask |= 1 << s.color;
   }
   if (freeSlots > 0) {
-    for (let c = 0; c < SLOT_COUNT; c++) {
+    for (let c = 0; c < state.rows[0].length; c++) {
       const f = state.rows[0][c];
       if (f) mask |= 1 << f.color;
     }
   }
   if (mask === 0) return true;
   if (visibleColorMask(state.grid, mask, 0) !== 0) return false;
-  return !state.level.hasNiches || visibleColorMask(state.grid, mask, MAX_TILT) === 0;
+  return !state.level.mechanics?.tilt || visibleColorMask(state.grid, mask, MAX_TILT) === 0;
 }
 
 /**
@@ -101,7 +101,7 @@ export function tryTiltForVisibility(
   colorMask: number,
   targetMask = colorMask,
 ): boolean {
-  if (!state.level.hasNiches || colorMask === 0 || targetMask === 0) return false;
+  if (!state.level.mechanics?.tilt || colorMask === 0 || targetMask === 0) return false;
   const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
   if (visibleColorMask(state.grid, colorMask, state.tilt) === 0 && visibleColorMask(state.grid, targetMask, altTilt) !== 0) {
     state.tilt = altTilt;
@@ -111,14 +111,14 @@ export function tryTiltForVisibility(
 }
 
 function attentiveTilt(state: GameState, includeFront: boolean): void {
-  if (!state.level.hasNiches) return;
+  if (!state.level.mechanics?.tilt) return;
   let mask = 0;
-  for (let i = 0; i < SLOT_COUNT; i++) {
+  for (let i = 0; i < state.slots.length; i++) {
     const s = state.slots[i];
     if (s?.active && s.color !== null) mask |= 1 << s.color;
   }
   if (includeFront) {
-    for (let c = 0; c < SLOT_COUNT; c++) {
+    for (let c = 0; c < state.rows[0].length; c++) {
       const front = state.rows[0][c];
       if (front) mask |= 1 << front.color;
     }
@@ -140,7 +140,7 @@ export function attentiveAct(state: GameState): void {
   }
 
   let frontMask = 0;
-  for (let c = 0; c < SLOT_COUNT; c++) {
+  for (let c = 0; c < state.rows[0].length; c++) {
     const front = state.rows[0][c];
     if (front) frontMask |= 1 << front.color;
   }
@@ -169,7 +169,7 @@ export function attentiveAct(state: GameState): void {
 
   let bestCol = -1;
   let bestCount = 0;
-  for (let c = 0; c < SLOT_COUNT; c++) {
+  for (let c = 0; c < state.rows[0].length; c++) {
     const front = state.rows[0][c];
     if (!front) continue;
     const n = counts[front.color]!;
@@ -193,8 +193,8 @@ export interface StrategyResult {
 
 function boardSignature(state: GameState): string {
   let sig = `${state.grid.count}:`;
-  for (let i = 0; i < SLOT_COUNT; i++) sig += `${state.slots[i]?.id ?? 0},`;
-  for (let c = 0; c < SLOT_COUNT; c++) sig += `${state.rows[0][c]?.id ?? 0},`;
+  for (let i = 0; i < state.slots.length; i++) sig += `${state.slots[i]?.id ?? 0},`;
+  for (let c = 0; c < state.rows[0].length; c++) sig += `${state.rows[0][c]?.id ?? 0},`;
   return sig;
 }
 
@@ -214,7 +214,7 @@ export function playWithStrategy(
 
     if (state.projectiles.length > 0) continue;
     let settled = true;
-    for (let i = 0; i < SLOT_COUNT; i++) {
+    for (let i = 0; i < state.slots.length; i++) {
       const s = state.slots[i];
       if (s && (!s.active || s.landingTicks > 0)) {
         settled = false;

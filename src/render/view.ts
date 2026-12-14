@@ -6,13 +6,13 @@ import { shapeAngle } from '../core/game';
 import type { ItemId } from '../core/items';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
-import type { Vec3, Voxel } from '../core/types';
+import type { CellMarkId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
-import { CoinMarkers } from './coin-fx';
-import { Flashes, RocketMarkers, RocketMeshes } from './rocket-fx';
+import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
+import { Flashes, RocketMeshes } from './rocket-fx';
 
 /** Start point (world) of item projectiles per item slot. */
 export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
@@ -104,10 +104,9 @@ export class GameView {
   private readonly shadowGeometry = new THREE.BoxGeometry(0.94, 0.94, 0.94);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
-  private readonly markers = new RocketMarkers();
-  private markerMesh: THREE.InstancedMesh | null = null;
-  private readonly coinMarkers = new CoinMarkers();
-  private coinMarkerMesh: THREE.InstancedMesh | null = null;
+  /** Marker look per cell-mark kind and the meshes of the current level. */
+  private readonly markerFx = Object.fromEntries(MARK_IDS.map((id) => [id, MARK_FX[id]()])) as Record<CellMarkId, MarkerFx>;
+  private markerMeshes: MarkerMeshes = {};
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   /** Highlight around the cube under the aiming crosshair. */
@@ -242,28 +241,26 @@ export class GameView {
     this.shadowCubes.layers.set(SHADOW_LAYER);
     this.shadowCubes.position.copy(this.cubes.position);
     this.pivot.add(this.shadowCubes);
-    if (this.markerMesh) {
-      this.pivot.remove(this.markerMesh);
-      this.markerMesh.dispose();
-    }
-    this.markerMesh = this.markers.create(state.rocketCells.size);
-    this.markerMesh.position.copy(this.cubes.position);
-    this.pivot.add(this.markerMesh);
-    if (this.coinMarkerMesh) {
-      this.pivot.remove(this.coinMarkerMesh);
-      this.coinMarkerMesh.dispose();
-    }
-    this.coinMarkerMesh = state.coinCells.size > 0 ? this.coinMarkers.create(state.coinCells.size) : null;
-    if (this.coinMarkerMesh) {
-      this.coinMarkerMesh.position.copy(this.cubes.position);
-      this.pivot.add(this.coinMarkerMesh);
+    for (const id of MARK_IDS) {
+      const old = this.markerMeshes[id];
+      if (old) {
+        this.pivot.remove(old);
+        old.dispose();
+      }
+      const size = state.marks[id].size;
+      const mesh = size > 0 ? this.markerFx[id].create(size) : null;
+      if (mesh) {
+        mesh.position.copy(this.cubes.position);
+        this.pivot.add(mesh);
+      }
+      this.markerMeshes[id] = mesh;
     }
     this.flashes.clear();
     this.particles.clear();
     this.crumbs.clear();
     this.setAim(null);
     this.pivot.rotation.set(state.tilt, state.angle, 0);
-    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMesh, this.coinMarkerMesh);
+    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMeshes);
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
     this.renderer.setPixelRatio(this.pixelRatio.ratio);
@@ -447,8 +444,7 @@ export class GameView {
 
     this.particles.update(dt);
     this.crumbs.update(dt);
-    this.markers.update(dt);
-    if (this.coinMarkerMesh) this.coinMarkers.update(dt);
+    for (const id of MARK_IDS) if (this.markerMeshes[id]) this.markerFx[id].update(dt);
     this.flashes.update(dt);
     if (this.aimFill.visible) {
       const m = this.aimFill.material as THREE.MeshBasicMaterial;
@@ -496,10 +492,10 @@ export class GameView {
   dispose(): void {
     this.particles.dispose();
     this.crumbs.dispose();
-    this.markers.dispose();
-    this.markerMesh?.dispose();
-    this.coinMarkers.dispose();
-    this.coinMarkerMesh?.dispose();
+    for (const id of MARK_IDS) {
+      this.markerFx[id].dispose();
+      this.markerMeshes[id]?.dispose();
+    }
     this.rockets.dispose();
     this.flashes.dispose();
     for (const o of [this.aimBox, this.aimFill]) {

@@ -222,7 +222,7 @@ describe('bonus mode core', () => {
     const cubes = new THREE.InstancedMesh(geo, mat, state.level.voxels.length);
     const rocketMarkers = new THREE.InstancedMesh(geo, mat, Math.max(1, state.rocketCells.size));
     const coinMarkers = new THREE.InstancedMesh(geo, mat, Math.max(1, state.coinCells.size));
-    const inst = new CubeInstances(state, cubes, null, rocketMarkers, coinMarkers);
+    const inst = new CubeInstances(state, cubes, null, { rocket: rocketMarkers, coin: coinMarkers });
     inst.update();
     expect(coinMarkers.count).toBeGreaterThan(0);
     expect(coinMarkers.count).toBeLessThanOrEqual(state.coinCells.size);

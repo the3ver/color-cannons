@@ -9,6 +9,8 @@ export interface SpecialLevelSpec {
   readonly id: number;
   readonly slug: SpecialLevelSlug;
   readonly name: string;
+  /** Short subtitle shown on the level card when unlocked and unstarred. */
+  readonly subtitle: string;
   readonly mode: GameMode;
   /** Normal level ID that must be cleared to unlock this special level (or unlock-all). */
   readonly unlockAfterLevel: number;
@@ -28,6 +30,7 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     id: 201,
     slug: 'rockets-only',
     name: 'Nur Raketen',
+    subtitle: '∞ Raketen',
     mode: 'rockets-only',
     unlockAfterLevel: BALANCE.special.rocketsOnly.unlockAfterLevel,
     rocketPar: BALANCE.special.rocketsOnly.rocketPar,

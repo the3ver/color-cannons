@@ -609,44 +609,47 @@ export class App {
     });
     pvpSection.append(pvpBtn);
     this.listScreen.append(pvpSection);
+    const makeSpecialButton = (spec: SpecialLevelSpec): HTMLButtonElement => {
+      const open = this.allOpen || isSpecialUnlocked(progress, spec.unlockAfterLevel, localStorage);
+      const b = el('button', `special-btn${open ? '' : ' locked'}`);
+      b.type = 'button';
+      b.dataset.special = spec.slug;
+      b.dataset.level = String(spec.id);
+      const icon = el('span', 'special-icon');
+      icon.innerHTML = rocketSvg();
+      const stars = progress.stars[spec.id];
+      const sub =
+        stars !== undefined ? starText(stars) : open ? spec.subtitle : `Ab Level ${spec.unlockAfterLevel}`;
+      const specialMeta = el('span', 'special-meta');
+      specialMeta.append(el('span', 'special-stars', sub));
+      const specialBestMs = progress.bestTimeMs[spec.id];
+      if (specialBestMs !== undefined) {
+        const timeEl = el('span', 'level-time', formatLevelTime(specialBestMs));
+        timeEl.dataset.bestTimeMs = String(specialBestMs);
+        specialMeta.append(timeEl);
+      }
+      const specialLabel = levelLabel(spec.id);
+      b.append(
+        icon,
+        el('span', 'special-name', spec.name),
+        ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []),
+        specialMeta,
+      );
+      if (!open) b.setAttribute('aria-disabled', 'true');
+      b.addEventListener('click', () => {
+        if (!open) return;
+        tapCounter = createTapCounter();
+        this.audio.play('tap');
+        this.startSpecialLevel(spec);
+      });
+      return b;
+    };
     if (SPECIAL_LEVEL_SPECS.length > 0) {
       const specialSection = el('div', 'special-section');
       specialSection.append(el('div', 'special-heading', 'Spezial-Level'));
       const specialGrid = el('div', 'special-grid');
       for (const spec of SPECIAL_LEVEL_SPECS) {
-        const open = this.allOpen || isSpecialUnlocked(progress, spec.unlockAfterLevel, localStorage);
-        const b = el('button', `special-btn${open ? '' : ' locked'}`);
-        b.type = 'button';
-        b.dataset.special = spec.slug;
-        b.dataset.level = String(spec.id);
-        const icon = el('span', 'special-icon');
-        icon.innerHTML = rocketSvg();
-        const stars = progress.stars[spec.id];
-        const sub =
-          stars !== undefined ? starText(stars) : open ? '∞ Raketen' : `Ab Level ${spec.unlockAfterLevel}`;
-        const specialMeta = el('span', 'special-meta');
-        specialMeta.append(el('span', 'special-stars', sub));
-        const specialBestMs = progress.bestTimeMs[spec.id];
-        if (specialBestMs !== undefined) {
-          const timeEl = el('span', 'level-time', formatLevelTime(specialBestMs));
-          timeEl.dataset.bestTimeMs = String(specialBestMs);
-          specialMeta.append(timeEl);
-        }
-        const specialLabel = levelLabel(spec.id);
-        b.append(
-          icon,
-          el('span', 'special-name', spec.name),
-          ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []),
-          specialMeta,
-        );
-        if (!open) b.setAttribute('aria-disabled', 'true');
-        b.addEventListener('click', () => {
-          if (!open) return;
-          tapCounter = createTapCounter();
-          this.audio.play('tap');
-          this.startSpecialLevel(spec);
-        });
-        specialGrid.append(b);
+        specialGrid.append(makeSpecialButton(spec));
       }
       specialSection.append(specialGrid);
       this.listScreen.append(specialSection);

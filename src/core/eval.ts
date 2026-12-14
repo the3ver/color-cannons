@@ -87,14 +87,31 @@ export function isAttentiveBlocked(state: GameState): boolean {
       if (f) mask |= 1 << f.color;
     }
   }
-  return (
-    mask === 0 ||
-    (visibleColorMask(state.grid, mask, 0) === 0 && visibleColorMask(state.grid, mask, MAX_TILT) === 0)
-  );
+  if (mask === 0) return true;
+  if (visibleColorMask(state.grid, mask, 0) !== 0) return false;
+  return !state.level.hasNiches || visibleColorMask(state.grid, mask, MAX_TILT) === 0;
 }
 
-/** Tilts between 0 and MAX_TILT when no active cannon (or front cannon if `includeFront`) is visible at current tilt. */
-function tryTiltForVisibility(state: GameState, includeFront: boolean): void {
+/**
+ * Tilts between 0 and MAX_TILT in niche levels when none of `colorMask` is visible at the
+ * current tilt and at least one color in `targetMask` becomes visible at the alternate tilt.
+ */
+export function tryTiltForVisibility(
+  state: GameState,
+  colorMask: number,
+  targetMask = colorMask,
+): boolean {
+  if (!state.level.hasNiches || colorMask === 0 || targetMask === 0) return false;
+  const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
+  if (visibleColorMask(state.grid, colorMask, state.tilt) === 0 && visibleColorMask(state.grid, targetMask, altTilt) !== 0) {
+    state.tilt = altTilt;
+    return true;
+  }
+  return false;
+}
+
+function attentiveTilt(state: GameState, includeFront: boolean): void {
+  if (!state.level.hasNiches) return;
   let mask = 0;
   for (let i = 0; i < SLOT_COUNT; i++) {
     const s = state.slots[i];
@@ -106,11 +123,7 @@ function tryTiltForVisibility(state: GameState, includeFront: boolean): void {
       if (front) mask |= 1 << front.color;
     }
   }
-  if (mask === 0) return;
-  const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
-  if (visibleColorMask(state.grid, mask, state.tilt) === 0 && visibleColorMask(state.grid, mask, altTilt) !== 0) {
-    state.tilt = altTilt;
-  }
+  tryTiltForVisibility(state, mask);
 }
 
 /**
@@ -122,7 +135,7 @@ function tryTiltForVisibility(state: GameState, includeFront: boolean): void {
 export function attentiveAct(state: GameState): void {
   if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
   if (firstFreeSlot(state) < 0) {
-    if (state.projectiles.length === 0 && state.tick % TICK_HZ === 0) tryTiltForVisibility(state, false);
+    if (state.projectiles.length === 0 && state.tick % TICK_HZ === 0) attentiveTilt(state, false);
     return;
   }
 
@@ -169,7 +182,7 @@ export function attentiveAct(state: GameState): void {
     tapFront(state, bestCol);
     return;
   }
-  if (state.projectiles.length === 0 && state.tick % TICK_HZ === 0) tryTiltForVisibility(state, true);
+  if (state.projectiles.length === 0 && state.tick % TICK_HZ === 0) attentiveTilt(state, true);
 }
 
 export interface StrategyResult {

@@ -37,6 +37,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 30, name: 'Zitadelle', kind: 'puzzle', shape: 'layers', pattern: 'shells', size: { x: 22, y: 15, z: 22 }, colors: 6, seed: 3030 },
   { id: 31, name: 'Farbwürfel', kind: 'fun', shape: 'cube', pattern: 'magic-cube', size: { x: 12, y: 12, z: 12 }, colors: 6, seed: 3131 },
   { id: 32, name: 'Große Pyramide', kind: 'puzzle', shape: 'pyramid', pattern: 'shells', size: { x: 23, y: 17, z: 23 }, colors: 6, seed: 3232 },
+  // Seed 3334 (statt 3333): 3333 lief im allowDiscard-Bot in eine Discard-Schleife.
   { id: 33, name: 'Oasenbogen', kind: 'puzzle', shape: 'pavilion', pattern: 'niche-shells', size: { x: 18, y: 16, z: 18 }, colors: 6, seed: 3334 },
   { id: 34, name: 'Sternenkrone', kind: 'fun', shape: 'star', pattern: 'sectors', size: { x: 23, y: 18, z: 23 }, colors: 6, seed: 3434 },
   { id: 35, name: 'Große Matroschka', kind: 'puzzle', shape: 'matryoshka', pattern: 'shells', size: { x: 20, y: 22, z: 20 }, colors: 6, seed: 3535 },

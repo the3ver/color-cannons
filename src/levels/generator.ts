@@ -727,6 +727,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     voxels,
     seed,
     ...(spec.kind ? { kind: spec.kind } : {}),
+    ...(spec.pattern === 'niche-shells' ? { hasNiches: true } : {}),
   };
 }
 

@@ -45,6 +45,8 @@ export interface Level {
   seed: number;
   /** Optional gameplay style; 'puzzle' allows hidden-color cannons into waiting rows early. */
   kind?: LevelKind;
+  /** True when exposed niche colors require tilting the camera (niche-shells). */
+  hasNiches?: boolean;
 }
 
 /** Position in grid space (units = cubes, origin = grid corner, y up). */

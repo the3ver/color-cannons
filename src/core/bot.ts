@@ -1,4 +1,5 @@
 import { cameraInGrid, MAX_TILT } from './camera';
+import { tryTiltForVisibility } from './eval';
 import { isVisible, visibleColorMask } from './visibility';
 import { createGame, discard, firstFreeSlot, ROTATION_TICKS, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
 import type { ColorId, Level } from './types';
@@ -42,19 +43,13 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
 
   const freeSlot = firstFreeSlot(state);
   const stalled = state.tick - mem.lastInput >= ROTATION_TICKS;
-  if (freeSlot < 0 && stalled) {
+  if (freeSlot < 0 && stalled && state.level.hasNiches) {
     let slotMask = 0;
     for (let i = 0; i < SLOT_COUNT; i++) {
       const s = state.slots[i];
       if (s?.active && s.color !== null) slotMask |= 1 << s.color;
     }
-    const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
-    if (
-      slotMask !== 0 &&
-      visibleColorMask(state.grid, slotMask, state.tilt) === 0 &&
-      visibleColorMask(state.grid, slotMask, altTilt) !== 0
-    ) {
-      state.tilt = altTilt;
+    if (tryTiltForVisibility(state, slotMask)) {
       mem.lastInput = state.tick;
       return;
     }
@@ -121,20 +116,16 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
         if (front) frontMask |= 1 << front.color;
       }
       if (frontMask !== 0 && visibleColorMask(state.grid, frontMask, state.tilt) !== 0) return;
-      let checkMask = frontMask;
-      for (let i = 0; i < SLOT_COUNT; i++) {
-        const s = state.slots[i];
-        if (s?.active && s.color !== null) checkMask |= 1 << s.color;
-      }
-      const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
-      if (
-        frontMask !== 0 &&
-        visibleColorMask(state.grid, checkMask, state.tilt) === 0 &&
-        visibleColorMask(state.grid, frontMask, altTilt) !== 0
-      ) {
-        state.tilt = altTilt;
-        mem.lastInput = state.tick;
-        return;
+      if (state.level.hasNiches && frontMask !== 0) {
+        let checkMask = frontMask;
+        for (let i = 0; i < SLOT_COUNT; i++) {
+          const s = state.slots[i];
+          if (s?.active && s.color !== null) checkMask |= 1 << s.color;
+        }
+        if (tryTiltForVisibility(state, checkMask, frontMask)) {
+          mem.lastInput = state.tick;
+          return;
+        }
       }
       let dig = -1;
       let digScore = -Infinity;
@@ -176,13 +167,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     usefulFront ??= state.rows[0].some((front) => front !== null && counts[front.color]! > 0);
     if (usefulFront) {
       const slotColor = state.slots[i]?.color ?? null;
-      if (
-        slotColor !== null &&
-        state.tilt !== MAX_TILT &&
-        visibleColorMask(state.grid, 1 << slotColor, state.tilt) === 0 &&
-        visibleColorMask(state.grid, 1 << slotColor, MAX_TILT) !== 0
-      ) {
-        state.tilt = MAX_TILT;
+      if (slotColor !== null && state.tilt !== MAX_TILT && tryTiltForVisibility(state, 1 << slotColor)) {
         mem.idleSince[i] = null;
         mem.lastInput = state.tick;
         return;

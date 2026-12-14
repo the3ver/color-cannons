@@ -33,7 +33,7 @@ function oklab([r, g, b]: Rgb): Rgb {
 const DEUTERANOPIA = [
   [0.367322, 0.860646, -0.227968],
   [0.280085, 0.672501, 0.047413],
-  [-0.01182, 0.04294, 1.968881],
+  [-0.01182, 0.04294, 0.968881],
 ];
 const PROTANOPIA = [
   [0.152286, 1.052583, -0.204868],
@@ -71,6 +71,12 @@ function worldBackground(worldId: number): number[] {
 }
 
 describe('world palettes', () => {
+  it('color vision deficiency matrices keep white white (each row sums to 1)', () => {
+    for (const m of [DEUTERANOPIA, PROTANOPIA]) {
+      for (const row of m) expect(row[0]! + row[1]! + row[2]!).toBeCloseTo(1, 5);
+    }
+  });
+
   it('every world 1..4 has its own 6-color palette; other ids use the default', () => {
     for (const w of WORLDS) {
       expect(WORLD_PALETTES[w.id]).toHaveLength(PALETTE.length);

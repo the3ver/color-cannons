@@ -2491,6 +2491,10 @@ try {
       console.log(`world-themes 27: world ${world} level ${level}: bg-top ${look.top}, cannons ${[...new Set(look.cannons)].join(' ')}`);
     }
     // Cannon colors come from the world palette (checked against src/core/palette.ts in tests/app.test.ts).
+    await page.click('.game .hud-back');
+    await page.waitForSelector('#app[data-screen="list"]');
+    const backWorld = await page.getAttribute('#app', 'data-world');
+    if (backWorld !== null) throw new Error(`world theme sticks to the level list after leaving level 76: ${backWorld}`);
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

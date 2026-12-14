@@ -567,6 +567,7 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'list';
+    delete this.root.dataset.world;
     this.root.dataset.mode = '';
     this.root.dataset.status = '';
     this.root.dataset.endspurt = '';
@@ -780,6 +781,7 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'shop';
+    delete this.root.dataset.world;
     this.root.dataset.level = tutorialMode ? 'tutorial' : String(spec!.id);
     this.root.dataset.status = '';
 
@@ -2057,7 +2059,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.11';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.12';
   }
 
   private cleanupPvpSession(): void {
@@ -2092,6 +2094,7 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.root.dataset.screen = 'pvp';
+    delete this.root.dataset.world;
     this.root.dataset.mode = 'pvp';
     this.root.dataset.status = '';
     this.root.dataset.pvpPhase = '';
@@ -2113,6 +2116,7 @@ export class App {
 
   private renderPvpScreen(body: HTMLElement, viewName: string): void {
     this.root.dataset.screen = 'pvp';
+    delete this.root.dataset.world;
     this.root.dataset.pvpView = viewName;
     this.pvpScreen.replaceChildren();
     const bar = el('div', 'pvp-bar');

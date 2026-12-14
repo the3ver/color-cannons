@@ -307,6 +307,15 @@ describe('App (jsdom)', () => {
     for (const c of css) expect(world2).toContain(c);
   });
 
+  it('drops the world theme when leaving the level for the list', () => {
+    new App(root, { level: 76 });
+    flushFrames(16);
+    expect(root.dataset.world).toBe('4');
+    root.querySelector<HTMLButtonElement>('.game .hud-back')!.click();
+    expect(root.dataset.screen).toBe('list');
+    expect(root.dataset.world).toBeUndefined();
+  });
+
   it('adapts the pixel ratio before rendering, so a resize never ends a frame with a cleared canvas', () => {
     new App(root, { level: 1 });
     flushFrames(16);

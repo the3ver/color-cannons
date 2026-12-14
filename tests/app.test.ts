@@ -316,15 +316,20 @@ describe('App (jsdom)', () => {
     expect(root.dataset.world).toBeUndefined();
   });
 
-  it('level list: every world section carries its world id and palette variables', async () => {
+  it('level list: every world section carries its world id, theme banner text and palette variables', async () => {
     const { paletteHex } = await import('../src/core/palette');
+    const { WORLDS } = await import('../src/levels/worlds');
     new App(root);
     const sections = [...root.querySelectorAll<HTMLElement>('.world-section')];
-    expect(sections.map((s) => s.dataset.world)).toEqual(['1', '2', '3', '4']);
+    expect(sections.map((s) => s.dataset.world)).toEqual(WORLDS.map((w) => String(w.id)));
     expect(root.dataset.world).toBeUndefined();
-    for (const s of sections) {
-      const world = Number(s.dataset.world);
-      paletteHex(world).forEach((hex, i) =>
+    for (const [idx, s] of sections.entries()) {
+      const world = WORLDS[idx]!;
+      expect(s.querySelector('.world-header')).not.toBeNull();
+      expect(s.querySelector('.world-kicker')?.textContent).toBe(`Welt ${world.id}`);
+      expect(s.querySelector('.world-theme')?.textContent).toBe(world.name);
+      expect(s.querySelector('.world-title')?.textContent).toContain(world.name);
+      paletteHex(world.id).forEach((hex, i) =>
         expect(s.style.getPropertyValue(`--wc${i}`)).toBe(`#${hex.toString(16).padStart(6, '0')}`),
       );
     }

@@ -256,9 +256,33 @@ button {
   opacity: 0.92;
 }
 
+.world-pill[data-world]:not(.active) {
+  box-shadow:
+    0 3px 10px rgba(80, 60, 140, 0.12),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--bg-bottom) 45%, transparent);
+}
+
 .world-section {
   width: min(92vw, 420px);
-  scroll-margin-top: 56px;
+  scroll-margin-top: 96px;
+}
+
+.world-section[data-world] {
+  padding: 10px 10px 14px;
+  margin-bottom: 18px;
+  border-radius: 24px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-top) 14%, rgba(255, 255, 255, 0.84)),
+    color-mix(in srgb, var(--bg-bottom) 16%, rgba(255, 255, 255, 0.78))
+  );
+  box-shadow:
+    0 6px 20px rgba(40, 30, 70, 0.08),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--wc4) 24%, transparent);
+}
+
+.world-section[data-world]:last-of-type {
+  margin-bottom: 28px;
 }
 
 .world-header {
@@ -267,6 +291,39 @@ button {
   justify-content: space-between;
   gap: 8px;
   margin: 6px 4px 10px;
+}
+
+.world-section[data-world] .world-header {
+  position: relative;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 112px;
+  margin: 0 0 12px;
+  padding: 12px 12px 18px;
+  border-radius: 18px;
+  overflow: hidden;
+  background:
+    var(--world-scenery) center 32% / 100% auto no-repeat,
+    var(--world-sky) center top / 100% auto no-repeat,
+    linear-gradient(
+      180deg,
+      var(--bg-top) 0%,
+      color-mix(in srgb, var(--bg-top) 45%, var(--bg-bottom)) 58%,
+      var(--bg-bottom) 100%
+    );
+  box-shadow:
+    0 4px 14px rgba(24, 16, 48, 0.16),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--wc1) 35%, rgba(255, 255, 255, 0.4));
+}
+
+.world-section[data-world] .world-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--wc0), var(--wc1), var(--wc2), var(--wc3), var(--wc4), var(--wc5));
 }
 
 .world-title {
@@ -278,11 +335,52 @@ button {
   opacity: 0.72;
 }
 
+.world-section[data-world] .world-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  background: rgba(18, 16, 32, 0.66);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
+  opacity: 1;
+  text-transform: none;
+  letter-spacing: 0;
+  line-height: 1.15;
+}
+
+.world-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.9px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.world-theme {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: -0.2px;
+  color: #ffffff;
+}
+
 .world-meta {
   font-size: 12px;
   font-weight: 700;
   opacity: 0.62;
   font-variant-numeric: tabular-nums;
+}
+
+.world-section[data-world] .world-meta {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(18, 16, 32, 0.66);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
+  opacity: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .level-grid {
@@ -293,8 +391,17 @@ button {
   padding-bottom: 24px;
 }
 
+.world-section[data-world] .level-grid {
+  gap: 12px;
+  padding-bottom: 0;
+}
+
 .world-section:last-of-type .level-grid {
   padding-bottom: 32px;
+}
+
+.world-section[data-world]:last-of-type .level-grid {
+  padding-bottom: 0;
 }
 
 .level-btn.current {
@@ -345,6 +452,45 @@ button {
 
 .level-btn:nth-child(3n + 3) .level-num {
   background: linear-gradient(135deg, #3a86ff, #9b5de5);
+}
+
+.world-section[data-world] .level-btn {
+  background: color-mix(in srgb, var(--bg-bottom) 8%, #ffffff);
+  color: var(--ink);
+  box-shadow:
+    0 4px 12px rgba(40, 30, 70, 0.1),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--wc0) 22%, transparent);
+}
+
+.world-section[data-world] .level-btn.current {
+  box-shadow:
+    0 6px 18px color-mix(in srgb, var(--wc0) 30%, transparent),
+    inset 0 0 0 2.5px var(--wc0);
+}
+
+.world-section[data-world] .level-num {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--wc0) 88%, #141024),
+    color-mix(in srgb, var(--wc1) 78%, #141024)
+  );
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.world-section[data-world] .level-btn:nth-child(3n + 2) .level-num {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--wc3) 74%, #141024),
+    color-mix(in srgb, var(--wc4) 86%, #141024)
+  );
+}
+
+.world-section[data-world] .level-btn:nth-child(3n + 3) .level-num {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--wc4) 84%, #141024),
+    color-mix(in srgb, var(--wc5) 88%, #141024)
+  );
 }
 
 .level-btn {
@@ -2424,6 +2570,22 @@ button {
   .level-grid,
   .pvp-level-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .world-section[data-world] {
+    scroll-margin-top: 60px;
+    padding: 14px 14px 18px;
+    margin-bottom: 22px;
+  }
+
+  .world-section[data-world] .world-header {
+    min-height: 132px;
+    padding: 14px 18px 20px;
+    background-position: center 26%, center top, center;
+  }
+
+  .world-theme {
+    font-size: 22px;
   }
 }
 

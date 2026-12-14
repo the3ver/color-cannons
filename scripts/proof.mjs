@@ -2627,6 +2627,92 @@ try {
     }
   });
 
+  section('29', 'world-list-themes', 'page', async () => {
+    // 29. Level list world themes: each .world-section carries data-world 1..4 with its themed
+    // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d)
+    // and tablet 768x1024 (29e).
+    const ctx = await browser.newContext(phone);
+    const wp = watch(await ctx.newPage());
+    try {
+      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
+      const bestTimeMs = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, 18000 + i * 250]));
+      await seedStorage(wp, { wallet: { coins: 120, items: {} }, progress: { stars: stars80, bestTimeMs } });
+      await wp.waitForSelector('.world-section[data-world="4"] .level-btn[data-level="100"]');
+
+      const appWorld = await wp.getAttribute('#app', 'data-world');
+      if (appWorld !== null) throw new Error(`world-list 29: #app must not have data-world on list, got ${appWorld}`);
+
+      const worlds = [
+        [1, 'Blumenwiese', '29a-world-list-w1.png'],
+        [2, 'Wüste', '29b-world-list-w2.png'],
+        [3, 'Eiswelt', '29c-world-list-w3.png'],
+        [4, 'Vulkanwelt', '29d-world-list-w4.png'],
+      ];
+      for (const [id, name, file] of worlds) {
+        await wp.click(`.world-pill[data-world="${id}"]`);
+        const info = await wp.evaluate((wid) => {
+          const sec = document.querySelector(`.world-section[data-world="${wid}"]`);
+          if (!sec) return null;
+          sec.scrollIntoView({ behavior: 'instant', block: 'start' });
+          const header = sec.querySelector('.world-header');
+          const nav = document.querySelector('.world-nav');
+          const theme = sec.querySelector('.world-theme')?.textContent?.trim() ?? '';
+          const headerCs = header ? getComputedStyle(header) : null;
+          const card = sec.querySelector('.level-btn');
+          const cardCs = card ? getComputedStyle(card) : null;
+          const headerRect = header?.getBoundingClientRect();
+          const navRect = nav?.getBoundingClientRect();
+          return {
+            world: sec.dataset.world,
+            theme,
+            bgImage: headerCs?.backgroundImage ?? '',
+            headerHeight: headerRect ? Math.round(headerRect.height) : 0,
+            headerBelowNav: headerRect && navRect ? headerRect.top >= navRect.bottom - 2 : true,
+            cardBg: cardCs?.backgroundColor ?? '',
+            wc0: sec.style.getPropertyValue('--wc0').trim(),
+          };
+        }, id);
+        if (
+          !info ||
+          info.world !== String(id) ||
+          info.theme !== name ||
+          !info.bgImage.includes('svg') ||
+          !info.bgImage.includes('gradient') ||
+          info.headerHeight < 90 ||
+          !info.headerBelowNav ||
+          !info.wc0
+        ) {
+          throw new Error(`world-list 29 world ${id} check failed: ${JSON.stringify(info)}`);
+        }
+        await capture(wp, { path: `${OUT}/${file}` });
+      }
+
+      // 29e: Tablet portrait 768x1024 (3-column grid + themed world banners).
+      await wp.setViewportSize({ width: 768, height: 1024 });
+      await wp.waitForTimeout(100);
+      const tablet = await wp.evaluate(() => {
+        const sec = document.querySelector('.world-section[data-world="4"]');
+        sec?.scrollIntoView({ behavior: 'instant', block: 'start' });
+        const grid = sec?.querySelector('.level-grid');
+        const header = sec?.querySelector('.world-header');
+        const cols = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length : 0;
+        const rect = header?.getBoundingClientRect();
+        return {
+          cols,
+          bgImage: header ? getComputedStyle(header).backgroundImage : '',
+          fitsViewport: rect ? rect.left >= 0 && rect.right <= window.innerWidth : false,
+        };
+      });
+      if (tablet.cols !== 3 || !tablet.bgImage.includes('svg') || !tablet.fitsViewport) {
+        throw new Error(`world-list 29e tablet check failed: ${JSON.stringify(tablet)}`);
+      }
+      await capture(wp, { path: `${OUT}/29e-world-list-tablet.png` });
+      console.log('world-list 29: worlds 1-4 themed banners (SVG + gradient) + tablet 768x1024 (3 cols) ok');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

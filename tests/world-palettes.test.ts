@@ -59,6 +59,23 @@ function minPairDistance(pal: readonly number[], m: number[][] | null): number {
   return min;
 }
 
+function luminance(hex: number): number {
+  const [r, g, b] = linear(hex);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a: number, b: number): number {
+  const l1 = Math.max(luminance(a), luminance(b));
+  const l2 = Math.min(luminance(a), luminance(b));
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+function mixHex(a: number, b: number, ratioA: number): number {
+  const ch = (shift: number) =>
+    Math.round(((a >> shift) & 255) * ratioA + ((b >> shift) & 255) * (1 - ratioA));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
 /** `--bg-top` / `--bg-bottom` of `[data-world='n']` in src/style.css. */
 function worldBackground(worldId: number): number[] {
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
@@ -115,4 +132,51 @@ describe('world palettes', () => {
       });
     });
   }
+
+  describe('level list theme and WCAG contrast', () => {
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+
+    it('world header banner reuses --world-scenery/--world-sky variables and level cards use --wc palette variables', () => {
+      expect(css).toMatch(
+        /\.world-section\[data-world\]\s+\.world-header\s*\{[^}]*var\(--world-scenery\)[^}]*var\(--world-sky\)/s,
+      );
+      expect(css).toMatch(/\.world-section\[data-world\]\s+\.level-btn\s*\{[^}]*var\(--wc\d\)/s);
+      expect(css).toMatch(/\.world-section\[data-world\]\s+\.level-num\s*\{[^}]*var\(--wc\d\)/s);
+    });
+
+    it('every .level-label variant in style.css has WCAG AA contrast >= 4.5', () => {
+      for (const variant of ['fun', 'bonus', 'special', 'puzzle']) {
+        const block = css.match(new RegExp(`\\.level-label\\[data-level-label='${variant}'\\]\\s*\\{([^}]*)\\}`))?.[1];
+        expect(block, `missing .level-label[data-level-label='${variant}']`).toBeDefined();
+        const bgHex = block!.match(/background:\s*#([0-9a-fA-F]{6})/)?.[1];
+        const fgHex = block!.match(/(?:^|[\s;])color:\s*#([0-9a-fA-F]{6})/)?.[1];
+        expect(bgHex, `${variant} background hex`).toBeDefined();
+        expect(fgHex, `${variant} color hex`).toBeDefined();
+        expect(contrastRatio(parseInt(bgHex!, 16), parseInt(fgHex!, 16)), variant).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it('card text (--ink and .level-time) stays readable (WCAG >= 4.5) on every world card background', () => {
+      const inkHex = css.match(/:root\s*\{[^}]*--ink:\s*#([0-9a-fA-F]{6})/s)?.[1];
+      const timeHex = css.match(/\.level-time\s*\{[^}]*color:\s*#([0-9a-fA-F]{6})/s)?.[1];
+      const cardMix = css.match(
+        /\.world-section\[data-world\]\s+\.level-btn\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--bg-bottom\)\s+(\d+(?:\.\d+)?)%,\s*#([0-9a-fA-F]{6})\)/s,
+      );
+      expect(inkHex).toBeDefined();
+      expect(timeHex).toBeDefined();
+      expect(cardMix).toBeDefined();
+
+      const ink = parseInt(inkHex!, 16);
+      const time = parseInt(timeHex!, 16);
+      const pct = Number(cardMix![1]) / 100;
+      const base = parseInt(cardMix![2]!, 16);
+
+      for (const w of WORLDS) {
+        const [, bgBottom] = worldBackground(w.id);
+        const cardBg = mixHex(bgBottom!, base, pct);
+        expect(contrastRatio(ink, cardBg), `world ${w.id} ink`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(time, cardBg), `world ${w.id} time`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  });
 });

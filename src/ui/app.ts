@@ -700,8 +700,14 @@ export class App {
       const earnedStars = group.specs.reduce((sum, s) => sum + (progress.stars[s.id] ?? 0), 0);
       const maxStars = group.specs.length * 3;
       const header = el('div', 'world-header');
+      const title = el('h2', 'world-title');
+      title.append(
+        el('span', 'world-kicker', `Welt ${group.world.id}`),
+        ' ',
+        el('span', 'world-theme', group.world.name),
+      );
       header.append(
-        el('h2', 'world-title', `Welt ${group.world.id} · ${group.world.name}`),
+        title,
         el('span', 'world-meta', `${group.start}–${group.end} · ★ ${earnedStars}/${maxStars}`),
       );
       section.append(header);
@@ -2094,7 +2100,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.13';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.14';
   }
 
   private cleanupPvpSession(): void {

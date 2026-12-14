@@ -4,6 +4,7 @@ import { createGame, step, tapFront, useItem, type GameState } from '../src/core
 import { VoxelGrid } from '../src/core/grid';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
+import { generateLevel } from '../src/levels/generator';
 import { MARK_FX } from '../src/render/mark-fx';
 
 function block(n = 5): Level {
@@ -36,6 +37,29 @@ describe('cell-mark registry', () => {
     const replaced = new Set([1, 2]);
     s.rocketCells = replaced;
     expect(s.marks.rocket).toBe(replaced);
+  });
+
+  it('level.mechanics.marks limits the picked kinds', () => {
+    const lvl = bonusLevel();
+    expect(createGame(lvl).rocketCells.size).toBeGreaterThan(0);
+    const none = createGame({ ...lvl, mechanics: { marks: [] } });
+    expect(none.rocketCells.size).toBe(0);
+    expect(none.coinCells.size).toBe(0);
+    const coinsOnly = createGame({ ...lvl, mechanics: { marks: ['coin'] } });
+    expect(coinsOnly.rocketCells.size).toBe(0);
+    expect(coinsOnly.coinCells.size).toBeGreaterThan(0);
+  });
+
+  it('a level without mechanics keeps default marks', () => {
+    const lvl = getLevel(6)!;
+    expect(lvl.mechanics).toBeUndefined();
+    expect(createGame(lvl).rocketCells.size).toBeGreaterThan(0);
+  });
+
+  it('generator passes spec.mechanics through and leaves it out otherwise', () => {
+    const spec = LEVEL_SPECS[0]!;
+    expect(generateLevel(spec).mechanics).toBeUndefined();
+    expect(generateLevel({ ...spec, mechanics: { marks: ['rocket'] } }).mechanics).toEqual({ marks: ['rocket'] });
   });
 });
 

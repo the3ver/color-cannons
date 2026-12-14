@@ -1,7 +1,7 @@
 import { TOP_SIDE_NEIGHBORS } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
-import type { ColorId, Level, LevelKind, Size3, Voxel } from '../core/types';
+import type { ColorId, Level, LevelKind, LevelMechanics, Size3, Voxel } from '../core/types';
 import { checkLevel } from './check';
 
 export type ShapeKind =
@@ -49,6 +49,7 @@ export interface LevelSpec {
   colors: number;
   seed: number;
   kind?: LevelKind;
+  mechanics?: LevelMechanics;
 }
 
 const MAX_SEED_ATTEMPTS = 64;
@@ -591,6 +592,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     voxels,
     seed,
     ...(spec.kind ? { kind: spec.kind } : {}),
+    ...(spec.mechanics ? { mechanics: spec.mechanics } : {}),
   };
 }
 

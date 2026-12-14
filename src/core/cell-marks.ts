@@ -86,12 +86,16 @@ export const CELL_MARKS: readonly CellMarkDef[] = [rocketMark, coinMark];
 
 export type CellMarks = Record<CellMarkId, Set<number>>;
 
-/** Marked cells per kind at level start; every kind decides by itself (e.g. coins only in bonus mode). */
+/**
+ * Marked cells per kind at level start. `level.mechanics.marks`, when set, limits which kinds
+ * are picked; without it every kind decides by itself (e.g. coins only in bonus mode).
+ */
 export function pickCellMarks(level: Level, grid: VoxelGrid, seed: number, mode: GameMode): CellMarks {
+  const allowed = level.mechanics?.marks;
   const taken = new Set<number>();
   const marks = {} as CellMarks;
   for (const def of CELL_MARKS) {
-    const cells = def.pick({ level, grid, seed, mode, taken });
+    const cells = allowed && !allowed.includes(def.id) ? new Set<number>() : def.pick({ level, grid, seed, mode, taken });
     for (const i of cells) taken.add(i);
     marks[def.id] = cells;
   }

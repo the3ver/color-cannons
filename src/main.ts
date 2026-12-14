@@ -24,5 +24,8 @@ if (special) opts.special = special;
 // Proof helper: start inventory for every level, e.g. ?items=rocket:3.
 const items = params.get('items');
 if (items) opts.items = parseInventory(items);
+// Proof helper: cannon slots for every level, e.g. ?slots=3.
+const slots = Number(params.get('slots'));
+if (slots === 3 || slots === 4) opts.slots = slots;
 
 new App(root, opts);

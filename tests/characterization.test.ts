@@ -13,7 +13,7 @@ import { LEVELS } from '../src/levels';
  * All re-pinned in v0.2.11: cannon fire rate raised +10 % from 4.4 to 4.84 shots/s (121/1500).
  * All re-pinned in v0.3.6: redesigned L1–50 curve (Issue #37 part 3) with exact shots (#42).
  * All re-pinned in v0.4.9: automatic turbo fire rate on the last remaining color ("Endspurt", Issue #60).
- * L12/L20 re-pinned in v0.4.18: Fun world-motif shapes (flower).
+ * L12/L20 re-pinned in v0.4.21: Fun world-motif shapes (flower).
  */
 function trace(level: Level, opts: BotOptions): { hash: string; won: boolean; ticks: number; shots: number; discards: number } {
   const state = createGame(level);

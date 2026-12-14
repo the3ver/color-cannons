@@ -3,6 +3,7 @@ import type { GameState } from '../core/game';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
 import type { ColorId, Vec3 } from '../core/types';
+import { MARK_IDS, type MarkerMeshes } from './mark-fx';
 
 /** Decay item: infected cubes turn this dark green... */
 export const DECAY_TINT = 0x2e6b0f;
@@ -31,7 +32,7 @@ const NEIGHBOURS: readonly (readonly [number, number, number])[] = [
 ];
 
 /**
- * Keeps the cube InstancedMesh (one instance per surface cube) and the rocket-marker mesh in
+ * Keeps the cube InstancedMesh (one instance per surface cube) and the cell-marker meshes in
  * sync with the grid. The shadow stand-in shares the cube mesh's instance matrices, so only its
  * `count` follows here.
  *
@@ -60,8 +61,7 @@ export class CubeInstances {
     private readonly state: GameState,
     readonly cubes: THREE.InstancedMesh,
     private readonly shadow: THREE.InstancedMesh | null,
-    private readonly markers: THREE.InstancedMesh | null,
-    private readonly coinMarkers: THREE.InstancedMesh | null = null,
+    private readonly markers: MarkerMeshes = {},
   ) {
     const { size } = state.grid;
     this.instanceOf = new Int32Array(size.x * size.y * size.z).fill(-1);
@@ -207,10 +207,9 @@ export class CubeInstances {
     if (this.shadow) this.shadow.count = this.count;
   }
 
-  /** Markers on rocket and coin cubes at the surface. Few cells, so a full pass is cheap. */
+  /** Markers on marked cubes at the surface. Few cells, so a full pass is cheap. */
   private rebuildMarkers(): void {
-    this.writeMarkers(this.markers, this.state.rocketCells);
-    this.writeMarkers(this.coinMarkers, this.state.coinCells);
+    for (const id of MARK_IDS) this.writeMarkers(this.markers[id] ?? null, this.state.marks[id]);
   }
 
   private writeMarkers(mesh: THREE.InstancedMesh | null, cells: ReadonlySet<number>): void {

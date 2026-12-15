@@ -31,10 +31,14 @@ function mixHex(hex: number, target: number, ratio: number): number {
   return (mix(16) << 16) | (mix(8) << 8) | mix(0);
 }
 
+/** Base tint color for decay/spore infections in the given world (golden pollen in World 1, dark green elsewhere). */
+export function infectionTintHex(worldId?: number): number {
+  return worldId === 1 ? POLLEN_TINT : DECAY_TINT;
+}
+
 /** Color of an infected cube: darkened towards green (or warm golden pollen in World 1 / Blumenwiese). */
 export function infectedHex(hex: number, worldId?: number): number {
-  if (worldId === 1) return mixHex(hex, POLLEN_TINT, POLLEN_TINT_MIX);
-  return mixHex(hex, DECAY_TINT, DECAY_TINT_MIX);
+  return mixHex(hex, infectionTintHex(worldId), worldId === 1 ? POLLEN_TINT_MIX : DECAY_TINT_MIX);
 }
 
 /** Color of an iced cube: its own color, lightly frosted towards ice-white. */

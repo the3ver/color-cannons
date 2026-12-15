@@ -1537,6 +1537,36 @@ describe('App (jsdom)', () => {
       expect(winCard.querySelector('.win-buttons')?.textContent).toContain('Nochmal');
       expect(winCard.querySelector('.win-buttons')?.textContent).not.toContain('Weiter');
     });
+
+    it('renders spores-only win count with .win-spores (not .win-rockets) and exposes pollen infection tint in World 1', () => {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 5: 3 }, bestTimeMs: {} }));
+      localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 100, items: { rocket: 1, turbo: 0, joker: 0, decay: 2 } }));
+      const app = new App(root) as unknown as {
+        state: {
+          grid: { size: { x: number; y: number; z: number }; has: (x: number, y: number, z: number) => boolean; remove: (x: number, y: number, z: number) => void };
+          sporesUsed: number;
+          stars: number;
+        };
+      };
+      root.querySelector<HTMLButtonElement>('.special-btn[data-special="spores"]')!.click();
+      expect(root.dataset.mode).toBe('spores-only');
+      expect(root.dataset.infectionTint).toBe('#ffd84a');
+      flushFrames(1000);
+
+      const { x: sx, y: sy, z: sz } = app.state.grid.size;
+      for (let z = 0; z < sz; z++)
+        for (let y = 0; y < sy; y++)
+          for (let x = 0; x < sx; x++)
+            if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
+      app.state.sporesUsed = 19;
+      app.state.stars = 3;
+      flushFrames(1050);
+
+      expect(root.dataset.status).toBe('won');
+      const winCard = root.querySelector('.win-card')!;
+      expect(winCard.querySelector('.win-spores')?.textContent).toBe('19 Sporen');
+      expect(winCard.querySelector('.win-rockets')).toBeNull();
+    });
   });
 
   describe('level list worlds, jump pills, and auto-scroll', () => {

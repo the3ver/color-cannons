@@ -1142,11 +1142,12 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
       return false;
     }
     if (item === 'decay') {
-      if (!infiniteSpore) state.inventory.decay--;
-      state.sporesUsed++;
       if (infiniteSpore) {
+        state.sporesUsed++;
         state.sporeCooldownTicks = SPORE_COOLDOWN_TICKS;
         if (state.sporePar) state.stars = starsForSpores(state.sporesUsed, state.sporePar);
+      } else {
+        state.inventory.decay--;
       }
     } else {
       if (!infiniteRocket) state.inventory.rocket--;

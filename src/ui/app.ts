@@ -49,7 +49,7 @@ import {
   type Box,
   type CellPose,
 } from './card-motion';
-import { SANDSTORM_CUBE_HEX } from '../render/cube-instances';
+import { infectionTintHex, SANDSTORM_CUBE_HEX } from '../render/cube-instances';
 import { GameView, type ItemOrigins } from '../render/view';
 import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, dragRefPx, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { screenLayout, stageRect } from './layout';
@@ -1631,8 +1631,13 @@ export class App {
   /** Background theme (`data-world`, CSS in style.css) of the running level (regular 1..100 and special levels); none for tutorial. */
   private syncWorldTheme(): void {
     const world = this.state ? themeWorldId(this.state.level.id) : undefined;
-    if (world === undefined) delete this.root.dataset.world;
-    else this.root.dataset.world = String(world);
+    if (world === undefined) {
+      delete this.root.dataset.world;
+      delete this.root.dataset.infectionTint;
+    } else {
+      this.root.dataset.world = String(world);
+      this.root.dataset.infectionTint = `#${infectionTintHex(world).toString(16).padStart(6, '0')}`;
+    }
   }
 
   /** Refresh cube colors on sandstorm transitions and expose distinct cube color count for proofs. */
@@ -2033,7 +2038,7 @@ export class App {
     if (state.mode === 'rockets-only') {
       card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
     } else if (state.mode === 'spores-only') {
-      card.append(el('div', 'win-rockets', `${state.sporesUsed} Sporen`));
+      card.append(el('div', 'win-spores', `${state.sporesUsed} Sporen`));
     } else if (isBonus) {
       const total = state.level.voxels.length;
       const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
@@ -2413,7 +2418,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.28';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.29';
   }
 
   private cleanupPvpSession(): void {

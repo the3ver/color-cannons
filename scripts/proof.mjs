@@ -3631,13 +3631,62 @@ try {
       sporesUsed: Number(document.getElementById('app')?.dataset.sporesUsed ?? 0),
       infected: Number(document.getElementById('app')?.dataset.infected ?? 0),
       infectedNow: Number(document.getElementById('app')?.dataset.infectedNow ?? 0),
+      infectionTint: document.getElementById('app')?.dataset.infectionTint ?? '',
       count: document.querySelector('.item-slot[data-item="decay"] .item-count')?.textContent?.trim() ?? '',
       wallet: localStorage.getItem('color-cannons.wallet.v1'),
     }));
-    if (spreadInfo.sporesUsed < 1 || spreadInfo.infected < 2 || spreadInfo.count !== '∞' || spreadInfo.wallet !== sporeWallet) {
+    if (
+      spreadInfo.sporesUsed < 1 ||
+      spreadInfo.infected < 2 ||
+      spreadInfo.infectionTint !== '#ffd84a' ||
+      spreadInfo.count !== '∞' ||
+      spreadInfo.wallet !== sporeWallet
+    ) {
       throw new Error(`special-spores 40c: unexpected spread state ${JSON.stringify(spreadInfo)}`);
     }
     await capture(page, { path: `${OUT}/40c-spores-spread.png` });
+
+    // 40e: Transition spores-only -> level list -> normal Level 1 restores board, full item bar, and original decay stock.
+    await page.click('.hud-back');
+    await page.waitForSelector('#app[data-screen="list"]');
+    await page.click('.level-btn[data-level="1"]');
+    await page.waitForSelector('.shop-start');
+    await page.click('.shop-start');
+    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-mode="normal"]');
+    await page.waitForTimeout(200);
+    const normalUi = await page.evaluate(() => {
+      const decaySlot = document.querySelector('.item-slot[data-item="decay"]');
+      const decayCountEl = decaySlot?.querySelector('.item-count');
+      return {
+        boardHidden: document.querySelector('.board')?.hidden ?? true,
+        rocketHidden: document.querySelector('.item-slot[data-item="rocket"]')?.hidden ?? true,
+        turboHidden: document.querySelector('.item-slot[data-item="turbo"]')?.hidden ?? true,
+        jokerHidden: document.querySelector('.item-slot[data-item="joker"]')?.hidden ?? true,
+        decayHidden: decaySlot?.hidden ?? true,
+        decayInfinite: decayCountEl?.classList.contains('infinite') ?? true,
+        decayCount: decayCountEl?.textContent?.trim() ?? '',
+        decayLabel: decaySlot?.getAttribute('aria-label') ?? '',
+        decayIconHasPollen: decaySlot?.querySelector('svg')?.outerHTML.includes('#ffd84a') ?? true,
+        sporesUsed: Number(document.getElementById('app')?.dataset.sporesUsed ?? -1),
+        wallet: localStorage.getItem('color-cannons.wallet.v1'),
+      };
+    });
+    if (
+      normalUi.boardHidden ||
+      normalUi.rocketHidden ||
+      normalUi.turboHidden ||
+      normalUi.jokerHidden ||
+      normalUi.decayHidden ||
+      normalUi.decayInfinite ||
+      normalUi.decayCount !== '2' ||
+      normalUi.decayLabel !== 'Verfall' ||
+      normalUi.decayIconHasPollen ||
+      normalUi.sporesUsed !== 0 ||
+      normalUi.wallet !== sporeWallet
+    ) {
+      throw new Error(`special-spores 40e: normal level not restored after spores ${JSON.stringify(normalUi)}`);
+    }
+    await capture(page, { path: `${OUT}/40e-spores-to-normal.png` });
 
     // 40d: Autoplay win at speed=8 -> win card, progress.v1[204] saved, wallet.v1.items untouched.
     await page.goto(`${BASE}?special=spores&autoplay=1&speed=8`);
@@ -3659,6 +3708,8 @@ try {
         decayed: Number(app?.dataset.decayed ?? 0),
         stars204: progress.stars?.[204],
         walletItems: wallet.items,
+        hasWinSpores: Boolean(document.querySelector('.overlay:not([hidden]) .win-spores')),
+        hasWinRockets: Boolean(document.querySelector('.overlay:not([hidden]) .win-rockets')),
       };
     });
     if (
@@ -3668,14 +3719,16 @@ try {
       !winInfo.stars204 ||
       winInfo.stars204 < 1 ||
       winInfo.walletItems?.decay !== 2 ||
-      winInfo.walletItems?.rocket !== 2
+      winInfo.walletItems?.rocket !== 2 ||
+      !winInfo.hasWinSpores ||
+      winInfo.hasWinRockets
     ) {
       throw new Error(`special-spores 40d: unexpected win state ${JSON.stringify(winInfo)}`);
     }
     await page.waitForTimeout(200);
     await capture(page, { path: `${OUT}/40d-spores-win.png` });
     console.log(
-      `special-spores 40a-40d: W1 locked<L5 / open>=L5 ok, skips shop, ∞ decay, spread infected=${spreadInfo.infected}, autoplay win (${winInfo.sporesUsed} spores, ${winInfo.stars204}*, wallet items untouched) ok`,
+      `special-spores 40a-40e: W1 locked<L5 / open>=L5 ok, skips shop, ∞ decay, pollen tint=${spreadInfo.infectionTint}, spread infected=${spreadInfo.infected}, switch->normal restores board+items+decay=2, autoplay win (${winInfo.sporesUsed} spores, ${winInfo.stars204}*, .win-spores, wallet items untouched) ok`,
     );
   });
 

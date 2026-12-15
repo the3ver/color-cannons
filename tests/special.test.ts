@@ -364,6 +364,17 @@ describe('spores-only core mode', () => {
     expect(starsForSpores(3, [2, 4])).toBe(2);
     expect(starsForSpores(5, [2, 4])).toBe(1);
   });
+
+  it('does not increment sporesUsed for normal decay throws outside spores-only mode', () => {
+    const level = LEVELS[0]!;
+    const state = createGame(level);
+    state.inventory.decay = 2;
+    const target = level.voxels[0]!;
+
+    expect(useItem(state, 'decay', target)).toBe(true);
+    expect(state.inventory.decay).toBe(1);
+    expect(state.sporesUsed).toBe(0);
+  });
 });
 
 describe('rockets-only core mode', () => {

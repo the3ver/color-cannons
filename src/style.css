@@ -1532,7 +1532,8 @@ button {
   margin-bottom: 12px;
 }
 
-.win-rockets {
+.win-rockets,
+.win-spores {
   font-size: 15px;
   font-weight: 700;
   opacity: 0.78;

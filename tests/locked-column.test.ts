@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { playLevel } from '../src/core/bot';
 import {
   createGame,
+  discard,
   isColumnLocked,
   PLACE_TICKS,
   PROJECTILE_TICKS,
+  ROCKET_TICKS,
   step,
   tapFront,
+  useItem,
   type GameEvent,
   type GameState,
 } from '../src/core/game';
@@ -132,6 +135,88 @@ describe('R3 locked waiting column (core mechanics)', () => {
     expect(state.rows[1][0]?.color).not.toBe(0);
     const hasKeyUnlocked = [1, 2, 3].some((c) => state.rows[0][c]?.color === 0 || state.rows[1][c]?.color === 0);
     expect(hasKeyUnlocked).toBe(true);
+  });
+
+  it('unlocks locked column when the last keyColor cube is destroyed by useItem(rocket)', () => {
+    const level = makeTinyLevel(
+      [
+        { x: 0, y: 0, z: 1, color: 0 },
+        { x: 3, y: 0, z: 1, color: 1 },
+        { x: 3, y: 1, z: 1, color: 2 },
+      ],
+      { slots: 3, lockedColumn: { column: 2, keyColor: 0 } },
+    );
+    const state = createGame(level, {
+      presetDeck: [
+        { color: 0, shots: 1 },
+        { color: 1, shots: 1 },
+        { color: 2, shots: 1 },
+      ],
+    });
+    state.inventory.rocket = 1;
+    expect(isColumnLocked(state, 2)).toBe(true);
+
+    state.events.length = 0;
+    expect(useItem(state, 'rocket', { x: 0, y: 0, z: 1 })).toBe(true);
+    const events = stepUntil(state, ROCKET_TICKS + 5, (e) => e.type === 'columnUnlock');
+    expect(events).toContainEqual({ type: 'columnUnlock', column: 2, keyColor: 0 });
+    expect(state.remaining[0]).toBe(0);
+    expect(state.lockedColumn).toBeNull();
+    expect(isColumnLocked(state, 2)).toBe(false);
+
+    state.events.length = 0;
+    expect(tapFront(state, 2)).toBe(true);
+    expect(state.events.some((e) => e.type === 'place' && e.column === 2)).toBe(true);
+  });
+
+  it('never places refillIfNeeded cannons into the locked column', () => {
+    const level = makeTinyLevel(
+      [
+        { x: 0, y: 0, z: 1, color: 0 },
+        { x: 1, y: 0, z: 1, color: 0 },
+        { x: 2, y: 0, z: 1, color: 1 },
+        { x: 3, y: 0, z: 1, color: 2 },
+        { x: 3, y: 1, z: 1, color: 2 },
+      ],
+      { slots: 3, lockedColumn: { column: 0, keyColor: 0 } },
+    );
+    // Col 0 is locked (keyColor 0): during initial deal, the remaining two cannons are both
+    // keyColor 0, so rows[1][0] skips them and stays null while rows[1][1] and rows[1][2] fill.
+    const state = createGame(level, {
+      presetDeck: [
+        { color: 1, shots: 1 }, // rows[0][0] (locked col 0)
+        { color: 2, shots: 1 }, // rows[0][1]
+        { color: 2, shots: 1 }, // rows[0][2]
+        { color: 0, shots: 1 }, // skipped by locked col 0 -> rows[1][1]
+        { color: 0, shots: 1 }, // rows[1][2]
+      ],
+    });
+    expect(isColumnLocked(state, 0)).toBe(true);
+    expect(state.deck).toHaveLength(0);
+    const lockedFrontBefore = state.rows[0][0];
+    expect(lockedFrontBefore?.color).toBe(1);
+    expect(state.rows[1][0]).toBeNull();
+
+    // Discard a non-key cannon (col 2, color 2): rows[0] stays full, rows[1][0] (locked) is the
+    // first empty cell in row 1, yet refillIfNeeded must NOT place the refill into locked col 0.
+    expect(tapFront(state, 2)).toBe(true);
+    expect(discard(state, 0)).toBe(true);
+    state.events.length = 0;
+    step(state);
+    expect(state.events.some((e) => e.type === 'refill')).toBe(true);
+    expect(state.rows[0][0]).toBe(lockedFrontBefore);
+    expect(state.rows[1][0]).toBeNull();
+    expect(state.rows[1][2]?.color).toBe(2);
+
+    // Also discard a keyColor cannon (now at rows[0][2], color 0) -> refill still stays out of locked col 0.
+    expect(tapFront(state, 2)).toBe(true);
+    expect(discard(state, 0)).toBe(true);
+    state.events.length = 0;
+    step(state);
+    expect(state.events.some((e) => e.type === 'refill')).toBe(true);
+    expect(state.rows[0][0]).toBe(lockedFrontBefore);
+    expect(state.rows[1][0]).toBeNull();
+    expect(state.rows[1][2]?.color).toBe(0);
   });
 });
 

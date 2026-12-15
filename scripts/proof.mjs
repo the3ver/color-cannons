@@ -3946,38 +3946,42 @@ try {
     await capture(page, { path: `${OUT}/43a-color-combo-active.png` });
 
     // 43a-360: Verify combo banner fits without overlapping HUD, item bar, or slots at 360 px width.
-    await page.setViewportSize({ width: 360, height: 780 });
-    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
-    await page.waitForFunction(
-      () =>
-        Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
-        !document.querySelector('.combo-banner')?.hidden,
-      undefined,
-      { timeout: 25000 },
-    );
-    const layout360 = await page.evaluate(() => {
-      const overlaps = (a, b) =>
-        a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
-      const banner = document.querySelector('.combo-banner').getBoundingClientRect();
-      const hud = document.querySelector('.hud').getBoundingClientRect();
-      const slots = document.querySelector('.slots').getBoundingClientRect();
-      const itemBarEl = document.querySelector('.item-bar');
-      const itemBar = itemBarEl && !itemBarEl.hidden ? itemBarEl.getBoundingClientRect() : null;
-      return {
-        w: window.innerWidth,
-        h: window.innerHeight,
-        banner: { left: banner.left, right: banner.right, top: banner.top, bottom: banner.bottom },
-        inViewport: banner.left >= 0 && banner.right <= window.innerWidth && banner.top >= 0 && banner.bottom <= window.innerHeight,
-        overlapsHud: overlaps(banner, hud),
-        overlapsSlots: overlaps(banner, slots),
-        overlapsItemBar: itemBar && itemBar.width > 0 && itemBar.height > 0 ? overlaps(banner, itemBar) : false,
-      };
-    });
-    if (!layout360.inViewport || layout360.overlapsHud || layout360.overlapsSlots || layout360.overlapsItemBar) {
-      throw new Error(`fun-color-combo 43a-360: banner overlap/overflow at 360px: ${JSON.stringify(layout360)}`);
+    const p360 = watch(await context.newPage());
+    try {
+      await p360.setViewportSize({ width: 360, height: 780 });
+      await p360.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
+      await p360.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+      await p360.waitForFunction(
+        () =>
+          Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
+          !document.querySelector('.combo-banner')?.hidden,
+        undefined,
+        { timeout: 25000 },
+      );
+      const layout360 = await p360.evaluate(() => {
+        const overlaps = (a, b) =>
+          a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+        const banner = document.querySelector('.combo-banner').getBoundingClientRect();
+        const hud = document.querySelector('.hud').getBoundingClientRect();
+        const slots = document.querySelector('.slots').getBoundingClientRect();
+        const itemBarEl = document.querySelector('.item-bar');
+        const itemBar = itemBarEl && !itemBarEl.hidden ? itemBarEl.getBoundingClientRect() : null;
+        return {
+          w: window.innerWidth,
+          h: window.innerHeight,
+          banner: { left: banner.left, right: banner.right, top: banner.top, bottom: banner.bottom },
+          inViewport: banner.left >= 0 && banner.right <= window.innerWidth && banner.top >= 0 && banner.bottom <= window.innerHeight,
+          overlapsHud: overlaps(banner, hud),
+          overlapsSlots: overlaps(banner, slots),
+          overlapsItemBar: itemBar && itemBar.width > 0 && itemBar.height > 0 ? overlaps(banner, itemBar) : false,
+        };
+      });
+      if (!layout360.inViewport || layout360.overlapsHud || layout360.overlapsSlots || layout360.overlapsItemBar) {
+        throw new Error(`fun-color-combo 43a-360: banner overlap/overflow at 360px: ${JSON.stringify(layout360)}`);
+      }
+    } finally {
+      await p360.close();
     }
-    await page.setViewportSize(phone.viewport);
 
     // 43b: Autoplay wins L5 with 3 stars and >= 1 triggered colorCombo.
     await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=16`);
@@ -4044,6 +4048,72 @@ try {
       throw new Error(`locked-column 44a: tap on locked column changed slots to ${afterBlockedTap}`);
     }
     await capture(page, { path: `${OUT}/44a-locked-column-before.png` });
+
+    // Check .col-lock-badge geometry & zero overlap at 412px, 360px and tablet landscape (1024x768)
+    // on a dedicated page so `page` never suffers CDP viewport drift across later captures.
+    const lockViewports = [
+      { width: phone.viewport.width, height: phone.viewport.height, tag: '412x915' },
+      { width: 360, height: 780, tag: '360x780' },
+      { width: 1024, height: 768, tag: '1024x768' },
+    ];
+    const vpPage = watch(await context.newPage());
+    try {
+      await vpPage.goto(`${BASE}?level=${levelId}`);
+      await vpPage.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
+      for (const vp of lockViewports) {
+        await vpPage.setViewportSize({ width: vp.width, height: vp.height });
+        await vpPage.waitForTimeout(120);
+        const badgeCheck = await vpPage.evaluate(() => {
+          const overlaps = (a, b) =>
+            a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+          const cell = document.querySelector('.row-front .cell[data-col="2"].col-locked');
+          const badge = cell?.querySelector('.col-lock-badge');
+          const svg = badge?.querySelector('svg');
+          if (!cell || !badge || !svg) return { missing: true };
+          const cr = cell.getBoundingClientRect();
+          const br = badge.getBoundingClientRect();
+          const sr = svg.getBoundingClientRect();
+          const hud = document.querySelector('.hud')?.getBoundingClientRect();
+          const barEl = document.querySelector('.item-bar');
+          const bar = barEl && !barEl.hidden ? barEl.getBoundingClientRect() : null;
+          const slots = [...document.querySelectorAll('.slots .slot')].map((e) => e.getBoundingClientRect());
+          const siblingFrontCells = [...document.querySelectorAll('.row-front .cell')]
+            .filter((e) => e !== cell)
+            .map((e) => e.getBoundingClientRect());
+          const otherCells = [...document.querySelectorAll('.row-front .cell, .row-back .cell')]
+            .filter((e) => e !== cell)
+            .map((e) => e.getBoundingClientRect());
+          return {
+            missing: false,
+            inViewport: br.left >= 0 && br.right <= window.innerWidth && br.top >= 0 && br.bottom <= window.innerHeight,
+            insideCell:
+              br.left >= cr.left - 1 && br.right <= cr.right + 1 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1,
+            svgVisible: sr.width > 8 && sr.height > 8,
+            overlapsHud: hud ? overlaps(br, hud) : false,
+            overlapsItemBar: bar && bar.width > 0 && bar.height > 0 ? overlaps(br, bar) : false,
+            overlapsSlots: slots.some((r) => overlaps(br, r)),
+            overlapsSiblingFront: siblingFrontCells.some((r) => overlaps(br, r)),
+            svgOverlapsOtherCells: otherCells.some((r) => overlaps(sr, r)),
+            box: [Math.round(br.left), Math.round(br.top), Math.round(br.right), Math.round(br.bottom)],
+          };
+        });
+        if (
+          badgeCheck.missing ||
+          !badgeCheck.inViewport ||
+          !badgeCheck.insideCell ||
+          !badgeCheck.svgVisible ||
+          badgeCheck.overlapsHud ||
+          badgeCheck.overlapsItemBar ||
+          badgeCheck.overlapsSlots ||
+          badgeCheck.overlapsSiblingFront ||
+          badgeCheck.svgOverlapsOtherCells
+        ) {
+          throw new Error(`locked-column 44a (${vp.tag}): .col-lock-badge layout failed: ${JSON.stringify(badgeCheck)}`);
+        }
+      }
+    } finally {
+      await vpPage.close();
+    }
 
     // 44b: Autoplay clears keyColor 5 -> column 2 unlocks.
     await page.goto(`${BASE}?level=${levelId}&autoplay=1&speed=16`);

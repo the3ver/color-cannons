@@ -1119,13 +1119,16 @@ function hasEmptyRowCell(state: GameState): boolean {
 }
 
 /** Fill gaps from the deck: front row left to right first, then the back row. */
-function fillRows(state: GameState): void {
+function fillRows(state: GameState, skipLocked = false): void {
   const mask =
     state.level.kind !== 'puzzle' && state.deck.length > 0
       ? visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt)
       : 0;
   for (const row of state.rows) {
-    for (let c = 0; c < row.length; c++) row[c] ??= drawVisibleCannon(state, mask, c);
+    for (let c = 0; c < row.length; c++) {
+      if (skipLocked && isColumnLocked(state, c)) continue;
+      row[c] ??= drawVisibleCannon(state, mask, c);
+    }
   }
   if (state.deck.length === 0 || !hasEmptyRowCell(state)) state.deckDeferred = false;
 }
@@ -1506,7 +1509,7 @@ function refillIfNeeded(state: GameState): void {
   const cannons = orderDeckBySurface(state.grid, raw, state.tilt);
   state.deck.push(...cannons);
   state.events.push({ type: 'refill', cannons });
-  fillRows(state);
+  fillRows(state, true);
 }
 
 /** Cannons of a color without cubes left are useless: remove them everywhere. */

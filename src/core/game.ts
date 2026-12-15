@@ -133,6 +133,8 @@ export type GameEvent =
   | { type: 'stageHit'; voxel: Voxel; nextColor: ColorId }
   /** Frost-Panzer: first hit on an iced cube shattered its ice shell without removing it. */
   | { type: 'iceBreak'; voxel: Voxel }
+  /** R2: lock stones for `keyColor` unlocked and vanished after the last cube of `keyColor` was cleared. */
+  | { type: 'unlock'; keyColor: ColorId; removed: Voxel[] }
   | { type: 'empty'; slot: number }
   | { type: 'discard'; slot: number }
   | { type: 'blocked' }
@@ -246,6 +248,8 @@ export interface GameState {
   innerColors: Map<number, ColorId>;
   /** Frost-Panzer: grid indices of cubes encased in ice (1st hit shatters ice). */
   iceCells: Set<number>;
+  /** R2: grid index -> key ColorId for colorless lock stones (vanish when all cubes of keyColor are gone). */
+  lockStones: Map<number, ColorId>;
   /** Alias for `marks.rocket`: cubes that release a rocket when destroyed. */
   rocketCells: Set<number>;
   /** Alias for `marks.coin`: cubes that release a coin when destroyed (bonus mode). */
@@ -554,11 +558,202 @@ function pickIceCells(level: Level, grid: VoxelGrid): Set<number> {
   for (let y = 0; y < sy; y++) {
     for (let z = 0; z < sz; z++) {
       for (let x = 0; x < sx; x++) {
-        if (grid.has(x, y, z) && grid.isExposed(x, y, z)) out.add(grid.index(x, y, z));
+        if (grid.color(x, y, z) !== undefined && grid.isExposed(x, y, z)) out.add(grid.index(x, y, z));
       }
     }
   }
   return out;
+}
+
+/**
+ * R2: deterministically converts selected non-key cubes into colorless lock stones keyed to an
+ * exposed outer color (`keyColor`), protecting the deepest core color (`protectedColor`) and
+ * showing a visible stone crown on the outer surface so the required order is immediately clear.
+ * Updates `grid` (via `setStone`) and decrements `remaining` so stones never enter the cannon deck.
+ */
+function pickLockStones(level: Level, grid: VoxelGrid, remaining: number[]): Map<number, ColorId> {
+  const stones = new Map<number, ColorId>();
+  if (!level.mechanics?.lockStones) return stones;
+  const { x: sx, y: sy, z: sz } = grid.size;
+  const depth = voxelDepths(grid);
+  const minD = [Infinity, Infinity, Infinity, Infinity, Infinity, Infinity];
+  const maxD = [-1, -1, -1, -1, -1, -1];
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        const c = grid.color(x, y, z);
+        if (c === undefined) continue;
+        const d = depth[grid.index(x, y, z)]!;
+        if (d < 0) continue;
+        if (d < minD[c]!) minD[c] = d;
+        if (d > maxD[c]!) maxD[c] = d;
+      }
+    }
+  }
+
+  const present: ColorId[] = [];
+  for (let c = 0; c < 6; c++) if (remaining[c]! > 0) present.push(c as ColorId);
+  const exposed = present.filter((c) => minD[c] === 0);
+  if (present.length < 3 || exposed.length === 0) return stones;
+
+  // Key color: exposed color with shallowest max depth (so key cubes are never buried behind stones).
+  exposed.sort((a, b) => maxD[a]! - maxD[b]! || remaining[a]! - remaining[b]! || a - b);
+  const keyColor = exposed[0]!;
+
+  // Protected color: deepest non-key color (core).
+  const others = present.filter((c) => c !== keyColor);
+  others.sort((a, b) => minD[b]! - minD[a]! || maxD[b]! - maxD[a]! || remaining[a]! - remaining[b]! || a - b);
+  const protectedColor = others[0]!;
+
+  // Avoid converting cells that sit directly outside a deeper key-color cube (prevents key deadlock).
+  const keyGuard = new Set<number>();
+  if (maxD[keyColor]! >= 1) {
+    for (let y = 0; y < sy; y++) {
+      for (let z = 0; z < sz; z++) {
+        for (let x = 0; x < sx; x++) {
+          if (grid.color(x, y, z) !== keyColor) continue;
+          const kd = depth[grid.index(x, y, z)]!;
+          if (kd < 1) continue;
+          for (const [dx, dy, dz] of NEIGHBOURS) {
+            const nx = x + dx;
+            const ny = y + dy;
+            const nz = z + dz;
+            if (!grid.inBounds(nx, ny, nz)) continue;
+            const nIdx = grid.index(nx, ny, nz);
+            if (depth[nIdx]! >= 0 && depth[nIdx]! < kd) keyGuard.add(nIdx);
+          }
+        }
+      }
+    }
+  }
+
+  const minKeep = BALANCE.lockStones.minColorRemaining;
+  const convertedOrigColor = new Map<number, ColorId>();
+  const tryConvert = (x: number, y: number, z: number): boolean => {
+    const c = grid.color(x, y, z);
+    if (c === undefined || c === keyColor || c === protectedColor) return false;
+    const idx = grid.index(x, y, z);
+    if (stones.has(idx) || keyGuard.has(idx)) return false;
+    if (remaining[c]! <= minKeep) return false;
+    grid.setStone(x, y, z);
+    remaining[c]!--;
+    stones.set(idx, keyColor);
+    convertedOrigColor.set(idx, c);
+    return true;
+  };
+
+  // Phase A: shield shell — 6-neighbours of the protected core color become lock stones.
+  const shieldSet = new Set<number>();
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (grid.color(x, y, z) !== protectedColor) continue;
+        for (const [dx, dy, dz] of NEIGHBOURS) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const nz = z + dz;
+          if (!grid.inBounds(nx, ny, nz)) continue;
+          const nc = grid.color(nx, ny, nz);
+          if (nc === undefined || nc === protectedColor || nc === keyColor) continue;
+          shieldSet.add(grid.index(nx, ny, nz));
+        }
+      }
+    }
+  }
+  const sxz = sx * sz;
+  for (const idx of [...shieldSet].sort((a, b) => a - b)) {
+    const y = (idx / sxz) | 0;
+    const rest = idx - y * sxz;
+    const z = (rest / sx) | 0;
+    const x = rest - z * sx;
+    tryConvert(x, y, z);
+  }
+
+  // Phase B: ensure lock stones are clearly visible on the outer surface (depth 0) from tick 0.
+  let surfaceStones = 0;
+  for (const idx of stones.keys()) if (depth[idx] === 0) surfaceStones++;
+  if (surfaceStones < BALANCE.lockStones.minSurfaceStones) {
+    const cx = (sx - 1) / 2;
+    const cz = (sz - 1) / 2;
+    const candidates: { x: number; y: number; z: number; idx: number; dist: number }[] = [];
+    for (let y = 0; y < sy; y++) {
+      for (let z = 0; z < sz; z++) {
+        for (let x = 0; x < sx; x++) {
+          const idx = grid.index(x, y, z);
+          if (depth[idx] !== 0 || stones.has(idx) || keyGuard.has(idx)) continue;
+          const c = grid.color(x, y, z);
+          if (c === undefined || c === keyColor || c === protectedColor) continue;
+          const dx = x - cx;
+          const dz = z - cz;
+          candidates.push({ x, y, z, idx, dist: dx * dx + dz * dz });
+        }
+      }
+    }
+    candidates.sort((a, b) => b.y - a.y || a.dist - b.dist || a.idx - b.idx);
+    const targetSurface = Math.min(
+      BALANCE.lockStones.maxSurfaceStones,
+      Math.max(BALANCE.lockStones.minSurfaceStones, Math.round(candidates.length * 0.2)),
+    );
+    for (const c of candidates) {
+      if (surfaceStones >= targetSurface) break;
+      if (tryConvert(c.x, c.y, c.z)) surfaceStones++;
+    }
+  }
+
+  // Phase C: deadlock safety check — every keyColor cube must remain reachable from outside without crossing stones.
+  if (maxD[keyColor]! >= 1 && stones.size > 0) {
+    const total = sx * sy * sz;
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    for (let i = 0; i < total; i++) {
+      if (depth[i] === 0 && !stones.has(i)) {
+        visited[i] = 1;
+        queue[tail++] = i;
+      }
+    }
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const y = (cur / sxz) | 0;
+      const rest = cur - y * sxz;
+      const z = (rest / sx) | 0;
+      const x = rest - z * sx;
+      for (const [dx, dy, dz] of NEIGHBOURS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const nz = z + dz;
+        if (!grid.inBounds(nx, ny, nz) || !grid.has(nx, ny, nz)) continue;
+        const nIdx = grid.index(nx, ny, nz);
+        if (visited[nIdx] || stones.has(nIdx)) continue;
+        visited[nIdx] = 1;
+        queue[tail++] = nIdx;
+      }
+    }
+    for (let i = 0; i < total; i++) {
+      if (visited[i]) continue;
+      const y = (i / sxz) | 0;
+      const rest = i - y * sxz;
+      const z = (rest / sx) | 0;
+      const x = rest - z * sx;
+      if (grid.color(x, y, z) !== keyColor) continue;
+      // Unreachable keyColor cube: revert adjacent stones so keyColor is guaranteed reachable.
+      for (const [dx, dy, dz] of NEIGHBOURS) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const nz = z + dz;
+        if (!grid.inBounds(nx, ny, nz)) continue;
+        const nIdx = grid.index(nx, ny, nz);
+        const orig = convertedOrigColor.get(nIdx);
+        if (orig !== undefined && stones.delete(nIdx)) {
+          grid.set(nx, ny, nz, orig);
+          remaining[orig]!++;
+        }
+      }
+    }
+  }
+
+  return stones;
 }
 
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
@@ -574,7 +769,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
-  const marks = pickCellMarks(level, grid, seed, mode);
+  const lockStones = pickLockStones(level, grid, remaining);
+  const marks = pickCellMarks(level, grid, seed, mode, lockStones.size > 0 ? new Set(lockStones.keys()) : undefined);
   const innerColors = pickInnerColors(level, grid, seed);
   const iceCells = pickIceCells(level, grid);
   const lanes = lanesFor(level);
@@ -600,6 +796,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     marks,
     innerColors,
     iceCells,
+    lockStones,
     get rocketCells() {
       return this.marks.rocket;
     },
@@ -749,20 +946,53 @@ function advanceColumn(state: GameState, column: number): void {
   if (!state.rows[0][column] && state.rows[1][column]) advanceColumn(state, column);
 }
 
+/** R2: unlocks and removes all lock stones keyed to `keyColor` once that color is completely gone. */
+function unlockStonesForColor(state: GameState, keyColor: ColorId): void {
+  if (state.lockStones.size === 0) return;
+  const { grid } = state;
+  const sx = grid.size.x;
+  const sxz = sx * grid.size.z;
+  const unlocked: { idx: number; voxel: Voxel }[] = [];
+  for (const [idx, kColor] of state.lockStones) {
+    if (kColor !== keyColor) continue;
+    const y = (idx / sxz) | 0;
+    const rest = idx - y * sxz;
+    const z = (rest / sx) | 0;
+    const x = rest - z * sx;
+    if (grid.isStone(x, y, z)) {
+      unlocked.push({ idx, voxel: { x, y, z, color: keyColor } });
+    } else {
+      state.lockStones.delete(idx);
+    }
+  }
+  if (unlocked.length === 0) return;
+  unlocked.sort((a, b) => a.idx - b.idx);
+  const removed = unlocked.map((u) => u.voxel);
+  state.events.push({ type: 'unlock', keyColor, removed });
+  destroyCubes(state, removed, 'unlock');
+}
+
 /**
- * The single way cubes leave the grid (shot, explosion, decay): removes them, runs their cell-mark
- * effects, updates bonus stars and drops cannons of colors that are now finished.
- * Cubes already gone are skipped. Callers push their own event (`hit`, `explosion`, `decay`) before.
+ * The single way cubes leave the grid (shot, explosion, decay, unlock): removes them, runs their
+ * cell-mark effects, updates bonus stars, drops finished color cannons and unlocks lock stones.
+ * Cubes already gone are skipped. Callers push their own event (`hit`, `explosion`, `decay`, `unlock`) before.
  */
 export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: DestroyCause = 'shot'): void {
   const { grid } = state;
   const batch: DestroyBatch = { coinChainStepped: false };
   const touchedColors = new Set<ColorId>();
   for (const v of voxels) {
+    const idx = grid.index(v.x, v.y, v.z);
+    if (grid.isStone(v.x, v.y, v.z)) {
+      // Lock stones are immune to shots/explosions/decay; they only leave when unlocked.
+      if (cause !== 'unlock') continue;
+      grid.remove(v.x, v.y, v.z);
+      state.lockStones.delete(idx);
+      continue;
+    }
     // A mark effect earlier in this batch (or a nested call) may already have removed it.
     const liveColor = grid.color(v.x, v.y, v.z);
     if (liveColor === undefined) continue;
-    const idx = grid.index(v.x, v.y, v.z);
     grid.remove(v.x, v.y, v.z);
     state.remaining[liveColor]!--;
     touchedColors.add(liveColor);
@@ -776,7 +1006,12 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
   }
   syncBonusStars(state);
   const need = activeColorCounts(state);
-  for (const c of touchedColors) if (need[c] === 0) dropFinishedColor(state, c);
+  for (const c of touchedColors) {
+    if (need[c] === 0) {
+      dropFinishedColor(state, c);
+      unlockStonesForColor(state, c);
+    }
+  }
 }
 
 /**
@@ -808,7 +1043,10 @@ function hitCube(state: GameState, voxel: Voxel): boolean {
     const inf = state.infected.get(idx);
     if (inf) inf.voxel = { ...inf.voxel, color: inner };
     state.events.push({ type: 'stageHit', voxel: liveVoxel, nextColor: inner });
-    if (shotsNeeded(state)[liveColor] === 0) dropFinishedColor(state, liveColor);
+    if (shotsNeeded(state)[liveColor] === 0) {
+      dropFinishedColor(state, liveColor);
+      unlockStonesForColor(state, liveColor);
+    }
     return true;
   }
 
@@ -830,7 +1068,7 @@ export function shotsNeeded(
   const raw = state.grid.rawCells;
   for (const idx of state.iceCells) {
     const c = raw[idx]!;
-    if (c > 0) need[c - 1]!++;
+    if (c > 0 && c <= 6) need[c - 1]!++;
   }
   return need;
 }
@@ -874,7 +1112,13 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
       state.events.push({ type: 'blocked' });
       return false;
     }
-    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+    const targetIdx =
+      target && state.grid.inBounds(target.x, target.y, target.z)
+        ? state.grid.index(target.x, target.y, target.z)
+        : -1;
+    const color = target
+      ? (state.grid.color(target.x, target.y, target.z) ?? (targetIdx >= 0 ? state.lockStones.get(targetIdx) : undefined))
+      : undefined;
     if (!target || color === undefined) {
       state.events.push({ type: 'blocked' });
       return false;
@@ -1225,9 +1469,17 @@ export function step(state: GameState): void {
       const { x, y, z } = p.target;
       state.reserved.delete(state.grid.index(x, y, z));
       if (p.kind === 'rocket') {
-        explode(state, p.target);
-      } else if (p.kind === 'decay' && state.grid.has(x, y, z)) {
-        infect(state, [{ x, y, z, color: state.grid.color(x, y, z)! }], p.target);
+        if (state.grid.isStone(x, y, z)) {
+          state.events.push({ type: 'fizzle', projectile: p });
+        } else {
+          explode(state, p.target);
+        }
+      } else if (p.kind === 'decay') {
+        if (state.grid.isStone(x, y, z) || !state.grid.has(x, y, z)) {
+          state.events.push({ type: 'fizzle', projectile: p });
+        } else {
+          infect(state, [{ x, y, z, color: state.grid.color(x, y, z)! }], p.target);
+        }
       } else if (!state.grid.has(x, y, z)) {
         state.events.push({ type: 'fizzle', projectile: p });
       } else {

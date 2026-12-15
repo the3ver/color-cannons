@@ -70,6 +70,8 @@ export interface LevelMechanics {
   frostShell?: boolean;
   /** Sandsturm: periodic sandstorms hide cube, projectile, and cannon colors while gameplay continues. */
   sandstorm?: boolean;
+  /** R2: colorless gray lock stones with a colored lock symbol; vanish when all cubes of their key color are cleared. */
+  lockStones?: boolean;
 }
 
 /** Supported lane counts (layouts in BALANCE.lanes). */

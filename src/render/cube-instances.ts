@@ -18,6 +18,9 @@ export const ICE_TINT_MIX = 0.22;
 /** Sandsturm: uniform dusty sand-gray display color hiding all cube, projectile, and cannon colors. */
 export const SANDSTORM_CUBE_HEX = 0xb8aa94;
 
+/** R2 lock stones: neutral stone gray clearly distinct from all 6 cannon colors across all worlds. */
+export const LOCK_STONE_HEX = 0x7a808a;
+
 function mixHex(hex: number, target: number, ratio: number): number {
   const mix = (shift: number) => {
     const a = (hex >> shift) & 0xff;
@@ -37,10 +40,11 @@ export function icedHex(hex: number): number {
   return mixHex(hex, ICE_TINT, ICE_TINT_MIX);
 }
 
-/** Optional stage overlay meshes (R1 two-stage inner core dots, Frost-Panzer ice shells). */
+/** Optional stage overlay meshes (R1 two-stage inner core dots, Frost-Panzer ice shells, R2 lock stones). */
 export interface StageOverlays {
   twoStage?: THREE.InstancedMesh | null;
   ice?: THREE.InstancedMesh | null;
+  lockStone?: THREE.InstancedMesh | null;
 }
 
 /** Face neighbours: a removed cube can only expose these. */
@@ -159,6 +163,15 @@ export class CubeInstances {
     this.instanceOf.fill(-1);
     this.count = 0;
     this.state.grid.forEachSurfaceCell(null, (i, x, y, z, c) => this.write(this.count++, i, x, y, z, c));
+    const { grid } = this.state;
+    const sx = grid.size.x;
+    const sxz = sx * grid.size.z;
+    for (const i of grid.stoneSurfaceIndices()) {
+      const y = (i / sxz) | 0;
+      const rest = i - y * sxz;
+      const z = (rest / sx) | 0;
+      this.writeStone(this.count++, i, rest - z * sx, y, z);
+    }
     this.setCount();
     cubes.instanceMatrix.clearUpdateRanges();
     cubes.instanceMatrix.needsUpdate = true;
@@ -184,7 +197,11 @@ export class CubeInstances {
       const z = Math.floor(rest / sx);
       const x = rest - z * sx;
       const slot = this.count++;
-      this.write(slot, i, x, y, z, grid.color(x, y, z)!);
+      if (grid.isStoneIndex(i)) {
+        this.writeStone(slot, i, x, y, z);
+      } else {
+        this.write(slot, i, x, y, z, grid.color(x, y, z)!);
+      }
       this.touched(slot);
     }
     pending.length = 0;
@@ -243,6 +260,15 @@ export class CubeInstances {
     this.instanceOf[cell] = slot;
   }
 
+  private writeStone(slot: number, cell: number, x: number, y: number, z: number): void {
+    this.tmpMatrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
+    this.cubes.setMatrixAt(slot, this.tmpMatrix);
+    const hex = this.state.sandstormActive ? SANDSTORM_CUBE_HEX : LOCK_STONE_HEX;
+    this.cubes.setColorAt(slot, this.tmpColor.setHex(hex));
+    this.cellOf[slot] = cell;
+    this.instanceOf[cell] = slot;
+  }
+
   /** Upload only this instance's matrix and color on the next render. */
   private touched(slot: number): void {
     const { cubes } = this;
@@ -264,6 +290,30 @@ export class CubeInstances {
     for (const id of MARK_IDS) this.writeMarkers(this.markers[id] ?? null, this.state.marks[id]);
     this.writeTwoStage(this.overlays.twoStage ?? null);
     this.writeMarkers(this.overlays.ice ?? null, this.state.iceCells);
+    this.writeLockStones(this.overlays.lockStone ?? null);
+  }
+
+  private writeLockStones(mesh: THREE.InstancedMesh | null): void {
+    if (!mesh) return;
+    const { grid, lockStones } = this.state;
+    const sx = grid.size.x;
+    const sxz = sx * grid.size.z;
+    let m = 0;
+    for (const [i, keyColor] of lockStones) {
+      if (m >= mesh.instanceMatrix.count) break;
+      if (!grid.isSurfaceIndex(i)) continue;
+      const y = Math.floor(i / sxz);
+      const rest = i - y * sxz;
+      const z = Math.floor(rest / sx);
+      this.tmpMatrix.makeTranslation(rest - z * sx + 0.5, y + 0.5, z + 0.5);
+      mesh.setMatrixAt(m, this.tmpMatrix);
+      const hex = this.state.sandstormActive ? SANDSTORM_CUBE_HEX : this.palette[keyColor]!;
+      mesh.setColorAt(m, this.tmpColor.setHex(hex));
+      m++;
+    }
+    mesh.count = m;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   private writeTwoStage(mesh: THREE.InstancedMesh | null): void {

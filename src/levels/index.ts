@@ -12,7 +12,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 7, name: 'Ringkugel', kind: 'puzzle', shape: 'sphere', pattern: 'shells', size: { x: 12, y: 12, z: 12 }, colors: 5, seed: 707 },
   { id: 8, name: 'Stufenpyramide', kind: 'fun', shape: 'pyramid', pattern: 'spiral', size: { x: 13, y: 9, z: 13 }, colors: 5, seed: 808 },
   { id: 9, name: 'Matroschka', kind: 'puzzle', shape: 'matryoshka', pattern: 'cap-shells', size: { x: 13, y: 15, z: 13 }, colors: 5, seed: 909 },
-  { id: 10, name: 'Pagode', kind: 'puzzle', shape: 'layers', pattern: 'cap-shells', size: { x: 15, y: 12, z: 15 }, colors: 6, seed: 1010 },
+  { id: 10, name: 'Pagode', kind: 'puzzle', shape: 'layers', pattern: 'cap-shells', size: { x: 15, y: 12, z: 15 }, colors: 6, seed: 1010, mechanics: { lockStones: true } },
   { id: 11, name: 'Blütenhof', kind: 'puzzle', shape: 'atrium', pattern: 'niche-shells', size: { x: 15, y: 13, z: 15 }, colors: 6, seed: 1111 },
   { id: 12, name: 'Blütenkrone', kind: 'fun', shape: 'flower', pattern: 'motif', size: { x: 17, y: 17, z: 17 }, colors: 6, seed: 1212 },
   { id: 13, name: 'Mampferblock', kind: 'puzzle', shape: 'cube', pattern: 'chomper-core', size: { x: 12, y: 12, z: 12 }, colors: 6, seed: 1313 },
@@ -57,7 +57,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 29, name: 'Kolosseum', kind: 'fun', shape: 'colosseum', pattern: 'sectors', size: { x: 21, y: 14, z: 21 }, colors: 6, seed: 2929, mechanics: { marks: ['rocket', 'resonance'] } },
   { id: 30, name: 'Zitadelle', kind: 'puzzle', shape: 'layers', pattern: 'shells', size: { x: 22, y: 15, z: 22 }, colors: 6, seed: 3030 },
   { id: 31, name: 'Farbwürfel', kind: 'fun', shape: 'cube', pattern: 'magic-cube', size: { x: 12, y: 12, z: 12 }, colors: 6, seed: 3131 },
-  { id: 32, name: 'Große Pyramide', kind: 'puzzle', shape: 'pyramid', pattern: 'shells', size: { x: 23, y: 17, z: 23 }, colors: 6, seed: 3232 },
+  { id: 32, name: 'Große Pyramide', kind: 'puzzle', shape: 'pyramid', pattern: 'shells', size: { x: 23, y: 17, z: 23 }, colors: 6, seed: 3232, mechanics: { lockStones: true } },
   // Seed 3334 (statt 3333): 3333 lief im allowDiscard-Bot in eine Discard-Schleife.
   { id: 33, name: 'Oasenbogen', kind: 'puzzle', shape: 'pavilion', pattern: 'niche-shells', size: { x: 18, y: 16, z: 18 }, colors: 6, seed: 3334 },
   { id: 34, name: 'Wüstenkaktus', kind: 'fun', shape: 'cactus', pattern: 'motif', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 3434 },
@@ -81,7 +81,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 42, name: 'Wüstenhof', kind: 'puzzle', shape: 'atrium', pattern: 'niche-shells', size: { x: 19, y: 16, z: 19 }, colors: 6, seed: 4242 },
   { id: 43, name: 'Kristallprisma', kind: 'puzzle', shape: 'prism', pattern: 'wave-shells', size: { x: 21, y: 17, z: 21 }, colors: 6, seed: 4343, mechanics: { twoStage: true } },
   { id: 44, name: 'Saguaro', kind: 'fun', shape: 'cactus', pattern: 'motif', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 4444 },
-  { id: 45, name: 'Zwanzigflächner', kind: 'puzzle', shape: 'd20', pattern: 'cap-shells', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 4545 },
+  { id: 45, name: 'Zwanzigflächner', kind: 'puzzle', shape: 'd20', pattern: 'cap-shells', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 4545, mechanics: { lockStones: true } },
   { id: 46, name: 'Zeitglas', kind: 'puzzle', shape: 'hourglass', pattern: 'shells', size: { x: 23, y: 23, z: 23 }, colors: 6, seed: 4646 },
   { id: 47, name: 'Himmelsburg', kind: 'fun', shape: 'castle', pattern: 'sectors', size: { x: 23, y: 15, z: 23 }, colors: 6, seed: 4747, mechanics: { marks: ['rocket', 'drill'] } },
   { id: 48, name: 'Große Sphinx', kind: 'puzzle', shape: 'sphinx', pattern: 'wave-shells', size: { x: 24, y: 20, z: 24 }, colors: 6, seed: 4848 },
@@ -99,7 +99,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 50, name: 'Himmelsturm', kind: 'puzzle', shape: 'layers', pattern: 'cap-shells', size: { x: 24, y: 20, z: 24 }, colors: 6, seed: 5050 },
 
   // Welt 3: Eiswelt (51–75)
-  { id: 51, name: 'Eispalast', kind: 'puzzle', shape: 'castle', pattern: 'shells', size: { x: 19, y: 19, z: 19 }, colors: 6, seed: 5151 },
+  { id: 51, name: 'Eispalast', kind: 'puzzle', shape: 'castle', pattern: 'shells', size: { x: 19, y: 19, z: 19 }, colors: 6, seed: 5151, mechanics: { lockStones: true } },
   { id: 52, name: 'Drehkugel', kind: 'fun', shape: 'sphere', pattern: 'sectors', size: { x: 20, y: 20, z: 20 }, colors: 6, seed: 5252, mechanics: { marks: ['rocket', 'resonance'] } },
   { id: 53, name: 'Stufenkreuz', kind: 'puzzle', shape: 'cross', pattern: 'cap-shells', size: { x: 20, y: 20, z: 20 }, colors: 6, seed: 5353, mechanics: { twoStage: true } },
   { id: 54, name: 'Eiskelch', kind: 'puzzle', shape: 'chalice', pattern: 'niche-shells', size: { x: 19, y: 19, z: 19 }, colors: 6, seed: 5454 },
@@ -108,7 +108,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 57, name: 'Mampferturm', kind: 'puzzle', shape: 'cube', pattern: 'chomper-core', size: { x: 17, y: 17, z: 17 }, colors: 6, seed: 5757 },
   // Seed 5859 (statt 5858): 5858 lag bei Gierig-Quote unter dem Fun-Gate.
   { id: 58, name: 'Eiskern-Piñata', kind: 'fun', shape: 'octagon', pattern: 'pinata', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 5859 },
-  { id: 59, name: 'Kaiserkugel', kind: 'puzzle', shape: 'sphere', pattern: 'cap-shells', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 5959 },
+  { id: 59, name: 'Kaiserkugel', kind: 'puzzle', shape: 'sphere', pattern: 'cap-shells', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 5959, mechanics: { lockStones: true } },
   { id: 60, name: 'Sternenpalast', kind: 'puzzle', shape: 'star', pattern: 'band-shells', size: { x: 24, y: 24, z: 24 }, colors: 6, seed: 6060 },
   {
     id: 61,
@@ -154,7 +154,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 80, name: 'Kreuzfestung', kind: 'puzzle', shape: 'cross', pattern: 'band-shells', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 8080 },
   { id: 81, name: 'Smaragdprisma', kind: 'puzzle', shape: 'prism', pattern: 'cap-shells', size: { x: 22, y: 21, z: 22 }, colors: 6, seed: 8181, mechanics: { twoStage: true } },
   { id: 82, name: 'Glut-Piñata', kind: 'fun', shape: 'cube', pattern: 'pinata', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 8282 },
-  { id: 83, name: 'Weltentempel', kind: 'puzzle', shape: 'ziggurat', pattern: 'shells', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 8383 },
+  { id: 83, name: 'Weltentempel', kind: 'puzzle', shape: 'ziggurat', pattern: 'shells', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 8383, mechanics: { lockStones: true } },
   { id: 84, name: 'Kaiserkrone', kind: 'puzzle', shape: 'crown', pattern: 'cap-shells', size: { x: 23, y: 23, z: 23 }, colors: 6, seed: 8484 },
   {
     id: 85,
@@ -176,7 +176,7 @@ export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = [
   { id: 92, name: 'Wächter-Sphinx', kind: 'puzzle', shape: 'sphinx', pattern: 'band-shells', size: { x: 24, y: 24, z: 24 }, colors: 6, seed: 9292 },
   { id: 93, name: 'Magmakrater', kind: 'fun', shape: 'volcano', pattern: 'motif', size: { x: 24, y: 22, z: 24 }, colors: 6, seed: 9393 },
   { id: 94, name: 'Kristall-D20', kind: 'puzzle', shape: 'd20', pattern: 'wave-shells', size: { x: 23, y: 23, z: 23 }, colors: 6, seed: 9494, mechanics: { twoStage: true } },
-  { id: 95, name: 'Ewigkeitsobelisk', kind: 'puzzle', shape: 'obelisk', pattern: 'shells', size: { x: 22, y: 23, z: 22 }, colors: 6, seed: 9595 },
+  { id: 95, name: 'Ewigkeitsobelisk', kind: 'puzzle', shape: 'obelisk', pattern: 'shells', size: { x: 22, y: 23, z: 22 }, colors: 6, seed: 9595, mechanics: { lockStones: true } },
   {
     id: 96,
     name: 'Legendenrausch',

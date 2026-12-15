@@ -3919,12 +3919,15 @@ try {
       window.__setSkipRender?.(false);
       window.__redraw?.();
     });
-    const winInfo = await page.evaluate(() => ({
-      cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
-      colorCombos: Number(document.getElementById('app')?.dataset.colorCombos ?? 0),
-      bannerHidden: document.querySelector('.combo-banner')?.hidden ?? false,
-      stars: document.querySelectorAll('.overlay:not([hidden]) .win-stars .star.lit').length,
-    }));
+    const winInfo = await page.evaluate(() => {
+      const starsText = document.querySelector('.overlay:not([hidden]) .win-stars')?.textContent?.trim() ?? '';
+      return {
+        cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+        colorCombos: Number(document.getElementById('app')?.dataset.colorCombos ?? 0),
+        bannerHidden: document.querySelector('.combo-banner')?.hidden ?? false,
+        stars: (starsText.match(/★/g) ?? []).length,
+      };
+    });
     if (winInfo.cubes !== 0 || winInfo.colorCombos < 1 || !winInfo.bannerHidden || winInfo.stars !== 3) {
       throw new Error(`fun-color-combo 43b: unexpected win state ${JSON.stringify(winInfo)}`);
     }

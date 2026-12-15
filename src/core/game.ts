@@ -1112,13 +1112,7 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
       state.events.push({ type: 'blocked' });
       return false;
     }
-    const targetIdx =
-      target && state.grid.inBounds(target.x, target.y, target.z)
-        ? state.grid.index(target.x, target.y, target.z)
-        : -1;
-    const color = target
-      ? (state.grid.color(target.x, target.y, target.z) ?? (targetIdx >= 0 ? state.lockStones.get(targetIdx) : undefined))
-      : undefined;
+    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
     if (!target || color === undefined) {
       state.events.push({ type: 'blocked' });
       return false;

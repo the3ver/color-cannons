@@ -14,6 +14,7 @@ import {
   type GameEvent,
   type GameState,
 } from '../src/core/game';
+import { TOP_SIDE_NEIGHBORS } from '../src/core/grid';
 import { paletteHex } from '../src/core/palette';
 import type { ColorId, Level } from '../src/core/types';
 import { isVisible } from '../src/core/visibility';
@@ -137,7 +138,7 @@ describe('R2 lock stones (core mechanics)', () => {
     expect(isVisible(state.grid, 1, 0, 0, eye)).toBe(true);
   });
 
-  it('is immune to direct rockets, rocket blasts, direct decay, decay spread, and non-unlock destroyCubes', () => {
+  it('blocks direct rockets/decay on stones without consuming inventory, and stays immune to blasts, decay spread, and non-unlock destroyCubes', () => {
     const level = makeTinyLevel(
       [
         { x: 5, y: 0, z: 1, color: 0 },
@@ -157,18 +158,22 @@ describe('R2 lock stones (core mechanics)', () => {
     state.inventory.rocket = 2;
     state.inventory.decay = 2;
 
-    // 1. Direct rocket on stone -> fizzle, stone intact
-    expect(useItem(state, 'rocket', { x: 2, y: 0, z: 1 })).toBe(true);
-    const rEv = stepUntil(state, ROCKET_TICKS + 5, (e) => e.type === 'fizzle');
-    expect(rEv.some((e) => e.type === 'fizzle' && e.projectile.kind === 'rocket')).toBe(true);
-    expect(rEv.some((e) => e.type === 'explosion')).toBe(false);
+    // 1. Direct rocket on stone -> blocked immediately, inventory & rocketsUsed unchanged
+    state.events.length = 0;
+    expect(useItem(state, 'rocket', { x: 2, y: 0, z: 1 })).toBe(false);
+    expect(state.events).toEqual([{ type: 'blocked' }]);
+    expect(state.inventory.rocket).toBe(2);
+    expect(state.rocketsUsed).toBe(0);
+    expect(state.projectiles).toHaveLength(0);
     expect(state.grid.isStone(2, 0, 1)).toBe(true);
     expect(state.lockStones.has(stoneIdx)).toBe(true);
 
-    // 2. Direct decay on stone -> fizzle, stone not infected
-    expect(useItem(state, 'decay', { x: 2, y: 0, z: 1 })).toBe(true);
-    const dEv = stepUntil(state, ROCKET_TICKS + 5, (e) => e.type === 'fizzle');
-    expect(dEv.some((e) => e.type === 'fizzle' && e.projectile.kind === 'decay')).toBe(true);
+    // 2. Direct decay on stone -> blocked immediately, inventory unchanged
+    state.events.length = 0;
+    expect(useItem(state, 'decay', { x: 2, y: 0, z: 1 })).toBe(false);
+    expect(state.events).toEqual([{ type: 'blocked' }]);
+    expect(state.inventory.decay).toBe(2);
+    expect(state.projectiles).toHaveLength(0);
     expect(state.infected.has(stoneIdx)).toBe(false);
     expect(state.grid.isStone(2, 0, 1)).toBe(true);
 
@@ -241,6 +246,85 @@ describe('R2 lock stone level distribution & determinism', () => {
       const count = perWorld.get(w.id) ?? 0;
       expect(count, `Welt ${w.id} (${w.name}) lockStones count`).toBeGreaterThanOrEqual(1);
       expect(count, `Welt ${w.id} (${w.name}) lockStones count`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('keeps every key-color cube reachable from exposed surface via BFS without crossing any lock stone', () => {
+    const dirs6: readonly (readonly [number, number, number])[] = [
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 1, 0],
+      [0, -1, 0],
+      [0, 0, 1],
+      [0, 0, -1],
+    ];
+    for (const spec of LEVEL_SPECS) {
+      if (!spec.mechanics?.lockStones) continue;
+      const level = getLevel(spec.id)!;
+      const state = createGame(level);
+      const { grid, lockStones } = state;
+      const keyColors = new Set(lockStones.values());
+      expect(keyColors.size, `L${spec.id} keyColors`).toBeGreaterThan(0);
+
+      const { x: sx, y: sy, z: sz } = grid.size;
+      const total = sx * sy * sz;
+      const sxz = sx * sz;
+      const visited = new Uint8Array(total);
+      const queue = new Int32Array(total);
+      let head = 0;
+      let tail = 0;
+
+      // Seed BFS with all non-stone cubes exposed to open air (top or side).
+      for (let y = 0; y < sy; y++) {
+        for (let z = 0; z < sz; z++) {
+          for (let x = 0; x < sx; x++) {
+            if (!grid.has(x, y, z) || grid.isStone(x, y, z)) continue;
+            let exposed = false;
+            for (const [dx, dy, dz] of TOP_SIDE_NEIGHBORS) {
+              if (!grid.has(x + dx, y + dy, z + dz)) {
+                exposed = true;
+                break;
+              }
+            }
+            if (exposed) {
+              const idx = grid.index(x, y, z);
+              visited[idx] = 1;
+              queue[tail++] = idx;
+            }
+          }
+        }
+      }
+
+      while (head < tail) {
+        const cur = queue[head++]!;
+        const y = (cur / sxz) | 0;
+        const rest = cur - y * sxz;
+        const z = (rest / sx) | 0;
+        const x = rest - z * sx;
+        for (const [dx, dy, dz] of dirs6) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const nz = z + dz;
+          if (!grid.has(nx, ny, nz) || grid.isStone(nx, ny, nz)) continue;
+          const nIdx = grid.index(nx, ny, nz);
+          if (visited[nIdx]) continue;
+          visited[nIdx] = 1;
+          queue[tail++] = nIdx;
+        }
+      }
+
+      let unreachableKeyCubes = 0;
+      for (let y = 0; y < sy; y++) {
+        for (let z = 0; z < sz; z++) {
+          for (let x = 0; x < sx; x++) {
+            const c = grid.color(x, y, z);
+            if (c !== undefined && keyColors.has(c) && !visited[grid.index(x, y, z)]) {
+              unreachableKeyCubes++;
+            }
+          }
+        }
+      }
+      expect(unreachableKeyCubes, `L${spec.id} ${spec.name} unreachable key-color cubes`).toBe(0);
     }
   });
 });

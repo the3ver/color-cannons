@@ -230,7 +230,7 @@ export const BALANCE = {
     treasureCoinValue: 2,
   },
 
-  /** Fun-level special cube mechanics (F1 resonance, F2 drill). */
+  /** Fun-level special mechanics (F1 resonance, F2 drill, F5 color combo). */
   fun: {
     /** F1 resonance: about one resonance cube per this many cubes (rounded). */
     cubesPerResonance: 400,
@@ -244,6 +244,8 @@ export const BALANCE = {
     /** F2 drill: minimum and maximum drill cubes spawned in an enabled level. */
     minDrillCells: 2,
     maxDrillCells: 6,
+    /** F5 Farb-Combo: fire-rate multipliers by simultaneous same-color cannon count on slots (1 -> x1, 2 -> x1.35, 3 -> x1.65, 4 -> x2.0). */
+    colorComboMultipliers: [1, 1.35, 1.65, 2] as readonly number[],
   },
 } as const;
 

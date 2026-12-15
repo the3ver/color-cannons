@@ -3920,6 +3920,60 @@ try {
     );
   });
 
+  // 43. F5 Farb-Combo (Fun): L5 (Zauberwürfel) triggers Farb-Combo banner + glowing combo slots, then autoplay wins with 3*.
+  section('43', 'fun-color-combo', 'page', async () => {
+    const comboLevelId = 5;
+    await resetStorageTutorialSeen(page);
+    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await page.waitForFunction(
+      () =>
+        Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
+        !document.querySelector('.combo-banner')?.hidden &&
+        document.querySelectorAll('.slot.combo-fire').length >= 2,
+      undefined,
+      { timeout: 25000 },
+    );
+    const activeInfo = await page.evaluate(() => ({
+      colorCombo: Number(document.getElementById('app')?.dataset.colorCombo ?? 0),
+      colorCombos: Number(document.getElementById('app')?.dataset.colorCombos ?? 0),
+      bannerText: document.querySelector('.combo-banner')?.textContent?.trim() ?? '',
+      comboSlots: document.querySelectorAll('.slot.combo-fire').length,
+    }));
+    if (activeInfo.colorCombo < 2 || activeInfo.comboSlots < 2 || !activeInfo.bannerText.includes('Farb-Combo')) {
+      throw new Error(`fun-color-combo 43a: expected active color combo, got ${JSON.stringify(activeInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/43a-color-combo-active.png` });
+
+    // 43b: Autoplay wins L5 with 3 stars and >= 1 triggered colorCombo.
+    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=16`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const winInfo = await page.evaluate(() => {
+      const starsText = document.querySelector('.overlay:not([hidden]) .win-stars')?.textContent?.trim() ?? '';
+      return {
+        cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+        colorCombos: Number(document.getElementById('app')?.dataset.colorCombos ?? 0),
+        bannerHidden: document.querySelector('.combo-banner')?.hidden ?? false,
+        stars: (starsText.match(/★/g) ?? []).length,
+      };
+    });
+    if (winInfo.cubes !== 0 || winInfo.colorCombos < 1 || !winInfo.bannerHidden || winInfo.stars !== 3) {
+      throw new Error(`fun-color-combo 43b: unexpected win state ${JSON.stringify(winInfo)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/43b-color-combo-win.png` });
+    console.log(
+      `fun-color-combo 43a-43b: L5 active combo=${activeInfo.bannerText} (slots=${activeInfo.comboSlots}) -> win (${winInfo.colorCombos} combos, ${winInfo.stars}*) ok`,
+    );
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

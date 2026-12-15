@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/core/balance';
 import { botAct, newBotMemory } from '../src/core/bot';
-import { createGame, destroyCubes, step, tapFront, TICK_HZ, type GameEvent } from '../src/core/game';
+import {
+  activeColorCombo,
+  colorComboCountFor,
+  colorComboMultiplier,
+  createGame,
+  destroyCubes,
+  discard,
+  step,
+  tapFront,
+  TICK_HZ,
+  type GameEvent,
+} from '../src/core/game';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels/index';
 import { WORLDS } from '../src/levels/worlds';
@@ -304,4 +315,149 @@ describe('shipped Fun level distribution for F1/F2', () => {
       }
     }
   });
+});
+
+describe('F5 Farb-Combo', () => {
+  function makeComboTestLevel(colorCombo: boolean, dim = 4): Level {
+    const voxels: Voxel[] = [];
+    for (let y = 0; y < dim; y++) {
+      for (let z = 0; z < dim; z++) {
+        for (let x = 0; x < dim; x++) {
+          const color = ((x + y + z) % 3) as ColorId;
+          voxels.push({ x, y, z, color });
+        }
+      }
+    }
+    return {
+      format: 1,
+      id: 998,
+      name: 'ComboTest',
+      size: { x: dim, y: dim, z: dim },
+      voxels,
+      seed: 101,
+      kind: 'fun',
+      mechanics: colorCombo ? { colorCombo: true } : undefined,
+    };
+  }
+
+  it('triggers deterministically at 2+ same-color cannons, escalates at 3, boosts fire rate, and resets on discard', () => {
+    const levelOn = makeComboTestLevel(true);
+    const state = createGame(levelOn);
+    // Seed front row with 3 cannons of color 0 and 1 of color 1 so placement is deterministic.
+    state.rows[0] = [
+      { kind: 'cannon', id: 1001, color: 0, shots: 40 },
+      { kind: 'cannon', id: 1002, color: 0, shots: 40 },
+      { kind: 'cannon', id: 1003, color: 0, shots: 40 },
+      { kind: 'cannon', id: 1004, color: 1, shots: 40 },
+    ];
+
+    expect(activeColorCombo(state)).toBeNull();
+    expect(tapFront(state, 0)).toBe(true);
+    expect(state.events.filter((e) => e.type === 'colorCombo')).toHaveLength(0);
+    expect(activeColorCombo(state)).toBeNull();
+    state.events.length = 0;
+
+    // 2nd cannon of color 0 -> triggers x2 combo
+    expect(tapFront(state, 1)).toBe(true);
+    const ev2 = state.events.filter((e) => e.type === 'colorCombo');
+    expect(ev2).toEqual([
+      { type: 'colorCombo', color: 0, count: 2, multiplier: BALANCE.fun.colorComboMultipliers[1] },
+    ]);
+    expect(colorComboCountFor(state, 0)).toBe(2);
+    expect(activeColorCombo(state)).toEqual({
+      color: 0,
+      count: 2,
+      multiplier: BALANCE.fun.colorComboMultipliers[1],
+    });
+    state.events.length = 0;
+
+    // 3rd cannon of color 0 -> escalates to x3 combo
+    expect(tapFront(state, 2)).toBe(true);
+    const ev3 = state.events.filter((e) => e.type === 'colorCombo');
+    expect(ev3).toEqual([
+      { type: 'colorCombo', color: 0, count: 3, multiplier: BALANCE.fun.colorComboMultipliers[2] },
+    ]);
+    expect(colorComboMultiplier(3)).toBe(BALANCE.fun.colorComboMultipliers[2]);
+    state.events.length = 0;
+
+    // Discarding 2 of them drops combo back to null (count 1)
+    expect(discard(state, 0)).toBe(true);
+    expect(activeColorCombo(state)?.count).toBe(2);
+    expect(discard(state, 1)).toBe(true);
+    expect(activeColorCombo(state)).toBeNull();
+  });
+
+  it('increases firing rate compared to disabled colorCombo and never stacks above turboFireMultiplier', () => {
+    function runTwoSameColorCannons(colorCombo: boolean, turboTicks: number): number {
+      const state = createGame(makeComboTestLevel(colorCombo, 8));
+      state.slots[0] = { kind: 'cannon', id: 2001, color: 0, shots: 40, active: true, landingTicks: 0, cooldown: 0 };
+      state.slots[1] = { kind: 'cannon', id: 2002, color: 0, shots: 40, active: true, landingTicks: 0, cooldown: 0 };
+      state.turboTicks = turboTicks;
+      let shots = 0;
+      for (let t = 0; t < 120; t++) {
+        step(state);
+        for (const e of state.events) if (e.type === 'shot') shots++;
+        state.events.length = 0;
+      }
+      return shots;
+    }
+
+    const normalShots = runTwoSameColorCannons(false, 0);
+    const comboShots = runTwoSameColorCannons(true, 0);
+    expect(comboShots).toBeGreaterThan(normalShots);
+
+    // With turbo active, colorCombo must not multiply on top of turboFireMultiplier.
+    const turboOnly = runTwoSameColorCannons(false, 200);
+    const turboPlusCombo = runTwoSameColorCannons(true, 200);
+    expect(turboPlusCombo).toBe(turboOnly);
+  });
+
+  it('stays completely inactive on levels without mechanics.colorCombo', () => {
+    const state = createGame(makeComboTestLevel(false));
+    state.rows[0] = [
+      { kind: 'cannon', id: 3001, color: 0, shots: 20 },
+      { kind: 'cannon', id: 3002, color: 0, shots: 20 },
+      { kind: 'cannon', id: 3003, color: 1, shots: 20 },
+      { kind: 'cannon', id: 3004, color: 2, shots: 20 },
+    ];
+    expect(tapFront(state, 0)).toBe(true);
+    expect(tapFront(state, 1)).toBe(true);
+    expect(state.events.filter((e) => e.type === 'colorCombo')).toHaveLength(0);
+    expect(activeColorCombo(state)).toBeNull();
+    expect(colorComboCountFor(state, 0)).toBe(0);
+  });
+
+  it('assigns 1-2 non-motif/non-F1/F2 Fun levels per world and bot wins all with 3 stars triggering colorCombo', () => {
+    const comboSpecs = LEVEL_SPECS.filter((s) => s.mechanics?.colorCombo);
+    expect(comboSpecs.length).toBeGreaterThanOrEqual(WORLDS.length);
+
+    for (const world of WORLDS) {
+      const inWorld = comboSpecs.filter((s) => s.id >= world.start && s.id <= world.end);
+      expect(inWorld.length, `Welt ${world.id} has 1-2 F5 Farb-Combo levels`).toBeGreaterThanOrEqual(1);
+      expect(inWorld.length, `Welt ${world.id} has 1-2 F5 Farb-Combo levels`).toBeLessThanOrEqual(2);
+    }
+
+    for (const spec of comboSpecs) {
+      expect(spec.kind, `L${spec.id} is fun`).toBe('fun');
+      expect(MOTIF_LEVEL_IDS.has(spec.id), `L${spec.id} is not a motif level`).toBe(false);
+      expect(spec.mechanics?.marks, `L${spec.id} has no F1/F2 marks`).toBeUndefined();
+
+      const level = getLevel(spec.id)!;
+      const state = createGame(level);
+      const mem = newBotMemory();
+      let combos = 0;
+      while (state.status === 'playing' && state.tick < 60 * 60 * TICK_HZ) {
+        botAct(state, { allowDiscard: false }, mem);
+        step(state);
+        for (const e of state.events) {
+          if (e.type === 'colorCombo') combos++;
+        }
+        state.events.length = 0;
+      }
+      expect(state.status, `L${spec.id} won`).toBe('won');
+      expect(state.stars, `L${spec.id} 3 stars`).toBe(3);
+      expect(combos, `L${spec.id} triggered colorCombo`).toBeGreaterThan(0);
+      assertRemainingMatchesGrid(state);
+    }
+  }, 60000);
 });

@@ -3464,6 +3464,33 @@ try {
       throw new Error(`special-sandstorm 39c reduced-motion check failed: ${JSON.stringify(reducedInfo)}`);
     }
 
+    // Post-storm calm phase: colors must be restored on both cubes and cannons.
+    await page.waitForSelector('#app[data-screen="game"][data-level="203"][data-sandstorm="calm"]', { timeout: 15000 });
+    await page.waitForTimeout(120);
+    const afterInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) =>
+        c.style.getPropertyValue('--c').trim(),
+      );
+      const veil = document.querySelector('.sandstorm-veil');
+      return {
+        sandstorm: app?.dataset.sandstorm ?? '',
+        sandstormEnds: Number(app?.dataset.sandstormEnds ?? 0),
+        cubeColors: Number(app?.dataset.cubeColors ?? 0),
+        cannonColors: [...new Set(cannons.filter(Boolean))],
+        veilHidden: veil ? veil.hidden : true,
+      };
+    });
+    if (
+      afterInfo.sandstorm !== 'calm' ||
+      afterInfo.sandstormEnds < 1 ||
+      afterInfo.cubeColors < 3 ||
+      afterInfo.cannonColors.length < 2 ||
+      !afterInfo.veilHidden
+    ) {
+      throw new Error(`special-sandstorm 39c post-storm calm check failed: ${JSON.stringify(afterInfo)}`);
+    }
+
     // 39d: Autoplay win (fast-forward with skipRender, then redraw for capture).
     await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="203"]');
@@ -3486,8 +3513,254 @@ try {
     await page.waitForTimeout(200);
     await capture(page, { path: `${OUT}/39d-sandstorm-win.png` });
     console.log(
-      `special-sandstorm 39a-39d: W2 locked/unlock-all ok, pre cubeColors=${beforeInfo.cubeColors} cannons=${beforeInfo.cannonColors.length} -> storm cubeColors=${duringInfo.cubeColors} cannons=${duringInfo.cannonColors[0]} (reduced-motion opacity=${reducedInfo.opacity}), win (${winInfo.sandstormStarts} storms) ok`,
+      `special-sandstorm 39a-39d: W2 locked/unlock-all ok, pre cubeColors=${beforeInfo.cubeColors} cannons=${beforeInfo.cannonColors.length} -> storm cubeColors=${duringInfo.cubeColors} cannons=${duringInfo.cannonColors[0]} (reduced-motion opacity=${reducedInfo.opacity}) -> calm cubeColors=${afterInfo.cubeColors} cannons=${afterInfo.cannonColors.length}, win (${winInfo.sandstormStarts} storms) ok`,
     );
+  });
+
+  // 40. Spezial Blumenwiese: Blüten-Sporen (Welt 1 Kachel gesperrt vor L5 / offen ab L5, Start, Wurf+Ausbreitung, Autoplay-Sieg).
+  section('40', 'special-spores', 'page', async () => {
+    await resetStorageTutorialSeen(page);
+    const sporeWallet = JSON.stringify({ coins: 200, items: { rocket: 2, turbo: 1, joker: 0, decay: 2 } });
+    // 40a: Locked before Level 5, unlocked after Level 5 in World 1.
+    await page.evaluate((w) => {
+      localStorage.setItem('color-cannons.wallet.v1', w);
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 4: 3 }, bestTimeMs: {} }));
+    }, sporeWallet);
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const lockedBefore = await page
+      .locator('.world-section[data-world="1"] .special-btn[data-special="spores"].locked')
+      .count();
+    if (lockedBefore !== 1) {
+      throw new Error(`special-spores 40a: expected spores locked in world 1 before L5, got ${lockedBefore}`);
+    }
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 5: 3 }, bestTimeMs: {} }));
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const sporeBtn = page.locator('.world-section[data-world="1"] .special-btn[data-special="spores"]:not(.locked)');
+    if ((await sporeBtn.count()) !== 1) {
+      throw new Error('special-spores 40a: expected spores unlocked in world 1 after L5');
+    }
+    const sporeIconSvg = await sporeBtn.locator('.special-icon').innerHTML();
+    if (!sporeIconSvg.includes('<circle') || !sporeIconSvg.includes('#ffd84a')) {
+      throw new Error(`special-spores 40a: expected spores SVG icon, got ${sporeIconSvg.slice(0, 80)}`);
+    }
+    await sporeBtn.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/40a-spores-list-w1.png` });
+
+    // 40b: Clicking unlocked card skips shop even with 200 coins, shows only decay slot with ∞, hides board.
+    await sporeBtn.click();
+    await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
+    await page.waitForTimeout(200);
+    const startUi = await page.evaluate(() => ({
+      boardHidden: document.querySelector('.board')?.hidden ?? false,
+      rocketHidden: document.querySelector('.item-slot[data-item="rocket"]')?.hidden ?? false,
+      turboHidden: document.querySelector('.item-slot[data-item="turbo"]')?.hidden ?? false,
+      jokerHidden: document.querySelector('.item-slot[data-item="joker"]')?.hidden ?? false,
+      decayHidden: document.querySelector('.item-slot[data-item="decay"]')?.hidden ?? true,
+      decayEmpty: document.querySelector('.item-slot[data-item="decay"]')?.classList.contains('empty') ?? true,
+      decayCount: document.querySelector('.item-slot[data-item="decay"] .item-count')?.textContent?.trim() ?? '',
+      cubes: Number(document.getElementById('app')?.dataset.cubes ?? 0),
+    }));
+    if (
+      !startUi.boardHidden ||
+      !startUi.rocketHidden ||
+      !startUi.turboHidden ||
+      !startUi.jokerHidden ||
+      startUi.decayHidden ||
+      startUi.decayEmpty ||
+      startUi.decayCount !== '∞' ||
+      startUi.cubes < 100
+    ) {
+      throw new Error(`special-spores 40b: unexpected start UI ${JSON.stringify(startUi)}`);
+    }
+    await capture(page, { path: `${OUT}/40b-spores-start.png` });
+
+    // 40c: Drag spores onto the flower and observe infection + golden pollen spread, wallet untouched.
+    const decaySlot = await (await page.$('.item-slot[data-item="decay"]')).boundingBox();
+    if (!decaySlot) throw new Error('special-spores 40c: missing decay slot');
+    const center = await page.evaluate(() => JSON.parse(document.getElementById('app')?.dataset.shapeCenter ?? '[206,339]'));
+    const aimPoints = [
+      { x: center[0], y: center[1] - 40 },
+      { x: center[0] - 28, y: center[1] - 25 },
+      { x: center[0] + 28, y: center[1] - 25 },
+      { x: center[0], y: center[1] },
+    ];
+    let throwsDone = 0;
+    for (const pt of aimPoints) {
+      await page.mouse.move(decaySlot.x + decaySlot.width / 2, decaySlot.y + decaySlot.height / 2);
+      await page.mouse.down();
+      let aimed = false;
+      for (const candidate of [pt, await page.evaluate(() => window.__pickableCubeScreen?.())]) {
+        if (!candidate) continue;
+        await page.mouse.move(candidate.x, candidate.y + 48, { steps: 6 });
+        await page.waitForTimeout(80);
+        const aimVal = await page.getAttribute('#app', 'data-aim');
+        if (/^\d+,\d+,\d+$/.test(aimVal ?? '')) {
+          aimed = true;
+          break;
+        }
+      }
+      await page.mouse.up();
+      if (!aimed) continue;
+      throwsDone++;
+      await page.waitForFunction(
+        (n) => Number(document.getElementById('app')?.dataset.sporesUsed ?? 0) >= n,
+        throwsDone,
+        { timeout: 10000 },
+      );
+      await page.waitForTimeout(450);
+      const infNow = Number((await page.getAttribute('#app', 'data-infected-now')) ?? 0);
+      const infTot = Number((await page.getAttribute('#app', 'data-infected')) ?? 0);
+      if (infNow >= 3 || infTot >= 4) break;
+    }
+    try {
+      await page.waitForFunction(
+        () => Number(document.getElementById('app')?.dataset.infected ?? 0) >= 3,
+        undefined,
+        { timeout: 15000 },
+      );
+    } catch (err) {
+      const snap = await page.evaluate(() => ({ ...document.getElementById('app')?.dataset }));
+      throw new Error(`special-spores 40c timeout waiting for infected>=3: ${JSON.stringify(snap)} (${err.message})`);
+    }
+    const spreadInfo = await page.evaluate(() => ({
+      sporesUsed: Number(document.getElementById('app')?.dataset.sporesUsed ?? 0),
+      infected: Number(document.getElementById('app')?.dataset.infected ?? 0),
+      infectedNow: Number(document.getElementById('app')?.dataset.infectedNow ?? 0),
+      count: document.querySelector('.item-slot[data-item="decay"] .item-count')?.textContent?.trim() ?? '',
+      wallet: localStorage.getItem('color-cannons.wallet.v1'),
+    }));
+    if (spreadInfo.sporesUsed < 1 || spreadInfo.infected < 2 || spreadInfo.count !== '∞' || spreadInfo.wallet !== sporeWallet) {
+      throw new Error(`special-spores 40c: unexpected spread state ${JSON.stringify(spreadInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/40c-spores-spread.png` });
+
+    // 40d: Autoplay win at speed=8 -> win card, progress.v1[204] saved, wallet.v1.items untouched.
+    await page.goto(`${BASE}?special=spores&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"]');
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const winInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
+      const wallet = JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}');
+      return {
+        cubes: Number(app?.dataset.cubes ?? -1),
+        sporesUsed: Number(app?.dataset.sporesUsed ?? 0),
+        decayed: Number(app?.dataset.decayed ?? 0),
+        stars204: progress.stars?.[204],
+        walletItems: wallet.items,
+      };
+    });
+    if (
+      winInfo.cubes !== 0 ||
+      winInfo.sporesUsed < 1 ||
+      winInfo.decayed !== startUi.cubes ||
+      !winInfo.stars204 ||
+      winInfo.stars204 < 1 ||
+      winInfo.walletItems?.decay !== 2 ||
+      winInfo.walletItems?.rocket !== 2
+    ) {
+      throw new Error(`special-spores 40d: unexpected win state ${JSON.stringify(winInfo)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/40d-spores-win.png` });
+    console.log(
+      `special-spores 40a-40d: W1 locked<L5 / open>=L5 ok, skips shop, ∞ decay, spread infected=${spreadInfo.infected}, autoplay win (${winInfo.sporesUsed} spores, ${winInfo.stars204}*, wallet items untouched) ok`,
+    );
+  });
+
+  // 41. All 4 worlds special-level overview: show each world's special level (1..4) in the list and win each automatically.
+  section('41', 'all-specials-4worlds', 'page', async () => {
+    await resetStorageTutorialSeen(page);
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.unlock-all.v1', '1');
+    });
+    const specials = [
+      { world: 1, id: 204, slug: 'spores', mode: 'spores-only', auto: 'bot' },
+      { world: 2, id: 203, slug: 'sandstorm', mode: 'normal', auto: 'bot' },
+      { world: 3, id: 202, slug: 'frost-armor', mode: 'normal', auto: 'bot' },
+      { world: 4, id: 201, slug: 'rockets-only', mode: 'rockets-only', auto: 'rockets' },
+    ];
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const counts = await page.evaluate(() => ({
+      regular: document.querySelectorAll('.level-btn').length,
+      special: document.querySelectorAll('.special-btn').length,
+    }));
+    if (counts.regular !== 100 || counts.special !== 4) {
+      throw new Error(`all-specials-4worlds 41: expected 100 regular + 4 special cards, got ${JSON.stringify(counts)}`);
+    }
+    const summary = [];
+    for (const sp of specials) {
+      await page.goto(BASE);
+      await page.waitForSelector('#app[data-screen="list"]');
+      const card = page.locator(`.world-section[data-world="${sp.world}"] .special-btn[data-special="${sp.slug}"]:not(.locked)`);
+      if ((await card.count()) !== 1) {
+        throw new Error(`all-specials-4worlds 41: missing unlocked ${sp.slug} in world ${sp.world}`);
+      }
+      await card.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(120);
+      await capture(page, { path: `${OUT}/41-w${sp.world}-list-${sp.slug}.png` });
+
+      if (sp.auto === 'bot') {
+        await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=8`);
+        await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
+        await page.evaluate(() => window.__setSkipRender?.(true));
+        await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+        await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+        await page.evaluate(() => {
+          window.__setSkipRender?.(false);
+          window.__redraw?.();
+        });
+      } else {
+        await page.goto(`${BASE}?special=${sp.slug}&speed=8`);
+        await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
+        await page.waitForTimeout(150);
+        const rSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
+        for (let shot = 1; shot <= 50; shot++) {
+          if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
+          const target = await page.evaluate(() => window.__pickableCubeScreen?.());
+          if (!rSlot || !target) {
+            await page.waitForTimeout(80);
+            continue;
+          }
+          const prevEx = Number((await page.getAttribute('#app', 'data-explosions')) ?? 0);
+          await page.mouse.move(rSlot.x + rSlot.width / 2, rSlot.y + rSlot.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(target.x, target.y + 48, { steps: 4 });
+          await page.mouse.up();
+          await page.waitForFunction(
+            (n) =>
+              document.getElementById('app').dataset.status === 'won' ||
+              Number(document.getElementById('app').dataset.explosions ?? 0) > n,
+            prevEx,
+            { timeout: 15000 },
+          );
+          await page.waitForTimeout(50);
+        }
+        await page.waitForSelector('#app[data-status="won"] .win-card', { timeout: 10000 });
+      }
+      const stars = await page.evaluate((id) => {
+        const p = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
+        return p.stars?.[id] ?? 0;
+      }, sp.id);
+      if (stars < 1) throw new Error(`all-specials-4worlds 41: ${sp.slug} did not save stars`);
+      await page.waitForTimeout(150);
+      await capture(page, { path: `${OUT}/41-w${sp.world}-win-${sp.slug}.png` });
+      summary.push(`W${sp.world}:${sp.slug}=${stars}*`);
+    }
+    await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
+    console.log(`all-specials-4worlds 41: 100 regular + 4 special (${summary.join(', ')}) ok`);
   });
 
   // 42: R2 lock stones (L10 Pagode): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.

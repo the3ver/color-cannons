@@ -37,8 +37,9 @@ function expectedCubes(state: GameState): string[] {
   const out: string[] = [];
   for (const v of state.grid.voxels()) {
     if (!state.grid.isSurface(v.x, v.y, v.z)) continue;
-    const hex = colorHex(v.color, themeWorldId(state.level.id));
-    const shown = state.infected.has(state.grid.index(v.x, v.y, v.z)) ? infectedHex(hex) : hex;
+    const worldId = themeWorldId(state.level.id);
+    const hex = colorHex(v.color, worldId);
+    const shown = state.infected.has(state.grid.index(v.x, v.y, v.z)) ? infectedHex(hex, worldId) : hex;
     out.push(`${v.x},${v.y},${v.z}:${new THREE.Color(shown).getHex()}`);
   }
   return out.sort();
@@ -132,6 +133,7 @@ describe('CubeInstances', () => {
     expect(tinted).toBeGreaterThan(1);
     expect(crumbled).toBeGreaterThan(1);
     expect(infectedHex(0xffffff)).not.toBe(0xffffff);
+    expect(infectedHex(0xffffff, 1)).not.toBe(infectedHex(0xffffff, 2));
   });
 
   it('does nothing without changes and rebuilds fully after invalidate', () => {

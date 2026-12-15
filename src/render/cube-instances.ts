@@ -5,10 +5,14 @@ import { themeWorldId } from '../levels/worlds';
 import type { ColorId, Vec3 } from '../core/types';
 import { MARK_IDS, type MarkerMeshes } from './mark-fx';
 
-/** Decay item: infected cubes turn this dark green... */
+/** Decay item: infected cubes turn this dark green (worlds 2..4 / default)... */
 export const DECAY_TINT = 0x2e6b0f;
 /** ...by this share. */
 export const DECAY_TINT_MIX = 0.6;
+
+/** Blumenwiese (world 1) pollen/blossom infection tint: warm golden pollen instead of dark green. */
+export const POLLEN_TINT = 0xffd84a;
+export const POLLEN_TINT_MIX = 0.72;
 
 /** Frost-Panzer: iced cubes get a subtle icy frost tint... */
 export const ICE_TINT = 0xdff6ff;
@@ -30,8 +34,9 @@ function mixHex(hex: number, target: number, ratio: number): number {
   return (mix(16) << 16) | (mix(8) << 8) | mix(0);
 }
 
-/** Color of an infected cube: its own color, darkened towards green. */
-export function infectedHex(hex: number): number {
+/** Color of an infected cube: darkened towards green (or warm golden pollen in World 1 / Blumenwiese). */
+export function infectedHex(hex: number, worldId?: number): number {
+  if (worldId === 1) return mixHex(hex, POLLEN_TINT, POLLEN_TINT_MIX);
   return mixHex(hex, DECAY_TINT, DECAY_TINT_MIX);
 }
 
@@ -84,6 +89,8 @@ export class CubeInstances {
   private readonly tmpColor = new THREE.Color();
   /** Hex per ColorId in the level's world theme. */
   private readonly palette: readonly number[];
+  /** World theme ID (1..4) of the running level, or undefined (tutorial). */
+  private readonly worldId: number | undefined;
 
   constructor(
     private readonly state: GameState,
@@ -95,7 +102,8 @@ export class CubeInstances {
     const { size } = state.grid;
     this.instanceOf = new Int32Array(size.x * size.y * size.z).fill(-1);
     this.cellOf = new Int32Array(cubes.instanceMatrix.count);
-    this.palette = paletteHex(themeWorldId(state.level.id));
+    this.worldId = themeWorldId(state.level.id);
+    this.palette = paletteHex(this.worldId);
   }
 
   /** Cubes at these cells were removed from the grid. */
@@ -230,7 +238,7 @@ export class CubeInstances {
   private cellHex(cell: number, color: ColorId): number {
     if (this.state.sandstormActive) return SANDSTORM_CUBE_HEX;
     let hex = this.palette[color]!;
-    if (this.state.infected.has(cell)) hex = infectedHex(hex);
+    if (this.state.infected.has(cell)) hex = infectedHex(hex, this.worldId);
     if (this.state.iceCells.has(cell)) hex = icedHex(hex);
     return hex;
   }

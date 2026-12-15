@@ -1311,6 +1311,7 @@ export class App {
     this.sandstormHud.append(this.sandstormBanner);
     this.sandstormVeil.hidden = true;
     this.sandstormVeil.setAttribute('aria-hidden', 'true');
+    this.root.style.setProperty('--sandstorm-color', hexCss(SANDSTORM_CUBE_HEX));
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const cdCard = el('div', 'pvp-countdown-card');
@@ -1388,7 +1389,10 @@ export class App {
         this.onTutorialBlocked();
         return;
       }
-      const hasStock = state.mode === 'rockets-only' && item === 'rocket' ? true : state.inventory[item] > 0;
+      const hasStock =
+        (state.mode === 'rockets-only' && item === 'rocket') || (state.mode === 'spores-only' && item === 'decay')
+          ? true
+          : state.inventory[item] > 0;
       if (!hasStock) {
         this.audio.play('blocked');
         return;
@@ -1523,13 +1527,28 @@ export class App {
 
   private syncItemBarMode(mode: GameMode): void {
     const rocketsOnly = mode === 'rockets-only';
+    const sporesOnly = mode === 'spores-only';
     const bonus = mode === 'bonus';
-    this.boardEl.hidden = rocketsOnly;
+    this.boardEl.hidden = rocketsOnly || sporesOnly;
     for (const [id, { slot, count }] of this.itemEls) {
-      slot.hidden = (rocketsOnly || (bonus && !this.opts.items)) && id !== 'rocket';
+      if (rocketsOnly) {
+        slot.hidden = id !== 'rocket';
+      } else if (sporesOnly) {
+        slot.hidden = id !== 'decay';
+      } else if (bonus && !this.opts.items) {
+        slot.hidden = id !== 'rocket';
+      } else {
+        slot.hidden = false;
+      }
       if (id === 'rocket') {
         slot.setAttribute('aria-label', rocketsOnly ? 'Rakete (unendlich)' : ITEMS.rocket.name);
         count.classList.toggle('infinite', rocketsOnly);
+      }
+      if (id === 'decay') {
+        slot.setAttribute('aria-label', sporesOnly ? 'Blüten-Sporen (unendlich)' : ITEMS.decay.name);
+        count.classList.toggle('infinite', sporesOnly);
+        const svg = slot.querySelector('svg');
+        if (svg) svg.outerHTML = sporesOnly ? specialIconSvg('spores') : itemSvg('decay');
       }
     }
   }
@@ -1570,7 +1589,7 @@ export class App {
     this.bot = tutorialStage === undefined && this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
-    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
+    if (this.state.sandstormTicks !== null) this.syncSandstormView();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
@@ -1616,6 +1635,12 @@ export class App {
     else this.root.dataset.world = String(world);
   }
 
+  /** Refresh cube colors on sandstorm transitions and expose distinct cube color count for proofs. */
+  private syncSandstormView(): void {
+    this.view.syncSandstorm();
+    this.root.dataset.cubeColors = String(this.view.distinctCubeColors());
+  }
+
   /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`, fire rates) start at 0 with every level. */
   private resetLevelCounters(): void {
     this.found = 0;
@@ -1656,10 +1681,10 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
-    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar });
+    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar, sporePar: spec.sporePar });
     this.state.inventory = this.opts.items
       ? { ...emptyInventory(), ...this.opts.items }
-      : spec.mode === 'rockets-only'
+      : spec.mode === 'rockets-only' || spec.mode === 'spores-only'
         ? emptyInventory()
         : walletInventory(loadWallet(localStorage));
     this.syncItemBarMode(spec.mode);
@@ -1672,7 +1697,7 @@ export class App {
     this.bot = this.opts.autoplay && spec.mode !== 'rockets-only' ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
-    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
+    if (this.state.sandstormTicks !== null) this.syncSandstormView();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(spec.id);
@@ -1851,13 +1876,13 @@ export class App {
         break;
       case 'sandstormStart':
         this.sandstormStarts++;
-        this.view.syncSandstorm();
-        this.audio.play('blocked');
+        this.syncSandstormView();
+        this.audio.play('sandstorm');
         vibrate(HAPTICS.activate);
         break;
       case 'sandstormEnd':
         this.sandstormEnds++;
-        this.view.syncSandstorm();
+        this.syncSandstormView();
         this.audio.play('activate');
         break;
       case 'win':
@@ -2007,6 +2032,8 @@ export class App {
     card.append(el('h2', '', heading), el('div', 'win-stars', starText(state.stars)));
     if (state.mode === 'rockets-only') {
       card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
+    } else if (state.mode === 'spores-only') {
+      card.append(el('div', 'win-rockets', `${state.sporesUsed} Sporen`));
     } else if (isBonus) {
       const total = state.level.voxels.length;
       const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
@@ -2153,9 +2180,12 @@ export class App {
     this.hudLeft.textContent =
       state.mode === 'rockets-only'
         ? `${state.grid.count} Würfel · ${state.rocketsUsed} Raketen`
-        : `${state.grid.count} Würfel`;
+        : state.mode === 'spores-only'
+          ? `${state.grid.count} Würfel · ${state.sporesUsed} Sporen`
+          : `${state.grid.count} Würfel`;
     this.root.dataset.mode = state.mode;
     this.root.dataset.rocketsUsed = String(state.rocketsUsed);
+    this.root.dataset.sporesUsed = String(state.sporesUsed);
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
@@ -2175,9 +2205,10 @@ export class App {
     this.root.dataset.infected = String(this.infected);
     this.root.dataset.decayed = String(this.decayed);
     this.root.dataset.infectedNow = String(state.infected.size);
-    this.root.dataset.items = ITEM_IDS.map(
-      (id) => `${id}:${state.mode === 'rockets-only' && id === 'rocket' ? 'inf' : state.inventory[id]}`,
-    ).join(',');
+    this.root.dataset.items = ITEM_IDS.map((id) => {
+      const inf = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'spores-only' && id === 'decay');
+      return `${id}:${inf ? 'inf' : state.inventory[id]}`;
+    }).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
     this.root.dataset.endspurt = state.endspurt ? '1' : '0';
     this.root.dataset.fireRateNormal =
@@ -2264,7 +2295,6 @@ export class App {
       this.root.dataset.sandstormTicks = String(state.sandstormTicks);
       this.root.dataset.sandstormStarts = String(this.sandstormStarts);
       this.root.dataset.sandstormEnds = String(this.sandstormEnds);
-      this.root.dataset.cubeColors = String(this.view.distinctCubeColors());
     } else {
       this.sandstormHud.hidden = true;
       this.sandstormVeil.hidden = true;
@@ -2275,7 +2305,7 @@ export class App {
       this.root.dataset.cubeColors = '';
     }
     for (const [id, { slot, count, timer }] of this.itemEls) {
-      const infinite = state.mode === 'rockets-only' && id === 'rocket';
+      const infinite = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'spores-only' && id === 'decay');
       const n = state.inventory[id];
       const label = infinite ? '∞' : String(n);
       if (count.textContent !== label) count.textContent = label;
@@ -2383,7 +2413,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.27';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.28';
   }
 
   private cleanupPvpSession(): void {
@@ -2683,7 +2713,7 @@ export class App {
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
-    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
+    if (this.state.sandstormTicks !== null) this.syncSandstormView();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(level.id);

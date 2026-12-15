@@ -103,6 +103,12 @@ describe('centralized balance config', () => {
     expect(sandstorm).toBeDefined();
     expect(sandstorm!.unlockAfterLevel).toBe(BALANCE.special.sandstorm.unlockAfterLevel);
     expect(sandstorm!.rewardTier).toBe(BALANCE.special.sandstorm.rewardTier);
+
+    const spores = getSpecialLevelBySlug('spores');
+    expect(spores).toBeDefined();
+    expect(spores!.unlockAfterLevel).toBe(BALANCE.special.spores.unlockAfterLevel);
+    expect(spores!.sporePar).toEqual(BALANCE.special.spores.sporePar);
+    expect(spores!.rewardTier).toBe(BALANCE.special.spores.rewardTier);
   });
 
   it('keeps balancing invariants valid', () => {
@@ -125,5 +131,7 @@ describe('centralized balance config', () => {
     expect(BALANCE.twoStage.maxDepth).toBeGreaterThanOrEqual(0);
     expect(BALANCE.special.sandstorm.intervalSeconds).toBe(15);
     expect(BALANCE.special.sandstorm.durationSeconds).toBe(6);
+    expect(BALANCE.special.spores.unlockAfterLevel).toBe(5);
+    expect(BALANCE.special.spores.sporePar[0]).toBeLessThan(BALANCE.special.spores.sporePar[1]);
   });
 });

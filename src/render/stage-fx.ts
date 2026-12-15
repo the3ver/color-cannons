@@ -235,9 +235,28 @@ export function sandstormSvg(): string {
   );
 }
 
+/** Inline SVG icon of a meadow blossom with floating golden pollen spores (Blüten-Sporen special level card). */
+export function sporesSvg(): string {
+  return (
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="12" cy="6.2" r="3" fill="#ff7aa8" stroke="#8a2a52" stroke-width="1"/>' +
+    '<circle cx="17.5" cy="10.2" r="3" fill="#ff7aa8" stroke="#8a2a52" stroke-width="1"/>' +
+    '<circle cx="15.4" cy="16.7" r="3" fill="#ff7aa8" stroke="#8a2a52" stroke-width="1"/>' +
+    '<circle cx="8.6" cy="16.7" r="3" fill="#ff7aa8" stroke="#8a2a52" stroke-width="1"/>' +
+    '<circle cx="6.5" cy="10.2" r="3" fill="#ff7aa8" stroke="#8a2a52" stroke-width="1"/>' +
+    '<circle cx="12" cy="12" r="3.4" fill="#ffd84a" stroke="#a87608" stroke-width="1.2"/>' +
+    '<circle cx="4.2" cy="4.4" r="1.3" fill="#ffd84a"/>' +
+    '<circle cx="20" cy="4.8" r="1.2" fill="#ffd84a"/>' +
+    '<circle cx="20.2" cy="19.4" r="1.3" fill="#ffd84a"/>' +
+    '<circle cx="3.8" cy="19.2" r="1.1" fill="#ffd84a"/>' +
+    '</svg>'
+  );
+}
+
 /** Inline SVG icon for a special level card by `SpecialLevelSpec.icon`. */
 export function specialIconSvg(icon: SpecialIconId): string {
   if (icon === 'ice') return iceSvg();
   if (icon === 'sandstorm') return sandstormSvg();
+  if (icon === 'spores') return sporesSvg();
   return rocketSvg();
 }

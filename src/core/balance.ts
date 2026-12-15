@@ -23,6 +23,8 @@ export const BALANCE = {
     rocketFlightSeconds: 0.6,
     /** Minimum time between rocket launches in rockets-only mode in seconds. */
     rocketCooldownSeconds: 0.25,
+    /** Minimum time between spore throws in spores-only mode in seconds. */
+    sporeCooldownSeconds: 0.25,
     /** Pause after releasing a shape drag before auto-rotation resumes, in seconds. */
     dragPauseSeconds: 2,
   },
@@ -157,6 +159,14 @@ export const BALANCE = {
       intervalSeconds: 15,
       /** Duration of each sandstorm in seconds. */
       durationSeconds: 6,
+    },
+    spores: {
+      /** Regular level ID that must be cleared to unlock "Blüten-Sporen" (5th level of Blumenwiese). */
+      unlockAfterLevel: 5,
+      /** Maximum spore throws for [3 stars, 2 stars]; above yields 1 star. */
+      sporePar: [24, 36] as readonly [number, number],
+      /** Effective level tier used for coin reward calculation. */
+      rewardTier: 5,
     },
   },
 

@@ -9,7 +9,7 @@ import { themeWorldId } from '../levels/worlds';
 import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
-import { CubeInstances, infectedHex, LOCK_STONE_HEX, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
+import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { DrillEffects } from './fun-fx';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
@@ -141,6 +141,7 @@ export class GameView {
   private readonly crumbs: HitParticles;
   private state: GameState | null = null;
   /** Hex per ColorId in the current level's world theme. */
+  private worldId: number | undefined;
   private palette: readonly number[] = paletteHex();
   private instances: CubeInstances | null = null;
   /** Milliseconds the last render() spent updating the cube instances, 0 if unchanged (`?perf=1`). */
@@ -207,7 +208,8 @@ export class GameView {
 
   setState(state: GameState): void {
     this.state = state;
-    this.palette = paletteHex(themeWorldId(state.level.id));
+    this.worldId = themeWorldId(state.level.id);
+    this.palette = paletteHex(this.worldId);
     const { size } = state.level;
     const d = cameraDistance(size);
     this.camera.position.set(0, d * Math.sin(CAMERA_ELEVATION), d * Math.cos(CAMERA_ELEVATION));
@@ -468,7 +470,7 @@ export class GameView {
   decay(removed: readonly Voxel[], angle: number, tilt = 0): void {
     for (const v of removed) {
       const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
-      this.crumbs.burst(p.x, p.y, p.z, infectedHex(this.palette[v.color]!));
+      this.crumbs.burst(p.x, p.y, p.z, infectedHex(this.palette[v.color]!, this.worldId));
     }
     this.cubesRemoved(removed);
   }
@@ -522,8 +524,10 @@ export class GameView {
         continue;
       }
       if (n >= MAX_PROJECTILES) continue;
-      if (p.kind === 'decay') this.placeProjectile(n++, p, t, angle, tilt, itemOrigins.decay ?? FALLBACK_ORIGIN, DECAY_COLOR);
-      else {
+      if (p.kind === 'decay') {
+        const hex = this.worldId === 1 ? POLLEN_TINT : DECAY_COLOR;
+        this.placeProjectile(n++, p, t, angle, tilt, itemOrigins.decay ?? FALLBACK_ORIGIN, hex);
+      } else {
         const hex = state.sandstormActive ? SANDSTORM_CUBE_HEX : this.palette[p.color]!;
         this.placeProjectile(n++, p, t, angle, tilt, slotOrigins[p.slot] ?? FALLBACK_ORIGIN, hex);
       }

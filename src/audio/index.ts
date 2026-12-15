@@ -304,6 +304,12 @@ function synthSound(
       playTone(ctx, dest, 'triangle', 987.77, 987.77, now + 0.055, 0.09, 0.18, 0.004);
       playTone(ctx, dest, 'sine', 1318.51, 1318.51, now + 0.11, 0.15, 0.2, 0.004);
       return 0.26;
+
+    case 'sandstorm':
+      // Desert wind gust: bandpass-filtered noise sweep rising then settling (~0.62 s).
+      playNoise(ctx, dest, getNoiseBuffer(), 'bandpass', 260, 1100, 1.8, now, 0.35, 0.2, 0.08);
+      playNoise(ctx, dest, getNoiseBuffer(), 'bandpass', 900, 320, 1.4, now + 0.2, 0.42, 0.16, 0.08);
+      return 0.62;
   }
 }
 

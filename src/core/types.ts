@@ -72,6 +72,16 @@ export interface LevelMechanics {
   sandstorm?: boolean;
   /** R2: colorless gray lock stones with a colored lock symbol; vanish when all cubes of their key color are cleared. */
   lockStones?: boolean;
+  /** R3: one waiting column starts locked until all cubes of `keyColor` are cleared. */
+  lockedColumn?: LockedColumnSpec;
+}
+
+/** R3: locks one waiting column until all cubes of `keyColor` are cleared. */
+export interface LockedColumnSpec {
+  /** 0-based waiting column index (0 .. lanes.length - 1). */
+  column: number;
+  /** Color whose complete clearance unlocks the waiting column. */
+  keyColor: ColorId;
 }
 
 /** Supported lane counts (layouts in BALANCE.lanes). */

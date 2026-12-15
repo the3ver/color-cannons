@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { botAct, newBotMemory } from '../src/core/bot';
 import { cameraInGrid, shapeCenter, worldToGridOffset } from '../src/core/camera';
-import { createGame, findTarget, SLOT_COUNT, slotWorldPosition, step, type GameState } from '../src/core/game';
+import { createGame, findTarget, slotWorldPosition, step, type GameState } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import { Rng } from '../src/core/rng';
 import type { ColorId, Vec3, Voxel } from '../src/core/types';
@@ -85,7 +85,7 @@ function refPick(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: Vec3, colo
 function refFindTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const eye = cameraInGrid(state.level.size, state.angle);
   const center = shapeCenter(state.level.size);
-  const off = worldToGridOffset(slotWorldPosition(state.level, slot), state.angle);
+  const off = worldToGridOffset(slotWorldPosition(state.level, slot, state.lanes), state.angle);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
   return refPick(state.grid, state.reserved, eye, color, (px, py, pz) => {
     const dy = py - from.y;
@@ -106,7 +106,7 @@ describe('findTarget over the surface index', () => {
         step(state);
         state.events.length = 0;
         if (state.tick % 997 !== 0) continue;
-        for (let slot = 0; slot < SLOT_COUNT; slot++) {
+        for (let slot = 0; slot < state.lanes.length; slot++) {
           for (let c = 0; c < 6; c++) expect(findTarget(state, slot, c as ColorId)).toEqual(refFindTarget(state, slot, c as ColorId));
           expect(findTarget(state, slot, null)).toEqual(refFindTarget(state, slot, null));
           checks++;

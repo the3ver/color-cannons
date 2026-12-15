@@ -3884,6 +3884,96 @@ try {
     );
   });
 
+  section('44', 'locked-column-slots', 'page', async () => {
+    const levelId = 16; // R3 locked column (col 2, keyColor 5) + R5 3 slots
+    await page.setViewportSize(phone.viewport);
+    await page.goto(`${BASE}?level=${levelId}`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
+    await page.waitForTimeout(250);
+    const beforeInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        slotCount: document.querySelectorAll('.slots .slot').length,
+        frontCount: document.querySelectorAll('.row-front .cell').length,
+        lockedColumn: app?.dataset.lockedColumn ?? '',
+        lockedColumnColor: app?.dataset.lockedColumnColor ?? '',
+        columnUnlocks: Number(app?.dataset.columnUnlocks ?? 0),
+        hasBadge: Boolean(document.querySelector('.row-front .cell[data-col="2"].col-locked .col-lock-badge svg')),
+        slots: app?.dataset.slots ?? '',
+      };
+    });
+    if (
+      beforeInfo.slotCount !== 3 ||
+      beforeInfo.frontCount !== 3 ||
+      beforeInfo.lockedColumn !== '2' ||
+      beforeInfo.lockedColumnColor !== '5' ||
+      beforeInfo.columnUnlocks !== 0 ||
+      !beforeInfo.hasBadge
+    ) {
+      throw new Error(`locked-column 44a: unexpected start state ${JSON.stringify(beforeInfo)}`);
+    }
+    // Tapping the locked column must not release its cannon.
+    await page.locator('.row-front .cell[data-col="2"]').click({ force: true });
+    await page.waitForTimeout(120);
+    const afterBlockedTap = await page.evaluate(() => document.getElementById('app')?.dataset.slots ?? '');
+    if (afterBlockedTap !== '-,-,-') {
+      throw new Error(`locked-column 44a: tap on locked column changed slots to ${afterBlockedTap}`);
+    }
+    await capture(page, { path: `${OUT}/44a-locked-column-before.png` });
+
+    // 44b: Autoplay clears keyColor 5 -> column 2 unlocks.
+    await page.goto(`${BASE}?level=${levelId}&autoplay=1&speed=16`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
+    await page.waitForFunction(
+      () => {
+        const app = document.getElementById('app');
+        return (
+          Number(app?.dataset.columnUnlocks ?? 0) >= 1 &&
+          (app?.dataset.lockedColumn ?? '') === '' &&
+          document.querySelectorAll('.col-lock-badge').length === 0
+        );
+      },
+      null,
+      { timeout: 45000 },
+    );
+    await page.waitForTimeout(120);
+    const unlockedInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        cubes: Number(app?.dataset.cubes ?? -1),
+        lockedColumn: app?.dataset.lockedColumn ?? '',
+        columnUnlocks: Number(app?.dataset.columnUnlocks ?? 0),
+        lockedCells: document.querySelectorAll('.cell.col-locked').length,
+      };
+    });
+    if (unlockedInfo.lockedColumn !== '' || unlockedInfo.columnUnlocks !== 1 || unlockedInfo.lockedCells !== 0) {
+      throw new Error(`locked-column 44b: unexpected unlocked state ${JSON.stringify(unlockedInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/44b-locked-column-unlocked.png` });
+
+    // 44c: Autoplay wins the 3-slot level after unlocking.
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 90000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const winInfo = await page.evaluate(() => ({
+      cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+      lockedColumn: document.getElementById('app')?.dataset.lockedColumn ?? '',
+      columnUnlocks: Number(document.getElementById('app')?.dataset.columnUnlocks ?? 0),
+    }));
+    if (winInfo.cubes !== 0 || winInfo.lockedColumn !== '' || winInfo.columnUnlocks !== 1) {
+      throw new Error(`locked-column 44c: unexpected win state ${JSON.stringify(winInfo)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/44c-locked-column-win.png` });
+    console.log(
+      `locked-column 44a-44c: L${levelId} (3 slots, col 2 locked key=5) -> unlocked (cubes left=${unlockedInfo.cubes}) -> win ok`,
+    );
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

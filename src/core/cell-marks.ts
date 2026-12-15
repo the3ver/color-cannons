@@ -14,7 +14,7 @@ import { Rng } from './rng';
 import type { CellMarkId, Level, Vec3, Voxel } from './types';
 
 /** What destroyed a cube (lets marks react specifically to explosions, e.g. B3 chain rockets). */
-export type DestroyCause = 'shot' | 'explosion' | 'decay' | 'resonance' | 'drill';
+export type DestroyCause = 'shot' | 'explosion' | 'decay' | 'resonance' | 'drill' | 'unlock';
 
 /** Per-`destroyCubes` batch state shared across marks removed in the same call. */
 export interface DestroyBatch {
@@ -384,9 +384,15 @@ export type CellMarks = Record<CellMarkId, Set<number>>;
  * Marked cells per kind at level start. `level.mechanics.marks`, when set, limits which kinds
  * are picked; without it every non-opt-in kind decides by itself (e.g. coins only in bonus mode).
  */
-export function pickCellMarks(level: Level, grid: VoxelGrid, seed: number, mode: GameMode): CellMarks {
+export function pickCellMarks(
+  level: Level,
+  grid: VoxelGrid,
+  seed: number,
+  mode: GameMode,
+  blocked?: ReadonlySet<number>,
+): CellMarks {
   const allowed = level.mechanics?.marks;
-  const taken = new Set<number>();
+  const taken = blocked && blocked.size > 0 ? new Set<number>(blocked) : new Set<number>();
   const marks = {} as CellMarks;
   for (const def of CELL_MARKS) {
     const enabled = allowed ? allowed.includes(def.id) : !def.optIn;

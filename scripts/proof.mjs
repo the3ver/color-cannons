@@ -3490,6 +3490,74 @@ try {
     );
   });
 
+  // 42: R2 lock stones (L10 Pagode): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.
+  section('42', 'lock-stones', 'page', async () => {
+    const lockLevelId = 10;
+    await page.setViewportSize(phone.viewport);
+    await page.goto(`${BASE}?level=${lockLevelId}`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevelId}"]`);
+    await page.waitForTimeout(250);
+    const beforeInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        cubes: Number(app?.dataset.cubes ?? 0),
+        lockStonesLeft: Number(app?.dataset.lockStonesLeft ?? 0),
+        lockStonesUnlocked: Number(app?.dataset.lockStonesUnlocked ?? 0),
+      };
+    });
+    if (beforeInfo.lockStonesLeft <= 0 || beforeInfo.lockStonesUnlocked !== 0) {
+      throw new Error(`lock-stones 42a: expected locked stones at start, got ${JSON.stringify(beforeInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/42a-lock-stones-before.png` });
+
+    // 42b: Autoplay clears the key color -> all lock stones unlock & vanish, exposing the core.
+    await page.goto(`${BASE}?level=${lockLevelId}&autoplay=1&speed=8`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevelId}"]`);
+    await page.waitForFunction(
+      () => {
+        const app = document.getElementById('app');
+        return Number(app?.dataset.lockStonesUnlocked ?? 0) > 0 && Number(app?.dataset.lockStonesLeft ?? -1) === 0;
+      },
+      null,
+      { timeout: 45000 },
+    );
+    await page.waitForTimeout(120);
+    const unlockedInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        cubes: Number(app?.dataset.cubes ?? -1),
+        lockStonesLeft: Number(app?.dataset.lockStonesLeft ?? -1),
+        lockStonesUnlocked: Number(app?.dataset.lockStonesUnlocked ?? 0),
+      };
+    });
+    if (unlockedInfo.lockStonesLeft !== 0 || unlockedInfo.lockStonesUnlocked !== beforeInfo.lockStonesLeft) {
+      throw new Error(`lock-stones 42b: expected all ${beforeInfo.lockStonesLeft} stones unlocked, got ${JSON.stringify(unlockedInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/42b-lock-stones-unlocked.png` });
+
+    // 42c: Autoplay finishes the level after unlocking.
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const winInfo = await page.evaluate(() => ({
+      cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+      lockStonesLeft: Number(document.getElementById('app')?.dataset.lockStonesLeft ?? -1),
+      stars: Number(document.getElementById('app')?.dataset.stars ?? 0),
+    }));
+    if (winInfo.cubes !== 0 || winInfo.lockStonesLeft !== 0) {
+      throw new Error(`lock-stones 42c: unexpected win state ${JSON.stringify(winInfo)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/42c-lock-stones-win.png` });
+    console.log(
+      `lock-stones 42a-42c: L${lockLevelId} start stones=${beforeInfo.lockStonesLeft} -> unlocked=${unlockedInfo.lockStonesUnlocked} (cubes left=${unlockedInfo.cubes}) -> win ok`,
+    );
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

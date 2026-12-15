@@ -123,6 +123,92 @@ export class IceOverlay {
   }
 }
 
+/**
+ * Face texture for R2 lock stones: a crisp padlock icon whose white body & shackle are
+ * multiplied by `instanceColor` (the key color), framed by a dark outline and dark keyhole
+ * for high contrast against the gray stone cube.
+ */
+export function lockStoneOverlayTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  if (g) {
+    const cx = size / 2;
+
+    // Dark outline behind shackle & body for separation on gray stone
+    g.strokeStyle = '#24272c';
+    g.lineWidth = size * 0.14;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.arc(cx, size * 0.44, size * 0.17, Math.PI, 0, false);
+    g.stroke();
+
+    const bx = size * 0.24;
+    const by = size * 0.44;
+    const bw = size * 0.52;
+    const bh = size * 0.38;
+    const r = size * 0.06;
+    const pad = size * 0.04;
+    g.fillStyle = '#24272c';
+    g.beginPath();
+    g.roundRect(bx - pad, by - pad, bw + pad * 2, bh + pad * 2, r + pad * 0.5);
+    g.fill();
+
+    // Bright shackle (multiplied by instanceColor -> key color)
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = size * 0.075;
+    g.beginPath();
+    g.arc(cx, size * 0.44, size * 0.17, Math.PI, 0, false);
+    g.stroke();
+
+    // Bright padlock body (multiplied by instanceColor -> key color)
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.roundRect(bx, by, bw, bh, r);
+    g.fill();
+
+    // Dark keyhole in the centre of the body
+    g.fillStyle = '#24272c';
+    g.beginPath();
+    g.arc(cx, by + bh * 0.42, size * 0.065, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(cx - size * 0.04, by + bh * 0.44);
+    g.lineTo(cx + size * 0.04, by + bh * 0.44);
+    g.lineTo(cx + size * 0.055, by + bh * 0.78);
+    g.lineTo(cx - size * 0.055, by + bh * 0.78);
+    g.closePath();
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Instanced padlock overlays on R2 lock stone surface cubes, tinted to each stone's key color. */
+export class LockStoneOverlay {
+  readonly geometry = new THREE.BoxGeometry(0.96, 0.96, 0.96);
+  readonly material = new THREE.MeshBasicMaterial({
+    map: lockStoneOverlayTexture(),
+    transparent: true,
+    alphaTest: 0.4,
+  });
+
+  create(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
+    mesh.count = 0;
+    return mesh;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.map?.dispose();
+    this.material.dispose();
+  }
+}
+
 /** Inline SVG icon of an ice crystal (Frost-Panzer special level card). */
 export function iceSvg(): string {
   return (

@@ -6,15 +6,15 @@ import { shapeAngle } from '../core/game';
 import type { ItemId } from '../core/items';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
-import type { CellMarkId, Vec3, Voxel } from '../core/types';
+import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
-import { CubeInstances, infectedHex, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
+import { CubeInstances, infectedHex, LOCK_STONE_HEX, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { DrillEffects } from './fun-fx';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
-import { IceOverlay, TwoStageOverlay } from './stage-fx';
+import { IceOverlay, LockStoneOverlay, TwoStageOverlay } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
 export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
@@ -111,6 +111,7 @@ export class GameView {
   private markerMeshes: MarkerMeshes = {};
   private readonly twoStageFx = new TwoStageOverlay();
   private readonly iceFx = new IceOverlay();
+  private readonly lockStoneFx = new LockStoneOverlay();
   private stageOverlays: StageOverlays = {};
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
@@ -261,7 +262,7 @@ export class GameView {
       }
       this.markerMeshes[id] = mesh;
     }
-    for (const old of [this.stageOverlays.twoStage, this.stageOverlays.ice]) {
+    for (const old of [this.stageOverlays.twoStage, this.stageOverlays.ice, this.stageOverlays.lockStone]) {
       if (old) {
         this.pivot.remove(old);
         old.dispose();
@@ -277,7 +278,12 @@ export class GameView {
       iceMesh.position.copy(this.cubes.position);
       this.pivot.add(iceMesh);
     }
-    this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh };
+    const lockStoneMesh = state.lockStones.size > 0 ? this.lockStoneFx.create(state.lockStones.size) : null;
+    if (lockStoneMesh) {
+      lockStoneMesh.position.copy(this.cubes.position);
+      this.pivot.add(lockStoneMesh);
+    }
+    this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh, lockStone: lockStoneMesh };
     this.flashes.clear();
     this.drills.clear();
     this.particles.clear();
@@ -387,6 +393,23 @@ export class GameView {
     const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
     this.particles.burst(p.x, p.y, p.z, 0xb8eeff);
     this.particles.burst(p.x, p.y, p.z, 0xffffff);
+  }
+
+  /** R2 unlock animation: stone & key-color bursts on unlocked stones plus a brief flash. */
+  unlockStones(removed: readonly Voxel[], keyColor: ColorId, angle: number, tilt = 0): void {
+    const keyHex = this.state?.sandstormActive ? SANDSTORM_CUBE_HEX : this.palette[keyColor]!;
+    const stoneHex = this.state?.sandstormActive ? SANDSTORM_CUBE_HEX : LOCK_STONE_HEX;
+    const sample = burstSample(removed);
+    for (const v of sample) {
+      const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
+      this.particles.burst(p.x, p.y, p.z, stoneHex);
+      this.particles.burst(p.x, p.y, p.z, keyHex);
+    }
+    if (sample.length > 0) {
+      const mid = this.cubeWorld(sample[Math.floor(sample.length / 2)]!, angle, this.tmpVec, tilt);
+      this.flashes.spawn(mid, 2.4);
+    }
+    this.cubesRemoved(removed);
   }
 
   /** Cubes at these cells changed color or stage (R1 recolor, Frost-Panzer ice break). */
@@ -567,8 +590,10 @@ export class GameView {
     }
     this.twoStageFx.dispose();
     this.iceFx.dispose();
+    this.lockStoneFx.dispose();
     this.stageOverlays.twoStage?.dispose();
     this.stageOverlays.ice?.dispose();
+    this.stageOverlays.lockStone?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();
     this.drills.dispose();

@@ -3945,6 +3945,44 @@ try {
     }
     await capture(page, { path: `${OUT}/43a-color-combo-active.png` });
 
+    // 43a-360: Verify combo banner fits without overlapping HUD, item bar, or slots at 360 px width.
+    const p360 = watch(await context.newPage());
+    try {
+      await p360.setViewportSize({ width: 360, height: 780 });
+      await p360.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
+      await p360.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+      await p360.waitForFunction(
+        () =>
+          Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
+          !document.querySelector('.combo-banner')?.hidden,
+        undefined,
+        { timeout: 25000 },
+      );
+      const layout360 = await p360.evaluate(() => {
+        const overlaps = (a, b) =>
+          a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+        const banner = document.querySelector('.combo-banner').getBoundingClientRect();
+        const hud = document.querySelector('.hud').getBoundingClientRect();
+        const slots = document.querySelector('.slots').getBoundingClientRect();
+        const itemBarEl = document.querySelector('.item-bar');
+        const itemBar = itemBarEl && !itemBarEl.hidden ? itemBarEl.getBoundingClientRect() : null;
+        return {
+          w: window.innerWidth,
+          h: window.innerHeight,
+          banner: { left: banner.left, right: banner.right, top: banner.top, bottom: banner.bottom },
+          inViewport: banner.left >= 0 && banner.right <= window.innerWidth && banner.top >= 0 && banner.bottom <= window.innerHeight,
+          overlapsHud: overlaps(banner, hud),
+          overlapsSlots: overlaps(banner, slots),
+          overlapsItemBar: itemBar && itemBar.width > 0 && itemBar.height > 0 ? overlaps(banner, itemBar) : false,
+        };
+      });
+      if (!layout360.inViewport || layout360.overlapsHud || layout360.overlapsSlots || layout360.overlapsItemBar) {
+        throw new Error(`fun-color-combo 43a-360: banner overlap/overflow at 360px: ${JSON.stringify(layout360)}`);
+      }
+    } finally {
+      await p360.close();
+    }
+
     // 43b: Autoplay wins L5 with 3 stars and >= 1 triggered colorCombo.
     await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=16`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
@@ -3971,6 +4009,162 @@ try {
     await capture(page, { path: `${OUT}/43b-color-combo-win.png` });
     console.log(
       `fun-color-combo 43a-43b: L5 active combo=${activeInfo.bannerText} (slots=${activeInfo.comboSlots}) -> win (${winInfo.colorCombos} combos, ${winInfo.stars}*) ok`,
+    );
+  });
+
+  section('44', 'locked-column-slots', 'page', async () => {
+    const levelId = 16; // R3 locked column (col 2, keyColor 5) + R5 3 slots
+    await page.setViewportSize(phone.viewport);
+    await page.goto(`${BASE}?level=${levelId}`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
+    await page.waitForTimeout(250);
+    const beforeInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        slotCount: document.querySelectorAll('.slots .slot').length,
+        frontCount: document.querySelectorAll('.row-front .cell').length,
+        lockedColumn: app?.dataset.lockedColumn ?? '',
+        lockedColumnColor: app?.dataset.lockedColumnColor ?? '',
+        columnUnlocks: Number(app?.dataset.columnUnlocks ?? 0),
+        hasBadge: Boolean(document.querySelector('.row-front .cell[data-col="2"].col-locked .col-lock-badge svg')),
+        slots: app?.dataset.slots ?? '',
+      };
+    });
+    if (
+      beforeInfo.slotCount !== 3 ||
+      beforeInfo.frontCount !== 3 ||
+      beforeInfo.lockedColumn !== '2' ||
+      beforeInfo.lockedColumnColor !== '5' ||
+      beforeInfo.columnUnlocks !== 0 ||
+      !beforeInfo.hasBadge
+    ) {
+      throw new Error(`locked-column 44a: unexpected start state ${JSON.stringify(beforeInfo)}`);
+    }
+    // Tapping the locked column must not release its cannon.
+    await page.locator('.row-front .cell[data-col="2"]').click({ force: true });
+    await page.waitForTimeout(120);
+    const afterBlockedTap = await page.evaluate(() => document.getElementById('app')?.dataset.slots ?? '');
+    if (afterBlockedTap !== '-,-,-') {
+      throw new Error(`locked-column 44a: tap on locked column changed slots to ${afterBlockedTap}`);
+    }
+    await capture(page, { path: `${OUT}/44a-locked-column-before.png` });
+
+    // Check .col-lock-badge geometry & zero overlap at 412px, 360px and tablet landscape (1024x768)
+    // on a dedicated page so `page` never suffers CDP viewport drift across later captures.
+    const lockViewports = [
+      { width: phone.viewport.width, height: phone.viewport.height, tag: '412x915' },
+      { width: 360, height: 780, tag: '360x780' },
+      { width: 1024, height: 768, tag: '1024x768' },
+    ];
+    const vpPage = watch(await context.newPage());
+    try {
+      await vpPage.goto(`${BASE}?level=${levelId}`);
+      await vpPage.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
+      for (const vp of lockViewports) {
+        await vpPage.setViewportSize({ width: vp.width, height: vp.height });
+        await vpPage.waitForTimeout(120);
+        const badgeCheck = await vpPage.evaluate(() => {
+          const overlaps = (a, b) =>
+            a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+          const cell = document.querySelector('.row-front .cell[data-col="2"].col-locked');
+          const badge = cell?.querySelector('.col-lock-badge');
+          const svg = badge?.querySelector('svg');
+          if (!cell || !badge || !svg) return { missing: true };
+          const cr = cell.getBoundingClientRect();
+          const br = badge.getBoundingClientRect();
+          const sr = svg.getBoundingClientRect();
+          const hud = document.querySelector('.hud')?.getBoundingClientRect();
+          const barEl = document.querySelector('.item-bar');
+          const bar = barEl && !barEl.hidden ? barEl.getBoundingClientRect() : null;
+          const slots = [...document.querySelectorAll('.slots .slot')].map((e) => e.getBoundingClientRect());
+          const siblingFrontCells = [...document.querySelectorAll('.row-front .cell')]
+            .filter((e) => e !== cell)
+            .map((e) => e.getBoundingClientRect());
+          const otherCells = [...document.querySelectorAll('.row-front .cell, .row-back .cell')]
+            .filter((e) => e !== cell)
+            .map((e) => e.getBoundingClientRect());
+          return {
+            missing: false,
+            inViewport: br.left >= 0 && br.right <= window.innerWidth && br.top >= 0 && br.bottom <= window.innerHeight,
+            insideCell:
+              br.left >= cr.left - 1 && br.right <= cr.right + 1 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1,
+            svgVisible: sr.width > 8 && sr.height > 8,
+            overlapsHud: hud ? overlaps(br, hud) : false,
+            overlapsItemBar: bar && bar.width > 0 && bar.height > 0 ? overlaps(br, bar) : false,
+            overlapsSlots: slots.some((r) => overlaps(br, r)),
+            overlapsSiblingFront: siblingFrontCells.some((r) => overlaps(br, r)),
+            svgOverlapsOtherCells: otherCells.some((r) => overlaps(sr, r)),
+            box: [Math.round(br.left), Math.round(br.top), Math.round(br.right), Math.round(br.bottom)],
+          };
+        });
+        if (
+          badgeCheck.missing ||
+          !badgeCheck.inViewport ||
+          !badgeCheck.insideCell ||
+          !badgeCheck.svgVisible ||
+          badgeCheck.overlapsHud ||
+          badgeCheck.overlapsItemBar ||
+          badgeCheck.overlapsSlots ||
+          badgeCheck.overlapsSiblingFront ||
+          badgeCheck.svgOverlapsOtherCells
+        ) {
+          throw new Error(`locked-column 44a (${vp.tag}): .col-lock-badge layout failed: ${JSON.stringify(badgeCheck)}`);
+        }
+      }
+    } finally {
+      await vpPage.close();
+    }
+
+    // 44b: Autoplay clears keyColor 5 -> column 2 unlocks.
+    await page.goto(`${BASE}?level=${levelId}&autoplay=1&speed=16`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
+    await page.waitForFunction(
+      () => {
+        const app = document.getElementById('app');
+        return (
+          Number(app?.dataset.columnUnlocks ?? 0) >= 1 &&
+          (app?.dataset.lockedColumn ?? '') === '' &&
+          document.querySelectorAll('.col-lock-badge').length === 0
+        );
+      },
+      null,
+      { timeout: 45000 },
+    );
+    await page.waitForTimeout(120);
+    const unlockedInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        cubes: Number(app?.dataset.cubes ?? -1),
+        lockedColumn: app?.dataset.lockedColumn ?? '',
+        columnUnlocks: Number(app?.dataset.columnUnlocks ?? 0),
+        lockedCells: document.querySelectorAll('.cell.col-locked').length,
+      };
+    });
+    if (unlockedInfo.lockedColumn !== '' || unlockedInfo.columnUnlocks !== 1 || unlockedInfo.lockedCells !== 0) {
+      throw new Error(`locked-column 44b: unexpected unlocked state ${JSON.stringify(unlockedInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/44b-locked-column-unlocked.png` });
+
+    // 44c: Autoplay wins the 3-slot level after unlocking.
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 90000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const winInfo = await page.evaluate(() => ({
+      cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+      lockedColumn: document.getElementById('app')?.dataset.lockedColumn ?? '',
+      columnUnlocks: Number(document.getElementById('app')?.dataset.columnUnlocks ?? 0),
+    }));
+    if (winInfo.cubes !== 0 || winInfo.lockedColumn !== '' || winInfo.columnUnlocks !== 1) {
+      throw new Error(`locked-column 44c: unexpected win state ${JSON.stringify(winInfo)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/44c-locked-column-win.png` });
+    console.log(
+      `locked-column 44a-44c: L${levelId} (3 slots, col 2 locked key=5) -> unlocked (cubes left=${unlockedInfo.cubes}) -> win ok`,
     );
   });
 

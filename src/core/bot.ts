@@ -6,6 +6,7 @@ import {
   DECAY_RADIUS,
   discard,
   firstFreeSlot,
+  isColumnLocked,
   ROTATION_TICKS,
   SLOT_COUNT,
   step,
@@ -81,11 +82,13 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     }
   }
   for (let c = 0; c < state.rows[0].length; c++) {
+    if (isColumnLocked(state, c)) continue;
     const front = state.rows[0][c];
     if (front) colorMask |= 1 << front.color;
   }
   if (freeSlot >= 0 && stalled) {
     for (let c = 0; c < state.rows[0].length; c++) {
+      if (isColumnLocked(state, c)) continue;
       const back = state.rows[1][c];
       if (back) colorMask |= 1 << back.color;
     }
@@ -107,6 +110,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     let best = -1;
     let bestScore = -Infinity;
     for (let c = 0; c < state.rows[0].length; c++) {
+      if (isColumnLocked(state, c)) continue;
       const front = state.rows[0][c];
       if (!front || counts[front.color]! === 0) continue;
       // Share of the cannon's shots that cubes visible right now can absorb; below 1 it may stall.
@@ -128,6 +132,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     if (best < 0 && stalled) {
       let frontMask = 0;
       for (let c = 0; c < state.rows[0].length; c++) {
+        if (isColumnLocked(state, c)) continue;
         const front = state.rows[0][c];
         if (front) frontMask |= 1 << front.color;
       }
@@ -146,6 +151,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       let dig = -1;
       let digScore = -Infinity;
       for (let c = 0; c < state.rows[0].length; c++) {
+        if (isColumnLocked(state, c)) continue;
         const front = state.rows[0][c];
         if (!front) continue;
         const back = state.rows[1][c];
@@ -180,7 +186,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
       longestIdleSince = since;
       longestIdleSlot = i;
     }
-    usefulFront ??= state.rows[0].some((front) => front !== null && counts[front.color]! > 0);
+    usefulFront ??= state.rows[0].some((front, c) => !isColumnLocked(state, c) && front !== null && counts[front.color]! > 0);
     if (usefulFront) {
       const slotColor = state.slots[i]?.color ?? null;
       if (slotColor !== null && state.tilt !== MAX_TILT && tryTiltForVisibility(state, 1 << slotColor)) {
@@ -195,7 +201,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   }
   // All slots full and no front cannon can fire after a full turn: discard the longest-idle slot
   // so the next decision can dig through the waiting rows for a surface color.
-  if (freeSlot < 0 && stalled && longestIdleSlot >= 0 && state.rows[0].some((front) => front !== null)) {
+  if (freeSlot < 0 && stalled && longestIdleSlot >= 0 && state.rows[0].some((front, c) => !isColumnLocked(state, c) && front !== null)) {
     discard(state, longestIdleSlot);
     mem.idleSince[longestIdleSlot] = null;
   }

@@ -1,6 +1,6 @@
 import { BALANCE } from './balance';
 import { cameraInGrid, MAX_TILT } from './camera';
-import { BONUS_TICKS, createGame, firstFreeSlot, step, tapFront, TICK_HZ, TIME_CUBE_TICKS, type GameState } from './game';
+import { BONUS_TICKS, createGame, firstFreeSlot, isColumnLocked, step, tapFront, TICK_HZ, TIME_CUBE_TICKS, type GameState } from './game';
 import { Rng } from './rng';
 import type { Level, LevelKind } from './types';
 import { isVisible, visibleColorMask } from './visibility';
@@ -42,7 +42,7 @@ export function greedyAct(state: GameState): void {
   if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
   if (firstFreeSlot(state) < 0) return;
   for (let c = 0; c < state.rows[0].length; c++) {
-    if (state.rows[0][c] !== null) {
+    if (!isColumnLocked(state, c) && state.rows[0][c] !== null) {
       tapFront(state, c);
       return;
     }
@@ -55,7 +55,7 @@ export function randomAct(state: GameState, rng: Rng): void {
   if (firstFreeSlot(state) < 0) return;
   const cols: number[] = [];
   for (let c = 0; c < state.rows[0].length; c++) {
-    if (state.rows[0][c] !== null) cols.push(c);
+    if (!isColumnLocked(state, c) && state.rows[0][c] !== null) cols.push(c);
   }
   if (cols.length > 0) {
     tapFront(state, cols[rng.int(0, cols.length - 1)]!);
@@ -84,6 +84,7 @@ export function isAttentiveBlocked(state: GameState): boolean {
   }
   if (freeSlots > 0) {
     for (let c = 0; c < state.rows[0].length; c++) {
+      if (isColumnLocked(state, c)) continue;
       const f = state.rows[0][c];
       if (f) mask |= 1 << f.color;
     }
@@ -120,6 +121,7 @@ function attentiveTilt(state: GameState, includeFront: boolean): void {
   }
   if (includeFront) {
     for (let c = 0; c < state.rows[0].length; c++) {
+      if (isColumnLocked(state, c)) continue;
       const front = state.rows[0][c];
       if (front) mask |= 1 << front.color;
     }
@@ -142,6 +144,7 @@ export function attentiveAct(state: GameState): void {
 
   let frontMask = 0;
   for (let c = 0; c < state.rows[0].length; c++) {
+    if (isColumnLocked(state, c)) continue;
     const front = state.rows[0][c];
     if (front) frontMask |= 1 << front.color;
   }
@@ -171,6 +174,7 @@ export function attentiveAct(state: GameState): void {
   let bestCol = -1;
   let bestCount = 0;
   for (let c = 0; c < state.rows[0].length; c++) {
+    if (isColumnLocked(state, c)) continue;
     const front = state.rows[0][c];
     if (!front) continue;
     const n = counts[front.color]!;
@@ -193,7 +197,7 @@ export interface StrategyResult {
 }
 
 function boardSignature(state: GameState): string {
-  let sig = `${state.grid.count}:`;
+  let sig = `${state.grid.count}:${state.lockedColumn ? state.lockedColumn.column : -1}:`;
   for (let i = 0; i < state.slots.length; i++) sig += `${state.slots[i]?.id ?? 0},`;
   for (let c = 0; c < state.rows[0].length; c++) sig += `${state.rows[0][c]?.id ?? 0},`;
   return sig;

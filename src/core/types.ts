@@ -74,6 +74,16 @@ export interface LevelMechanics {
   lockStones?: boolean;
   /** F5 Farb-Combo (Fun): 2+ cannons of the same color on active slots boost their fire rate. */
   colorCombo?: boolean;
+  /** R3: one waiting column starts locked until all cubes of `keyColor` are cleared. */
+  lockedColumn?: LockedColumnSpec;
+}
+
+/** R3: locks one waiting column until all cubes of `keyColor` are cleared. */
+export interface LockedColumnSpec {
+  /** 0-based waiting column index (0 .. lanes.length - 1). */
+  column: number;
+  /** Color whose complete clearance unlocks the waiting column. */
+  keyColor: ColorId;
 }
 
 /** Supported lane counts (layouts in BALANCE.lanes). */

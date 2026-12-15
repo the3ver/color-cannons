@@ -190,6 +190,7 @@ export class App {
   private stageHits = 0;
   private iceBreaks = 0;
   private lockStonesUnlocked = 0;
+  private columnUnlocks = 0;
   private sandstormStarts = 0;
   private sandstormEnds = 0;
   private timeToastUntilTick = 0;
@@ -666,6 +667,9 @@ export class App {
     this.root.dataset.iceBreaks = '';
     this.root.dataset.lockStonesLeft = '';
     this.root.dataset.lockStonesUnlocked = '';
+    this.root.dataset.lockedColumn = '';
+    this.root.dataset.lockedColumnColor = '';
+    this.root.dataset.columnUnlocks = '';
     this.root.dataset.sandstorm = '';
     this.root.dataset.sandstormTicks = '';
     this.root.dataset.sandstormStarts = '';
@@ -1680,6 +1684,7 @@ export class App {
     this.stageHits = 0;
     this.iceBreaks = 0;
     this.lockStonesUnlocked = 0;
+    this.columnUnlocks = 0;
     this.sandstormStarts = 0;
     this.sandstormEnds = 0;
     this.timeToastUntilTick = 0;
@@ -1791,6 +1796,28 @@ export class App {
         vibrate(HAPTICS.rocketFound);
         this.view.unlockStones(e.removed, e.keyColor, state.angle, state.tilt);
         break;
+      case 'columnUnlock': {
+        this.columnUnlocks++;
+        this.audio.play('rocketFound');
+        vibrate(HAPTICS.rocketFound);
+        const palette = paletteHex(themeWorldId(state.level.id));
+        const unlockColor = hexCss(palette[e.keyColor]!);
+        const reduced = this.isReducedMotion();
+        for (const r of [0, 1] as const) {
+          const cell = this.rowEls[r][e.column];
+          if (!cell || reduced) continue;
+          cell.style.setProperty('--unlock-color', unlockColor);
+          cell.classList.remove('col-unlocking');
+          void cell.offsetWidth;
+          cell.classList.add('col-unlocking');
+          const clear = () => {
+            cell.classList.remove('col-unlocking');
+            cell.style.removeProperty('--unlock-color');
+          };
+          cell.addEventListener('animationend', clear, { once: true });
+        }
+        break;
+      }
       case 'place':
         this.lastShotTickBySlot[e.slot] = null;
         this.audio.play('place', e.cannon.color);
@@ -2263,6 +2290,7 @@ export class App {
         state.status === 'playing' &&
         cannon !== null &&
         cannon !== undefined &&
+        cannon.active &&
         cannon.color !== null &&
         colorComboCountFor(state, cannon.color) >= 2;
       this.slotEls[i]!.classList.toggle('combo-fire', inCombo);
@@ -2330,6 +2358,7 @@ export class App {
     this.root.dataset.stageHits = String(this.stageHits);
     this.root.dataset.iceBreaks = String(this.iceBreaks);
     this.root.dataset.lockStonesUnlocked = String(this.lockStonesUnlocked);
+    this.syncLockedColumn(state);
     if (state.sandstormTicks !== null) {
       const playing = state.status === 'playing';
       const active = playing && state.sandstormActive;
@@ -2454,15 +2483,56 @@ export class App {
       if (shotsEl) shotsEl.textContent = String(item.shots);
     }
 
-    for (const child of [...cell.children]) if (child !== card) child.remove();
+    for (const child of [...cell.children]) {
+      if (child !== card && !child.classList.contains('col-lock-badge')) child.remove();
+    }
     if (card && card.parentElement !== cell) cell.prepend(card);
     return card;
+  }
+
+  /** Syncs R3 locked-column visual state (dimmed column + key-colored padlock badge) and proof attributes. */
+  private syncLockedColumn(state: GameState): void {
+    const locked = state.lockedColumn;
+    this.root.dataset.lockedColumn = locked ? String(locked.column) : '';
+    this.root.dataset.lockedColumnColor = locked ? String(locked.keyColor) : '';
+    this.root.dataset.columnUnlocks = String(this.columnUnlocks);
+    const storm = Boolean(state.sandstormActive && state.status === 'playing');
+    const palette = paletteHex(themeWorldId(state.level.id));
+    const lockCss = locked ? (storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[locked.keyColor]!)) : '';
+    for (let c = 0; c < state.lanes.length; c++) {
+      const isColLocked = locked !== null && locked.column === c;
+      for (const r of [0, 1] as const) {
+        const cell = this.rowEls[r][c];
+        if (!cell) continue;
+        cell.classList.toggle('col-locked', isColLocked);
+        if (isColLocked) {
+          cell.style.setProperty('--lock-color', lockCss);
+          cell.setAttribute('aria-disabled', 'true');
+        } else {
+          cell.style.removeProperty('--lock-color');
+          cell.removeAttribute('aria-disabled');
+        }
+      }
+      const frontCell = this.rowEls[0][c];
+      if (!frontCell) continue;
+      let badge = frontCell.querySelector<HTMLElement>(':scope > .col-lock-badge');
+      if (isColLocked) {
+        if (!badge) {
+          badge = el('div', 'col-lock-badge');
+          badge.setAttribute('aria-hidden', 'true');
+          badge.innerHTML = lockBadgeSvg();
+          frontCell.append(badge);
+        }
+      } else if (badge) {
+        badge.remove();
+      }
+    }
   }
 
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.31';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.32';
   }
 
   private cleanupPvpSession(): void {
@@ -3300,6 +3370,18 @@ function cannonEl(c: Cannon | SlotCannon, palette: readonly number[]): HTMLEleme
   rig.append(el('div', 'barrel'), carriage);
   cannon.append(rig);
   return cannon;
+}
+
+/** Padlock SVG overlay for R3 locked waiting columns (inherits key color via currentColor). */
+function lockBadgeSvg(): string {
+  return (
+    '<svg viewBox="0 0 28 28" aria-hidden="true">' +
+    '<path d="M9 12V9a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>' +
+    '<rect x="6" y="12" width="16" height="12" rx="3.5" fill="currentColor" stroke="#fff" stroke-width="1.5"/>' +
+    '<circle cx="14" cy="17.5" r="1.8" fill="#fff"/>' +
+    '<path d="M14 18.8v2.6" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' +
+    '</svg>'
+  );
 }
 
 function cannonColor(item: SlotCannon | null | undefined): Cannon['color'] | undefined {

@@ -244,6 +244,8 @@ describe('createAudio', () => {
       'rocketFound',
       'rocket',
       'explosion',
+      'purchase',
+      'sandstorm',
     ];
     for (const sound of allSounds) {
       const beforeOsc = ctx.oscillators.length;

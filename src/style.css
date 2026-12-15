@@ -2678,7 +2678,7 @@ button {
 #app[data-sandstorm='on'] .cannon.joker .barrel,
 #app[data-sandstorm='on'] .cannon.joker .barrel::before,
 #app[data-sandstorm='on'] .cannon.joker .barrel::after {
-  background: #b8aa94;
+  background: var(--sandstorm-color);
 }
 
 @media (prefers-reduced-motion: reduce) {

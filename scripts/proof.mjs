@@ -3464,6 +3464,33 @@ try {
       throw new Error(`special-sandstorm 39c reduced-motion check failed: ${JSON.stringify(reducedInfo)}`);
     }
 
+    // Post-storm calm phase: colors must be restored on both cubes and cannons.
+    await page.waitForSelector('#app[data-screen="game"][data-level="203"][data-sandstorm="calm"]', { timeout: 15000 });
+    await page.waitForTimeout(120);
+    const afterInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) =>
+        c.style.getPropertyValue('--c').trim(),
+      );
+      const veil = document.querySelector('.sandstorm-veil');
+      return {
+        sandstorm: app?.dataset.sandstorm ?? '',
+        sandstormEnds: Number(app?.dataset.sandstormEnds ?? 0),
+        cubeColors: Number(app?.dataset.cubeColors ?? 0),
+        cannonColors: [...new Set(cannons.filter(Boolean))],
+        veilHidden: veil ? veil.hidden : true,
+      };
+    });
+    if (
+      afterInfo.sandstorm !== 'calm' ||
+      afterInfo.sandstormEnds < 1 ||
+      afterInfo.cubeColors < 3 ||
+      afterInfo.cannonColors.length < 2 ||
+      !afterInfo.veilHidden
+    ) {
+      throw new Error(`special-sandstorm 39c post-storm calm check failed: ${JSON.stringify(afterInfo)}`);
+    }
+
     // 39d: Autoplay win (fast-forward with skipRender, then redraw for capture).
     await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="203"]');
@@ -3486,7 +3513,7 @@ try {
     await page.waitForTimeout(200);
     await capture(page, { path: `${OUT}/39d-sandstorm-win.png` });
     console.log(
-      `special-sandstorm 39a-39d: W2 locked/unlock-all ok, pre cubeColors=${beforeInfo.cubeColors} cannons=${beforeInfo.cannonColors.length} -> storm cubeColors=${duringInfo.cubeColors} cannons=${duringInfo.cannonColors[0]} (reduced-motion opacity=${reducedInfo.opacity}), win (${winInfo.sandstormStarts} storms) ok`,
+      `special-sandstorm 39a-39d: W2 locked/unlock-all ok, pre cubeColors=${beforeInfo.cubeColors} cannons=${beforeInfo.cannonColors.length} -> storm cubeColors=${duringInfo.cubeColors} cannons=${duringInfo.cannonColors[0]} (reduced-motion opacity=${reducedInfo.opacity}) -> calm cubeColors=${afterInfo.cubeColors} cannons=${afterInfo.cannonColors.length}, win (${winInfo.sandstormStarts} storms) ok`,
     );
   });
 

@@ -16,6 +16,7 @@ import type { ColorId } from '../core/types';
  * - rocket: rocket launches from a lane (short rising whoosh/hiss, ~0.5 s)
  * - explosion: rocket detonates on the shape (muffled boom, ~0.6-0.8 s, louder than hit)
  * - purchase: item bought in the shop (bright ascending coin chime)
+ * - sandstorm: desert sandstorm gust (bandpass-filtered wind noise sweep, ~0.6 s)
  */
 export type SoundId =
   | 'tap'
@@ -30,7 +31,8 @@ export type SoundId =
   | 'rocketFound'
   | 'rocket'
   | 'explosion'
-  | 'purchase';
+  | 'purchase'
+  | 'sandstorm';
 
 export interface GameAudio {
   /** Create/resume the AudioContext. Call from the first user gesture. Idempotent. */

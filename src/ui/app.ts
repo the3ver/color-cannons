@@ -1308,6 +1308,7 @@ export class App {
     this.sandstormHud.append(this.sandstormBanner);
     this.sandstormVeil.hidden = true;
     this.sandstormVeil.setAttribute('aria-hidden', 'true');
+    this.root.style.setProperty('--sandstorm-color', hexCss(SANDSTORM_CUBE_HEX));
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const cdCard = el('div', 'pvp-countdown-card');
@@ -1585,7 +1586,7 @@ export class App {
     this.bot = tutorialStage === undefined && this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
-    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
+    if (this.state.sandstormTicks !== null) this.syncSandstormView();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
@@ -1629,6 +1630,12 @@ export class App {
     const world = this.state ? themeWorldId(this.state.level.id) : undefined;
     if (world === undefined) delete this.root.dataset.world;
     else this.root.dataset.world = String(world);
+  }
+
+  /** Refresh cube colors on sandstorm transitions and expose distinct cube color count for proofs. */
+  private syncSandstormView(): void {
+    this.view.syncSandstorm();
+    this.root.dataset.cubeColors = String(this.view.distinctCubeColors());
   }
 
   /** Proof counters (`data-found`, `data-explosions`, `data-infected`, `data-decayed`, fire rates) start at 0 with every level. */
@@ -1686,7 +1693,7 @@ export class App {
     this.bot = this.opts.autoplay && spec.mode !== 'rockets-only' ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
-    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
+    if (this.state.sandstormTicks !== null) this.syncSandstormView();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(spec.id);
@@ -1859,13 +1866,13 @@ export class App {
         break;
       case 'sandstormStart':
         this.sandstormStarts++;
-        this.view.syncSandstorm();
-        this.audio.play('blocked');
+        this.syncSandstormView();
+        this.audio.play('sandstorm');
         vibrate(HAPTICS.activate);
         break;
       case 'sandstormEnd':
         this.sandstormEnds++;
-        this.view.syncSandstorm();
+        this.syncSandstormView();
         this.audio.play('activate');
         break;
       case 'win':
@@ -2276,7 +2283,6 @@ export class App {
       this.root.dataset.sandstormTicks = String(state.sandstormTicks);
       this.root.dataset.sandstormStarts = String(this.sandstormStarts);
       this.root.dataset.sandstormEnds = String(this.sandstormEnds);
-      this.root.dataset.cubeColors = String(this.view.distinctCubeColors());
     } else {
       this.sandstormHud.hidden = true;
       this.sandstormVeil.hidden = true;
@@ -2695,7 +2701,7 @@ export class App {
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
-    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
+    if (this.state.sandstormTicks !== null) this.syncSandstormView();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(level.id);

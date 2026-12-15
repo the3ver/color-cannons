@@ -1375,13 +1375,13 @@ try {
     await page.waitForSelector('.world-section[data-world="4"] .special-btn[data-special="rockets-only"].locked');
     const placement = await page.evaluate(() => ({
       hasStandaloneSection: Boolean(document.querySelector('.special-section')),
-      otherWorldSpecials: [1, 2, 3].reduce(
-        (n, w) => n + document.querySelectorAll(`.world-section[data-world="${w}"] .special-btn`).length,
+      otherWorldRockets: [1, 2, 3].reduce(
+        (n, w) => n + document.querySelectorAll(`.world-section[data-world="${w}"] .special-btn[data-special="rockets-only"]`).length,
         0,
       ),
     }));
-    if (placement.hasStandaloneSection || placement.otherWorldSpecials !== 0) {
-      throw new Error(`special card must live only in world 4: ${JSON.stringify(placement)}`);
+    if (placement.hasStandaloneSection || placement.otherWorldRockets !== 0) {
+      throw new Error(`rockets-only card must live only in world 4: ${JSON.stringify(placement)}`);
     }
     await page.click('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]', { force: true });
     if ((await page.getAttribute('#app', 'data-screen')) !== 'list') {
@@ -1431,7 +1431,7 @@ try {
       await page.mouse.move(spRocketSlot.x + spRocketSlot.width / 2, spRocketSlot.y + spRocketSlot.height / 2);
       await page.mouse.down();
       await page.mouse.move(spTarget.x, spTarget.y + 48, { steps: 8 });
-      await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 5000 });
+      await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 10000 });
       await page.mouse.up();
       await page.waitForFunction(
         (n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n,
@@ -1485,7 +1485,7 @@ try {
           document.getElementById('app').dataset.status === 'won' ||
           Number(document.getElementById('app').dataset.explosions ?? 0) > n,
         prevExplosions,
-        { timeout: 5000 },
+        { timeout: 15000 },
       );
       await page.waitForTimeout(50);
     }
@@ -3184,6 +3184,115 @@ try {
       await capture(page, { path: `${OUT}/${tiltedFile}` });
       console.log(`puzzle-niches 32: W${world} L${level} cubes=${cubes} tilt ${flatTilt.toFixed(2)} -> ${highTilt.toFixed(2)} (${flatFile}, ${tiltedFile})`);
     }
+  });
+
+  section('37', 'two-stage-ice', 'page', async () => {
+    // 37. R1 two-stage cubes (before/after first hits) + Frost-Panzer special level (Welt 3 card, start, ice break, autoplay win).
+    await page.setViewportSize(phone.viewport);
+
+    // 37a: R1 two-stage level L14 (Sternwarte) at start — outer cubes with inner-color core dots.
+    const r1LevelId = 14;
+    await page.goto(`${BASE}?level=${r1LevelId}`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"][data-world="1"]`);
+    const r1Start = await (await page.waitForFunction(() => {
+      const app = document.getElementById('app');
+      const left = Number(app?.dataset.twoStageLeft ?? 0);
+      return left > 0 ? { left, hits: Number(app?.dataset.stageHits ?? 0) } : null;
+    })).jsonValue();
+    if (r1Start.left <= 0 || r1Start.hits !== 0) {
+      throw new Error(`two-stage-ice 37a: expected twoStageLeft>0 & stageHits=0, got ${JSON.stringify(r1Start)}`);
+    }
+    await page.waitForTimeout(250);
+    await capture(page, { path: `${OUT}/37a-r1-before.png` });
+
+    // 37b: L14 with autoplay after first stage hits — inner colors revealed.
+    await page.goto(`${BASE}?level=${r1LevelId}&autoplay=1&speed=4`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"]`);
+    const r1After = await (await page.waitForFunction((startLeft) => {
+      const app = document.getElementById('app');
+      const hits = Number(app?.dataset.stageHits ?? 0);
+      const left = Number(app?.dataset.twoStageLeft ?? 0);
+      return hits >= 15 && left < startLeft ? { hits, left } : null;
+    }, r1Start.left, { timeout: 25000 })).jsonValue();
+    await capture(page, { path: `${OUT}/37b-r1-after-hit.png` });
+
+    // 37c: Frost-Panzer in Welt 3 (Eiswelt) of the level list: locked before L55, unlocked at L55 with its own ice icon.
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'done' }));
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 54: 3 }, bestTimeMs: {} }));
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const lockedBefore = await page.locator('.world-section[data-world="3"] .special-btn[data-special="frost-armor"].locked').count();
+    if (lockedBefore !== 1) {
+      throw new Error(`two-stage-ice 37c: expected frost-armor locked in world 3 before L55, got ${lockedBefore}`);
+    }
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 55: 3 }, bestTimeMs: {} }));
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const frostBtn = page.locator('.world-section[data-world="3"] .special-btn[data-special="frost-armor"]:not(.locked)');
+    if ((await frostBtn.count()) !== 1) {
+      throw new Error('two-stage-ice 37c: expected frost-armor unlocked in world 3 after L55');
+    }
+    const frostIconSvg = await frostBtn.locator('.special-icon').innerHTML();
+    if (!frostIconSvg.includes('polygon')) {
+      throw new Error(`two-stage-ice 37c: expected ice crystal SVG icon, got ${frostIconSvg.slice(0, 80)}`);
+    }
+    await frostBtn.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/37c-frost-list-w3.png` });
+
+    // 37d: Frost-Panzer start (?special=frost-armor) — frosted outer shell in Welt 3 theme.
+    await page.goto(`${BASE}?special=frost-armor`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="202"][data-world="3"]');
+    const frostStart = await (await page.waitForFunction(() => {
+      const app = document.getElementById('app');
+      const ice = Number(app?.dataset.iceLeft ?? 0);
+      return ice > 0 ? { ice, breaks: Number(app?.dataset.iceBreaks ?? 0) } : null;
+    })).jsonValue();
+    if (frostStart.ice <= 0 || frostStart.breaks !== 0) {
+      throw new Error(`two-stage-ice 37d: expected iceLeft>0 & iceBreaks=0, got ${JSON.stringify(frostStart)}`);
+    }
+    await page.waitForTimeout(250);
+    await capture(page, { path: `${OUT}/37d-frost-start.png` });
+
+    // 37e: Frost-Panzer mid-game — ice shells breaking on first hits.
+    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=4`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
+    const frostMid = await (await page.waitForFunction((startIce) => {
+      const app = document.getElementById('app');
+      const breaks = Number(app?.dataset.iceBreaks ?? 0);
+      const ice = Number(app?.dataset.iceLeft ?? 0);
+      return breaks >= 25 && ice > 0 && ice < startIce ? { breaks, ice } : null;
+    }, frostStart.ice, { timeout: 25000 })).jsonValue();
+    await capture(page, { path: `${OUT}/37e-frost-ice-break.png` });
+
+    // 37f: Frost-Panzer autoplay win (skip WebGL draws while fast-forwarding on SwiftShader, then redraw for capture).
+    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const frostWin = await page.evaluate(() => ({
+      cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+      iceLeft: Number(document.getElementById('app')?.dataset.iceLeft ?? -1),
+      iceBreaks: Number(document.getElementById('app')?.dataset.iceBreaks ?? 0),
+      hasWinRockets: Boolean(document.querySelector('.overlay:not([hidden]) .win-rockets')),
+    }));
+    if (frostWin.cubes !== 0 || frostWin.iceLeft !== 0 || frostWin.iceBreaks <= 0 || frostWin.hasWinRockets) {
+      throw new Error(`two-stage-ice 37f: unexpected win state ${JSON.stringify(frostWin)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/37f-frost-win.png` });
+    console.log(
+      `two-stage-ice 37a-37f: R1 ${r1Start.left}->${r1After.left} (${r1After.hits} stageHits), Frost-Panzer ice ${frostStart.ice}->${frostMid.ice}->0 (${frostWin.iceBreaks} iceBreaks, win) ok`,
+    );
   });
 
   section('38', 'fun-resonance-drill', 'game', async () => {

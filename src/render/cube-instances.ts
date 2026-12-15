@@ -10,14 +10,34 @@ export const DECAY_TINT = 0x2e6b0f;
 /** ...by this share. */
 export const DECAY_TINT_MIX = 0.6;
 
-/** Color of an infected cube: its own color, darkened towards green. */
-export function infectedHex(hex: number): number {
+/** Frost-Panzer: iced cubes get a subtle icy frost tint... */
+export const ICE_TINT = 0xdff6ff;
+/** ...by this share (keeps underlying cannon color clearly readable). */
+export const ICE_TINT_MIX = 0.22;
+
+function mixHex(hex: number, target: number, ratio: number): number {
   const mix = (shift: number) => {
     const a = (hex >> shift) & 0xff;
-    const b = (DECAY_TINT >> shift) & 0xff;
-    return Math.round(a + (b - a) * DECAY_TINT_MIX);
+    const b = (target >> shift) & 0xff;
+    return Math.round(a + (b - a) * ratio);
   };
   return (mix(16) << 16) | (mix(8) << 8) | mix(0);
+}
+
+/** Color of an infected cube: its own color, darkened towards green. */
+export function infectedHex(hex: number): number {
+  return mixHex(hex, DECAY_TINT, DECAY_TINT_MIX);
+}
+
+/** Color of an iced cube: its own color, lightly frosted towards ice-white. */
+export function icedHex(hex: number): number {
+  return mixHex(hex, ICE_TINT, ICE_TINT_MIX);
+}
+
+/** Optional stage overlay meshes (R1 two-stage inner core dots, Frost-Panzer ice shells). */
+export interface StageOverlays {
+  twoStage?: THREE.InstancedMesh | null;
+  ice?: THREE.InstancedMesh | null;
 }
 
 /** Face neighbours: a removed cube can only expose these. */
@@ -62,6 +82,7 @@ export class CubeInstances {
     readonly cubes: THREE.InstancedMesh,
     private readonly shadow: THREE.InstancedMesh | null,
     private readonly markers: MarkerMeshes = {},
+    private readonly overlays: StageOverlays = {},
   ) {
     const { size } = state.grid;
     this.instanceOf = new Int32Array(size.x * size.y * size.z).fill(-1);
@@ -83,10 +104,11 @@ export class CubeInstances {
     this.markersDirty = true;
   }
 
-  /** Cubes at these cells got infected: their color changes on the next update. */
+  /** Cubes at these cells changed color or stage (infection, two-stage hit, ice break). */
   recolor(cells: readonly Vec3[]): void {
     const { grid } = this.state;
     for (const c of cells) this.recolorPending.push(grid.index(c.x, c.y, c.z));
+    if (this.overlays.twoStage || this.overlays.ice) this.markersDirty = true;
   }
 
   /** Rebuild everything on the next `update` (e.g. after a WebGL context restore). */
@@ -151,19 +173,29 @@ export class CubeInstances {
   }
 
   private applyRecolor(): void {
+    const { grid } = this.state;
+    const sx = grid.size.x;
+    const sxz = sx * grid.size.z;
     for (const i of this.recolorPending) {
       const slot = this.instanceOf[i]!;
-      const inf = this.state.infected.get(i);
-      if (slot < 0 || !inf) continue;
-      this.cubes.setColorAt(slot, this.tmpColor.setHex(this.cellHex(i, inf.voxel.color)));
+      if (slot < 0) continue;
+      const y = Math.floor(i / sxz);
+      const rest = i - y * sxz;
+      const z = Math.floor(rest / sx);
+      const x = rest - z * sx;
+      const color = grid.color(x, y, z);
+      if (color === undefined) continue;
+      this.cubes.setColorAt(slot, this.tmpColor.setHex(this.cellHex(i, color)));
       this.touched(slot);
     }
     this.recolorPending.length = 0;
   }
 
   private cellHex(cell: number, color: ColorId): number {
-    const hex = this.palette[color]!;
-    return this.state.infected.has(cell) ? infectedHex(hex) : hex;
+    let hex = this.palette[color]!;
+    if (this.state.infected.has(cell)) hex = infectedHex(hex);
+    if (this.state.iceCells.has(cell)) hex = icedHex(hex);
+    return hex;
   }
 
   /** Removes the instance of cell `i`; the last instance moves into its slot. */
@@ -207,9 +239,33 @@ export class CubeInstances {
     if (this.shadow) this.shadow.count = this.count;
   }
 
-  /** Markers on marked cubes at the surface. Few cells, so a full pass is cheap. */
+  /** Markers and stage overlays on surface cubes. Few cells, so a full pass is cheap. */
   private rebuildMarkers(): void {
     for (const id of MARK_IDS) this.writeMarkers(this.markers[id] ?? null, this.state.marks[id]);
+    this.writeTwoStage(this.overlays.twoStage ?? null);
+    this.writeMarkers(this.overlays.ice ?? null, this.state.iceCells);
+  }
+
+  private writeTwoStage(mesh: THREE.InstancedMesh | null): void {
+    if (!mesh) return;
+    const { grid, innerColors } = this.state;
+    const sx = grid.size.x;
+    const sxz = sx * grid.size.z;
+    let m = 0;
+    for (const [i, innerColor] of innerColors) {
+      if (m >= mesh.instanceMatrix.count) break;
+      if (!grid.isSurfaceIndex(i)) continue;
+      const y = Math.floor(i / sxz);
+      const rest = i - y * sxz;
+      const z = Math.floor(rest / sx);
+      this.tmpMatrix.makeTranslation(rest - z * sx + 0.5, y + 0.5, z + 0.5);
+      mesh.setMatrixAt(m, this.tmpMatrix);
+      mesh.setColorAt(m, this.tmpColor.setHex(this.palette[innerColor]!));
+      m++;
+    }
+    mesh.count = m;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   private writeMarkers(mesh: THREE.InstancedMesh | null, cells: ReadonlySet<number>): void {

@@ -1406,8 +1406,11 @@ describe('App (jsdom)', () => {
       expect(root.querySelectorAll('.level-btn')).toHaveLength(LEVEL_COUNT);
       expect(root.querySelector('.special-section')).toBeNull();
       for (const w of [1, 2, 3]) {
-        expect(root.querySelector(`.world-section[data-world="${w}"] .special-btn`)).toBeNull();
+        expect(root.querySelector(`.world-section[data-world="${w}"] .special-btn[data-special="rockets-only"]`)).toBeNull();
       }
+      expect(
+        root.querySelector('.world-section[data-world="3"] .special-btn[data-special="frost-armor"].locked'),
+      ).not.toBeNull();
       const lockedBtn = root.querySelector<HTMLButtonElement>(
         '.world-section[data-world="4"] .special-btn[data-special="rockets-only"]',
       )!;

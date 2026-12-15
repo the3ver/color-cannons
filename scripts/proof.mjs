@@ -19,7 +19,14 @@ async function loadProofLevels() {
     if (!bonusChainTime || !bonusChainRocket || !bonusTreasure) {
       throw new Error('proof requires bonus levels covering coinChain+time, chainRockets, and treasure');
     }
-    return { ...pickProofLevels(LEVEL_SPECS), bonusChainTime, bonusChainRocket, bonusTreasure };
+    const funResonance = LEVEL_SPECS.find(
+      (s) => s.kind === 'fun' && s.mechanics?.marks?.includes('resonance') && !s.mechanics?.marks?.includes('drill'),
+    )?.id;
+    const funDrill = LEVEL_SPECS.find((s) => s.kind === 'fun' && s.mechanics?.marks?.includes('drill'))?.id;
+    if (!funResonance || !funDrill) {
+      throw new Error('proof requires fun levels covering resonance and drill');
+    }
+    return { ...pickProofLevels(LEVEL_SPECS), bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
   } finally {
     await vite.close();
   }
@@ -3177,6 +3184,56 @@ try {
       await capture(page, { path: `${OUT}/${tiltedFile}` });
       console.log(`puzzle-niches 32: W${world} L${level} cubes=${cubes} tilt ${flatTilt.toFixed(2)} -> ${highTilt.toFixed(2)} (${flatFile}, ${tiltedFile})`);
     }
+  });
+
+  section('38', 'fun-resonance-drill', 'game', async () => {
+    // 38. Fun F1 Resonance & F2 Drill on real shipped Fun levels:
+    //  - 38a: L29 (Kolosseum) start showing resonance marker icon
+    //  - 38b: L29 resonance cascade in action (flash + burst + >= 3 connected same-color cubes cleared)
+    //  - 38c: L23 (Obelisk) start showing drill marker icon
+    //  - 38d: L23 drill tunnel in action (glowing bore beam + spinning drill cone + >= 5 tunnel cubes cleared)
+
+    // 38a: resonance level start with resonance marker
+    await load(`?level=${PROOF_LEVELS.funResonance}&speed=1`);
+    await run(120);
+    await shot({ path: `${OUT}/38a-resonance-mark.png` });
+
+    // 38b: resonance cascade (speed 1.5 reaches the first resonance cube quickly while capturing the burst)
+    await load(`?level=${PROOF_LEVELS.funResonance}&autoplay=1&speed=1.5`);
+    await until(
+      () =>
+        Number(document.getElementById('app')?.dataset.resonances ?? 0) >= 1 &&
+        Number(document.getElementById('app')?.dataset.resonanceCubes ?? 0) >= 3,
+      'F1 resonance cascade triggered',
+      undefined,
+      45000,
+    );
+    const resonances = Number(await ds('resonances'));
+    const resonanceCubes = Number(await ds('resonanceCubes'));
+    await shot({ path: `${OUT}/38b-resonance-cascade.png` });
+
+    // 38c: drill level start with drill marker
+    await load(`?level=${PROOF_LEVELS.funDrill}&speed=1`);
+    await run(120);
+    await shot({ path: `${OUT}/38c-drill-mark.png` });
+
+    // 38d: drill tunnel (speed 4 reaches the first drill cube quickly and captures the tunnel/beam)
+    await load(`?level=${PROOF_LEVELS.funDrill}&autoplay=1&speed=4`);
+    await until(
+      () =>
+        Number(document.getElementById('app')?.dataset.drills ?? 0) >= 1 &&
+        Number(document.getElementById('app')?.dataset.drillCubes ?? 0) >= 5,
+      'F2 drill tunnel triggered',
+      undefined,
+      60000,
+    );
+    const drills = Number(await ds('drills'));
+    const drillCubes = Number(await ds('drillCubes'));
+    await shot({ path: `${OUT}/38d-drill-tunnel.png` });
+
+    console.log(
+      `fun-resonance-drill 38a-38d: F1 (${resonances}x, ${resonanceCubes} cubes), F2 (${drills}x, ${drillCubes} cubes) ok`,
+    );
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

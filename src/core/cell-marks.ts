@@ -3,6 +3,7 @@ import {
   CHAIN_ROCKET_TICKS,
   COIN_CHAIN_TICKS,
   coinChainMultiplier,
+  destroyCubes,
   MAX_BONUS_TICKS,
   TIME_CUBE_TICKS,
   type GameMode,
@@ -10,10 +11,10 @@ import {
 } from './game';
 import { voxelDepths, type VoxelGrid } from './grid';
 import { Rng } from './rng';
-import type { CellMarkId, Level, Voxel } from './types';
+import type { CellMarkId, Level, Vec3, Voxel } from './types';
 
 /** What destroyed a cube (lets marks react specifically to explosions, e.g. B3 chain rockets). */
-export type DestroyCause = 'shot' | 'explosion' | 'decay';
+export type DestroyCause = 'shot' | 'explosion' | 'decay' | 'resonance' | 'drill';
 
 /** Per-`destroyCubes` batch state shared across marks removed in the same call. */
 export interface DestroyBatch {
@@ -245,8 +246,137 @@ const timeMark: CellMarkDef = {
   },
 };
 
+/** Picks up to `count` untaken cells, ensuring at least one exposed surface cell when available. */
+function pickSpreadCells(
+  level: Level,
+  grid: VoxelGrid,
+  taken: ReadonlySet<number>,
+  count: number,
+  rng: Rng,
+): Set<number> {
+  if (count <= 0) return new Set();
+  const surface: number[] = [];
+  const all: number[] = [];
+  for (const v of level.voxels) {
+    const idx = grid.index(v.x, v.y, v.z);
+    if (taken.has(idx)) continue;
+    all.push(idx);
+    if (grid.isExposed(v.x, v.y, v.z)) surface.push(idx);
+  }
+  if (all.length === 0) return new Set();
+  const picked = new Set<number>();
+  if (surface.length > 0) {
+    picked.add(surface[rng.int(0, surface.length - 1)]!);
+  }
+  const rest = rng.shuffle(all.filter((idx) => !picked.has(idx)));
+  for (const idx of rest) {
+    if (picked.size >= count) break;
+    picked.add(idx);
+  }
+  return picked;
+}
+
+/** F1 resonance cubes: destroying one clears connected same-color 6-neighbours within Manhattan <= 2. */
+const resonanceMark: CellMarkDef = {
+  id: 'resonance',
+  optIn: true,
+  pick({ level, grid, seed, taken }) {
+    const { cubesPerResonance, minResonanceCells, maxResonanceCells } = BALANCE.fun;
+    const target = Math.min(
+      level.voxels.length,
+      Math.min(maxResonanceCells, Math.max(minResonanceCells, Math.round(level.voxels.length / cubesPerResonance))),
+    );
+    return pickSpreadCells(level, grid, taken, target, new Rng((seed ^ 0x7e50) >>> 0));
+  },
+  onDestroy(state, voxel) {
+    const radius = BALANCE.fun.resonanceRadius;
+    const { grid } = state;
+    const originIdx = grid.index(voxel.x, voxel.y, voxel.z);
+    const visited = new Set<number>([originIdx]);
+    const queue: Vec3[] = [{ x: voxel.x, y: voxel.y, z: voxel.z }];
+    const removed: Voxel[] = [];
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head++]!;
+      for (const [dx, dy, dz] of SIX_DIRS) {
+        const nx = cur.x + dx;
+        const ny = cur.y + dy;
+        const nz = cur.z + dz;
+        if (!grid.inBounds(nx, ny, nz)) continue;
+        if (Math.abs(nx - voxel.x) + Math.abs(ny - voxel.y) + Math.abs(nz - voxel.z) > radius) continue;
+        const nIdx = grid.index(nx, ny, nz);
+        if (visited.has(nIdx)) continue;
+        if (grid.color(nx, ny, nz) !== voxel.color) continue;
+        visited.add(nIdx);
+        queue.push({ x: nx, y: ny, z: nz });
+        removed.push({ x: nx, y: ny, z: nz, color: voxel.color });
+      }
+    }
+    state.events.push({ type: 'resonance', center: voxel, removed });
+    if (removed.length > 0) destroyCubes(state, removed, 'resonance');
+  },
+};
+
+/** F2 drill cubes: destroying one bores a horizontal 1x1 tunnel (any color) along the denser X/Z axis. */
+const drillMark: CellMarkDef = {
+  id: 'drill',
+  optIn: true,
+  pick({ level, grid, seed, taken }) {
+    const { cubesPerDrill, minDrillCells, maxDrillCells } = BALANCE.fun;
+    const target = Math.min(
+      level.voxels.length,
+      Math.min(maxDrillCells, Math.max(minDrillCells, Math.round(level.voxels.length / cubesPerDrill))),
+    );
+    return pickSpreadCells(level, grid, taken, target, new Rng((seed ^ 0xd711) >>> 0));
+  },
+  onDestroy(state, voxel) {
+    const { grid } = state;
+    const { x: sx, z: sz } = grid.size;
+    let xCount = 0;
+    for (let x = 0; x < sx; x++) if (grid.has(x, voxel.y, voxel.z)) xCount++;
+    let zCount = 0;
+    for (let z = 0; z < sz; z++) if (grid.has(voxel.x, voxel.y, z)) zCount++;
+    const axis: 'x' | 'z' = xCount >= zCount ? 'x' : 'z';
+    const limit = axis === 'x' ? sx : sz;
+    const originCoord = axis === 'x' ? voxel.x : voxel.z;
+
+    let minC = originCoord;
+    let maxC = originCoord;
+    for (let c = 0; c < limit; c++) {
+      const has = axis === 'x' ? grid.has(c, voxel.y, voxel.z) : grid.has(voxel.x, voxel.y, c);
+      if (has) {
+        if (c < minC) minC = c;
+        if (c > maxC) maxC = c;
+      }
+    }
+    const forward = originCoord - minC <= maxC - originCoord;
+    const fromC = forward ? minC : maxC;
+    const toC = forward ? maxC : minC;
+    const stepDir = forward ? 1 : -1;
+
+    const removed: Voxel[] = [];
+    for (let c = fromC; forward ? c <= toC : c >= toC; c += stepDir) {
+      const x = axis === 'x' ? c : voxel.x;
+      const z = axis === 'z' ? c : voxel.z;
+      const color = grid.color(x, voxel.y, z);
+      if (color !== undefined) removed.push({ x, y: voxel.y, z, color });
+    }
+    const start: Vec3 = axis === 'x' ? { x: fromC, y: voxel.y, z: voxel.z } : { x: voxel.x, y: voxel.y, z: fromC };
+    const end: Vec3 = axis === 'x' ? { x: toC, y: voxel.y, z: voxel.z } : { x: voxel.x, y: voxel.y, z: toC };
+    state.events.push({ type: 'drill', center: voxel, axis, start, end, removed });
+    if (removed.length > 0) destroyCubes(state, removed, 'drill');
+  },
+};
+
 /** All kinds of marked cubes. Order = pick order (disjointness) and effect order on destroy. */
-export const CELL_MARKS: readonly CellMarkDef[] = [rocketMark, coinMark, treasureMark, timeMark];
+export const CELL_MARKS: readonly CellMarkDef[] = [
+  rocketMark,
+  coinMark,
+  treasureMark,
+  timeMark,
+  resonanceMark,
+  drillMark,
+];
 
 export type CellMarks = Record<CellMarkId, Set<number>>;
 

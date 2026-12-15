@@ -135,6 +135,10 @@ export type GameEvent =
   | { type: 'coinFound'; voxel: Voxel; value?: number; multiplier?: number; treasure?: boolean }
   /** B2: a destroyed time cube extended the bonus timer. */
   | { type: 'timeBonus'; voxel: Voxel; addedTicks: number }
+  /** F1: a destroyed resonance cube cleared connected same-color neighbours within Manhattan <= 2. */
+  | { type: 'resonance'; center: Voxel; removed: Voxel[] }
+  /** F2: a destroyed drill cube bored a horizontal 1x1 tunnel through the shape (any color). */
+  | { type: 'drill'; center: Voxel; axis: 'x' | 'z'; start: Vec3; end: Vec3; removed: Voxel[] }
   | { type: 'rocketLaunch'; projectile: Projectile }
   | { type: 'turboStart'; ticks: number }
   | { type: 'jokerPlace'; slot: number; cannon: SlotCannon }

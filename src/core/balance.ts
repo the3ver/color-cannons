@@ -185,6 +185,22 @@ export const BALANCE = {
     /** B4 coin value of a treasure cube relative to a normal coin cube (2 = double). */
     treasureCoinValue: 2,
   },
+
+  /** Fun-level special cube mechanics (F1 resonance, F2 drill). */
+  fun: {
+    /** F1 resonance: about one resonance cube per this many cubes (rounded). */
+    cubesPerResonance: 400,
+    /** F1 resonance: minimum and maximum resonance cubes spawned in an enabled level. */
+    minResonanceCells: 3,
+    maxResonanceCells: 8,
+    /** F1 resonance: Manhattan distance limit for connected same-color neighbours cleared on destroy. */
+    resonanceRadius: 2,
+    /** F2 drill: about one drill cube per this many cubes (rounded). */
+    cubesPerDrill: 500,
+    /** F2 drill: minimum and maximum drill cubes spawned in an enabled level. */
+    minDrillCells: 2,
+    maxDrillCells: 6,
+  },
 } as const;
 
 export type BalanceConfig = typeof BALANCE;

@@ -3,6 +3,7 @@ import { CELL_MARKS } from '../core/cell-marks';
 import type { CellMarkId } from '../core/types';
 import { TimeMarkers, TreasureMarkers } from './bonus-fx';
 import { CoinMarkers } from './coin-fx';
+import { DrillMarkers, ResonanceMarkers } from './fun-fx';
 import { RocketMarkers } from './rocket-fx';
 
 /** Look of one cell-mark kind: instanced icon boxes over the marked surface cubes. */
@@ -18,6 +19,8 @@ export const MARK_FX: Record<CellMarkId, () => MarkerFx> = {
   coin: () => new CoinMarkers(),
   treasure: () => new TreasureMarkers(),
   time: () => new TimeMarkers(),
+  resonance: () => new ResonanceMarkers(),
+  drill: () => new DrillMarkers(),
 };
 
 /** Marker mesh per kind; null when the level has no cells of that kind. */

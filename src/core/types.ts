@@ -62,6 +62,8 @@ export interface LevelMechanics {
   coinChain?: boolean;
   /** Bonus B3: a rocket explosion hitting a rocket cube schedules a follow-up explosion at that cell. */
   chainRockets?: boolean;
+  /** True when exposed niche colors require tilting the camera (niche-shells). */
+  tilt?: boolean;
 }
 
 /** Supported lane counts (layouts in BALANCE.lanes). */

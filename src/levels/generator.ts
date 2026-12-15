@@ -1,7 +1,9 @@
-import { TOP_SIDE_NEIGHBORS } from '../core/grid';
+import { cameraInGrid, MAX_TILT } from '../core/camera';
+import { TOP_SIDE_NEIGHBORS, VoxelGrid } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
 import type { ColorId, Level, LevelKind, LevelMechanics, Size3, Voxel } from '../core/types';
+import { isVisible, VISIBILITY_ANGLES } from '../core/visibility';
 import { checkLevel } from './check';
 
 export type ShapeKind =
@@ -26,7 +28,14 @@ export type ShapeKind =
   | 'colosseum'
   | 'hourglass'
   | 'prism'
-  | 'crown';
+  | 'crown'
+  | 'flower'
+  | 'cactus'
+  | 'penguin'
+  | 'volcano'
+  | 'atrium'
+  | 'chalice'
+  | 'pavilion';
 export type PatternKind =
   | 'stripes'
   | 'checker'
@@ -38,7 +47,10 @@ export type PatternKind =
   | 'cap-shells'
   | 'band-shells'
   | 'wave-shells'
-  | 'chomper-core';
+  | 'chomper-core'
+  | 'pinata'
+  | 'motif'
+  | 'niche-shells';
 
 export interface LevelSpec {
   id: number;
@@ -265,6 +277,156 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const distToPeak = Math.abs((((angle % sector) + sector) % sector) - sector / 2);
       const halfWidth = (sector / 2) * (1 - 0.68 * t);
       return distToPeak <= halfWidth;
+    }
+    case 'flower': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const r = Math.hypot(nx, nz);
+      // Small meadow base.
+      if (ny < 0.11 && r <= 0.48) return true;
+      // Central stem.
+      if (ny < 0.56 && r <= 0.2) return true;
+      // Two upward-angled leaves along +/-x.
+      if (ny >= 0.2 && ny <= 0.44 && Math.abs(nz) <= 0.18) {
+        const ax = Math.abs(nx);
+        const leafY = 0.24 + 0.16 * ((ax - 0.14) / 0.58);
+        if (ax >= 0.14 && ax <= 0.72 && Math.abs(ny - leafY) <= 0.09) return true;
+      }
+      // Raised blossom center bud + 5 clearly separated radiating petals.
+      if (ny >= 0.54 && ny <= 0.96) {
+        const budDy = (ny - 0.78) / 0.19;
+        if ((r * r) / (0.36 * 0.36) + budDy * budDy <= 1) return true;
+        const angle = Math.atan2(nz, nx);
+        const lobe = Math.max(0, Math.cos(5 * angle));
+        const petalR = 0.28 + 0.7 * Math.pow(lobe, 0.75);
+        const petalY = 0.72 + 0.06 * r;
+        if (r <= petalR && Math.abs(ny - petalY) <= 0.12) return true;
+      }
+      return false;
+    }
+    case 'cactus': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const r = Math.hypot(nx, nz);
+      const az = Math.abs(nz);
+      // Desert base mound.
+      if (ny < 0.12 && r <= 0.72) return true;
+      // Central saguaro trunk with rounded top.
+      if (ny < 0.86 && r <= 0.3) return true;
+      if (ny >= 0.86 && ny <= 0.98) {
+        const dy = (ny - 0.86) / 0.12;
+        if (r * r / (0.3 * 0.3) + dy * dy <= 1) return true;
+      }
+      // Left arm (lower elbow + vertical forearm).
+      if (az <= 0.22) {
+        if (ny >= 0.34 && ny <= 0.5 && nx >= -0.88 && nx <= -0.2) return true;
+        if (ny >= 0.42 && ny <= 0.82 && nx >= -0.9 && nx <= -0.54) return true;
+        // Right arm (higher elbow + vertical forearm).
+        if (ny >= 0.48 && ny <= 0.64 && nx >= 0.2 && nx <= 0.88) return true;
+        if (ny >= 0.56 && ny <= 0.92 && nx >= 0.54 && nx <= 0.9) return true;
+      }
+      return false;
+    }
+    case 'penguin': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const ax = Math.abs(nx);
+      // Two webbed feet at the base.
+      if (ny < 0.12 && ax >= 0.1 && ax <= 0.54 && nz >= -0.25 && nz <= 0.66) return true;
+      // Plump oval torso.
+      const torsoDy = (ny - 0.42) / 0.34;
+      if ((nx / 0.66) ** 2 + torsoDy ** 2 + (nz / 0.58) ** 2 <= 1) return true;
+      // Two side flippers angling outward.
+      if (ny >= 0.22 && ny <= 0.6 && Math.abs(nz) <= 0.22) {
+        const t = (ny - 0.22) / 0.38;
+        const maxX = 0.88 - 0.22 * t;
+        if (ax >= 0.46 && ax <= maxX) return true;
+      }
+      // Round head.
+      const headDy = (ny - 0.79) / 0.2;
+      if ((nx / 0.48) ** 2 + headDy ** 2 + (nz / 0.46) ** 2 <= 1) return true;
+      // Pointed beak facing +z.
+      if (ny >= 0.72 && ny <= 0.84 && nz >= 0.36 && nz <= 0.78) {
+        const beakHalfW = 0.24 * (1 - (nz - 0.36) / 0.46);
+        if (ax <= Math.max(0.06, beakHalfW)) return true;
+      }
+      return false;
+    }
+    case 'volcano': {
+      const ny = (y + 0.5) / sy;
+      const nx = (x + 0.5 - cx) / cx;
+      const nz = (z + 0.5 - cz) / cz;
+      const r = Math.hypot(nx, nz);
+      const angle = Math.atan2(nz, nx);
+      const ridge = 1 + 0.04 * Math.cos(7 * angle);
+      // Steep volcanic cone tapering to a distinct summit rim.
+      const outerR = (0.98 - 0.52 * Math.pow(ny, 0.78)) * ridge;
+      if (r > outerR) return false;
+      // Deep, wide open crater bowl at the summit (clearly visible at default elevation).
+      if (ny > 0.48) {
+        const craterR = 0.36 * ((ny - 0.48) / 0.52);
+        // Bubbling lava dome at the crater floor.
+        if (ny < 0.6 && r <= 0.16) return true;
+        if (r < craterR) return false;
+      }
+      return true;
+    }
+    case 'atrium': {
+      // Walled courtyard with bevelled outer corners, subtle corner battlements, and a deep
+      // central court whose floor is hidden at default camera elevation (28°) and revealed on tilt.
+      const ny = (y + 0.5) / sy;
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      if (dx > 1 || dz > 1 || dx + dz > 1.78) return false;
+      if (ny < 0.32) return true;
+      // Deep central courtyard open to the top.
+      if (dx < 0.42 && dz < 0.42) return false;
+      // Corner battlements on the top rim.
+      if (ny >= 0.88) {
+        return dx >= 0.58 || dz >= 0.58 ? ((x + z) & 1) === 0 || (dx >= 0.66 && dz >= 0.66) : true;
+      }
+      return true;
+    }
+    case 'chalice': {
+      // Deep ceremonial goblet / caldera: solid pedestal base, waist, thick rim, and a deep
+      // inner bowl whose bottom only becomes visible when tilting the camera above 45°.
+      const ny = (y + 0.5) / sy;
+      const dx = (x + 0.5 - cx) / cx;
+      const dz = (z + 0.5 - cz) / cz;
+      const rSq = dx * dx + dz * dz;
+      const rOut = ny < 0.18 ? 0.9 : ny < 0.36 ? 0.78 + 0.14 * ((ny - 0.18) / 0.18) : 0.96;
+      if (rSq > rOut * rOut) return false;
+      if (ny < 0.34) return true;
+      const rIn = 0.34 + 0.08 * ((ny - 0.34) / 0.66);
+      return rSq >= rIn * rIn;
+    }
+    case 'pavilion': {
+      // Arched pavilion with a solid lower parapet, four side arch openings in the upper
+      // gallery, and an overhanging roof pierced by a central oculus looking down into the niche.
+      const ny = (y + 0.5) / sy;
+      const dx = Math.abs(x + 0.5 - cx) / cx;
+      const dz = Math.abs(z + 0.5 - cz) / cz;
+      if (dx > 0.96 || dz > 0.96) return false;
+      // Solid base plinth.
+      if (ny < 0.3) return true;
+      // Lower parapet wall around the deep central court (blocks 28° side views into the court).
+      if (ny < 0.58) return dx >= 0.44 || dz >= 0.44;
+      // Upper arched gallery: four stout corner pillars with open side arches along X and Z.
+      if (ny < 0.86) {
+        const inPillar = dx >= 0.5 && dz >= 0.5;
+        if (inPillar) return true;
+        // Arch spandrels near the top of the gallery.
+        const archT = (ny - 0.58) / 0.28;
+        const archHalf = 0.5 * Math.sqrt(Math.max(0, 1 - archT * archT));
+        const onWallX = dx >= 0.6 && dz >= archHalf;
+        const onWallZ = dz >= 0.6 && dx >= archHalf;
+        return onWallX || onWallZ;
+      }
+      // Overhanging peristyle roof framing a wide central oculus open to the sky.
+      return dx >= 0.54 || dz >= 0.54;
     }
   }
 }
@@ -559,6 +721,189 @@ function makePatternColor(
         return innerRest[idx % innerRest.length]!;
       };
     }
+    case 'pinata': {
+      // Colorful radial-sector outer piñata shell (palette[1..n-1]) concealing a single-colored
+      // inner motif (large flat 3D heart or 5-pointed star in palette[0]); uncovering it leaves
+      // one color for Endspurt. shellDepth=1 keeps 100% of core hidden while ensuring high greedy win rate.
+      const { depth } = computeSurfaceDepth(shape, size);
+      const shellDepth = 1;
+      // Sphere gets the 5-pointed star (L40 Sternen-Piñata); cube/octagon get the heart (L17 Herzens-Piñata).
+      const motif = shape === 'sphere' ? 1 : 0; // 0 = 3D heart, 1 = 3D 5-pointed star
+      // Semantic core color: red (0) for heart, yellow/gold (2) for star.
+      const preferredCore: ColorId = motif === 0 ? 0 : 2;
+      const coreColor = palette.includes(preferredCore) ? preferredCore : palette[0]!;
+      const shellColors = palette.filter((c) => c !== coreColor);
+      const phase = rng.next() * 2 * Math.PI;
+      const twoPi = 2 * Math.PI;
+      const { x: sx, y: sy, z: sz } = size;
+      const cy = sy / 2;
+      const rx = Math.max(1, (cx - shellDepth) * (motif === 0 ? 0.96 : 0.8));
+      const ry = Math.max(1, (cy - shellDepth) * (motif === 0 ? 0.96 : 0.8));
+      const rz = Math.max(1, (cz - shellDepth) * (motif === 0 ? 0.96 : 0.8));
+      const sector = (2 * Math.PI) / 5;
+      return (x, y, z) => {
+        const d = depth[(y * sz + z) * sx + x]!;
+        if (d >= shellDepth) {
+          const u = (x + 0.5 - cx) / rx;
+          const v = (y + 0.5 - cy) / ry;
+          const w = (z + 0.5 - cz) / rz;
+          if (motif === 0) {
+            // Plump 3D upright heart standing vertically in X-Y (facing the game camera):
+            // crisp heart silhouette (two top lobes, cleft, V-point) with beveled Z thickness
+            // reaching d=1 on front, back, sides, and top so every radial sector uncovers it.
+            const au = Math.abs(u);
+            const dLobe = ((au - 0.48) ** 2 + (v - 0.42) ** 2) / (0.5 ** 2);
+            const dPoint =
+              v <= 0.42 && v >= -0.94 ? (au / Math.max(0.01, 0.98 * ((v + 0.94) / 1.36))) ** 2 : Infinity;
+            const d2 = Math.min(dLobe, dPoint);
+            if (d2 <= 1 && Math.abs(w) <= 0.16 + 0.84 * (1 - d2) ** 2) {
+              return coreColor;
+            }
+          } else {
+            const r = Math.hypot(u, w);
+            const theta = Math.atan2(w, u);
+            const local = Math.abs((((theta % sector) + sector) % sector) - sector / 2) / (sector / 2);
+            const starR = 0.52 + 0.42 * (1 - local);
+            const rn = r / starR;
+            if (rn <= 1 && Math.abs(v) <= 0.34 * (1 - 0.25 * rn)) {
+              return coreColor;
+            }
+          }
+        }
+        const angle = Math.atan2(z + 0.5 - cz, x + 0.5 - cx) + Math.PI;
+        const norm = (((angle + phase) % twoPi) + twoPi) % twoPi;
+        return shellColors[Math.floor((norm / twoPi) * shellColors.length) % shellColors.length]!;
+      };
+    }
+    case 'motif': {
+      // Semantic world-motif coloring: assigns colors to match the shape's recognizable parts
+      // (flower: green stem/leaves + yellow center + colorful petals; volcano: dark rock + glowing
+      // crater & lava streams; penguin: dark back/head + bright belly + orange beak/feet; cactus:
+      // green trunk/arms + desert base + colorful tip blossoms). Uses all 6 palette colors on surface.
+      const { y: sy } = size;
+      return (x, y, z) => {
+        const ny = (y + 0.5) / sy;
+        const nx = (x + 0.5 - cx) / cx;
+        const nz = (z + 0.5 - cz) / cz;
+        const r = Math.hypot(nx, nz);
+        const angle = Math.atan2(nz, nx);
+        if (shape === 'flower') {
+          if (ny < 0.54) return 3; // Frühlingsgrün stem, leaves & meadow base
+          if (r <= 0.33) return 2; // Butterblume yellow center bud
+          const petalIdx = Math.floor((((angle + Math.PI) / (2 * Math.PI)) * 5) % 5);
+          const petalColors: readonly ColorId[] = [0, 5, 1, 4, 0];
+          return petalColors[petalIdx]!;
+        }
+        if (shape === 'volcano') {
+          const craterR = ny > 0.48 ? 0.36 * ((ny - 0.48) / 0.52) : 0;
+          // Glowing crater interior, bubbling lava dome, and hottest rim edge.
+          if ((ny >= 0.48 && r <= craterR + 0.08) || ny >= 0.88) return 2; // Glut yellow
+          if (ny >= 0.82) return 1; // Lava orange summit rim
+          // 4 glowing lava streams cascading down the flanks (yellow core -> orange -> red magma).
+          const stream = Math.cos(4 * angle + 0.5 * ny);
+          if (ny >= 0.16 && stream > 0.85) return 2; // Glut yellow core
+          if (ny >= 0.12 && stream > 0.68) return 1; // Lava orange
+          if (ny >= 0.08 && stream > 0.48) return 0; // Magma red border
+          // Lower sulfur vents near the base.
+          if (ny < 0.3 && Math.cos(3 * angle) > 0.1) return 3; // Schwefelgrün
+          return Math.cos(7 * angle) >= 0 ? 5 : 4; // Dark basalt rock (Amethyst / Stichflamme)
+        }
+        if (shape === 'penguin') {
+          if (ny < 0.12) return 1; // Bernstein webbed feet
+          if (ny >= 0.72 && ny <= 0.84 && nz >= 0.36) return 1; // Bernstein beak
+          if (ny >= 0.76 && ny <= 0.86 && Math.abs(nx) >= 0.26 && nz >= 0.14) return 0; // Polarrot rosy cheeks
+          if (ny >= 0.22 && ny <= 0.6 && Math.abs(nx) >= 0.52) return 4; // Gletscherblau flippers
+          if (ny >= 0.18 && ny <= 0.68 && nz >= 0.22 && Math.abs(nx) <= 0.42) {
+            return ny >= 0.58 ? 3 : 2; // Polarlicht-Grün collar + Polarlicht-Gelb belly
+          }
+          return 5; // Polarnacht-Violett dark back & head
+        }
+        if (shape === 'cactus') {
+          if (ny < 0.12 && r > 0.3) return ((x + z) & 1) === 0 ? 1 : 2; // Terrakotta + Safran desert sand rim
+          if (ny >= 0.86) return 0; // Ziegel blossom on trunk tip
+          if (ny >= 0.72 && nx <= -0.5) return 5; // Abendpflaume blossom on left arm tip
+          if (ny >= 0.8 && nx >= 0.5) return 4; // Oase blossom on right arm tip
+          return 3; // Kaktus green trunk & arms
+        }
+        return palette[Math.floor((x + y + z) / 2) % n]!;
+      };
+    }
+    case 'niche-shells': {
+      // Dedicated niche puzzle pattern:
+      // - palette[1]: exposed surface cubes inside niches/courts that are hidden at default
+      //   camera tilt (28°) across all 32 angles, yet immediately visible when tilted (70°).
+      // - palette[0]: outer surface visible at default tilt.
+      // - palette[2..n-1]: buried interior shells (depth >= 1) so standard puzzle traps hold.
+      const { depth } = computeSurfaceDepth(shape, size);
+      const { x: sx, y: sy, z: sz } = size;
+      const total = sx * sy * sz;
+      const grid = new VoxelGrid(size);
+      for (let y = 0; y < sy; y++) {
+        for (let z = 0; z < sz; z++) {
+          for (let x = 0; x < sx; x++) {
+            if (depth[(y * sz + z) * sx + x]! >= 0) grid.set(x, y, z, 0);
+          }
+        }
+      }
+      const defaultEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
+        cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, 0),
+      );
+      const tiltedEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
+        cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, MAX_TILT),
+      );
+      const isNicheCell = new Uint8Array(total);
+      for (let y = 0; y < sy; y++) {
+        for (let z = 0; z < sz; z++) {
+          for (let x = 0; x < sx; x++) {
+            const idx = (y * sz + z) * sx + x;
+            if (depth[idx] !== 0) continue;
+            let seenDefault = false;
+            for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+              if (isVisible(grid, x, y, z, defaultEyes[k]!)) {
+                seenDefault = true;
+                break;
+              }
+            }
+            if (seenDefault) continue;
+            for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+              if (isVisible(grid, x, y, z, tiltedEyes[k]!)) {
+                isNicheCell[idx] = 1;
+                break;
+              }
+            }
+          }
+        }
+      }
+      const buriedPalette = palette.slice(2);
+      const innerDepth = new Int16Array(total).fill(-1);
+      let maxInner = 0;
+      for (let i = 0; i < total; i++) {
+        if (depth[i]! >= 1) {
+          const d = depth[i]! - 1;
+          innerDepth[i] = d;
+          if (d > maxInner) maxInner = d;
+        }
+      }
+      const { depthToShell: innerToShell, shells: innerShells } = partitionShells(
+        innerDepth,
+        maxInner,
+        Math.min(3, Math.max(1, buriedPalette.length)),
+      );
+      const innerGroups = splitPaletteByShell(buriedPalette, innerShells);
+      const width = maxDim >= 10 ? 2 : 1;
+      const offset = rng.int(0, n - 1);
+      return (x, y, z) => {
+        const idx = (y * sz + z) * sx + x;
+        if (depth[idx] === 0) {
+          return isNicheCell[idx] ? palette[1]! : palette[0]!;
+        }
+        if (buriedPalette.length === 0) return palette[0]!;
+        const s = innerToShell[innerDepth[idx]!]!;
+        const cols = innerGroups[s]!;
+        if (cols.length === 1) return cols[0]!;
+        return cols[(Math.floor((x + y + z) / width) + offset) % cols.length]!;
+      };
+    }
   }
 }
 
@@ -584,6 +929,10 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     }
   }
 
+  const mechanics: LevelMechanics | undefined =
+    spec.pattern === 'niche-shells'
+      ? { ...spec.mechanics, tilt: true }
+      : spec.mechanics;
   return {
     format: 1,
     id: spec.id,
@@ -592,7 +941,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     voxels,
     seed,
     ...(spec.kind ? { kind: spec.kind } : {}),
-    ...(spec.mechanics ? { mechanics: spec.mechanics } : {}),
+    ...(mechanics ? { mechanics } : {}),
   };
 }
 

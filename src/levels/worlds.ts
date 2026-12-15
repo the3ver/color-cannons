@@ -1,3 +1,5 @@
+import { getSpecialLevelById } from './special';
+
 export interface WorldDef {
   id: number;
   name: string;
@@ -26,10 +28,11 @@ export function worldForLevel(levelId: number): WorldDef {
   return WORLDS[idx]!;
 }
 
-/** World whose theme (colors, background) level `levelId` uses; undefined outside 1..100 (tutorial, special levels). */
+/** World whose theme (colors, background) level `levelId` uses; covers regular 1..100 and special levels. */
 export function themeWorldId(levelId: number): number | undefined {
   const last = WORLDS[WORLDS.length - 1]!;
-  return levelId >= 1 && levelId <= last.end ? worldForLevel(levelId).id : undefined;
+  if (levelId >= 1 && levelId <= last.end) return worldForLevel(levelId).id;
+  return getSpecialLevelById(levelId)?.worldId;
 }
 
 /** Groups level specs into non-empty world sections, preserving spec order. */

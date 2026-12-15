@@ -129,3 +129,20 @@ describe('layout contracts', () => {
     expect(barBlock).not.toMatch(/(?:^|[\s;])top\s*:/);
   });
 });
+
+describe('gitignore', () => {
+  // Worktrees link node_modules as a symlink; `node_modules/` only matches directories,
+  // so `git add -A` committed the symlink once (PR #74 main merge, 2026-12-15).
+  it('ignores node_modules as a symlink, not only as a directory', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const status = (path: string) => {
+      try {
+        execFileSync('git', ['check-ignore', '-q', '--no-index', path]);
+        return 'ignored';
+      } catch {
+        return 'tracked';
+      }
+    };
+    expect(status('some/worktree/node_modules')).toBe('ignored');
+  });
+});

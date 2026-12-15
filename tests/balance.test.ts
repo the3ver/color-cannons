@@ -89,6 +89,11 @@ describe('centralized balance config', () => {
     expect(rocketsOnly!.unlockAfterLevel).toBe(BALANCE.special.rocketsOnly.unlockAfterLevel);
     expect(rocketsOnly!.rocketPar).toEqual(BALANCE.special.rocketsOnly.rocketPar);
     expect(rocketsOnly!.rewardTier).toBe(BALANCE.special.rocketsOnly.rewardTier);
+
+    const frostArmor = getSpecialLevelBySlug('frost-armor');
+    expect(frostArmor).toBeDefined();
+    expect(frostArmor!.unlockAfterLevel).toBe(BALANCE.special.frostArmor.unlockAfterLevel);
+    expect(frostArmor!.rewardTier).toBe(BALANCE.special.frostArmor.rewardTier);
   });
 
   it('keeps balancing invariants valid', () => {
@@ -106,5 +111,8 @@ describe('centralized balance config', () => {
     expect(BALANCE.bonus.starThresholds).toEqual([0.65, 0.35]);
     expect(BALANCE.bonus.starThresholds[0]).toBeGreaterThan(BALANCE.bonus.starThresholds[1]);
     expect(BALANCE.bonus.coinsPerCubeFirst).toBeGreaterThan(BALANCE.bonus.coinsPerCubeRepeat);
+    expect(BALANCE.twoStage.ratio).toBeGreaterThan(0);
+    expect(BALANCE.twoStage.ratio).toBeLessThanOrEqual(1);
+    expect(BALANCE.twoStage.maxDepth).toBeGreaterThanOrEqual(0);
   });
 });

@@ -6,10 +6,12 @@ import {
   EXPLOSION_RADIUS,
   ROCKET_COOLDOWN_TICKS,
   ROCKET_TICKS,
+  shotsNeeded,
   SLOT_COUNT,
   starsForRockets,
   step,
   tapFront,
+  TICK_HZ,
   useItem,
   type GameEvent,
   type GameState,
@@ -26,6 +28,7 @@ import {
   SPECIAL_LEVEL_SPECS,
 } from '../src/levels/special';
 import { themeWorldId, WORLDS } from '../src/levels/worlds';
+import { specialIconSvg } from '../src/render/stage-fx';
 import { isSpecialUnlocked, UNLOCK_ALL_KEY } from '../src/ui/progress';
 
 function stepMany(state: GameState, ticks: number): GameEvent[] {
@@ -103,13 +106,54 @@ describe('special level specs', () => {
     }
   });
 
+  it('ships frost-armor (id 202) in world 3 (Eiswelt), unlocks after L55, has its own icon, and is bot-solvable', () => {
+    const { spec, level } = getSpecialLevel('frost-armor');
+    expect(spec.id).toBe(202);
+    expect(spec.worldId).toBe(3);
+    expect(spec.unlockAfterLevel).toBe(55);
+    expect(spec.icon).toBe('ice');
+    expect(specialIconSvg('ice')).not.toBe(specialIconSvg('rocket'));
+    expect(getSpecialLevelBySlug('frost-armor')).toBe(spec);
+    expect(getSpecialLevelById(202)).toBe(spec);
+    expect(getSpecialLevelsForWorld(3)).toEqual([spec]);
+    expect(LEVELS.some((l) => l.id === spec.id)).toBe(false);
+
+    expect(validateLevelFormat(level)).toEqual([]);
+    expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
+
+    const state = createGame(level, { mode: spec.mode });
+    expect(state.iceCells.size).toBeGreaterThan(0);
+    expect(state.iceCells.size).toBeLessThan(level.voxels.length);
+    const totalNeeded = shotsNeeded(state).reduce((a, b) => a + b, 0);
+    expect(totalNeeded).toBe(level.voxels.length + state.iceCells.size);
+
+    const mem = newBotMemory();
+    let iceBreaks = 0;
+    let hits = 0;
+    for (let t = 0; t < 60 * 60 * TICK_HZ && state.status === 'playing'; t++) {
+      botAct(state, { allowDiscard: false }, mem);
+      step(state);
+      for (const e of state.events) {
+        if (e.type === 'iceBreak') iceBreaks++;
+        if (e.type === 'hit') hits++;
+      }
+      state.events.length = 0;
+    }
+    expect(state.status).toBe('won');
+    expect(state.grid.count).toBe(0);
+    expect(state.iceCells.size).toBe(0);
+    expect(state.stars).toBe(3);
+    expect(iceBreaks).toBeGreaterThan(0);
+    expect(hits).toBe(level.voxels.length);
+  });
+
   it('rockets-only level is winnable with 3 stars via greedy rocket aiming', () => {
     const { spec, level } = getSpecialLevel('rockets-only');
     const state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar });
     const rockets = greedyRocketClear(state);
     expect(state.status).toBe('won');
     expect(state.grid.count).toBe(0);
-    expect(rockets).toBeLessThanOrEqual(spec.rocketPar[0]);
+    expect(rockets).toBeLessThanOrEqual(spec.rocketPar![0]);
     expect(state.stars).toBe(3);
   });
 });
@@ -200,7 +244,10 @@ describe('special level unlocking', () => {
     expect(isSpecialUnlocked({ stars: {} }, 80, storage)).toBe(false);
     expect(isSpecialUnlocked({ stars: { 76: 3, 77: 3, 78: 3, 79: 3 } }, 80, storage)).toBe(false);
     expect(isSpecialUnlocked({ stars: { 80: 1 } }, 80, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: { 54: 3 } }, 55, storage)).toBe(false);
+    expect(isSpecialUnlocked({ stars: { 55: 1 } }, 55, storage)).toBe(true);
     mem.set(UNLOCK_ALL_KEY, '1');
     expect(isSpecialUnlocked({ stars: {} }, 80, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: {} }, 55, storage)).toBe(true);
   });
 });

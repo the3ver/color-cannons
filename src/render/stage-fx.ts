@@ -1,0 +1,141 @@
+import * as THREE from 'three';
+import type { SpecialIconId } from '../levels/special';
+import { rocketSvg } from './rocket-icon';
+
+/**
+ * Face texture for R1 two-stage cubes: a centered white core dot with a darker rim,
+ * transparent outside so the cube's outer color A remains dominant. Multiplied by
+ * `instanceColor` (inner color B) on the InstancedMesh.
+ */
+export function twoStageOverlayTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  if (g) {
+    const c = size / 2;
+    // Darker rim (multiplied by inner color B) for separation against outer color A
+    g.beginPath();
+    g.arc(c, c, size * 0.29, 0, Math.PI * 2);
+    g.fillStyle = '#484848';
+    g.fill();
+
+    // Bright inner core dot (multiplied by inner color B -> pure B)
+    g.beginPath();
+    g.arc(c, c, size * 0.22, 0, Math.PI * 2);
+    g.fillStyle = '#ffffff';
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Instanced core-dot boxes over R1 two-stage surface cubes, tinted to each cube's inner color. */
+export class TwoStageOverlay {
+  readonly geometry = new THREE.BoxGeometry(0.96, 0.96, 0.96);
+  readonly material = new THREE.MeshBasicMaterial({
+    map: twoStageOverlayTexture(),
+    transparent: true,
+    alphaTest: 0.4,
+  });
+
+  create(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
+    mesh.count = 0;
+    return mesh;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.map?.dispose();
+    this.material.dispose();
+  }
+}
+
+/**
+ * Translucent crystalline ice shell texture for Frost-Panzer: frosty cyan edges and diagonal
+ * sheen with a clear centre so the cube's own color stays readable underneath.
+ */
+export function iceOverlayTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  if (g) {
+    // Translucent icy tint across the face
+    g.fillStyle = 'rgba(195, 240, 255, 0.26)';
+    g.fillRect(0, 0, size, size);
+
+    // Diagonal crystalline sheen streaks
+    g.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    g.lineWidth = size * 0.06;
+    g.beginPath();
+    g.moveTo(size * 0.16, size * 0.56);
+    g.lineTo(size * 0.56, size * 0.16);
+    g.stroke();
+
+    g.lineWidth = size * 0.032;
+    g.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+    g.beginPath();
+    g.moveTo(size * 0.34, size * 0.78);
+    g.lineTo(size * 0.78, size * 0.34);
+    g.stroke();
+
+    // Crisp frosted border around the cube face
+    const bw = size * 0.1;
+    g.strokeStyle = 'rgba(232, 251, 255, 0.92)';
+    g.lineWidth = bw;
+    g.strokeRect(bw / 2, bw / 2, size - bw, size - bw);
+
+    // Inner cyan rim line
+    g.strokeStyle = 'rgba(110, 212, 255, 0.75)';
+    g.lineWidth = size * 0.03;
+    g.strokeRect(bw, bw, size - bw * 2, size - bw * 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Instanced translucent ice shells wrapping iced surface cubes (Frost-Panzer). */
+export class IceOverlay {
+  readonly geometry = new THREE.BoxGeometry(1.01, 1.01, 1.01);
+  readonly material = new THREE.MeshBasicMaterial({
+    map: iceOverlayTexture(),
+    transparent: true,
+    depthWrite: false,
+  });
+
+  create(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
+    mesh.count = 0;
+    mesh.renderOrder = 2;
+    return mesh;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.map?.dispose();
+    this.material.dispose();
+  }
+}
+
+/** Inline SVG icon of an ice crystal (Frost-Panzer special level card). */
+export function iceSvg(): string {
+  return (
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<polygon points="12,1.5 19.5,6 19.5,18 12,22.5 4.5,18 4.5,6" fill="#bceeff" stroke="#2c4a6b" stroke-width="1.3" stroke-linejoin="round"/>' +
+    '<polygon points="12,4.5 17,7.5 17,16.5 12,19.5 7,16.5 7,7.5" fill="#e6f9ff" stroke="#5bb8e8" stroke-width="0.9" stroke-linejoin="round"/>' +
+    '<path d="M12 4.5 V19.5 M5.5 8.2 L18.5 15.8 M18.5 8.2 L5.5 15.8" stroke="#2c4a6b" stroke-width="1.4" stroke-linecap="round"/>' +
+    '<circle cx="12" cy="12" r="2.2" fill="#ffffff" stroke="#2c4a6b" stroke-width="1"/>' +
+    '</svg>'
+  );
+}
+
+/** Inline SVG icon for a special level card by `SpecialLevelSpec.icon`. */
+export function specialIconSvg(icon: SpecialIconId): string {
+  return icon === 'ice' ? iceSvg() : rocketSvg();
+}

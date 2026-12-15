@@ -9,10 +9,11 @@ import { themeWorldId } from '../levels/worlds';
 import type { CellMarkId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
-import { CubeInstances, infectedHex } from './cube-instances';
+import { CubeInstances, infectedHex, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
+import { IceOverlay, TwoStageOverlay } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
 export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
@@ -107,6 +108,9 @@ export class GameView {
   /** Marker look per cell-mark kind and the meshes of the current level. */
   private readonly markerFx = Object.fromEntries(MARK_IDS.map((id) => [id, MARK_FX[id]()])) as Record<CellMarkId, MarkerFx>;
   private markerMeshes: MarkerMeshes = {};
+  private readonly twoStageFx = new TwoStageOverlay();
+  private readonly iceFx = new IceOverlay();
+  private stageOverlays: StageOverlays = {};
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   /** Highlight around the cube under the aiming crosshair. */
@@ -255,12 +259,29 @@ export class GameView {
       }
       this.markerMeshes[id] = mesh;
     }
+    for (const old of [this.stageOverlays.twoStage, this.stageOverlays.ice]) {
+      if (old) {
+        this.pivot.remove(old);
+        old.dispose();
+      }
+    }
+    const twoStageMesh = state.innerColors.size > 0 ? this.twoStageFx.create(state.innerColors.size) : null;
+    if (twoStageMesh) {
+      twoStageMesh.position.copy(this.cubes.position);
+      this.pivot.add(twoStageMesh);
+    }
+    const iceMesh = state.iceCells.size > 0 ? this.iceFx.create(state.iceCells.size) : null;
+    if (iceMesh) {
+      iceMesh.position.copy(this.cubes.position);
+      this.pivot.add(iceMesh);
+    }
+    this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh };
     this.flashes.clear();
     this.particles.clear();
     this.crumbs.clear();
     this.setAim(null);
     this.pivot.rotation.set(state.tilt, state.angle, 0);
-    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMeshes);
+    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMeshes, this.stageOverlays);
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
     this.renderer.setPixelRatio(this.pixelRatio.ratio);
@@ -355,6 +376,18 @@ export class GameView {
   burst(v: Voxel, angle: number, tilt = 0): void {
     const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
     this.particles.burst(p.x, p.y, p.z, this.palette[v.color]!);
+  }
+
+  /** Spawn icy shard particles when a Frost-Panzer ice shell breaks. */
+  iceBurst(v: Voxel, angle: number, tilt = 0): void {
+    const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
+    this.particles.burst(p.x, p.y, p.z, 0xb8eeff);
+    this.particles.burst(p.x, p.y, p.z, 0xffffff);
+  }
+
+  /** Cubes at these cells changed color or stage (R1 recolor, Frost-Panzer ice break). */
+  cubesChanged(cells: readonly Vec3[]): void {
+    this.instances?.recolor(cells);
   }
 
   /** Screen position (CSS px) of a cube centre at the given shape rotation and tilt. */
@@ -496,6 +529,10 @@ export class GameView {
       this.markerFx[id].dispose();
       this.markerMeshes[id]?.dispose();
     }
+    this.twoStageFx.dispose();
+    this.iceFx.dispose();
+    this.stageOverlays.twoStage?.dispose();
+    this.stageOverlays.ice?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();
     for (const o of [this.aimBox, this.aimFill]) {

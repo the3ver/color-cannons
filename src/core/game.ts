@@ -125,6 +125,10 @@ export type GameEvent =
   | { type: 'activate'; slot: number }
   | { type: 'shot'; projectile: Projectile }
   | { type: 'hit'; voxel: Voxel }
+  /** R1: first hit on a two-stage cube recolored it from `voxel.color` to `nextColor` without removing it. */
+  | { type: 'stageHit'; voxel: Voxel; nextColor: ColorId }
+  /** Frost-Panzer: first hit on an iced cube shattered its ice shell without removing it. */
+  | { type: 'iceBreak'; voxel: Voxel }
   | { type: 'empty'; slot: number }
   | { type: 'discard'; slot: number }
   | { type: 'blocked' }
@@ -226,6 +230,10 @@ export interface GameState {
   deckDeferred: boolean;
   /** Grid indices of marked cubes per kind (src/core/cell-marks.ts); a mark acts once when its cube is destroyed. */
   marks: CellMarks;
+  /** R1: grid index -> inner ColorId for two-stage cubes (1st hit recolors outer -> inner). */
+  innerColors: Map<number, ColorId>;
+  /** Frost-Panzer: grid indices of cubes encased in ice (1st hit shatters ice). */
+  iceCells: Set<number>;
   /** Alias for `marks.rocket`: cubes that release a rocket when destroyed. */
   rocketCells: Set<number>;
   /** Alias for `marks.coin`: cubes that release a coin when destroyed (bonus mode). */
@@ -486,6 +494,57 @@ export interface CreateGameOptions {
   allowEndspurt?: boolean;
 }
 
+/**
+ * R1: deterministically picks two-stage cubes (outer color A -> inner color B on first hit).
+ * Restricted to cells within `BALANCE.twoStage.maxDepth` whose inner color B has `minD[B] >= minD[A]`,
+ * so puzzle decks never receive excess outer-shell cannons waiting for deeper shells.
+ */
+function pickInnerColors(level: Level, grid: VoxelGrid, seed: number): Map<number, ColorId> {
+  const out = new Map<number, ColorId>();
+  if (!level.mechanics?.twoStage) return out;
+  const depth = voxelDepths(grid);
+  const minD = minColorDepth(grid);
+  const present: ColorId[] = [];
+  for (let c = 0; c < 6; c++) if (minD[c]! < Infinity) present.push(c as ColorId);
+  if (present.length < 2) return out;
+
+  const { ratio, maxDepth } = BALANCE.twoStage;
+  const rng = new Rng((seed ^ 0x257a6e) >>> 0);
+  const { x: sx, y: sy, z: sz } = grid.size;
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        const outer = grid.color(x, y, z);
+        if (outer === undefined) continue;
+        const idx = grid.index(x, y, z);
+        const d = depth[idx]!;
+        if (d < 0 || d > maxDepth) continue;
+        const candidates = present.filter((b) => b !== outer && minD[b]! >= minD[outer]!);
+        if (candidates.length === 0) continue;
+        if (rng.next() < ratio) {
+          out.set(idx, candidates[rng.int(0, candidates.length - 1)]!);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Frost-Panzer: marks all outer-shell (top/side exposed) cubes as encased in ice. */
+function pickIceCells(level: Level, grid: VoxelGrid): Set<number> {
+  const out = new Set<number>();
+  if (!level.mechanics?.frostShell) return out;
+  const { x: sx, y: sy, z: sz } = grid.size;
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (grid.has(x, y, z) && grid.isExposed(x, y, z)) out.add(grid.index(x, y, z));
+      }
+    }
+  }
+  return out;
+}
+
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const mode: GameMode = opts?.mode ?? (level.kind === 'bonus' ? 'bonus' : 'normal');
   const rocketPar = opts?.rocketPar ?? null;
@@ -500,6 +559,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
   const marks = pickCellMarks(level, grid, seed, mode);
+  const innerColors = pickInnerColors(level, grid, seed);
+  const iceCells = pickIceCells(level, grid);
   const lanes = lanesFor(level);
   const state: GameState = {
     level,
@@ -521,6 +582,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     deck: [],
     deckDeferred: false,
     marks,
+    innerColors,
+    iceCells,
     get rocketCells() {
       return this.marks.rocket;
     },
@@ -676,33 +739,82 @@ function advanceColumn(state: GameState, column: number): void {
 export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: DestroyCause = 'shot'): void {
   const { grid } = state;
   const batch: DestroyBatch = { coinChainStepped: false };
+  const touchedColors = new Set<ColorId>();
   for (const v of voxels) {
     // A mark effect earlier in this batch (or a nested call) may already have removed it.
-    if (!grid.has(v.x, v.y, v.z)) continue;
+    const liveColor = grid.color(v.x, v.y, v.z);
+    if (liveColor === undefined) continue;
+    const idx = grid.index(v.x, v.y, v.z);
     grid.remove(v.x, v.y, v.z);
-    state.remaining[v.color]!--;
-    triggerCellMarks(state, grid.index(v.x, v.y, v.z), v, cause, batch);
+    state.remaining[liveColor]!--;
+    touchedColors.add(liveColor);
+    const inner = state.innerColors.get(idx);
+    if (inner !== undefined) {
+      state.innerColors.delete(idx);
+      touchedColors.add(inner);
+    }
+    state.iceCells.delete(idx);
+    triggerCellMarks(state, idx, { x: v.x, y: v.y, z: v.z, color: liveColor }, cause, batch);
   }
   syncBonusStars(state);
-  for (const c of new Set(voxels.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
+  const need = state.innerColors.size === 0 ? state.remaining : shotsNeeded(state);
+  for (const c of touchedColors) if (need[c] === 0) dropFinishedColor(state, c);
 }
 
 /**
- * A cannon shot lands on a cube that is still there. Today every cube breaks with one hit;
- * multi-stage cubes (recolor on hit, ice shell) decide here whether the hit only changes the cube.
+ * A cannon shot lands on a cube that is still there.
+ * - Frost-Panzer: an iced cube loses its ice shell and stays in the grid.
+ * - R1 two-stage: a cube with an inner color recolors to it and stays in the grid.
+ * - Otherwise: the cube is destroyed.
+ * Returns true if the grid's colors or occupancy changed (so deferred decks can draw newly visible colors).
  */
-function hitCube(state: GameState, voxel: Voxel): void {
-  state.events.push({ type: 'hit', voxel });
-  destroyCubes(state, [voxel]);
+function hitCube(state: GameState, voxel: Voxel): boolean {
+  const { grid } = state;
+  const liveColor = grid.color(voxel.x, voxel.y, voxel.z);
+  if (liveColor === undefined) return false;
+  const liveVoxel: Voxel = { x: voxel.x, y: voxel.y, z: voxel.z, color: liveColor };
+  const idx = grid.index(voxel.x, voxel.y, voxel.z);
+
+  if (state.iceCells.has(idx)) {
+    state.iceCells.delete(idx);
+    state.events.push({ type: 'iceBreak', voxel: liveVoxel });
+    return false;
+  }
+
+  const inner = state.innerColors.get(idx);
+  if (inner !== undefined) {
+    state.innerColors.delete(idx);
+    grid.set(voxel.x, voxel.y, voxel.z, inner);
+    state.remaining[liveColor]!--;
+    state.remaining[inner]!++;
+    const inf = state.infected.get(idx);
+    if (inf) inf.voxel = { ...inf.voxel, color: inner };
+    state.events.push({ type: 'stageHit', voxel: liveVoxel, nextColor: inner });
+    if (shotsNeeded(state)[liveColor] === 0) dropFinishedColor(state, liveColor);
+    return true;
+  }
+
+  state.events.push({ type: 'hit', voxel: liveVoxel });
+  destroyCubes(state, [liveVoxel]);
+  return true;
 }
 
 /**
  * Cannon shots still needed per color (index = ColorId) to clear the shape: the deck at level
- * start and every refill are sized from this. Today one shot per cube, so it equals `remaining`;
- * multi-stage cubes add their extra hits here.
+ * start and every refill are sized from this. Includes extra hits for two-stage cubes (inner color)
+ * and iced cubes (ice-break hit in the cube's color).
  */
-export function shotsNeeded(state: Pick<GameState, 'remaining'>): number[] {
-  return state.remaining.slice();
+export function shotsNeeded(
+  state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>,
+): number[] {
+  const need = state.remaining.slice();
+  for (const inner of state.innerColors.values()) need[inner]!++;
+  const raw = state.grid.rawCells;
+  for (const idx of state.iceCells) {
+    const c = raw[idx]!;
+    if (c > 0) need[c - 1]!++;
+  }
+  return need;
 }
 
 /** Updates bonus-mode stars from the fraction of cubes cleared so far. */
@@ -1076,12 +1188,13 @@ export function step(state: GameState): void {
     else state.spinTick++;
   }
   state.angle = shapeAngle(state, 0);
-  const colorsBefore = remainingColorCount(state.remaining);
+  const colorsBefore = remainingColorCount(state.innerColors.size === 0 ? state.remaining : shotsNeeded(state));
 
   // 1. Land projectiles. A shot destroys its reserved target unless an explosion got there first.
   const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);
   if (landed.length) {
     const beforeCount = state.grid.count;
+    let stageChanged = false;
     state.projectiles = state.projectiles.filter((p) => p.hitTick > state.tick);
     for (const p of landed) {
       const { x, y, z } = p.target;
@@ -1093,10 +1206,15 @@ export function step(state: GameState): void {
       } else if (!state.grid.has(x, y, z)) {
         state.events.push({ type: 'fizzle', projectile: p });
       } else {
-        hitCube(state, p.target);
+        if (hitCube(state, p.target)) stageChanged = true;
       }
     }
-    if (state.deckDeferred && state.grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) {
+    if (
+      state.deckDeferred &&
+      (state.grid.count < beforeCount || stageChanged) &&
+      state.deck.length > 0 &&
+      hasEmptyRowCell(state)
+    ) {
       fillRows(state);
     }
   }
@@ -1119,7 +1237,7 @@ export function step(state: GameState): void {
     state.allowEndspurt &&
     state.mode !== 'rockets-only' &&
     colorsBefore > 1 &&
-    remainingColorCount(state.remaining) === 1
+    remainingColorCount(state.innerColors.size === 0 ? state.remaining : shotsNeeded(state)) === 1
   ) {
     state.endspurt = true;
     state.events.push({ type: 'endspurt' });

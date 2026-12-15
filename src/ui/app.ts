@@ -54,6 +54,7 @@ import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRa
 import { screenLayout, stageRect } from './layout';
 import type { StageRect } from '../render/framing';
 import { rocketSvg } from '../render/rocket-icon';
+import { specialIconSvg } from '../render/stage-fx';
 import { rocketDemoCells } from './rocket-demo';
 import {
   displayedSeconds,
@@ -179,6 +180,8 @@ export class App {
   private readonly bonusCoinsEl = el('span', 'bonus-coins');
   private bonusFirstClear = true;
   private timeBonuses = 0;
+  private stageHits = 0;
+  private iceBreaks = 0;
   private timeToastUntilTick = 0;
   private readonly pvpHudView = createPvpHud();
   private readonly pvpHud = this.pvpHudView.root;
@@ -633,6 +636,10 @@ export class App {
     this.root.dataset.treasureExposed = '';
     this.root.dataset.treasureVisible = '';
     this.root.dataset.timeBonuses = '';
+    this.root.dataset.twoStageLeft = '';
+    this.root.dataset.iceLeft = '';
+    this.root.dataset.stageHits = '';
+    this.root.dataset.iceBreaks = '';
     this.root.dataset.elapsedMs = '';
     this.root.dataset.pvpPhase = '';
     this.root.dataset.pvpOpponent = '';
@@ -669,7 +676,7 @@ export class App {
       b.dataset.special = spec.slug;
       b.dataset.level = String(spec.id);
       const icon = el('span', 'special-icon');
-      icon.innerHTML = rocketSvg();
+      icon.innerHTML = specialIconSvg(spec.icon);
       const stars = progress.stars[spec.id];
       const sub =
         stars !== undefined ? starText(stars) : open ? spec.subtitle : `Ab Level ${spec.unlockAfterLevel}`;
@@ -1588,6 +1595,8 @@ export class App {
     this.endspurtShotGaps = 0;
     this.endspurtShotGapSum = 0;
     this.timeBonuses = 0;
+    this.stageHits = 0;
+    this.iceBreaks = 0;
     this.timeToastUntilTick = 0;
     this.bonusTimeToast.hidden = true;
     this.bonusChainEl.hidden = true;
@@ -1606,7 +1615,11 @@ export class App {
     this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
     this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar });
-    this.state.inventory = emptyInventory();
+    this.state.inventory = this.opts.items
+      ? { ...emptyInventory(), ...this.opts.items }
+      : spec.mode === 'rockets-only'
+        ? emptyInventory()
+        : walletInventory(loadWallet(localStorage));
     this.syncItemBarMode(spec.mode);
     this.resetLevelCounters();
     this.cancelAllAnims();
@@ -1614,7 +1627,7 @@ export class App {
     this.renderCache = new WeakMap();
     this.boardReady = false;
     this.fxLayer.replaceChildren();
-    this.bot = null;
+    this.bot = this.opts.autoplay && spec.mode !== 'rockets-only' ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
     this.syncWorldTheme();
@@ -1669,6 +1682,18 @@ export class App {
         this.audio.play('hit', e.voxel.color);
         this.view.burst(e.voxel, state.angle, state.tilt);
         this.view.cubesRemoved([e.voxel]);
+        break;
+      case 'stageHit':
+        this.stageHits++;
+        this.audio.play('hit', e.voxel.color);
+        this.view.burst(e.voxel, state.angle, state.tilt);
+        this.view.cubesChanged([e.voxel]);
+        break;
+      case 'iceBreak':
+        this.iceBreaks++;
+        this.audio.play('hit', e.voxel.color);
+        this.view.iceBurst(e.voxel, state.angle, state.tilt);
+        this.view.cubesChanged([e.voxel]);
         break;
       case 'place':
         this.lastShotTickBySlot[e.slot] = null;
@@ -1906,7 +1931,7 @@ export class App {
     }
     const heading = isBonus ? (state.grid.count === 0 ? 'Bonus geschafft!' : 'Zeit um!') : 'Geschafft!';
     card.append(el('h2', '', heading), el('div', 'win-stars', starText(state.stars)));
-    if (special) {
+    if (state.mode === 'rockets-only') {
       card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
     } else if (isBonus) {
       const total = state.level.voxels.length;
@@ -2141,6 +2166,10 @@ export class App {
       this.root.dataset.treasureVisible = '';
       this.root.dataset.timeBonuses = '';
     }
+    this.root.dataset.twoStageLeft = String(state.innerColors.size);
+    this.root.dataset.iceLeft = String(state.iceCells.size);
+    this.root.dataset.stageHits = String(this.stageHits);
+    this.root.dataset.iceBreaks = String(this.iceBreaks);
     for (const [id, { slot, count, timer }] of this.itemEls) {
       const infinite = state.mode === 'rockets-only' && id === 'rocket';
       const n = state.inventory[id];
@@ -2245,7 +2274,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.22';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.23';
   }
 
   private cleanupPvpSession(): void {

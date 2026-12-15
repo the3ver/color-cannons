@@ -225,6 +225,10 @@ export class App {
   /** Event counters for the proof (root dataset). */
   private found = 0;
   private explosions = 0;
+  private resonances = 0;
+  private resonanceCubes = 0;
+  private drills = 0;
+  private drillCubes = 0;
   /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
   private infected = 0;
   private decayed = 0;
@@ -1587,6 +1591,10 @@ export class App {
   private resetLevelCounters(): void {
     this.found = 0;
     this.explosions = 0;
+    this.resonances = 0;
+    this.resonanceCubes = 0;
+    this.drills = 0;
+    this.drillCubes = 0;
     this.infected = 0;
     this.decayed = 0;
     this.lastShotTickBySlot.fill(null);
@@ -1739,6 +1747,20 @@ export class App {
           this.bonusTimeToast.textContent = `+${sec} s`;
           this.timeToastUntilTick = state.tick + Math.round(2 * TICK_HZ);
         }
+        break;
+      case 'resonance':
+        this.resonances++;
+        this.resonanceCubes += e.removed.length;
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
+        this.view.resonance(e.center, e.removed, state.angle, state.tilt);
+        break;
+      case 'drill':
+        this.drills++;
+        this.drillCubes += e.removed.length;
+        this.audio.play('explosion');
+        vibrate(HAPTICS.explosion);
+        this.view.drill(e.start, e.end, e.removed, state.angle, state.tilt);
         break;
       case 'rocketLaunch':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'rocket', -1);
@@ -2094,6 +2116,10 @@ export class App {
     this.root.dataset.slots = state.slots.map((s) => (s ? (s.color === null ? 'joker' : s.kind) : '-')).join(',');
     this.root.dataset.found = String(this.found);
     this.root.dataset.explosions = String(this.explosions);
+    this.root.dataset.resonances = String(this.resonances);
+    this.root.dataset.resonanceCubes = String(this.resonanceCubes);
+    this.root.dataset.drills = String(this.drills);
+    this.root.dataset.drillCubes = String(this.drillCubes);
     this.root.dataset.infected = String(this.infected);
     this.root.dataset.decayed = String(this.decayed);
     this.root.dataset.infectedNow = String(state.infected.size);
@@ -2274,7 +2300,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.23';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.24';
   }
 
   private cleanupPvpSession(): void {

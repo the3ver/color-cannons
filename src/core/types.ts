@@ -50,7 +50,7 @@ export interface Level {
 }
 
 /** Kinds of marked cubes with an effect when destroyed (registry: src/core/cell-marks.ts). */
-export type CellMarkId = 'rocket' | 'coin' | 'time' | 'treasure';
+export type CellMarkId = 'rocket' | 'coin' | 'time' | 'treasure' | 'resonance' | 'drill';
 
 /** Per-level mechanics switches. Every field optional; absent = default behaviour. */
 export interface LevelMechanics {

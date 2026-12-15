@@ -10,7 +10,9 @@ import {
   SANDSTORM_INTERVAL_TICKS,
   shotsNeeded,
   SLOT_COUNT,
+  SPORE_COOLDOWN_TICKS,
   starsForRockets,
+  starsForSpores,
   step,
   tapFront,
   TICK_HZ,
@@ -86,7 +88,6 @@ describe('special level specs', () => {
     expect(getSpecialLevelBySlug('rockets-only')).toBe(spec);
     expect(getSpecialLevelById(201)).toBe(spec);
     expect(getSpecialLevelsForWorld(4)).toEqual([spec]);
-    expect(getSpecialLevelsForWorld(1)).toEqual([]);
     expect(LEVELS.some((l) => l.id === spec.id)).toBe(false);
 
     expect(validateLevelFormat(level)).toEqual([]);
@@ -94,7 +95,7 @@ describe('special level specs', () => {
     expect(JSON.parse(JSON.stringify(level))).toEqual(level);
   });
 
-  it('assigns every special spec a valid worldId (1..4), at most one per world, and wires themeWorldId', () => {
+  it('assigns every world (1..4) exactly one special level, >= 104 total levels, and wires themeWorldId', () => {
     const validWorldIds = new Set(WORLDS.map((w) => w.id));
     const seenWorlds = new Set<number>();
     for (const spec of SPECIAL_LEVEL_SPECS) {
@@ -105,8 +106,11 @@ describe('special level specs', () => {
       expect(getSpecialLevelsForWorld(spec.worldId)).toEqual([spec]);
     }
     for (const world of WORLDS) {
-      expect(getSpecialLevelsForWorld(world.id).length).toBeLessThanOrEqual(1);
+      expect(getSpecialLevelsForWorld(world.id).length).toBe(1);
     }
+    expect(LEVELS.length).toBe(100);
+    expect(SPECIAL_LEVEL_SPECS.length).toBe(4);
+    expect(LEVELS.length + SPECIAL_LEVEL_SPECS.length).toBeGreaterThanOrEqual(104);
   });
 
   it('ships frost-armor (id 202) in world 3 (Eiswelt), unlocks after L55, has its own icon, and is bot-solvable', () => {
@@ -250,6 +254,116 @@ describe('special level specs', () => {
     expect(rockets).toBeLessThanOrEqual(spec.rocketPar![0]);
     expect(state.stars).toBe(3);
   });
+
+  it('ships spores (id 204) in world 1 (Blumenwiese), unlocks after L5, has its own icon, and bot wins across seeds', () => {
+    const { spec, level } = getSpecialLevel('spores');
+    expect(spec.id).toBe(204);
+    expect(spec.worldId).toBe(1);
+    expect(spec.unlockAfterLevel).toBe(5);
+    expect(spec.icon).toBe('spores');
+    expect(specialIconSvg('spores')).not.toBe(specialIconSvg('rocket'));
+    expect(specialIconSvg('spores')).not.toBe(specialIconSvg('ice'));
+    expect(specialIconSvg('spores')).not.toBe(specialIconSvg('sandstorm'));
+    expect(getSpecialLevelBySlug('spores')).toBe(spec);
+    expect(getSpecialLevelById(204)).toBe(spec);
+    expect(getSpecialLevelsForWorld(1)).toEqual([spec]);
+    expect(LEVELS.some((l) => l.id === spec.id)).toBe(false);
+
+    expect(validateLevelFormat(level)).toEqual([]);
+    expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
+    expect(JSON.parse(JSON.stringify(level))).toEqual(level);
+
+    // Bot wins across multiple seeds without items/discards, and default seed clears within 3-star par.
+    for (const seed of [level.seed, 101, 202, 303, 404, 505, 606, 707]) {
+      const state = createGame(level, { mode: spec.mode, sporePar: spec.sporePar, seed });
+      const mem = newBotMemory();
+      let decays = 0;
+      for (let t = 0; t < 20 * 60 * TICK_HZ && state.status === 'playing'; t++) {
+        botAct(state, { allowDiscard: false }, mem);
+        step(state);
+        for (const e of state.events) {
+          if (e.type === 'decay') decays += e.removed.length;
+        }
+        state.events.length = 0;
+      }
+      expect(state.status).toBe('won');
+      expect(state.grid.count).toBe(0);
+      expect(decays).toBe(level.voxels.length);
+      expect(state.inventory).toEqual(emptyInventory());
+      expect(state.stars).toBeGreaterThanOrEqual(1);
+      if (seed === level.seed) {
+        expect(state.sporesUsed).toBeLessThanOrEqual(spec.sporePar![0]);
+        expect(state.stars).toBe(3);
+      }
+    }
+  });
+});
+
+describe('spores-only core mode', () => {
+  it('starts with empty deck, rows, slots, and rocketCells and never refills cannons or triggers endspurt', () => {
+    const { spec, level } = getSpecialLevel('spores');
+    const state = createGame(level, { mode: spec.mode, sporePar: spec.sporePar });
+    expect(state.mode).toBe('spores-only');
+    expect(state.deck).toEqual([]);
+    expect(state.rows[0].every((c) => c === null)).toBe(true);
+    expect(state.rows[1].every((c) => c === null)).toBe(true);
+    expect(state.slots.every((s) => s === null)).toBe(true);
+    expect(state.rocketCells.size).toBe(0);
+    expect(state.allowEndspurt).toBe(false);
+    expect(state.inventory).toEqual(emptyInventory());
+    expect(() => createGame(level, { mode: 'spores-only', presetDeck: [{ color: 0, shots: 5 }] })).toThrow(RangeError);
+
+    const events = stepMany(state, 120);
+    expect(events.some((e) => e.type === 'refill')).toBe(false);
+    expect(state.deck).toEqual([]);
+  });
+
+  it('allows infinite spores without touching inventory, enforces cooldown, blocks other items, and scores par stars', () => {
+    const { spec, level } = getSpecialLevel('spores');
+    const state = createGame(level, { mode: spec.mode, sporePar: [2, 4] });
+    const target = level.voxels[0]!;
+    const target2 = level.voxels[level.voxels.length - 1]!;
+
+    expect(state.inventory.decay).toBe(0);
+    expect(useItem(state, 'rocket', target)).toBe(false);
+    expect(useItem(state, 'turbo')).toBe(false);
+    expect(useItem(state, 'joker')).toBe(false);
+    expect(tapFront(state, 0)).toBe(false);
+    expect(discard(state, 0)).toBe(false);
+    state.events.length = 0;
+
+    // First spore succeeds with 0 inventory.
+    expect(useItem(state, 'decay', target)).toBe(true);
+    expect(state.inventory.decay).toBe(0);
+    expect(state.sporesUsed).toBe(1);
+    expect(state.stars).toBe(3);
+    expect(state.sporeCooldownTicks).toBe(SPORE_COOLDOWN_TICKS);
+
+    // Immediate second spore is blocked by cooldown.
+    expect(useItem(state, 'decay', target2)).toBe(false);
+    expect(state.sporesUsed).toBe(1);
+
+    // After cooldown expires, another spore launches cleanly.
+    stepMany(state, SPORE_COOLDOWN_TICKS);
+    expect(state.sporeCooldownTicks).toBe(0);
+    expect(useItem(state, 'decay', target2)).toBe(true);
+    expect(state.inventory.decay).toBe(0);
+    expect(state.sporesUsed).toBe(2);
+    expect(state.stars).toBe(3);
+
+    // Passing par[0] drops to 2 stars, passing par[1] drops to 1 star (never 0).
+    for (let i = 0; i < 3; i++) {
+      stepMany(state, SPORE_COOLDOWN_TICKS);
+      const anyVoxel = level.voxels.find((v) => state.grid.has(v.x, v.y, v.z));
+      if (!anyVoxel) break;
+      expect(useItem(state, 'decay', anyVoxel)).toBe(true);
+    }
+    expect(state.sporesUsed).toBe(5);
+    expect(state.stars).toBe(1);
+    expect(starsForSpores(2, [2, 4])).toBe(3);
+    expect(starsForSpores(3, [2, 4])).toBe(2);
+    expect(starsForSpores(5, [2, 4])).toBe(1);
+  });
 });
 
 describe('rockets-only core mode', () => {
@@ -342,9 +456,12 @@ describe('special level unlocking', () => {
     expect(isSpecialUnlocked({ stars: { 55: 1 } }, 55, storage)).toBe(true);
     expect(isSpecialUnlocked({ stars: { 29: 3 } }, 30, storage)).toBe(false);
     expect(isSpecialUnlocked({ stars: { 30: 1 } }, 30, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: { 4: 3 } }, 5, storage)).toBe(false);
+    expect(isSpecialUnlocked({ stars: { 5: 1 } }, 5, storage)).toBe(true);
     mem.set(UNLOCK_ALL_KEY, '1');
     expect(isSpecialUnlocked({ stars: {} }, 80, storage)).toBe(true);
     expect(isSpecialUnlocked({ stars: {} }, 55, storage)).toBe(true);
     expect(isSpecialUnlocked({ stars: {} }, 30, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: {} }, 5, storage)).toBe(true);
   });
 });

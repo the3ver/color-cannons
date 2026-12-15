@@ -3,8 +3,8 @@ import type { GameMode } from '../core/game';
 import type { Level } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
 
-export type SpecialLevelSlug = 'rockets-only' | 'frost-armor' | 'sandstorm';
-export type SpecialIconId = 'rocket' | 'ice' | 'sandstorm';
+export type SpecialLevelSlug = 'rockets-only' | 'frost-armor' | 'sandstorm' | 'spores';
+export type SpecialIconId = 'rocket' | 'ice' | 'sandstorm' | 'spores';
 
 export interface SpecialLevelSpec {
   readonly id: number;
@@ -21,6 +21,8 @@ export interface SpecialLevelSpec {
   readonly unlockAfterLevel: number;
   /** Maximum rockets launched for [3 stars, 2 stars] in rockets-only mode; above yields 1 star. */
   readonly rocketPar?: readonly [number, number];
+  /** Maximum spores thrown for [3 stars, 2 stars] in spores-only mode; above yields 1 star. */
+  readonly sporePar?: readonly [number, number];
   /** Effective level tier used for coin reward calculation (`levelReward`). */
   readonly rewardTier: number;
   readonly levelSpec: LevelSpec;
@@ -95,6 +97,28 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
       seed: 20301,
       kind: 'fun',
       mechanics: { sandstorm: true },
+    },
+  },
+  {
+    id: 204,
+    slug: 'spores',
+    name: 'Blüten-Sporen',
+    subtitle: '∞ Sporen',
+    icon: 'spores',
+    worldId: 1,
+    mode: 'spores-only',
+    unlockAfterLevel: BALANCE.special.spores.unlockAfterLevel,
+    sporePar: BALANCE.special.spores.sporePar,
+    rewardTier: BALANCE.special.spores.rewardTier,
+    levelSpec: {
+      id: 204,
+      name: 'Blüten-Sporen',
+      shape: 'flower',
+      pattern: 'motif',
+      size: { x: 13, y: 13, z: 13 },
+      colors: 6,
+      seed: 20401,
+      kind: 'fun',
     },
   },
 ];

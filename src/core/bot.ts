@@ -1,8 +1,20 @@
 import { cameraInGrid, MAX_TILT } from './camera';
 import { tryTiltForVisibility } from './eval';
 import { isVisible, visibleColorMask } from './visibility';
-import { createGame, discard, firstFreeSlot, ROTATION_TICKS, SLOT_COUNT, step, tapFront, TICK_HZ, type GameState } from './game';
-import type { ColorId, Level } from './types';
+import {
+  createGame,
+  DECAY_RADIUS,
+  discard,
+  firstFreeSlot,
+  ROTATION_TICKS,
+  SLOT_COUNT,
+  step,
+  tapFront,
+  TICK_HZ,
+  useItem,
+  type GameState,
+} from './game';
+import type { ColorId, Level, Vec3 } from './types';
 
 export interface BotOptions {
   /** May the bot throw away cannons that cannot shoot? */
@@ -35,6 +47,10 @@ export function newBotMemory(): BotMemory {
  */
 export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void {
   if (state.status !== 'playing' || state.mode === 'rockets-only' || state.tick % THINK_TICKS !== 0) return;
+  if (state.mode === 'spores-only') {
+    botActSpores(state);
+    return;
+  }
 
   if (state.grid.count < mem.lastCount) {
     mem.lastCount = state.grid.count;
@@ -183,6 +199,72 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     discard(state, longestIdleSlot);
     mem.idleSince[longestIdleSlot] = null;
   }
+}
+
+/**
+ * Spores-only bot: throws a spore at the densest visible uninfected cluster outside the reach of
+ * active infections (or waits until active infections clear when only nearby cubes remain).
+ */
+function botActSpores(state: GameState): void {
+  if (state.sporeCooldownTicks > 0) return;
+  const { grid } = state;
+  const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+
+  // Deduplicated origins of active infections and in-flight decay projectiles.
+  const origins: Vec3[] = [];
+  const seenOrigin = new Set<number>();
+  for (const inf of state.infected.values()) {
+    const o = inf.origin;
+    const key = grid.index(o.x, o.y, o.z);
+    if (!seenOrigin.has(key)) {
+      seenOrigin.add(key);
+      origins.push(o);
+    }
+  }
+  for (const p of state.projectiles) {
+    if (p.kind !== 'decay') continue;
+    const o = p.target;
+    const key = grid.index(o.x, o.y, o.z);
+    if (!seenOrigin.has(key)) {
+      seenOrigin.add(key);
+      origins.push(o);
+    }
+  }
+
+  const r = Math.min(3, DECAY_RADIUS);
+  let best: Vec3 | null = null;
+  let bestScore = -1;
+  let bestIdx = Infinity;
+
+  grid.forEachSurfaceCell(null, (i, x, y, z) => {
+    if (state.infected.has(i) || state.reserved.has(i)) return;
+    if (!isVisible(grid, x, y, z, eye)) return;
+    for (const o of origins) {
+      if (Math.abs(x - o.x) + Math.abs(y - o.y) + Math.abs(z - o.z) <= DECAY_RADIUS) return;
+    }
+    let score = 0;
+    for (let dy = -r; dy <= r; dy++) {
+      const remY = r - Math.abs(dy);
+      for (let dz = -remY; dz <= remY; dz++) {
+        const remZ = remY - Math.abs(dz);
+        for (let dx = -remZ; dx <= remZ; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          const nz = z + dz;
+          if (!grid.has(nx, ny, nz)) continue;
+          const ni = grid.index(nx, ny, nz);
+          if (!state.infected.has(ni) && !state.reserved.has(ni)) score++;
+        }
+      }
+    }
+    if (score > bestScore || (score === bestScore && i < bestIdx)) {
+      bestScore = score;
+      bestIdx = i;
+      best = { x, y, z };
+    }
+  });
+
+  if (best) useItem(state, 'decay', best);
 }
 
 /** Shots of this color already sitting on slots. */

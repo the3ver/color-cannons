@@ -18,7 +18,14 @@ import { validateLevelFormat } from '../src/core/level';
 import { emptyInventory } from '../src/core/items';
 import { LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
-import { getSpecialLevel, getSpecialLevelById, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS } from '../src/levels/special';
+import {
+  getSpecialLevel,
+  getSpecialLevelById,
+  getSpecialLevelBySlug,
+  getSpecialLevelsForWorld,
+  SPECIAL_LEVEL_SPECS,
+} from '../src/levels/special';
+import { themeWorldId, WORLDS } from '../src/levels/worlds';
 import { isSpecialUnlocked, UNLOCK_ALL_KEY } from '../src/ui/progress';
 
 function stepMany(state: GameState, ticks: number): GameEvent[] {
@@ -64,18 +71,36 @@ function greedyRocketClear(state: GameState): number {
 }
 
 describe('special level specs', () => {
-  it('ships rockets-only (id 201) outside regular LEVELS (1..30) and passes checkLevel', () => {
+  it('ships rockets-only (id 201) in world 4 outside regular LEVELS (1..100) and passes checkLevel', () => {
     expect(SPECIAL_LEVEL_SPECS.length).toBeGreaterThanOrEqual(1);
     const { spec, level } = getSpecialLevel('rockets-only');
     expect(spec.id).toBe(201);
-    expect(spec.unlockAfterLevel).toBe(5);
+    expect(spec.worldId).toBe(4);
+    expect(spec.unlockAfterLevel).toBe(80);
     expect(getSpecialLevelBySlug('rockets-only')).toBe(spec);
     expect(getSpecialLevelById(201)).toBe(spec);
+    expect(getSpecialLevelsForWorld(4)).toEqual([spec]);
+    expect(getSpecialLevelsForWorld(1)).toEqual([]);
     expect(LEVELS.some((l) => l.id === spec.id)).toBe(false);
 
     expect(validateLevelFormat(level)).toEqual([]);
     expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
     expect(JSON.parse(JSON.stringify(level))).toEqual(level);
+  });
+
+  it('assigns every special spec a valid worldId (1..4), at most one per world, and wires themeWorldId', () => {
+    const validWorldIds = new Set(WORLDS.map((w) => w.id));
+    const seenWorlds = new Set<number>();
+    for (const spec of SPECIAL_LEVEL_SPECS) {
+      expect(validWorldIds.has(spec.worldId)).toBe(true);
+      expect(seenWorlds.has(spec.worldId)).toBe(false);
+      seenWorlds.add(spec.worldId);
+      expect(themeWorldId(spec.id)).toBe(spec.worldId);
+      expect(getSpecialLevelsForWorld(spec.worldId)).toEqual([spec]);
+    }
+    for (const world of WORLDS) {
+      expect(getSpecialLevelsForWorld(world.id).length).toBeLessThanOrEqual(1);
+    }
   });
 
   it('rockets-only level is winnable with 3 stars via greedy rocket aiming', () => {
@@ -169,13 +194,13 @@ describe('rockets-only core mode', () => {
 });
 
 describe('special level unlocking', () => {
-  it('unlocks after Level 5 is cleared or when unlock-all is active', () => {
+  it('unlocks after Level 80 is cleared or when unlock-all is active', () => {
     const mem = new Map<string, string>();
     const storage = { getItem: (k: string) => mem.get(k) ?? null };
-    expect(isSpecialUnlocked({ stars: {} }, 5, storage)).toBe(false);
-    expect(isSpecialUnlocked({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }, 5, storage)).toBe(false);
-    expect(isSpecialUnlocked({ stars: { 5: 1 } }, 5, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: {} }, 80, storage)).toBe(false);
+    expect(isSpecialUnlocked({ stars: { 76: 3, 77: 3, 78: 3, 79: 3 } }, 80, storage)).toBe(false);
+    expect(isSpecialUnlocked({ stars: { 80: 1 } }, 80, storage)).toBe(true);
     mem.set(UNLOCK_ALL_KEY, '1');
-    expect(isSpecialUnlocked({ stars: {} }, 5, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: {} }, 80, storage)).toBe(true);
   });
 });

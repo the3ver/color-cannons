@@ -1399,24 +1399,33 @@ describe('App (jsdom)', () => {
       target.dispatchEvent(e);
     }
 
-    it(`is locked before Level 5, keeps .level-btn count at ${LEVEL_COUNT}, and unlocks after Level 5 skipping the shop`, () => {
+    it(`renders inside world 4 (not a separate section), is locked before Level 80, keeps .level-btn count at ${LEVEL_COUNT}, and unlocks after Level 80 skipping the shop`, () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 500, items: { rocket: 3, turbo: 1, joker: 2 } }));
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3 } }));
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 76: 3, 77: 3, 78: 3, 79: 3 } }));
       new App(root);
       expect(root.querySelectorAll('.level-btn')).toHaveLength(LEVEL_COUNT);
-      const lockedBtn = root.querySelector<HTMLButtonElement>('.special-btn[data-special="rockets-only"]')!;
+      expect(root.querySelector('.special-section')).toBeNull();
+      for (const w of [1, 2, 3]) {
+        expect(root.querySelector(`.world-section[data-world="${w}"] .special-btn`)).toBeNull();
+      }
+      const lockedBtn = root.querySelector<HTMLButtonElement>(
+        '.world-section[data-world="4"] .special-btn[data-special="rockets-only"]',
+      )!;
+      expect(lockedBtn).not.toBeNull();
       expect(lockedBtn.classList.contains('locked')).toBe(true);
       expect(lockedBtn.getAttribute('aria-disabled')).toBe('true');
-      expect(lockedBtn.textContent).toContain('Ab Level 5');
+      expect(lockedBtn.textContent).toContain('Ab Level 80');
       lockedBtn.click();
       expect(root.dataset.screen).toBe('list');
 
-      // Unlock by clearing Level 5: clicking skips shop even with 500 coins.
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 2 } }));
+      // Unlock by clearing Level 80: clicking skips shop even with 500 coins and applies World 4 theme.
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 76: 3, 77: 3, 78: 3, 79: 3, 80: 2 } }));
       const root2 = document.createElement('div');
       document.body.replaceChildren(root2);
       new App(root2);
-      const openBtn = root2.querySelector<HTMLButtonElement>('.special-btn[data-special="rockets-only"]')!;
+      const openBtn = root2.querySelector<HTMLButtonElement>(
+        '.world-section[data-world="4"] .special-btn[data-special="rockets-only"]',
+      )!;
       expect(openBtn.classList.contains('locked')).toBe(false);
       expect(openBtn.textContent).toContain('∞ Raketen');
       openBtn.click();
@@ -1424,6 +1433,7 @@ describe('App (jsdom)', () => {
       expect(root2.dataset.screen).toBe('game');
       expect(root2.dataset.level).toBe('201');
       expect(root2.dataset.mode).toBe('rockets-only');
+      expect(root2.dataset.world).toBe('4');
     });
 
     it('__pickableCubeScreen projects real grid coordinates of surface cubes', () => {
@@ -1490,7 +1500,7 @@ describe('App (jsdom)', () => {
 
     it('records stars in progress.v1 under id 201 and awards coins on win while keeping wallet items untouched', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 100, items: { rocket: 3, turbo: 0, joker: 0 } }));
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 5: 3 } }));
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 80: 3 } }));
       const app = new App(root, { special: 'rockets-only' }) as unknown as {
         state: {
           grid: { count: number; size: { x: number; y: number; z: number }; has(x: number, y: number, z: number): boolean; remove(x: number, y: number, z: number): void };
@@ -1512,7 +1522,7 @@ describe('App (jsdom)', () => {
 
       expect(root.dataset.status).toBe('won');
       const specialProgress = JSON.parse(localStorage.getItem(PROGRESS_KEY)!);
-      expect(specialProgress.stars).toEqual({ 5: 3, 201: 3 });
+      expect(specialProgress.stars).toEqual({ 80: 3, 201: 3 });
       expect(specialProgress.bestTimeMs[201]).toBeGreaterThan(0);
       // First clear of rewardTier 5: 5 * (20 + 5*5) = 225 coins -> 100 + 225 = 325, items untouched.
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({

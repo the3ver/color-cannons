@@ -31,7 +31,7 @@ import type { Level, SlotCount, Vec3 } from '../core/types';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
-import { getSpecialLevel, getSpecialLevelBySlug, SPECIAL_LEVEL_SPECS, type SpecialLevelSpec } from '../levels/special';
+import { getSpecialLevel, getSpecialLevelBySlug, getSpecialLevelsForWorld, type SpecialLevelSpec } from '../levels/special';
 import { getBonusDemoLevel } from '../levels/bonus-demo';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
@@ -617,48 +617,41 @@ export class App {
     });
     pvpSection.append(pvpBtn);
     this.listScreen.append(pvpSection);
-    if (SPECIAL_LEVEL_SPECS.length > 0) {
-      const specialSection = el('div', 'special-section');
-      specialSection.append(el('div', 'special-heading', 'Spezial-Level'));
-      const specialGrid = el('div', 'special-grid');
-      for (const spec of SPECIAL_LEVEL_SPECS) {
-        const open = this.allOpen || isSpecialUnlocked(progress, spec.unlockAfterLevel, localStorage);
-        const b = el('button', `special-btn${open ? '' : ' locked'}`);
-        b.type = 'button';
-        b.dataset.special = spec.slug;
-        b.dataset.level = String(spec.id);
-        const icon = el('span', 'special-icon');
-        icon.innerHTML = rocketSvg();
-        const stars = progress.stars[spec.id];
-        const sub =
-          stars !== undefined ? starText(stars) : open ? '∞ Raketen' : `Ab Level ${spec.unlockAfterLevel}`;
-        const specialMeta = el('span', 'special-meta');
-        specialMeta.append(el('span', 'special-stars', sub));
-        const specialBestMs = progress.bestTimeMs[spec.id];
-        if (specialBestMs !== undefined) {
-          const timeEl = el('span', 'level-time', formatLevelTime(specialBestMs));
-          timeEl.dataset.bestTimeMs = String(specialBestMs);
-          specialMeta.append(timeEl);
-        }
-        const specialLabel = levelLabel(spec.id);
-        b.append(
-          icon,
-          el('span', 'special-name', spec.name),
-          ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []),
-          specialMeta,
-        );
-        if (!open) b.setAttribute('aria-disabled', 'true');
-        b.addEventListener('click', () => {
-          if (!open) return;
-          tapCounter = createTapCounter();
-          this.audio.play('tap');
-          this.startSpecialLevel(spec);
-        });
-        specialGrid.append(b);
+    const makeSpecialButton = (spec: SpecialLevelSpec): HTMLButtonElement => {
+      const open = this.allOpen || isSpecialUnlocked(progress, spec.unlockAfterLevel, localStorage);
+      const b = el('button', `special-btn${open ? '' : ' locked'}`);
+      b.type = 'button';
+      b.dataset.special = spec.slug;
+      b.dataset.level = String(spec.id);
+      const icon = el('span', 'special-icon');
+      icon.innerHTML = rocketSvg();
+      const stars = progress.stars[spec.id];
+      const sub =
+        stars !== undefined ? starText(stars) : open ? spec.subtitle : `Ab Level ${spec.unlockAfterLevel}`;
+      const specialMeta = el('span', 'special-meta');
+      specialMeta.append(el('span', 'special-stars', sub));
+      const specialBestMs = progress.bestTimeMs[spec.id];
+      if (specialBestMs !== undefined) {
+        const timeEl = el('span', 'level-time', formatLevelTime(specialBestMs));
+        timeEl.dataset.bestTimeMs = String(specialBestMs);
+        specialMeta.append(timeEl);
       }
-      specialSection.append(specialGrid);
-      this.listScreen.append(specialSection);
-    }
+      const specialLabel = levelLabel(spec.id);
+      b.append(
+        icon,
+        el('span', 'special-name', spec.name),
+        ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []),
+        specialMeta,
+      );
+      if (!open) b.setAttribute('aria-disabled', 'true');
+      b.addEventListener('click', () => {
+        if (!open) return;
+        tapCounter = createTapCounter();
+        this.audio.play('tap');
+        this.startSpecialLevel(spec);
+      });
+      return b;
+    };
     const groups = groupSpecsByWorld(LEVEL_SPECS);
     const isSpecOpen = (id: number) => this.allOpen || isUnlocked(progress, id, localStorage);
     const targetLevelId = nextPlayableLevelId(LEVEL_SPECS, progress.stars, isSpecOpen);
@@ -733,6 +726,15 @@ export class App {
         el('span', 'world-meta', `${group.start}–${group.end} · ★ ${earnedStars}/${maxStars}`),
       );
       section.append(header);
+
+      const worldSpecials = getSpecialLevelsForWorld(group.world.id);
+      if (worldSpecials.length > 0) {
+        const specialGrid = el('div', 'special-grid');
+        for (const spec of worldSpecials) {
+          specialGrid.append(makeSpecialButton(spec));
+        }
+        section.append(specialGrid);
+      }
 
       const grid = el('div', 'level-grid');
       for (const spec of group.specs) {
@@ -1513,7 +1515,7 @@ export class App {
     fillLevelLabelEl(this.hudLabel, label);
   }
 
-  /** Background theme (`data-world`, CSS in style.css) of the running level; none for tutorial and special levels. */
+  /** Background theme (`data-world`, CSS in style.css) of the running level (regular 1..100 and special levels); none for tutorial. */
   private syncWorldTheme(): void {
     const world = this.state ? themeWorldId(this.state.level.id) : undefined;
     if (world === undefined) delete this.root.dataset.world;

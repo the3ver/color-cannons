@@ -58,6 +58,8 @@ export interface LevelMechanics {
   marks?: readonly CellMarkId[];
   /** Cannon slots (lanes) of this level; absent = 4. */
   slots?: SlotCount;
+  /** True when exposed niche colors require tilting the camera (niche-shells). */
+  tilt?: boolean;
 }
 
 /** Supported lane counts (layouts in BALANCE.lanes). */

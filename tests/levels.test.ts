@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { MAX_TILT } from '../src/core/camera';
 import { exposedColorMask } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
+import { visibleColorMask } from '../src/core/visibility';
 import {
   LEVEL_COUNT,
   MAX_COLORS,
@@ -113,6 +115,9 @@ describe('shipped LEVELS', () => {
         'hourglass',
         'prism',
         'crown',
+        'atrium',
+        'chalice',
+        'pavilion',
       ]),
     );
     expect(patterns).toEqual(
@@ -128,8 +133,22 @@ describe('shipped LEVELS', () => {
         'band-shells',
         'wave-shells',
         'chomper-core',
+        'niche-shells',
       ]),
     );
+  });
+
+  it('reveals at least one hidden niche color on MAX_TILT for every niche-shells level', () => {
+    const nicheSpecs = LEVEL_SPECS.filter((s) => s.pattern === 'niche-shells');
+    expect(nicheSpecs).toHaveLength(8);
+    for (const spec of nicheSpecs) {
+      const level = getLevel(spec.id)!;
+      const grid = VoxelGrid.fromLevel(level);
+      const flatVis = visibleColorMask(grid, 0x3f, 0);
+      const tiltedVis = visibleColorMask(grid, 0x3f, MAX_TILT);
+      const tiltOnly = tiltedVis & ~flatVis;
+      expect(tiltOnly, `L${spec.id} (${spec.name}) must reveal a color only when tilted`).not.toBe(0);
+    }
   });
 
   it('matches pinned voxel position+color hashes for all shipped levels', () => {
@@ -145,14 +164,14 @@ describe('shipped LEVELS', () => {
       '8:f002011fb2e1d133',
       '9:3f7fdb7d25702f1f',
       '10:28cf454e85692eab',
-      '11:d4e44eea3a3d350c',
+      '11:621a3b4567d05b23',
       '12:1baba9616a19aaa8',
       '13:ac7b597456a77e12',
       '14:a86644eb66224187',
       '15:24f2f0600dfc700c',
       '16:63ec11bb3270b2cf',
       '17:db40041d3870a5a6',
-      '18:e3048009b5626319',
+      '18:a6eea670d204438e',
       '19:7dc1c4ab5d35f4d3',
       '20:dca656908d8a73ea',
       '21:c2298010e9e8c1f1',
@@ -167,7 +186,7 @@ describe('shipped LEVELS', () => {
       '30:a343a295234f31cf',
       '31:f247d94655d56e14',
       '32:3237a3e9efcce5e3',
-      '33:25bcf5863eb08be4',
+      '33:d139fa8e77375df0',
       '34:4b09f58cbddaa5d6',
       '35:bb279ccb6f2e13cf',
       '36:fcc8ee318b13c3cd',
@@ -176,7 +195,7 @@ describe('shipped LEVELS', () => {
       '39:53ce04a265ba840b',
       '40:a888c00444552a83',
       '41:fcf3b1f55df686af',
-      '42:c5fdd5aa09fc5515',
+      '42:ed8b284d3148f0e0',
       '43:3d0904c97bfd1be0',
       '44:b60d81222e5794b6',
       '45:a12bf30f7e2e4da1',
@@ -188,7 +207,7 @@ describe('shipped LEVELS', () => {
       '51:a02b331ec8da2f53',
       '52:a146cdf08c3e03fb',
       '53:7cb19d9d950e3bf6',
-      '54:d6998f8b7d046884',
+      '54:2071b7dcfb36d006',
       '55:19b1871f53ccb02e',
       '56:cc50a2a4e63f8204',
       '57:343ed5cc28c8a5d8',
@@ -198,7 +217,7 @@ describe('shipped LEVELS', () => {
       '61:077b3bdb9d4baba2',
       '62:2c7758fc2a7b34e9',
       '63:829a5b2c0cbf5df8',
-      '64:c9b3d770d8005dd5',
+      '64:1a7cac1e3f55fbb7',
       '65:849c3ec0c64a01b8',
       '66:af906378ded70f86',
       '67:f13c12dea295b4ee',
@@ -212,7 +231,7 @@ describe('shipped LEVELS', () => {
       '75:e2170096b5a835e3',
       '76:e5e8dbec4fad1c0b',
       '77:525f36c179422586',
-      '78:4817830774eb0b33',
+      '78:37ce345f0d42e898',
       '79:24bef65a334b081c',
       '80:97c8f0f95248f3ce',
       '81:6405c09211195a06',
@@ -220,7 +239,7 @@ describe('shipped LEVELS', () => {
       '83:692bd5747915c529',
       '84:f1221b0cebfce62f',
       '85:f54efd24cd3d06b3',
-      '86:81cb7c78e6130e2b',
+      '86:77bdd5c2965025a9',
       '87:be6b3b0f5d9c5b22',
       '88:12ff3ffce5e7c877',
       '89:8482d62d4f7b200c',

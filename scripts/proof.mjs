@@ -2891,6 +2891,38 @@ try {
     }
   });
 
+  section('32', 'puzzle-niches', 'page', async () => {
+    // 32. Niche puzzle levels: before tilting (default 28°), inner niche color is hidden;
+    // after tilting to MAX_TILT (70°), inner niche floor/color is clearly visible.
+    await page.setViewportSize(phone.viewport);
+    const nicheCases = [
+      [1, 11, '32a-l11-atrium-flat.png', '32b-l11-atrium-tilted.png'],
+      [3, 54, '32c-l54-chalice-flat.png', '32d-l54-chalice-tilted.png'],
+      [2, 33, '32e-l33-pavilion-flat.png', '32f-l33-pavilion-tilted.png'],
+    ];
+    for (const [world, level, flatFile, tiltedFile] of nicheCases) {
+      await page.goto(`${BASE}?level=${level}`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
+      const cubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      if (cubes <= 0) throw new Error(`puzzle-niches 32: L${level} rendered 0 cubes`);
+      await page.waitForTimeout(250);
+      const flatTilt = Number(await page.getAttribute('#app', 'data-tilt'));
+      if (Math.abs(flatTilt) > 0.05) throw new Error(`puzzle-niches 32: L${level} expected flat tilt ~0, got ${flatTilt}`);
+      await capture(page, { path: `${OUT}/${flatFile}` });
+
+      // Drag downward to tilt to MAX_TILT (~0.733 rad, 70° effective elevation).
+      await page.mouse.move(180, 220);
+      await page.mouse.down();
+      for (let i = 1; i <= 12; i++) await page.mouse.move(180, 220 + i * 20);
+      await page.mouse.up();
+      await page.waitForTimeout(250);
+      const highTilt = Number(await page.getAttribute('#app', 'data-tilt'));
+      if (highTilt < 0.7) throw new Error(`puzzle-niches 32: L${level} expected tilt >= 0.7 rad, got ${highTilt}`);
+      await capture(page, { path: `${OUT}/${tiltedFile}` });
+      console.log(`puzzle-niches 32: W${world} L${level} cubes=${cubes} tilt ${flatTilt.toFixed(2)} -> ${highTilt.toFixed(2)} (${flatFile}, ${tiltedFile})`);
+    }
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { playLevel } from '../src/core/bot';
-import { exposedColorMask } from '../src/core/game';
+import { createGame, exposedColorMask, firstFreeSlot, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
@@ -15,6 +15,10 @@ const NEW_SHAPES: readonly ShapeKind[] = [
   'hourglass',
   'prism',
   'crown',
+  'flower',
+  'cactus',
+  'penguin',
+  'volcano',
 ];
 
 // seed 7200 by default; chomper-core uses 7202 since exact shots (issue #42) deadlock the no-discard bot on 7200.
@@ -120,6 +124,71 @@ describe('new patterns', () => {
     expect(exposed).toBe(1 << 0);
     const yellowCount = level.voxels.filter((v) => v.color === 2).length;
     expect(yellowCount).toBeGreaterThan(100);
+  });
+
+  it('pinata conceals a single-colored inner motif behind a colorful shell and triggers Endspurt', () => {
+    const level = generateLevel({
+      id: 935,
+      name: 'Pinata-Test',
+      kind: 'fun',
+      shape: 'cube',
+      pattern: 'pinata',
+      size: { x: 18, y: 18, z: 18 },
+      colors: 6,
+      seed: 8282,
+    });
+    expect(checkLevel(level)).toEqual({ ok: true, errors: [], unreachable: [] });
+    const grid = VoxelGrid.fromLevel(level);
+    const exposed = exposedColorMask(grid);
+    const colors = new Set(level.voxels.map((v) => v.color));
+    const buried = [...colors].filter((c) => (exposed & (1 << c)) === 0);
+    expect(buried).toHaveLength(1);
+    const coreColor = buried[0]!;
+    const coreCount = level.voxels.filter((v) => v.color === coreColor).length;
+    expect(coreCount).toBeGreaterThan(50);
+
+    const res = playLevel(level, { allowDiscard: false });
+    expect(res.won).toBe(true);
+    expect(res.discards).toBe(0);
+
+    // Peeling shell colors first leaves the single-colored inner motif intact and triggers Endspurt.
+    const state = createGame(level);
+    let sawEndspurtOnCore = false;
+    for (let t = 0; t < 150000 && state.status === 'playing'; t++) {
+      if (t % 6 === 0 && firstFreeSlot(state) >= 0) {
+        let tapped = false;
+        for (let c = 0; c < SLOT_COUNT; c++) {
+          const front = state.rows[0][c];
+          if (front && front.color !== coreColor) {
+            tapFront(state, c);
+            tapped = true;
+            break;
+          }
+        }
+        if (!tapped && !state.slots.some((s) => s?.color === coreColor)) {
+          let bestCol = -1;
+          let bestShots = Infinity;
+          for (let c = 0; c < SLOT_COUNT; c++) {
+            const front = state.rows[0][c];
+            const back = state.rows[1][c];
+            if (front && back && back.color !== coreColor && front.shots < bestShots) {
+              bestCol = c;
+              bestShots = front.shots;
+            }
+          }
+          if (bestCol >= 0) tapFront(state, bestCol);
+        }
+      }
+      step(state);
+      if (state.endspurt) {
+        const remainingColors = state.remaining.filter((n) => n > 0).length;
+        if (remainingColors === 1 && state.remaining[coreColor]! > 0) {
+          sawEndspurtOnCore = true;
+          break;
+        }
+      }
+    }
+    expect(sawEndspurtOnCore).toBe(true);
   });
 
   it('magic-cube gives adjacent 3x3x3 sub-blocks distinct colors across all 3..6 color counts', () => {

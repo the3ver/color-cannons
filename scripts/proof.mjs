@@ -2891,6 +2891,110 @@ try {
     }
   });
 
+  section('31', 'fun-motifs', 'page', async () => {
+    // 31. Fun world motifs (flower W1, cactus W2, penguin W3, volcano W4) + Piñata core uncovered.
+    await page.setViewportSize(phone.viewport);
+    const motifs = [
+      [1, 12, '31a-w1-flower.png'],
+      [2, 34, '31b-w2-cactus.png'],
+      [3, 55, '31c-w3-penguin.png'],
+      [4, 79, '31d-w4-volcano.png'],
+    ];
+    for (const [world, level, file] of motifs) {
+      await page.goto(`${BASE}?level=${level}`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
+      const cubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      if (cubes <= 0) throw new Error(`fun-motifs 31: W${world} L${level} rendered 0 cubes`);
+      await page.waitForTimeout(250);
+      await capture(page, { path: `${OUT}/${file}` });
+      console.log(`fun-motifs 31: W${world} L${level} (${file}) cubes=${cubes}`);
+    }
+
+    // Piñata (L17 Herzens-Piñata, 14x14x14): capture full form at start, then peel all non-heart
+    // shell cannons (not #bf0062). When all 4 front cannons are heart-colored, dig by placing the
+    // red cannon and swiping it down (discard) so the upright red 3D heart stands alone and intact.
+    const pinataId = 17;
+    await page.goto(`${BASE}?level=${pinataId}&speed=8`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
+    const startCubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+    await page.waitForTimeout(250);
+    await capture(page, { path: `${OUT}/31e-pinata-start.png` });
+    console.log(`fun-motifs 31: L${pinataId} pinata full start (31e-pinata-start.png) cubes=${startCubes}`);
+    const heartHex = '#bf0062';
+    const swipeSlotDown = async (slotIdx) => {
+      const b = await page.locator(`.slots .slot[data-slot="${slotIdx}"]`).boundingBox();
+      if (!b) return;
+      const cx = b.x + b.width / 2;
+      const cy = b.y + b.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx, cy + 75, { steps: 3 });
+      await page.mouse.up();
+    };
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      const state = await page.evaluate((hex) => {
+        const app = document.getElementById('app');
+        const cubes = Number(app?.dataset.cubes ?? Infinity);
+        const status = app?.dataset.status ?? '';
+        const slotEls = [...document.querySelectorAll('.slots .slot')];
+        const freeSlotIdx = slotEls.findIndex((s) => !s.querySelector('.cannon'));
+        const heartSlotIdx = slotEls.findIndex((s) => {
+          const c = s.querySelector('.cannon');
+          return c && getComputedStyle(c).getPropertyValue('--c').trim().toLowerCase() === hex;
+        });
+        const activeSlots = slotEls.filter((s) => s.querySelector('.cannon')).length;
+        const readRow = (sel) => [...document.querySelectorAll(sel)].map((cell) => {
+          const cannon = cell.querySelector('.cannon');
+          if (!cannon) return null;
+          return {
+            col: Number(cell.dataset.col),
+            color: getComputedStyle(cannon).getPropertyValue('--c').trim().toLowerCase(),
+          };
+        }).filter(Boolean);
+        const front = readRow('.row-front .cell');
+        const back = readRow('.row-back .cell');
+        const backNonHeartCols = new Set(back.filter((c) => c.color !== hex).map((c) => c.col));
+        const bestNonHeart =
+          front.find((c) => c.color !== hex && backNonHeartCols.has(c.col)) ??
+          front.find((c) => c.color !== hex) ??
+          null;
+        const digCol = front.find((c) => backNonHeartCols.has(c.col))?.col ?? null;
+        return {
+          cubes,
+          status,
+          freeSlotIdx,
+          heartSlotIdx,
+          activeSlots,
+          nonHeartFrontCol: bestNonHeart?.col ?? null,
+          digCol,
+        };
+      }, heartHex);
+      if (state.status !== 'playing') break;
+      if (state.heartSlotIdx >= 0) {
+        await swipeSlotDown(state.heartSlotIdx);
+        continue;
+      }
+      if (state.nonHeartFrontCol === null && state.digCol === null && state.activeSlots === 0) break;
+      if (state.freeSlotIdx >= 0) {
+        if (state.nonHeartFrontCol !== null) {
+          await page.tap(`.row-front .cell[data-col="${state.nonHeartFrontCol}"]`);
+        } else if (state.digCol !== null) {
+          await page.tap(`.row-front .cell[data-col="${state.digCol}"]`);
+          await swipeSlotDown(state.freeSlotIdx);
+          continue;
+        }
+      }
+      await page.waitForTimeout(30);
+    }
+    const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
+    if (peeledCubes <= 0 || peeledCubes >= startCubes * 0.25) {
+      throw new Error(`fun-motifs 31: L${pinataId} expected peeled heart core (<25%), got ${peeledCubes}/${startCubes}`);
+    }
+    await capture(page, { path: `${OUT}/31f-pinata-core.png` });
+    console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31f-pinata-core.png)`);
+  });
+
   section('32', 'puzzle-niches', 'page', async () => {
     // 32. Niche puzzle levels: before tilting (default 28°), inner niche color is hidden;
     // after tilting to MAX_TILT (70°), inner niche floor/color is clearly visible.

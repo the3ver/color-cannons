@@ -1,5 +1,6 @@
+import { BALANCE } from './balance';
 import { cameraInGrid } from './camera';
-import { BONUS_TICKS, createGame, firstFreeSlot, step, tapFront, TICK_HZ, type GameState } from './game';
+import { BONUS_TICKS, createGame, firstFreeSlot, step, tapFront, TICK_HZ, TIME_CUBE_TICKS, type GameState } from './game';
 import { Rng } from './rng';
 import type { Level, LevelKind } from './types';
 import { isVisible, visibleColorMask } from './visibility';
@@ -256,9 +257,10 @@ export interface BonusEval {
 export function evaluateBonusLevel(level: Level, seeds = BONUS_EVAL_SEEDS): BonusEval {
   let wins = 0;
   let totalStars = 0;
+  const maxTicks = BONUS_TICKS + BALANCE.bonus.maxTimeCells * TIME_CUBE_TICKS + 10;
   for (let i = 0; i < seeds; i++) {
     const s = createGame({ ...level, seed: level.seed + i * 1000 });
-    for (let t = 0; t < BONUS_TICKS + 10 && s.status === 'playing'; t++) {
+    for (let t = 0; t < maxTicks && s.status === 'playing'; t++) {
       attentiveAct(s);
       step(s);
       s.events.length = 0;

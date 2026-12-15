@@ -2493,6 +2493,46 @@ button {
   display: none;
 }
 
+.bonus-hud-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bonus-time-toast,
+.bonus-chain {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 900;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  animation: endspurt-pop 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.bonus-time-toast[hidden],
+.bonus-chain[hidden] {
+  display: none;
+}
+
+.bonus-time-toast {
+  color: #023e8a;
+  background: linear-gradient(135deg, #caf0f8, #48cae4);
+  box-shadow: 0 4px 12px rgba(0, 119, 182, 0.3);
+}
+
+.bonus-chain {
+  color: #fff;
+  background: linear-gradient(135deg, #ff9f1c, #f77f00);
+  box-shadow: 0 4px 12px rgba(247, 127, 0, 0.35);
+}
+
+.bonus-chain[data-chain='3'] {
+  background: linear-gradient(135deg, #ff5d73, #e63946);
+  box-shadow: 0 4px 14px rgba(230, 57, 70, 0.42);
+}
+
 .bonus-timer,
 .bonus-coins {
   display: inline-flex;

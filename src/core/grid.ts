@@ -196,3 +196,56 @@ export class VoxelGrid {
     return out;
   }
 }
+
+const SIX_NEIGHBORS: readonly (readonly [number, number, number])[] = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
+/**
+ * BFS surface depth from top/side exposed cells for every grid index.
+ * Exposed filled cells have depth 0; buried inner cells have depth >= 1; empty cells have -1.
+ */
+export function voxelDepths(grid: VoxelGrid): Int16Array {
+  const { x: sx, y: sy, z: sz } = grid.size;
+  const total = sx * sy * sz;
+  const depth = new Int16Array(total).fill(-1);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (!grid.has(x, y, z) || !grid.isExposed(x, y, z)) continue;
+        const idx = grid.index(x, y, z);
+        depth[idx] = 0;
+        queue[tail++] = idx;
+      }
+    }
+  }
+
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const x = cur % sx;
+    const rem = (cur - x) / sx;
+    const z = rem % sz;
+    const y = (rem - z) / sz;
+    const nextD = depth[cur]! + 1;
+    for (const [dx, dy, dz] of SIX_NEIGHBORS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      const nz = z + dz;
+      if (!grid.inBounds(nx, ny, nz) || !grid.has(nx, ny, nz)) continue;
+      const nIdx = grid.index(nx, ny, nz);
+      if (depth[nIdx] !== -1) continue;
+      depth[nIdx] = nextD;
+      queue[tail++] = nIdx;
+    }
+  }
+  return depth;
+}

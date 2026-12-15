@@ -1,8 +1,10 @@
 import { createAudio, type GameAudio } from '../audio';
 import { BALANCE } from '../core/balance';
 import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
+import { cameraInGrid } from '../core/camera';
 import { bonusReward, levelReward } from '../core/coins';
 import {
+  coinChainMultiplier,
   createGame,
   elapsedMs,
   EXPLOSION_RADIUS,
@@ -27,7 +29,8 @@ import {
 } from '../core/game';
 import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
 import { paletteHex, PALETTE } from '../core/palette';
-import type { Level, SlotCount, Vec3 } from '../core/types';
+import type { CellMarkId, Level, SlotCount, Vec3 } from '../core/types';
+import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
@@ -171,8 +174,12 @@ export class App {
   private readonly hudLeft = el('div', 'hud-left');
   private readonly bonusHud = el('div', 'bonus-hud');
   private readonly bonusTimerEl = el('span', 'bonus-timer', '1:00');
+  private readonly bonusTimeToast = el('span', 'bonus-time-toast', '+5 s');
+  private readonly bonusChainEl = el('span', 'bonus-chain', 'x2');
   private readonly bonusCoinsEl = el('span', 'bonus-coins');
   private bonusFirstClear = true;
+  private timeBonuses = 0;
+  private timeToastUntilTick = 0;
   private readonly pvpHudView = createPvpHud();
   private readonly pvpHud = this.pvpHudView.root;
   private readonly pvpCountdownOverlay = el('div', 'overlay pvp-countdown');
@@ -305,8 +312,9 @@ export class App {
     });
     requestAnimationFrame((t) => this.frame(t));
     // Proof helper: returns the screen position of a raycast-hittable surface cube (zero cost in normal play).
-    (window as unknown as { __pickableCubeScreen?: () => { x: number; y: number } | null }).__pickableCubeScreen = () =>
-      this.pickableCubeScreen();
+    (window as unknown as { __pickableCubeScreen?: (mark?: CellMarkId) => { x: number; y: number } | null }).__pickableCubeScreen = (
+      mark?: CellMarkId,
+    ) => this.pickableCubeScreen(mark);
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
     // Proof helper: skip WebGL draw calls while fast-forwarding on the fake clock; simulation, DOM and effects still advance.
@@ -464,19 +472,50 @@ export class App {
   }
 
   /** Project a visible surface cube to CSS screen coordinates and verify pickCube hits it. */
-  private pickableCubeScreen(): { x: number; y: number } | null {
+  private pickableCubeScreen(targetMark?: CellMarkId): { x: number; y: number } | null {
     const state = this.state;
     if (!state) return null;
     const cx = this.stage ? this.stage.x + this.stage.width / 2 : window.innerWidth / 2;
     const cy = this.stage ? this.stage.y + this.stage.height / 2 : window.innerHeight * 0.37;
+    const sx = state.grid.size.x;
+    const sxz = sx * state.grid.size.z;
+    const targets: { x: number; y: number; z: number; sx: number; sy: number }[] = [];
+    if (targetMark) {
+      for (const idx of state.marks[targetMark]) {
+        const ty = (idx / sxz) | 0;
+        const rem = idx - ty * sxz;
+        const tz = (rem / sx) | 0;
+        const tx = rem - tz * sx;
+        const tp = this.view.cubeScreen({ x: tx, y: ty, z: tz }, state.angle, state.tilt);
+        targets.push({ x: tx, y: ty, z: tz, sx: tp.x, sy: tp.y });
+      }
+    }
     let best: { x: number; y: number; dist: number } | null = null;
     for (const entry of PALETTE) {
       state.grid.forEachSurfaceCell(entry.id, (_i, x, y, z) => {
         const p = this.view.cubeScreen({ x, y, z }, state.angle, state.tilt);
         if (p.x < 16 || p.x > window.innerWidth - 16 || p.y < 60 || p.y > window.innerHeight - 160) return;
-        const dist = Math.hypot(p.x - cx, p.y - cy);
+        let dist = Math.hypot(p.x - cx, p.y - cy);
+        if (targets.length > 0) {
+          if (targetMark === 'treasure') {
+            // Aim along the camera ray to the core centre, staying outside blast radius (d^2 > 4) of the core centre
+            // so covering layers are stripped while the treasure core stays intact and camera-visible.
+            const core = targets[0]!;
+            const d2 = (x - core.x) ** 2 + (y - core.y) ** 2 + (z - core.z) ** 2;
+            if (d2 <= 4) return;
+            dist = Math.hypot(p.x - core.sx, p.y - core.sy);
+          } else {
+            let minSq = Infinity;
+            for (const t of targets) {
+              const d2 = (x - t.x) ** 2 + (y - t.y) ** 2 + (z - t.z) ** 2;
+              if (d2 < minSq) minSq = d2;
+            }
+            dist = minSq;
+          }
+        }
         if (best && dist >= best.dist) return;
-        if (this.view.pickCube(p.x, p.y)) {
+        const picked = this.view.pickCube(p.x, p.y);
+        if (picked && (!targetMark || (picked.x === x && picked.y === y && picked.z === z))) {
           best = { x: Math.round(p.x), y: Math.round(p.y), dist };
         }
       });
@@ -588,6 +627,12 @@ export class App {
     this.root.dataset.bonusTime = '';
     this.root.dataset.bonusCoins = '';
     this.root.dataset.coinCubes = '';
+    this.root.dataset.coinChain = '';
+    this.root.dataset.timeCubes = '';
+    this.root.dataset.treasureCubes = '';
+    this.root.dataset.treasureExposed = '';
+    this.root.dataset.treasureVisible = '';
+    this.root.dataset.timeBonuses = '';
     this.root.dataset.elapsedMs = '';
     this.root.dataset.pvpPhase = '';
     this.root.dataset.pvpOpponent = '';
@@ -1214,10 +1259,19 @@ export class App {
     this.crosshair.innerHTML = crosshairSvg();
     this.crosshair.hidden = true;
     this.bonusHud.hidden = true;
+    this.bonusTimeToast.hidden = true;
+    this.bonusTimeToast.setAttribute('role', 'status');
+    this.bonusTimeToast.setAttribute('aria-live', 'polite');
+    this.bonusChainEl.hidden = true;
+    this.bonusChainEl.setAttribute('aria-live', 'polite');
     const bonusCoinIcon = el('span', 'coin-icon');
     bonusCoinIcon.innerHTML = coinSvg();
     this.bonusCoinsEl.append(bonusCoinIcon, el('span', 'bonus-coins-amount', '0'));
-    this.bonusHud.append(this.bonusTimerEl, this.bonusCoinsEl);
+    const timerGroup = el('div', 'bonus-hud-group');
+    timerGroup.append(this.bonusTimerEl, this.bonusTimeToast);
+    const coinsGroup = el('div', 'bonus-hud-group');
+    coinsGroup.append(this.bonusChainEl, this.bonusCoinsEl);
+    this.bonusHud.append(timerGroup, coinsGroup);
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const cdCard = el('div', 'pvp-countdown-card');
@@ -1531,6 +1585,10 @@ export class App {
     this.normalShotGapSum = 0;
     this.endspurtShotGaps = 0;
     this.endspurtShotGapSum = 0;
+    this.timeBonuses = 0;
+    this.timeToastUntilTick = 0;
+    this.bonusTimeToast.hidden = true;
+    this.bonusChainEl.hidden = true;
   }
 
   private startSpecialLevel(spec: SpecialLevelSpec): void {
@@ -1644,6 +1702,16 @@ export class App {
         break;
       case 'coinFound':
         this.flyCoinIcon(state, e.voxel);
+        break;
+      case 'timeBonus':
+        this.timeBonuses++;
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
+        if (e.addedTicks > 0) {
+          const sec = Math.max(1, Math.round(e.addedTicks / TICK_HZ));
+          this.bonusTimeToast.textContent = `+${sec} s`;
+          this.timeToastUntilTick = state.tick + Math.round(2 * TICK_HZ);
+        }
         break;
       case 'rocketLaunch':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'rocket', -1);
@@ -2027,10 +2095,49 @@ export class App {
       this.root.dataset.bonusTime = String(sec);
       this.root.dataset.bonusCoins = String(state.bonusCoinsCollected);
       this.root.dataset.coinCubes = String(state.coinCells.size);
+      const chain = state.status === 'playing' ? coinChainMultiplier(state) : 1;
+      this.bonusChainEl.hidden = chain <= 1;
+      if (chain > 1) {
+        const label = `x${chain}`;
+        if (this.bonusChainEl.textContent !== label) this.bonusChainEl.textContent = label;
+        this.bonusChainEl.dataset.chain = String(chain);
+      }
+      this.bonusTimeToast.hidden = !(state.status === 'playing' && state.tick < this.timeToastUntilTick);
+      this.root.dataset.coinChain = String(chain);
+      this.root.dataset.timeCubes = String(state.marks.time.size);
+      this.root.dataset.treasureCubes = String(state.marks.treasure.size);
+      let treasureExposed = 0;
+      let treasureVisible = 0;
+      if (state.marks.treasure.size > 0) {
+        const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+        const sx = state.grid.size.x;
+        const sxz = sx * state.grid.size.z;
+        for (const i of state.marks.treasure) {
+          const ty = (i / sxz) | 0;
+          const rem = i - ty * sxz;
+          const tz = (rem / sx) | 0;
+          const tx = rem - tz * sx;
+          if (state.grid.isExposed(tx, ty, tz)) {
+            treasureExposed++;
+            if (isVisible(state.grid, tx, ty, tz, eye)) treasureVisible++;
+          }
+        }
+      }
+      this.root.dataset.treasureExposed = String(treasureExposed);
+      this.root.dataset.treasureVisible = String(treasureVisible);
+      this.root.dataset.timeBonuses = String(this.timeBonuses);
     } else {
+      this.bonusChainEl.hidden = true;
+      this.bonusTimeToast.hidden = true;
       this.root.dataset.bonusTime = '';
       this.root.dataset.bonusCoins = '';
       this.root.dataset.coinCubes = '';
+      this.root.dataset.coinChain = '';
+      this.root.dataset.timeCubes = '';
+      this.root.dataset.treasureCubes = '';
+      this.root.dataset.treasureExposed = '';
+      this.root.dataset.treasureVisible = '';
+      this.root.dataset.timeBonuses = '';
     }
     for (const [id, { slot, count, timer }] of this.itemEls) {
       const infinite = state.mode === 'rockets-only' && id === 'rocket';
@@ -2136,7 +2243,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.18';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.22';
   }
 
   private cleanupPvpSession(): void {

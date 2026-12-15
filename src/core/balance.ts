@@ -142,6 +142,20 @@ export const BALANCE = {
       /** Effective level tier used for coin reward calculation. */
       rewardTier: 5,
     },
+    frostArmor: {
+      /** Regular level ID that must be cleared to unlock "Frost-Panzer" (5th level of Eiswelt). */
+      unlockAfterLevel: 55,
+      /** Effective level tier used for coin reward calculation. */
+      rewardTier: 55,
+    },
+  },
+
+  /** R1 two-stage cube tuning (outer color A -> inner color B on first hit). */
+  twoStage: {
+    /** Share of eligible cubes (within maxDepth) that carry an inner color B. */
+    ratio: 0.25,
+    /** Maximum BFS surface depth (inclusive) for two-stage cubes (0 = outer shell, 1 = second shell). */
+    maxDepth: 1,
   },
 
   /** Bonus-level balancing: 1-minute timed coin & rocket frenzy. */

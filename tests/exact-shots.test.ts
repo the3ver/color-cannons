@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, discard, step, tapFront, type GameState } from '../src/core/game';
+import { createGame, discard, shotsNeeded, step, tapFront, type GameState } from '../src/core/game';
 import { botAct, newBotMemory } from '../src/core/bot';
 import type { Level } from '../src/core/types';
 import { LEVELS } from '../src/levels';
+import { getSpecialLevel } from '../src/levels/special';
 import { TUTORIAL_LEVELS } from '../src/levels/tutorial';
 
 function cubesPerColor(level: Level): number[] {
   const n = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) n[v.color]!++;
+  return n;
+}
+
+/** Expected shots per color: base cubes + two-stage inner colors + iced outer shell. */
+function expectedShotsPerColor(s: GameState): number[] {
+  const n = cubesPerColor(s.level);
+  for (const inner of s.innerColors.values()) n[inner]!++;
+  for (const idx of s.iceCells) {
+    const c = s.grid.rawCells[idx]!;
+    if (c > 0) n[c - 1]!++;
+  }
   return n;
 }
 
@@ -20,16 +32,32 @@ function shotsPerColor(s: GameState): number[] {
   return n;
 }
 
-describe('shots per color equal cubes per color (issue #42)', () => {
+describe('shots per color equal shotsNeeded (issue #42 + multi-stage)', () => {
   for (const level of LEVELS) {
     it(`Level ${level.id}`, () => {
-      expect(shotsPerColor(createGame(level))).toEqual(cubesPerColor(level));
+      const s = createGame(level);
+      const expected = expectedShotsPerColor(s);
+      expect(shotsNeeded(s)).toEqual(expected);
+      expect(shotsPerColor(s)).toEqual(expected);
+      if (!level.mechanics?.twoStage && !level.mechanics?.frostShell) {
+        expect(expected).toEqual(cubesPerColor(level));
+      }
     });
   }
 
+  it('Special Frost-Panzer (id 202)', () => {
+    const { spec, level } = getSpecialLevel('frost-armor');
+    const s = createGame(level, { mode: spec.mode });
+    const expected = expectedShotsPerColor(s);
+    expect(s.iceCells.size).toBeGreaterThan(0);
+    expect(shotsNeeded(s)).toEqual(expected);
+    expect(shotsPerColor(s)).toEqual(expected);
+  });
+
   for (const t of TUTORIAL_LEVELS) {
     it(`Tutorial T${t.stage}`, () => {
-      expect(shotsPerColor(createGame(t.level, { presetDeck: t.presetDeck }))).toEqual(cubesPerColor(t.level));
+      const s = createGame(t.level, { presetDeck: t.presetDeck });
+      expect(shotsPerColor(s)).toEqual(cubesPerColor(t.level));
     });
   }
 });

@@ -3,7 +3,8 @@ import type { GameMode } from '../core/game';
 import type { Level } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
 
-export type SpecialLevelSlug = 'rockets-only';
+export type SpecialLevelSlug = 'rockets-only' | 'frost-armor';
+export type SpecialIconId = 'rocket' | 'ice';
 
 export interface SpecialLevelSpec {
   readonly id: number;
@@ -11,13 +12,15 @@ export interface SpecialLevelSpec {
   readonly name: string;
   /** Short subtitle shown on the level card when unlocked and unstarred. */
   readonly subtitle: string;
+  /** Card icon identifier (rendered via `specialIconSvg`). */
+  readonly icon: SpecialIconId;
   /** World ID (1..4) this special level belongs to (list placement, palette & background theme). */
   readonly worldId: number;
   readonly mode: GameMode;
   /** Normal level ID that must be cleared to unlock this special level (or unlock-all). */
   readonly unlockAfterLevel: number;
-  /** Maximum rockets launched for [3 stars, 2 stars]; above yields 1 star. */
-  readonly rocketPar: readonly [number, number];
+  /** Maximum rockets launched for [3 stars, 2 stars] in rockets-only mode; above yields 1 star. */
+  readonly rocketPar?: readonly [number, number];
   /** Effective level tier used for coin reward calculation (`levelReward`). */
   readonly rewardTier: number;
   readonly levelSpec: LevelSpec;
@@ -33,6 +36,7 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     slug: 'rockets-only',
     name: 'Nur Raketen',
     subtitle: '∞ Raketen',
+    icon: 'rocket',
     worldId: 4,
     mode: 'rockets-only',
     unlockAfterLevel: BALANCE.special.rocketsOnly.unlockAfterLevel,
@@ -47,6 +51,28 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
       colors: 6,
       seed: 20101,
       kind: 'fun',
+    },
+  },
+  {
+    id: 202,
+    slug: 'frost-armor',
+    name: 'Frost-Panzer',
+    subtitle: 'Eis-Schale',
+    icon: 'ice',
+    worldId: 3,
+    mode: 'normal',
+    unlockAfterLevel: BALANCE.special.frostArmor.unlockAfterLevel,
+    rewardTier: BALANCE.special.frostArmor.rewardTier,
+    levelSpec: {
+      id: 202,
+      name: 'Frost-Panzer',
+      shape: 'diamond',
+      pattern: 'sectors',
+      size: { x: 11, y: 11, z: 11 },
+      colors: 5,
+      seed: 20201,
+      kind: 'fun',
+      mechanics: { frostShell: true },
     },
   },
 ];

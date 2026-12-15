@@ -64,6 +64,10 @@ export interface LevelMechanics {
   chainRockets?: boolean;
   /** True when exposed niche colors require tilting the camera (niche-shells). */
   tilt?: boolean;
+  /** R1: selected cubes have an outer color A and an inner color B (1st hit recolors A -> B, 2nd removes). */
+  twoStage?: boolean;
+  /** Frost-Panzer: outer surface cubes start encased in ice (1st hit shatters ice, 2nd removes). */
+  frostShell?: boolean;
 }
 
 /** Supported lane counts (layouts in BALANCE.lanes). */

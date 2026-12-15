@@ -67,6 +67,10 @@ export const TIME_CUBE_TICKS = Math.round(BALANCE.bonus.timeCubeSeconds * TICK_H
 export const MAX_BONUS_TICKS = Math.round(BALANCE.bonus.maxTimeSeconds * TICK_HZ);
 /** B3 delay in ticks before a rocket cube hit by an explosion triggers a chain blast (0.2 s = 12 ticks). */
 export const CHAIN_ROCKET_TICKS = Math.round(BALANCE.bonus.chainRocketDelaySeconds * TICK_HZ);
+/** Sandsturm: calm interval before each storm in ticks (15 s = 900 ticks). */
+export const SANDSTORM_INTERVAL_TICKS = Math.round(BALANCE.special.sandstorm.intervalSeconds * TICK_HZ);
+/** Sandsturm: duration of each storm in ticks (6 s = 360 ticks). */
+export const SANDSTORM_DURATION_TICKS = Math.round(BALANCE.special.sandstorm.durationSeconds * TICK_HZ);
 /** Full turn of the shape in ticks. */
 export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
 
@@ -152,6 +156,10 @@ export type GameEvent =
   | { type: 'fizzle'; projectile: Projectile }
   /** Only one cube color remains: cannons automatically fire at turbo rate. */
   | { type: 'endspurt' }
+  /** Sandsturm: sandstorm started, hiding cube/projectile/cannon display colors for `ticks`. */
+  | { type: 'sandstormStart'; ticks: number }
+  /** Sandsturm: sandstorm ended, restoring display colors. */
+  | { type: 'sandstormEnd' }
   | { type: 'win' };
 
 /** A cube infected by the decay item. */
@@ -248,6 +256,10 @@ export interface GameState {
   pendingExplosions: PendingExplosion[];
   /** Remaining timer ticks in bonus mode (counts down from BONUS_TICKS to 0), null in other modes. */
   timeLeftTicks: number | null;
+  /** Sandsturm: true while a sandstorm hides all display colors (gameplay unaffected). */
+  sandstormActive: boolean;
+  /** Sandsturm: ticks left until storm ends (when active) or starts (when calm); null if disabled. */
+  sandstormTicks: number | null;
   /** Items held in the item bar (count per item). */
   inventory: Inventory;
   /** Remaining ticks of double fire rate (Turbo item), 0 when inactive. */
@@ -601,6 +613,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     coinChainTicks: 0,
     pendingExplosions: [],
     timeLeftTicks: mode === 'bonus' ? BONUS_TICKS : null,
+    sandstormActive: false,
+    sandstormTicks: level.mechanics?.sandstorm ? SANDSTORM_INTERVAL_TICKS : null,
     inventory: emptyInventory(),
     turboTicks: 0,
     endspurt: false,
@@ -1303,5 +1317,21 @@ export function step(state: GameState): void {
   if (state.grid.count === 0 || (state.timeLeftTicks !== null && state.timeLeftTicks === 0)) {
     state.status = 'won';
     state.events.push({ type: 'win' });
+    return;
+  }
+
+  if (state.sandstormTicks !== null) {
+    state.sandstormTicks--;
+    if (state.sandstormTicks <= 0) {
+      if (state.sandstormActive) {
+        state.sandstormActive = false;
+        state.sandstormTicks = SANDSTORM_INTERVAL_TICKS;
+        state.events.push({ type: 'sandstormEnd' });
+      } else {
+        state.sandstormActive = true;
+        state.sandstormTicks = SANDSTORM_DURATION_TICKS;
+        state.events.push({ type: 'sandstormStart', ticks: SANDSTORM_DURATION_TICKS });
+      }
+    }
   }
 }

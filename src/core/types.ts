@@ -68,6 +68,8 @@ export interface LevelMechanics {
   twoStage?: boolean;
   /** Frost-Panzer: outer surface cubes start encased in ice (1st hit shatters ice, 2nd removes). */
   frostShell?: boolean;
+  /** Sandsturm: periodic sandstorms hide cube, projectile, and cannon colors while gameplay continues. */
+  sandstorm?: boolean;
 }
 
 /** Supported lane counts (layouts in BALANCE.lanes). */

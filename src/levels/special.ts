@@ -3,8 +3,8 @@ import type { GameMode } from '../core/game';
 import type { Level } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
 
-export type SpecialLevelSlug = 'rockets-only' | 'frost-armor';
-export type SpecialIconId = 'rocket' | 'ice';
+export type SpecialLevelSlug = 'rockets-only' | 'frost-armor' | 'sandstorm';
+export type SpecialIconId = 'rocket' | 'ice' | 'sandstorm';
 
 export interface SpecialLevelSpec {
   readonly id: number;
@@ -73,6 +73,28 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
       seed: 20201,
       kind: 'fun',
       mechanics: { frostShell: true },
+    },
+  },
+  {
+    id: 203,
+    slug: 'sandstorm',
+    name: 'Sandsturm',
+    subtitle: 'Blinder Sturm',
+    icon: 'sandstorm',
+    worldId: 2,
+    mode: 'normal',
+    unlockAfterLevel: BALANCE.special.sandstorm.unlockAfterLevel,
+    rewardTier: BALANCE.special.sandstorm.rewardTier,
+    levelSpec: {
+      id: 203,
+      name: 'Sandsturm',
+      shape: 'pyramid',
+      pattern: 'sectors',
+      size: { x: 13, y: 10, z: 13 },
+      colors: 5,
+      seed: 20301,
+      kind: 'fun',
+      mechanics: { sandstorm: true },
     },
   },
 ];

@@ -135,7 +135,23 @@ export function iceSvg(): string {
   );
 }
 
+/** Inline SVG icon of a desert sandstorm swirl (Sandsturm special level card & HUD). */
+export function sandstormSvg(): string {
+  return (
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M3 8.5 H15.5 C17.8 8.5 19.2 7.1 19.2 5.5 C19.2 4 18 2.9 16.5 2.9 C15.1 2.9 14.1 3.8 14 5" fill="none" stroke="#8a5a18" stroke-width="2" stroke-linecap="round"/>' +
+    '<path d="M2 12.8 H18.5 C20.6 12.8 22 14.1 22 15.8 C22 17.5 20.6 18.8 18.9 18.8 C17.4 18.8 16.3 17.8 16.2 16.5" fill="none" stroke="#c88c32" stroke-width="2.1" stroke-linecap="round"/>' +
+    '<path d="M4.5 16.8 H12.5 C13.9 16.8 14.9 17.7 14.9 18.9 C14.9 20.1 13.9 21 12.7 21 C11.7 21 11 20.4 10.9 19.6" fill="none" stroke="#8a5a18" stroke-width="1.8" stroke-linecap="round"/>' +
+    '<circle cx="7.5" cy="5.5" r="1.2" fill="#d9a14a"/>' +
+    '<circle cx="20.5" cy="9.5" r="1.1" fill="#8a5a18"/>' +
+    '<circle cx="6.2" cy="20.2" r="1.1" fill="#c88c32"/>' +
+    '</svg>'
+  );
+}
+
 /** Inline SVG icon for a special level card by `SpecialLevelSpec.icon`. */
 export function specialIconSvg(icon: SpecialIconId): string {
-  return icon === 'ice' ? iceSvg() : rocketSvg();
+  if (icon === 'ice') return iceSvg();
+  if (icon === 'sandstorm') return sandstormSvg();
+  return rocketSvg();
 }

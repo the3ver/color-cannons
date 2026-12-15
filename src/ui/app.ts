@@ -49,6 +49,7 @@ import {
   type Box,
   type CellPose,
 } from './card-motion';
+import { SANDSTORM_CUBE_HEX } from '../render/cube-instances';
 import { GameView, type ItemOrigins } from '../render/view';
 import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, dragRefPx, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
 import { screenLayout, stageRect } from './layout';
@@ -178,10 +179,16 @@ export class App {
   private readonly bonusTimeToast = el('span', 'bonus-time-toast', '+5 s');
   private readonly bonusChainEl = el('span', 'bonus-chain', 'x2');
   private readonly bonusCoinsEl = el('span', 'bonus-coins');
+  private readonly sandstormHud = el('div', 'sandstorm-hud');
+  private readonly sandstormBanner = el('div', 'sandstorm-banner');
+  private readonly sandstormTextEl = el('span', 'sandstorm-text');
+  private readonly sandstormVeil = el('div', 'sandstorm-veil');
   private bonusFirstClear = true;
   private timeBonuses = 0;
   private stageHits = 0;
   private iceBreaks = 0;
+  private sandstormStarts = 0;
+  private sandstormEnds = 0;
   private timeToastUntilTick = 0;
   private readonly pvpHudView = createPvpHud();
   private readonly pvpHud = this.pvpHudView.root;
@@ -614,6 +621,8 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     this.endspurtBanner.hidden = true;
+    this.sandstormHud.hidden = true;
+    this.sandstormVeil.hidden = true;
     this.boardEl.classList.remove('turbo-fire');
     this.cancelAllAnims();
     this.itemLoc.clear();
@@ -640,6 +649,11 @@ export class App {
     this.root.dataset.iceLeft = '';
     this.root.dataset.stageHits = '';
     this.root.dataset.iceBreaks = '';
+    this.root.dataset.sandstorm = '';
+    this.root.dataset.sandstormTicks = '';
+    this.root.dataset.sandstormStarts = '';
+    this.root.dataset.sandstormEnds = '';
+    this.root.dataset.cubeColors = '';
     this.root.dataset.elapsedMs = '';
     this.root.dataset.pvpPhase = '';
     this.root.dataset.pvpOpponent = '';
@@ -1281,6 +1295,15 @@ export class App {
     const coinsGroup = el('div', 'bonus-hud-group');
     coinsGroup.append(this.bonusChainEl, this.bonusCoinsEl);
     this.bonusHud.append(timerGroup, coinsGroup);
+    this.sandstormHud.hidden = true;
+    this.sandstormBanner.setAttribute('role', 'status');
+    this.sandstormBanner.setAttribute('aria-live', 'polite');
+    const sandIcon = el('span', 'sandstorm-icon');
+    sandIcon.innerHTML = specialIconSvg('sandstorm');
+    this.sandstormBanner.append(sandIcon, this.sandstormTextEl);
+    this.sandstormHud.append(this.sandstormBanner);
+    this.sandstormVeil.hidden = true;
+    this.sandstormVeil.setAttribute('aria-hidden', 'true');
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const cdCard = el('div', 'pvp-countdown-card');
@@ -1290,9 +1313,11 @@ export class App {
     this.gameScreen.append(
       hud,
       this.bonusHud,
+      this.sandstormHud,
       this.pvpHud,
       this.itemBar,
       board,
+      this.sandstormVeil,
       this.fxLayer,
       this.crosshair,
       this.pvpCountdownOverlay,
@@ -1538,6 +1563,7 @@ export class App {
     this.bot = tutorialStage === undefined && this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
+    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = tutorialStage === undefined ? String(level.id) : `t${tutorialStage}`;
@@ -1597,9 +1623,13 @@ export class App {
     this.timeBonuses = 0;
     this.stageHits = 0;
     this.iceBreaks = 0;
+    this.sandstormStarts = 0;
+    this.sandstormEnds = 0;
     this.timeToastUntilTick = 0;
     this.bonusTimeToast.hidden = true;
     this.bonusChainEl.hidden = true;
+    this.sandstormHud.hidden = true;
+    this.sandstormVeil.hidden = true;
   }
 
   private startSpecialLevel(spec: SpecialLevelSpec): void {
@@ -1630,6 +1660,7 @@ export class App {
     this.bot = this.opts.autoplay && spec.mode !== 'rockets-only' ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
+    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(spec.id);
@@ -1785,6 +1816,17 @@ export class App {
         this.lastShotTickBySlot.fill(null);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
+        break;
+      case 'sandstormStart':
+        this.sandstormStarts++;
+        this.view.syncSandstorm();
+        this.audio.play('blocked');
+        vibrate(HAPTICS.activate);
+        break;
+      case 'sandstormEnd':
+        this.sandstormEnds++;
+        this.view.syncSandstorm();
+        this.audio.play('activate');
         break;
       case 'win':
         this.onWin(state);
@@ -2170,6 +2212,30 @@ export class App {
     this.root.dataset.iceLeft = String(state.iceCells.size);
     this.root.dataset.stageHits = String(this.stageHits);
     this.root.dataset.iceBreaks = String(this.iceBreaks);
+    if (state.sandstormTicks !== null) {
+      const playing = state.status === 'playing';
+      const active = playing && state.sandstormActive;
+      const sec = Math.max(1, Math.ceil(state.sandstormTicks / TICK_HZ));
+      this.sandstormHud.hidden = !playing;
+      this.sandstormVeil.hidden = !active;
+      this.sandstormBanner.classList.toggle('active', active);
+      this.sandstormBanner.classList.toggle('soon', !active && sec <= 3);
+      const label = active ? `Sandsturm! ${sec} s` : `Sandsturm in ${sec} s`;
+      if (this.sandstormTextEl.textContent !== label) this.sandstormTextEl.textContent = label;
+      this.root.dataset.sandstorm = active ? 'on' : 'calm';
+      this.root.dataset.sandstormTicks = String(state.sandstormTicks);
+      this.root.dataset.sandstormStarts = String(this.sandstormStarts);
+      this.root.dataset.sandstormEnds = String(this.sandstormEnds);
+      this.root.dataset.cubeColors = String(this.view.distinctCubeColors());
+    } else {
+      this.sandstormHud.hidden = true;
+      this.sandstormVeil.hidden = true;
+      this.root.dataset.sandstorm = '';
+      this.root.dataset.sandstormTicks = '';
+      this.root.dataset.sandstormStarts = '';
+      this.root.dataset.sandstormEnds = '';
+      this.root.dataset.cubeColors = '';
+    }
     for (const [id, { slot, count, timer }] of this.itemEls) {
       const infinite = state.mode === 'rockets-only' && id === 'rocket';
       const n = state.inventory[id];
@@ -2254,14 +2320,19 @@ export class App {
     mode: string,
     existingCard: HTMLElement | null,
   ): HTMLElement | null {
-    const key = item ? `${item.id}:${item.shots}:${mode}` : '';
+    const storm = Boolean(this.state?.sandstormActive && this.state.status === 'playing');
+    const key = item ? `${item.id}:${item.shots}:${mode}:${storm ? 1 : 0}` : '';
     if (this.renderCache.get(cell) === key) return existingCard;
     this.renderCache.set(cell, key);
     cell.dataset.mode = mode;
 
     let card: HTMLElement | null = null;
     if (item) {
-      card = existingCard ?? cannonEl(item, paletteHex(this.state && themeWorldId(this.state.level.id)));
+      const palette = paletteHex(this.state && themeWorldId(this.state.level.id));
+      card = existingCard ?? cannonEl(item, palette);
+      if (item.color !== null) {
+        card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
+      }
       const shotsEl = card.querySelector('.shots');
       if (shotsEl) shotsEl.textContent = String(item.shots);
     }
@@ -2274,7 +2345,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.23';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.25';
   }
 
   private cleanupPvpSession(): void {
@@ -2299,6 +2370,8 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     this.endspurtBanner.hidden = true;
+    this.sandstormHud.hidden = true;
+    this.sandstormVeil.hidden = true;
     this.boardEl.classList.remove('turbo-fire');
     this.winAwarded = false;
     this.tutorial = null;
@@ -2572,6 +2645,7 @@ export class App {
     this.bot = this.opts.autoplay ? { opts: this.opts.autoplay, mem: newBotMemory() } : null;
     this.buildLanes(this.state.lanes);
     this.view.setState(this.state);
+    if (this.state.sandstormTicks !== null) this.view.syncSandstorm();
     this.syncWorldTheme();
     this.root.dataset.screen = 'game';
     this.root.dataset.level = String(level.id);

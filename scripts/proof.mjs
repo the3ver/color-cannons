@@ -3945,6 +3945,40 @@ try {
     }
     await capture(page, { path: `${OUT}/43a-color-combo-active.png` });
 
+    // 43a-360: Verify combo banner fits without overlapping HUD, item bar, or slots at 360 px width.
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await page.waitForFunction(
+      () =>
+        Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
+        !document.querySelector('.combo-banner')?.hidden,
+      undefined,
+      { timeout: 25000 },
+    );
+    const layout360 = await page.evaluate(() => {
+      const overlaps = (a, b) =>
+        a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+      const banner = document.querySelector('.combo-banner').getBoundingClientRect();
+      const hud = document.querySelector('.hud').getBoundingClientRect();
+      const slots = document.querySelector('.slots').getBoundingClientRect();
+      const itemBarEl = document.querySelector('.item-bar');
+      const itemBar = itemBarEl && !itemBarEl.hidden ? itemBarEl.getBoundingClientRect() : null;
+      return {
+        w: window.innerWidth,
+        h: window.innerHeight,
+        banner: { left: banner.left, right: banner.right, top: banner.top, bottom: banner.bottom },
+        inViewport: banner.left >= 0 && banner.right <= window.innerWidth && banner.top >= 0 && banner.bottom <= window.innerHeight,
+        overlapsHud: overlaps(banner, hud),
+        overlapsSlots: overlaps(banner, slots),
+        overlapsItemBar: itemBar && itemBar.width > 0 && itemBar.height > 0 ? overlaps(banner, itemBar) : false,
+      };
+    });
+    if (!layout360.inViewport || layout360.overlapsHud || layout360.overlapsSlots || layout360.overlapsItemBar) {
+      throw new Error(`fun-color-combo 43a-360: banner overlap/overflow at 360px: ${JSON.stringify(layout360)}`);
+    }
+    await page.setViewportSize(phone.viewport);
+
     // 43b: Autoplay wins L5 with 3 stars and >= 1 triggered colorCombo.
     await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=16`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);

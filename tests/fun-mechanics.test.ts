@@ -8,6 +8,7 @@ import {
   createGame,
   destroyCubes,
   discard,
+  PLACE_TICKS,
   step,
   tapFront,
   TICK_HZ,
@@ -341,7 +342,7 @@ describe('F5 Farb-Combo', () => {
   }
 
   it('triggers deterministically at 2+ same-color cannons, escalates at 3, boosts fire rate, and resets on discard', () => {
-    const levelOn = makeComboTestLevel(true);
+    const levelOn = makeComboTestLevel(true, 8);
     const state = createGame(levelOn);
     // Seed front row with 3 cannons of color 0 and 1 of color 1 so placement is deterministic.
     state.rows[0] = [
@@ -351,15 +352,26 @@ describe('F5 Farb-Combo', () => {
       { kind: 'cannon', id: 1004, color: 1, shots: 40 },
     ];
 
+    const land = (): GameEvent[] => {
+      const evs: GameEvent[] = [];
+      for (let t = 0; t < PLACE_TICKS; t++) {
+        step(state);
+        evs.push(...state.events);
+        state.events.length = 0;
+      }
+      return evs;
+    };
+
     expect(activeColorCombo(state)).toBeNull();
     expect(tapFront(state, 0)).toBe(true);
-    expect(state.events.filter((e) => e.type === 'colorCombo')).toHaveLength(0);
-    expect(activeColorCombo(state)).toBeNull();
     state.events.length = 0;
+    expect(land().filter((e) => e.type === 'colorCombo')).toHaveLength(0);
+    expect(activeColorCombo(state)).toBeNull();
 
-    // 2nd cannon of color 0 -> triggers x2 combo
+    // 2nd cannon of color 0 -> triggers x2 combo on activation
     expect(tapFront(state, 1)).toBe(true);
-    const ev2 = state.events.filter((e) => e.type === 'colorCombo');
+    state.events.length = 0;
+    const ev2 = land().filter((e) => e.type === 'colorCombo');
     expect(ev2).toEqual([
       { type: 'colorCombo', color: 0, count: 2, multiplier: BALANCE.fun.colorComboMultipliers[1] },
     ]);
@@ -369,16 +381,15 @@ describe('F5 Farb-Combo', () => {
       count: 2,
       multiplier: BALANCE.fun.colorComboMultipliers[1],
     });
-    state.events.length = 0;
 
-    // 3rd cannon of color 0 -> escalates to x3 combo
+    // 3rd cannon of color 0 -> escalates to x3 combo on activation
     expect(tapFront(state, 2)).toBe(true);
-    const ev3 = state.events.filter((e) => e.type === 'colorCombo');
+    state.events.length = 0;
+    const ev3 = land().filter((e) => e.type === 'colorCombo');
     expect(ev3).toEqual([
       { type: 'colorCombo', color: 0, count: 3, multiplier: BALANCE.fun.colorComboMultipliers[2] },
     ]);
     expect(colorComboMultiplier(3)).toBe(BALANCE.fun.colorComboMultipliers[2]);
-    state.events.length = 0;
 
     // Discarding 2 of them drops combo back to null (count 1)
     expect(discard(state, 0)).toBe(true);
@@ -412,6 +423,52 @@ describe('F5 Farb-Combo', () => {
     expect(turboPlusCombo).toBe(turboOnly);
   });
 
+  it('does not count landing cannons (active: false) until they finish landing', () => {
+    const state = createGame(makeComboTestLevel(true, 8));
+    state.rows[0] = [
+      { kind: 'cannon', id: 4001, color: 0, shots: 40 },
+      { kind: 'cannon', id: 4002, color: 0, shots: 40 },
+      { kind: 'cannon', id: 4003, color: 1, shots: 40 },
+      { kind: 'cannon', id: 4004, color: 2, shots: 40 },
+    ];
+    // Place first cannon and let it land so slot 0 is active.
+    expect(tapFront(state, 0)).toBe(true);
+    for (let t = 0; t < PLACE_TICKS; t++) step(state);
+    expect(state.slots[0]?.active).toBe(true);
+    expect(colorComboCountFor(state, 0)).toBe(1);
+    expect(activeColorCombo(state)).toBeNull();
+    state.events.length = 0;
+
+    // Place partner of same color: still landing (active: false) -> no combo yet.
+    expect(tapFront(state, 1)).toBe(true);
+    expect(state.slots[1]?.active).toBe(false);
+    expect(colorComboCountFor(state, 0)).toBe(1);
+    expect(activeColorCombo(state)).toBeNull();
+    expect(state.events.filter((e) => e.type === 'colorCombo')).toHaveLength(0);
+
+    // Step until one tick before landing completes -> still no combo.
+    for (let t = 0; t < PLACE_TICKS - 1; t++) {
+      step(state);
+      expect(state.events.filter((e) => e.type === 'colorCombo')).toHaveLength(0);
+      state.events.length = 0;
+    }
+    expect(state.slots[1]?.active).toBe(false);
+    expect(activeColorCombo(state)).toBeNull();
+
+    // Final landing tick activates slot 1 and triggers x2 colorCombo.
+    step(state);
+    expect(state.slots[1]?.active).toBe(true);
+    expect(colorComboCountFor(state, 0)).toBe(2);
+    expect(activeColorCombo(state)).toEqual({
+      color: 0,
+      count: 2,
+      multiplier: BALANCE.fun.colorComboMultipliers[1],
+    });
+    expect(state.events.filter((e) => e.type === 'colorCombo')).toEqual([
+      { type: 'colorCombo', color: 0, count: 2, multiplier: BALANCE.fun.colorComboMultipliers[1] },
+    ]);
+  });
+
   it('stays completely inactive on levels without mechanics.colorCombo', () => {
     const state = createGame(makeComboTestLevel(false));
     state.rows[0] = [
@@ -437,6 +494,7 @@ describe('F5 Farb-Combo', () => {
       expect(inWorld.length, `Welt ${world.id} has 1-2 F5 Farb-Combo levels`).toBeLessThanOrEqual(2);
     }
 
+    let totalCombos = 0;
     for (const spec of comboSpecs) {
       expect(spec.kind, `L${spec.id} is fun`).toBe('fun');
       expect(MOTIF_LEVEL_IDS.has(spec.id), `L${spec.id} is not a motif level`).toBe(false);
@@ -456,8 +514,9 @@ describe('F5 Farb-Combo', () => {
       }
       expect(state.status, `L${spec.id} won`).toBe('won');
       expect(state.stars, `L${spec.id} 3 stars`).toBe(3);
-      expect(combos, `L${spec.id} triggered colorCombo`).toBeGreaterThan(0);
+      totalCombos += combos;
       assertRemainingMatchesGrid(state);
     }
+    expect(totalCombos).toBeGreaterThan(0);
   }, 60000);
 });

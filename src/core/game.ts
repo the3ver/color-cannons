@@ -197,12 +197,12 @@ export function coinChainMultiplier(state: Pick<GameState, 'coinChainCount' | 'c
   return mults[Math.min(state.coinChainCount, mults.length) - 1] ?? 1;
 }
 
-/** F5 Farb-Combo: number of simultaneous non-joker cannons of `color` on active slots (0 when disabled). */
+/** F5 Farb-Combo: number of simultaneous active non-joker cannons of `color` on slots (0 when disabled). */
 export function colorComboCountFor(state: Pick<GameState, 'level' | 'slots'>, color: ColorId): number {
   if (!state.level.mechanics?.colorCombo) return 0;
   let count = 0;
   for (const cannon of state.slots) {
-    if (cannon && cannon.color === color) count++;
+    if (cannon && cannon.active && cannon.color === color) count++;
   }
   return count;
 }
@@ -214,14 +214,14 @@ export function colorComboMultiplier(count: number): number {
   return mults[Math.min(count, mults.length) - 1] ?? 1;
 }
 
-/** F5 Farb-Combo: strongest active color combo (>= 2 same-color cannons on slots), or null if none. */
+/** F5 Farb-Combo: strongest active color combo (>= 2 active same-color cannons on slots), or null if none. */
 export function activeColorCombo(
   state: Pick<GameState, 'level' | 'slots'>,
 ): { color: ColorId; count: number; multiplier: number } | null {
   if (!state.level.mechanics?.colorCombo) return null;
   const counts = [0, 0, 0, 0, 0, 0];
   for (const cannon of state.slots) {
-    if (cannon && cannon.color !== null) counts[cannon.color]!++;
+    if (cannon && cannon.active && cannon.color !== null) counts[cannon.color]!++;
   }
   let bestColor: ColorId | null = null;
   let bestCount = 1;
@@ -1392,17 +1392,6 @@ export function tapFront(state: GameState, column: number): boolean {
   advanceColumn(state, column);
   state.slots[slot] = { ...item, active: false, landingTicks: PLACE_TICKS, cooldown: 0 };
   state.events.push({ type: 'place', column, slot, cannon: item });
-  if (state.level.mechanics?.colorCombo) {
-    const comboCount = colorComboCountFor(state, item.color);
-    if (comboCount >= 2) {
-      state.events.push({
-        type: 'colorCombo',
-        color: item.color,
-        count: comboCount,
-        multiplier: colorComboMultiplier(comboCount),
-      });
-    }
-  }
   return true;
 }
 
@@ -1746,6 +1735,17 @@ export function step(state: GameState): void {
         if (cannon.landingTicks === 0) {
           cannon.active = true;
           state.events.push({ type: 'activate', slot: i });
+          if (state.level.mechanics?.colorCombo && cannon.color !== null) {
+            const comboCount = colorComboCountFor(state, cannon.color);
+            if (comboCount >= 2) {
+              state.events.push({
+                type: 'colorCombo',
+                color: cannon.color,
+                count: comboCount,
+                multiplier: colorComboMultiplier(comboCount),
+              });
+            }
+          }
         }
       }
       if (!cannon.active) continue;

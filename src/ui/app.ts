@@ -2290,6 +2290,7 @@ export class App {
         state.status === 'playing' &&
         cannon !== null &&
         cannon !== undefined &&
+        cannon.active &&
         cannon.color !== null &&
         colorComboCountFor(state, cannon.color) >= 2;
       this.slotEls[i]!.classList.toggle('combo-fire', inCombo);

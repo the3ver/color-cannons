@@ -72,6 +72,8 @@ export interface LevelMechanics {
   sandstorm?: boolean;
   /** R2: colorless gray lock stones with a colored lock symbol; vanish when all cubes of their key color are cleared. */
   lockStones?: boolean;
+  /** F5 Farb-Combo (Fun): 2+ cannons of the same color on active slots boost their fire rate. */
+  colorCombo?: boolean;
   /** R3: one waiting column starts locked until all cubes of `keyColor` are cleared. */
   lockedColumn?: LockedColumnSpec;
 }

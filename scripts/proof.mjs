@@ -3688,6 +3688,42 @@ try {
     }
     await capture(page, { path: `${OUT}/40e-spores-to-normal.png` });
 
+    // 40e (part 2): Transition spores-only (World 1, pollen tint) -> World 2 level (L26) resets data-infection-tint to DECAY_TINT (#2e6b0f).
+    await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    await page.locator('.world-section[data-world="1"] .special-btn[data-special="spores"]:not(.locked)').click();
+    await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
+    const beforeW2Tint = await page.getAttribute('#app', 'data-infection-tint');
+    if (beforeW2Tint !== '#ffd84a') {
+      throw new Error(`special-spores 40e: expected pollen tint #ffd84a in spores before W2 switch, got ${beforeW2Tint}`);
+    }
+    await page.click('.hud-back');
+    await page.waitForSelector('#app[data-screen="list"]');
+    await page.click('.level-btn[data-level="26"]');
+    await page.waitForSelector('.shop-start');
+    await page.click('.shop-start');
+    await page.waitForSelector('#app[data-screen="game"][data-level="26"][data-mode="normal"][data-world="2"]');
+    await page.waitForTimeout(200);
+    const w2Ui = await page.evaluate(() => ({
+      world: document.getElementById('app')?.dataset.world ?? '',
+      infectionTint: document.getElementById('app')?.dataset.infectionTint ?? '',
+      boardHidden: document.querySelector('.board')?.hidden ?? true,
+      decayCount: document.querySelector('.item-slot[data-item="decay"] .item-count')?.textContent?.trim() ?? '',
+      wallet: localStorage.getItem('color-cannons.wallet.v1'),
+    }));
+    if (
+      w2Ui.world !== '2' ||
+      w2Ui.infectionTint !== '#2e6b0f' ||
+      w2Ui.boardHidden ||
+      w2Ui.decayCount !== '2' ||
+      w2Ui.wallet !== sporeWallet
+    ) {
+      throw new Error(`special-spores 40e: World 2 level did not reset infection tint after spores ${JSON.stringify(w2Ui)}`);
+    }
+    await capture(page, { path: `${OUT}/40e-spores-to-w2.png` });
+    await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
+
     // 40d: Autoplay win at speed=8 -> win card, progress.v1[204] saved, wallet.v1.items untouched.
     await page.goto(`${BASE}?special=spores&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"]');
@@ -3728,7 +3764,7 @@ try {
     await page.waitForTimeout(200);
     await capture(page, { path: `${OUT}/40d-spores-win.png` });
     console.log(
-      `special-spores 40a-40e: W1 locked<L5 / open>=L5 ok, skips shop, ∞ decay, pollen tint=${spreadInfo.infectionTint}, spread infected=${spreadInfo.infected}, switch->normal restores board+items+decay=2, autoplay win (${winInfo.sporesUsed} spores, ${winInfo.stars204}*, .win-spores, wallet items untouched) ok`,
+      `special-spores 40a-40e: W1 locked<L5 / open>=L5 ok, skips shop, ∞ decay, pollen tint=${spreadInfo.infectionTint}, spread infected=${spreadInfo.infected}, switch->normal restores board+items+decay=2, switch->W2 resets tint=${w2Ui.infectionTint}, autoplay win (${winInfo.sporesUsed} spores, ${winInfo.stars204}*, .win-spores, wallet items untouched) ok`,
     );
   });
 
@@ -3881,6 +3917,60 @@ try {
     await capture(page, { path: `${OUT}/42c-lock-stones-win.png` });
     console.log(
       `lock-stones 42a-42c: L${lockLevelId} start stones=${beforeInfo.lockStonesLeft} -> unlocked=${unlockedInfo.lockStonesUnlocked} (cubes left=${unlockedInfo.cubes}) -> win ok`,
+    );
+  });
+
+  // 43. F5 Farb-Combo (Fun): L5 (Zauberwürfel) triggers Farb-Combo banner + glowing combo slots, then autoplay wins with 3*.
+  section('43', 'fun-color-combo', 'page', async () => {
+    const comboLevelId = 5;
+    await resetStorageTutorialSeen(page);
+    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await page.waitForFunction(
+      () =>
+        Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
+        !document.querySelector('.combo-banner')?.hidden &&
+        document.querySelectorAll('.slot.combo-fire').length >= 2,
+      undefined,
+      { timeout: 25000 },
+    );
+    const activeInfo = await page.evaluate(() => ({
+      colorCombo: Number(document.getElementById('app')?.dataset.colorCombo ?? 0),
+      colorCombos: Number(document.getElementById('app')?.dataset.colorCombos ?? 0),
+      bannerText: document.querySelector('.combo-banner')?.textContent?.trim() ?? '',
+      comboSlots: document.querySelectorAll('.slot.combo-fire').length,
+    }));
+    if (activeInfo.colorCombo < 2 || activeInfo.comboSlots < 2 || !activeInfo.bannerText.includes('Farb-Combo')) {
+      throw new Error(`fun-color-combo 43a: expected active color combo, got ${JSON.stringify(activeInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/43a-color-combo-active.png` });
+
+    // 43b: Autoplay wins L5 with 3 stars and >= 1 triggered colorCombo.
+    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=16`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const winInfo = await page.evaluate(() => {
+      const starsText = document.querySelector('.overlay:not([hidden]) .win-stars')?.textContent?.trim() ?? '';
+      return {
+        cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+        colorCombos: Number(document.getElementById('app')?.dataset.colorCombos ?? 0),
+        bannerHidden: document.querySelector('.combo-banner')?.hidden ?? false,
+        stars: (starsText.match(/★/g) ?? []).length,
+      };
+    });
+    if (winInfo.cubes !== 0 || winInfo.colorCombos < 1 || !winInfo.bannerHidden || winInfo.stars !== 3) {
+      throw new Error(`fun-color-combo 43b: unexpected win state ${JSON.stringify(winInfo)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/43b-color-combo-win.png` });
+    console.log(
+      `fun-color-combo 43a-43b: L5 active combo=${activeInfo.bannerText} (slots=${activeInfo.comboSlots}) -> win (${winInfo.colorCombos} combos, ${winInfo.stars}*) ok`,
     );
   });
 

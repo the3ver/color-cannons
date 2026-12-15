@@ -170,6 +170,8 @@ export type GameEvent =
   | { type: 'sandstormStart'; ticks: number }
   /** Sandsturm: sandstorm ended, restoring display colors. */
   | { type: 'sandstormEnd' }
+  /** F5 Farb-Combo: placing a cannon reached 2+ simultaneous same-color cannons on slots. */
+  | { type: 'colorCombo'; color: ColorId; count: number; multiplier: number }
   | { type: 'win' };
 
 /** A cube infected by the decay item. */
@@ -193,6 +195,44 @@ export function coinChainMultiplier(state: Pick<GameState, 'coinChainCount' | 'c
   if (state.coinChainCount <= 0 || state.coinChainTicks <= 0) return 1;
   const mults = BALANCE.bonus.coinChainMultipliers;
   return mults[Math.min(state.coinChainCount, mults.length) - 1] ?? 1;
+}
+
+/** F5 Farb-Combo: number of simultaneous non-joker cannons of `color` on active slots (0 when disabled). */
+export function colorComboCountFor(state: Pick<GameState, 'level' | 'slots'>, color: ColorId): number {
+  if (!state.level.mechanics?.colorCombo) return 0;
+  let count = 0;
+  for (const cannon of state.slots) {
+    if (cannon && cannon.color === color) count++;
+  }
+  return count;
+}
+
+/** F5 Farb-Combo: fire-rate multiplier for `count` simultaneous same-color cannons (1 below 2). */
+export function colorComboMultiplier(count: number): number {
+  if (count < 2) return 1;
+  const mults = BALANCE.fun.colorComboMultipliers;
+  return mults[Math.min(count, mults.length) - 1] ?? 1;
+}
+
+/** F5 Farb-Combo: strongest active color combo (>= 2 same-color cannons on slots), or null if none. */
+export function activeColorCombo(
+  state: Pick<GameState, 'level' | 'slots'>,
+): { color: ColorId; count: number; multiplier: number } | null {
+  if (!state.level.mechanics?.colorCombo) return null;
+  const counts = [0, 0, 0, 0, 0, 0];
+  for (const cannon of state.slots) {
+    if (cannon && cannon.color !== null) counts[cannon.color]!++;
+  }
+  let bestColor: ColorId | null = null;
+  let bestCount = 1;
+  for (let c = 0; c < counts.length; c++) {
+    if (counts[c]! > bestCount) {
+      bestCount = counts[c]!;
+      bestColor = c as ColorId;
+    }
+  }
+  if (bestColor === null) return null;
+  return { color: bestColor, count: bestCount, multiplier: colorComboMultiplier(bestCount) };
 }
 
 export type GameMode = 'normal' | 'rockets-only' | 'spores-only' | 'bonus';
@@ -1352,6 +1392,17 @@ export function tapFront(state: GameState, column: number): boolean {
   advanceColumn(state, column);
   state.slots[slot] = { ...item, active: false, landingTicks: PLACE_TICKS, cooldown: 0 };
   state.events.push({ type: 'place', column, slot, cannon: item });
+  if (state.level.mechanics?.colorCombo) {
+    const comboCount = colorComboCountFor(state, item.color);
+    if (comboCount >= 2) {
+      state.events.push({
+        type: 'colorCombo',
+        color: item.color,
+        count: comboCount,
+        multiplier: colorComboMultiplier(comboCount),
+      });
+    }
+  }
   return true;
 }
 
@@ -1684,7 +1735,7 @@ export function step(state: GameState): void {
   }
 
   // 2. Landing cannons activate automatically, then active cannons fire.
-  const fireRate =
+  const baseFireRate =
     state.turboTicks > 0 || state.endspurt ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;
   for (let i = 0; i < state.slots.length; i++) {
     const cannon = state.slots[i];
@@ -1700,6 +1751,11 @@ export function step(state: GameState): void {
       if (!cannon.active) continue;
     }
     if (cannon.cooldown > 0) {
+      const comboMult =
+        state.level.mechanics?.colorCombo && cannon.color !== null
+          ? colorComboMultiplier(colorComboCountFor(state, cannon.color))
+          : 1;
+      const fireRate = Math.max(baseFireRate, FIRE_SHOTS * comboMult);
       cannon.cooldown -= fireRate;
       if (cannon.cooldown > 0) continue;
     }

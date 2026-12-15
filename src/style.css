@@ -1089,6 +1089,43 @@ button {
   flex-shrink: 0;
 }
 
+.combo-banner {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow:
+    0 0 0 2px var(--combo-color, #ffd60a),
+    0 6px 16px rgba(15, 23, 42, 0.45);
+  animation: endspurt-pop 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.combo-banner[hidden] {
+  display: none;
+}
+
+.combo-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--combo-color, #ffd60a);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+  flex-shrink: 0;
+}
+
 @keyframes endspurt-pop {
   from {
     opacity: 0;
@@ -1387,6 +1424,18 @@ button {
     drop-shadow(0 0 3px #fff)
     drop-shadow(0 0 10px rgba(255, 214, 10, 0.95))
     drop-shadow(0 0 18px rgba(255, 140, 0, 0.7));
+}
+
+.slot.combo-fire {
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.9),
+    0 0 12px 2px rgba(255, 214, 10, 0.55);
+}
+
+.slot.combo-fire .cannon-rig {
+  filter:
+    drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.9))
+    drop-shadow(0 0 8px rgba(255, 214, 10, 0.75));
 }
 
 .slot.pressing .cannon {
@@ -2472,7 +2521,8 @@ button {
 
   .win-card,
   .settings-card,
-  .endspurt-banner {
+  .endspurt-banner,
+  .combo-banner {
     animation-duration: 0.1s;
   }
 

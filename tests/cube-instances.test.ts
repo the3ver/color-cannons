@@ -5,7 +5,13 @@ import { createGame, step, useItem, type GameState } from '../src/core/game';
 import { colorHex } from '../src/core/palette';
 import { themeWorldId } from '../src/levels/worlds';
 import { LEVELS } from '../src/levels';
-import { CubeInstances, infectedHex } from '../src/render/cube-instances';
+import {
+  CubeInstances,
+  DECAY_TINT,
+  POLLEN_TINT,
+  infectedHex,
+  infectionTintHex,
+} from '../src/render/cube-instances';
 
 function meshes(state: GameState) {
   const geo = new THREE.BoxGeometry();
@@ -146,5 +152,29 @@ describe('CubeInstances', () => {
     expect(inst.update()).toBe(true);
     expect(cubes.instanceMatrix.updateRanges).toHaveLength(0);
     expect(instanceSet(cubes, true)).toEqual(expectedCubes(state));
+  });
+
+  it('infectionTintHex and infectedHex keep legacy DECAY_TINT outside world 1', () => {
+    expect(DECAY_TINT).toBe(0x2e6b0f);
+    expect(infectionTintHex(1)).toBe(POLLEN_TINT);
+    for (const worldId of [2, 3, 4, undefined] as const) {
+      expect(infectionTintHex(worldId)).toBe(DECAY_TINT);
+    }
+
+    // Legacy 60% mix towards DECAY_TINT (0x2e6b0f) for representative cube colors.
+    const expectedLegacy: readonly [number, number][] = [
+      [0xffffff, 0x82a66f],
+      [0x000000, 0x1c4009],
+      [0xe53935, 0x77571e],
+      [0x1e88e5, 0x287765],
+    ];
+    for (const [color, legacyHex] of expectedLegacy) {
+      expect(infectedHex(color)).toBe(legacyHex);
+      expect(infectedHex(color, undefined)).toBe(legacyHex);
+      expect(infectedHex(color, 2)).toBe(legacyHex);
+      expect(infectedHex(color, 3)).toBe(legacyHex);
+      expect(infectedHex(color, 4)).toBe(legacyHex);
+      expect(infectedHex(color, 1)).not.toBe(legacyHex);
+    }
   });
 });

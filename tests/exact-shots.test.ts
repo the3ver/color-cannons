@@ -12,13 +12,13 @@ function cubesPerColor(level: Level): number[] {
   return n;
 }
 
-/** Expected shots per color: base cubes + two-stage inner colors + iced outer shell. */
+/** Expected shots per color: live colored cubes (excluding colorless lock stones) + two-stage inner colors + iced outer shell. */
 function expectedShotsPerColor(s: GameState): number[] {
-  const n = cubesPerColor(s.level);
+  const n = s.remaining.slice();
   for (const inner of s.innerColors.values()) n[inner]!++;
   for (const idx of s.iceCells) {
     const c = s.grid.rawCells[idx]!;
-    if (c > 0) n[c - 1]!++;
+    if (c > 0 && c <= 6) n[c - 1]!++;
   }
   return n;
 }
@@ -39,7 +39,7 @@ describe('shots per color equal shotsNeeded (issue #42 + multi-stage)', () => {
       const expected = expectedShotsPerColor(s);
       expect(shotsNeeded(s)).toEqual(expected);
       expect(shotsPerColor(s)).toEqual(expected);
-      if (!level.mechanics?.twoStage && !level.mechanics?.frostShell) {
+      if (!level.mechanics?.twoStage && !level.mechanics?.frostShell && !level.mechanics?.lockStones) {
         expect(expected).toEqual(cubesPerColor(level));
       }
     });

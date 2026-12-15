@@ -3,6 +3,9 @@ import type { ColorId, Level, Size3, Voxel } from './types';
 const EMPTY = 0;
 
 const COLORS = 6;
+/** Cell value for a colorless lock stone (occupies space & occludes rays, has no cannon color). */
+export const STONE_CELL = COLORS + 1;
+const SURFACE_BUCKETS = COLORS + 1;
 
 /** 5 face directions that count as open air (bottom y=0 is not exposed air). */
 export const TOP_SIDE_NEIGHBORS: readonly (readonly [number, number, number])[] = [
@@ -22,8 +25,8 @@ export class VoxelGrid {
   readonly size: Readonly<Size3>;
   private readonly cells: Uint8Array;
   private filled = 0;
-  /** Per color: surface cell indices, unordered (swap-remove). */
-  private readonly surface: number[][] = Array.from({ length: COLORS }, () => []);
+  /** Per color (0..5) plus lock stones (index 6): surface cell indices, unordered (swap-remove). */
+  private readonly surface: number[][] = Array.from({ length: SURFACE_BUCKETS }, () => []);
   /** Position of a cell in its color's surface list, -1 if not on the surface. */
   private readonly surfacePos: Int32Array;
   /** Color + 1 of the surface list a cell sits in, 0 if none. */
@@ -57,6 +60,11 @@ export class VoxelGrid {
     return this.surface[color]!;
   }
 
+  /** Direct read-only list of surface cell indices for lock stones (unordered). */
+  stoneSurfaceIndices(): readonly number[] {
+    return this.surface[COLORS]!;
+  }
+
   inBounds(x: number, y: number, z: number): boolean {
     return x >= 0 && y >= 0 && z >= 0 && x < this.size.x && y < this.size.y && z < this.size.z;
   }
@@ -69,11 +77,21 @@ export class VoxelGrid {
     return this.inBounds(x, y, z) && this.cells[this.index(x, y, z)] !== EMPTY;
   }
 
-  /** Color at a cell, or undefined if empty/out of bounds. */
+  /** True if the cell holds a colorless lock stone. */
+  isStone(x: number, y: number, z: number): boolean {
+    return this.inBounds(x, y, z) && this.cells[this.index(x, y, z)] === STONE_CELL;
+  }
+
+  /** True if the cell at `index` holds a colorless lock stone. */
+  isStoneIndex(index: number): boolean {
+    return this.cells[index] === STONE_CELL;
+  }
+
+  /** Color at a cell, or undefined if empty, out of bounds, or a colorless lock stone. */
   color(x: number, y: number, z: number): ColorId | undefined {
     if (!this.inBounds(x, y, z)) return undefined;
     const c = this.cells[this.index(x, y, z)]!;
-    return c === EMPTY ? undefined : ((c - 1) as ColorId);
+    return c === EMPTY || c > COLORS ? undefined : ((c - 1) as ColorId);
   }
 
   set(x: number, y: number, z: number, color: ColorId): void {
@@ -81,6 +99,15 @@ export class VoxelGrid {
     const i = this.index(x, y, z);
     if (this.cells[i] === EMPTY) this.filled++;
     this.cells[i] = color + 1;
+    this.refreshAround(x, y, z);
+  }
+
+  /** Places a colorless lock stone at (x, y, z) (occupies space & occludes rays, excluded from color queries). */
+  setStone(x: number, y: number, z: number): void {
+    if (!this.inBounds(x, y, z)) throw new Error(`setStone out of bounds ${x},${y},${z}`);
+    const i = this.index(x, y, z);
+    if (this.cells[i] === EMPTY) this.filled++;
+    this.cells[i] = STONE_CELL;
     this.refreshAround(x, y, z);
   }
 

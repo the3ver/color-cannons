@@ -178,6 +178,16 @@ export const BALANCE = {
     maxDepth: 1,
   },
 
+  /** R2 lock stone tuning (colorless gray stone cubes with a colored lock; vanish when keyColor reaches 0). */
+  lockStones: {
+    /** Minimum visible outer-surface lock stones (added as a top crown when core shell alone has fewer). */
+    minSurfaceStones: 16,
+    /** Maximum visible outer-surface lock stones added on depth 0. */
+    maxSurfaceStones: 36,
+    /** Minimum cubes preserved in any non-key color when converting cells to lock stones. */
+    minColorRemaining: 5,
+  },
+
   /** Bonus-level balancing: 1-minute timed coin & rocket frenzy. */
   bonus: {
     /** Timer duration in seconds (3600 ticks at 60 Hz). */

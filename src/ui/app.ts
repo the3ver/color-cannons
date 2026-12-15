@@ -187,6 +187,7 @@ export class App {
   private timeBonuses = 0;
   private stageHits = 0;
   private iceBreaks = 0;
+  private lockStonesUnlocked = 0;
   private sandstormStarts = 0;
   private sandstormEnds = 0;
   private timeToastUntilTick = 0;
@@ -653,6 +654,8 @@ export class App {
     this.root.dataset.iceLeft = '';
     this.root.dataset.stageHits = '';
     this.root.dataset.iceBreaks = '';
+    this.root.dataset.lockStonesLeft = '';
+    this.root.dataset.lockStonesUnlocked = '';
     this.root.dataset.sandstorm = '';
     this.root.dataset.sandstormTicks = '';
     this.root.dataset.sandstormStarts = '';
@@ -1661,6 +1664,7 @@ export class App {
     this.timeBonuses = 0;
     this.stageHits = 0;
     this.iceBreaks = 0;
+    this.lockStonesUnlocked = 0;
     this.sandstormStarts = 0;
     this.sandstormEnds = 0;
     this.timeToastUntilTick = 0;
@@ -1763,6 +1767,12 @@ export class App {
         this.audio.play('hit', e.voxel.color);
         this.view.iceBurst(e.voxel, state.angle, state.tilt);
         this.view.cubesChanged([e.voxel]);
+        break;
+      case 'unlock':
+        this.lockStonesUnlocked += e.removed.length;
+        this.audio.play('rocketFound');
+        vibrate(HAPTICS.rocketFound);
+        this.view.unlockStones(e.removed, e.keyColor, state.angle, state.tilt);
         break;
       case 'place':
         this.lastShotTickBySlot[e.slot] = null;
@@ -2272,8 +2282,10 @@ export class App {
     }
     this.root.dataset.twoStageLeft = String(state.innerColors.size);
     this.root.dataset.iceLeft = String(state.iceCells.size);
+    this.root.dataset.lockStonesLeft = String(state.lockStones.size);
     this.root.dataset.stageHits = String(this.stageHits);
     this.root.dataset.iceBreaks = String(this.iceBreaks);
+    this.root.dataset.lockStonesUnlocked = String(this.lockStonesUnlocked);
     if (state.sandstormTicks !== null) {
       const playing = state.status === 'playing';
       const active = playing && state.sandstormActive;

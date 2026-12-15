@@ -11,6 +11,7 @@ import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
+import { DrillEffects } from './fun-fx';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
 import { IceOverlay, TwoStageOverlay } from './stage-fx';
@@ -113,6 +114,7 @@ export class GameView {
   private stageOverlays: StageOverlays = {};
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
+  private readonly drills = new DrillEffects();
   /** Highlight around the cube under the aiming crosshair. */
   private readonly aimBox = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1.12, 1.12, 1.12)),
@@ -171,7 +173,7 @@ export class GameView {
     this.scene.add(this.pivot);
     this.aimBox.renderOrder = this.aimFill.renderOrder = 10;
     this.aimBox.visible = this.aimFill.visible = false;
-    this.pivot.add(this.aimFill, this.aimBox);
+    this.pivot.add(this.aimFill, this.aimBox, this.drills.object);
 
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
     this.ground.rotation.x = -Math.PI / 2;
@@ -277,6 +279,7 @@ export class GameView {
     }
     this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh };
     this.flashes.clear();
+    this.drills.clear();
     this.particles.clear();
     this.crumbs.clear();
     this.setAim(null);
@@ -416,6 +419,23 @@ export class GameView {
     this.shake = SHAKE_SECONDS;
   }
 
+  /** F1 resonance cascade: small flash at the origin and debris bursts on connected same-color cubes. */
+  resonance(center: Voxel, removed: readonly Voxel[], angle: number, tilt = 0): void {
+    const p = this.cubeWorld(center, angle, this.tmpVec, tilt);
+    this.flashes.spawn(p, 2.2);
+    this.particles.burst(p.x, p.y, p.z, 0xff9ef0);
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
+    this.cubesRemoved(removed);
+  }
+
+  /** F2 drill bore: short tunnel streak + spinning drill cone through the shape, plus debris along the tunnel. */
+  drill(start: Vec3, end: Vec3, removed: readonly Voxel[], angle: number, tilt = 0): void {
+    if (this.state) this.drills.spawn(start, end, this.state.level.size);
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
+    this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.65);
+    this.cubesRemoved(removed);
+  }
+
   /** Decay item: these cubes got infected and turn dark green. */
   cubesInfected(cells: readonly Vec3[]): void {
     this.instances?.recolor(cells);
@@ -494,6 +514,7 @@ export class GameView {
     this.crumbs.update(dt);
     for (const id of MARK_IDS) if (this.markerMeshes[id]) this.markerFx[id].update(dt);
     this.flashes.update(dt);
+    this.drills.update(dt);
     if (this.aimFill.visible) {
       const m = this.aimFill.material as THREE.MeshBasicMaterial;
       m.opacity = 0.35 + 0.2 * Math.sin(performance.now() / 90);
@@ -550,6 +571,7 @@ export class GameView {
     this.stageOverlays.ice?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();
+    this.drills.dispose();
     for (const o of [this.aimBox, this.aimFill]) {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();

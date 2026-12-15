@@ -143,6 +143,10 @@ export type GameEvent =
   | { type: 'coinFound'; voxel: Voxel; value?: number; multiplier?: number; treasure?: boolean }
   /** B2: a destroyed time cube extended the bonus timer. */
   | { type: 'timeBonus'; voxel: Voxel; addedTicks: number }
+  /** F1: a destroyed resonance cube cleared connected same-color neighbours within Manhattan <= 2. */
+  | { type: 'resonance'; center: Voxel; removed: Voxel[] }
+  /** F2: a destroyed drill cube bored a horizontal 1x1 tunnel through the shape (any color). */
+  | { type: 'drill'; center: Voxel; axis: 'x' | 'z'; start: Vec3; end: Vec3; removed: Voxel[] }
   | { type: 'rocketLaunch'; projectile: Projectile }
   | { type: 'turboStart'; ticks: number }
   | { type: 'jokerPlace'; slot: number; cannon: SlotCannon }
@@ -771,7 +775,7 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
     triggerCellMarks(state, idx, { x: v.x, y: v.y, z: v.z, color: liveColor }, cause, batch);
   }
   syncBonusStars(state);
-  const need = state.innerColors.size === 0 ? state.remaining : shotsNeeded(state);
+  const need = activeColorCounts(state);
   for (const c of touchedColors) if (need[c] === 0) dropFinishedColor(state, c);
 }
 
@@ -829,6 +833,13 @@ export function shotsNeeded(
     if (c > 0) need[c - 1]!++;
   }
   return need;
+}
+
+/** Fast path for color-presence checks: when no two-stage inner colors exist, `remaining` already has all non-zero colors. */
+function activeColorCounts(
+  state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>,
+): number[] {
+  return state.innerColors.size === 0 ? state.remaining : shotsNeeded(state);
 }
 
 /** Updates bonus-mode stars from the fraction of cubes cleared so far. */
@@ -1202,7 +1213,7 @@ export function step(state: GameState): void {
     else state.spinTick++;
   }
   state.angle = shapeAngle(state, 0);
-  const colorsBefore = remainingColorCount(state.innerColors.size === 0 ? state.remaining : shotsNeeded(state));
+  const colorsBefore = remainingColorCount(activeColorCounts(state));
 
   // 1. Land projectiles. A shot destroys its reserved target unless an explosion got there first.
   const landed = state.projectiles.filter((p) => p.hitTick <= state.tick);
@@ -1251,7 +1262,7 @@ export function step(state: GameState): void {
     state.allowEndspurt &&
     state.mode !== 'rockets-only' &&
     colorsBefore > 1 &&
-    remainingColorCount(state.innerColors.size === 0 ? state.remaining : shotsNeeded(state)) === 1
+    remainingColorCount(activeColorCounts(state)) === 1
   ) {
     state.endspurt = true;
     state.events.push({ type: 'endspurt' });

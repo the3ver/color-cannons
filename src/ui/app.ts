@@ -4,7 +4,9 @@ import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/b
 import { cameraInGrid } from '../core/camera';
 import { bonusReward, levelReward } from '../core/coins';
 import {
+  activeColorCombo,
   coinChainMultiplier,
+  colorComboCountFor,
   createGame,
   elapsedMs,
   EXPLOSION_RADIUS,
@@ -218,6 +220,9 @@ export class App {
   private boardLanes: readonly Lane[] | null = null;
   private readonly boardEl = el('div', 'board');
   private readonly endspurtBanner = el('div', 'endspurt-banner');
+  private readonly comboBanner = el('div', 'combo-banner');
+  private readonly comboDot = el('span', 'combo-dot');
+  private readonly comboText = el('span', 'combo-text');
   private activeSpecial: SpecialLevelSpec | null = null;
   private readonly winOverlay = el('div', 'overlay');
   /** Flying DOM effects (rising rocket icons) above the board, never takes input. */
@@ -237,6 +242,7 @@ export class App {
   private resonanceCubes = 0;
   private drills = 0;
   private drillCubes = 0;
+  private colorCombos = 0;
   /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
   private infected = 0;
   private decayed = 0;
@@ -626,9 +632,11 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     this.endspurtBanner.hidden = true;
+    this.comboBanner.hidden = true;
     this.sandstormHud.hidden = true;
     this.sandstormVeil.hidden = true;
     this.boardEl.classList.remove('turbo-fire');
+    for (const s of this.slotEls) s.classList.remove('combo-fire');
     this.cancelAllAnims();
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
@@ -638,6 +646,8 @@ export class App {
     this.root.dataset.mode = '';
     this.root.dataset.status = '';
     this.root.dataset.endspurt = '';
+    this.root.dataset.colorCombo = '';
+    this.root.dataset.colorCombos = '';
     this.root.dataset.fireRateNormal = '';
     this.root.dataset.fireRateEndspurt = '';
     this.root.dataset.tick = '';
@@ -1255,7 +1265,11 @@ export class App {
     this.endspurtBanner.setAttribute('aria-live', 'polite');
     this.endspurtBanner.innerHTML = `${turboSvg()}<span>Endspurt!</span>`;
     this.endspurtBanner.hidden = true;
-    board.append(this.endspurtBanner);
+    this.comboBanner.setAttribute('role', 'status');
+    this.comboBanner.setAttribute('aria-live', 'polite');
+    this.comboBanner.append(this.comboDot, this.comboText);
+    this.comboBanner.hidden = true;
+    board.append(this.endspurtBanner, this.comboBanner);
     board.append(this.slotsEl, this.rowContainers[0], this.rowContainers[1]);
     this.buildLanes(LANES);
     for (const id of ITEM_IDS) {
@@ -1654,6 +1668,7 @@ export class App {
     this.resonanceCubes = 0;
     this.drills = 0;
     this.drillCubes = 0;
+    this.colorCombos = 0;
     this.infected = 0;
     this.decayed = 0;
     this.lastShotTickBySlot.fill(null);
@@ -1672,6 +1687,8 @@ export class App {
     this.bonusChainEl.hidden = true;
     this.sandstormHud.hidden = true;
     this.sandstormVeil.hidden = true;
+    this.comboBanner.hidden = true;
+    for (const s of this.slotEls) s.classList.remove('combo-fire');
   }
 
   private startSpecialLevel(spec: SpecialLevelSpec): void {
@@ -1877,6 +1894,11 @@ export class App {
       case 'endspurt':
         this.lastShotTickBySlot.fill(null);
         this.audio.play('activate');
+        vibrate(HAPTICS.activate);
+        break;
+      case 'colorCombo':
+        this.colorCombos++;
+        this.audio.play('rocketFound', e.color);
         vibrate(HAPTICS.activate);
         break;
       case 'sandstormStart':
@@ -2223,6 +2245,28 @@ export class App {
     const turboFire = (state.turboTicks > 0 || state.endspurt) && state.status === 'playing';
     this.boardEl.classList.toggle('turbo-fire', turboFire);
     this.endspurtBanner.hidden = !(state.endspurt && state.status === 'playing');
+    const combo = state.status === 'playing' ? activeColorCombo(state) : null;
+    this.root.dataset.colorCombo = combo ? String(combo.count) : '';
+    this.root.dataset.colorCombos = String(this.colorCombos);
+    const showCombo = combo !== null && !state.endspurt;
+    this.comboBanner.hidden = !showCombo;
+    if (showCombo) {
+      const palette = paletteHex(themeWorldId(state.level.id));
+      const hex = `#${(palette[combo.color] ?? PALETTE[combo.color]!).toString(16).padStart(6, '0')}`;
+      this.comboBanner.style.setProperty('--combo-color', hex);
+      const label = `Farb-Combo ×${combo.count}!`;
+      if (this.comboText.textContent !== label) this.comboText.textContent = label;
+    }
+    for (let i = 0; i < this.slotEls.length; i++) {
+      const cannon = state.slots[i];
+      const inCombo =
+        state.status === 'playing' &&
+        cannon !== null &&
+        cannon !== undefined &&
+        cannon.color !== null &&
+        colorComboCountFor(state, cannon.color) >= 2;
+      this.slotEls[i]!.classList.toggle('combo-fire', inCombo);
+    }
     if (state.timeLeftTicks !== null) {
       const sec = Math.ceil(state.timeLeftTicks / TICK_HZ);
       const mins = Math.floor(sec / 60);
@@ -2418,7 +2462,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.29';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.31';
   }
 
   private cleanupPvpSession(): void {
@@ -2443,9 +2487,11 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     this.endspurtBanner.hidden = true;
+    this.comboBanner.hidden = true;
     this.sandstormHud.hidden = true;
     this.sandstormVeil.hidden = true;
     this.boardEl.classList.remove('turbo-fire');
+    for (const s of this.slotEls) s.classList.remove('combo-fire');
     this.winAwarded = false;
     this.tutorial = null;
     this.activeSpecial = null;

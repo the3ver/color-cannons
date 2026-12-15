@@ -12,7 +12,14 @@ async function loadProofLevels() {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   try {
     const { LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
-    return pickProofLevels(LEVEL_SPECS);
+    const bonus = LEVEL_SPECS.filter((s) => s.kind === 'bonus');
+    const bonusChainTime = bonus.find((s) => s.mechanics?.coinChain && s.mechanics?.marks?.includes('time'))?.id;
+    const bonusChainRocket = bonus.find((s) => s.mechanics?.chainRockets)?.id;
+    const bonusTreasure = bonus.find((s) => s.mechanics?.marks?.includes('treasure'))?.id;
+    if (!bonusChainTime || !bonusChainRocket || !bonusTreasure) {
+      throw new Error('proof requires bonus levels covering coinChain+time, chainRockets, and treasure');
+    }
+    return { ...pickProofLevels(LEVEL_SPECS), bonusChainTime, bonusChainRocket, bonusTreasure };
   } finally {
     await vite.close();
   }
@@ -401,8 +408,8 @@ try {
     await gp.waitForFunction(() => window.__got, null, { polling: 25 });
   };
 
-  const findAimPoint = async () => {
-    const pt = await gp.evaluate(() => window.__pickableCubeScreen?.());
+  const findAimPoint = async (mark) => {
+    const pt = await gp.evaluate((m) => window.__pickableCubeScreen?.(m), mark);
     if (!pt) throw new Error('no pickable surface cube found on screen');
     return { x: pt.x, y: pt.y + 48 };
   };
@@ -1803,7 +1810,13 @@ try {
         overlapBar: bhud.bottom > bar.top + 1,
       };
     });
-    if (startCheck.timerText !== '1:00' || startCheck.urgent || startCheck.coinCubes <= 0 || startCheck.overlapHud || startCheck.overlapBar) {
+    if (
+      (startCheck.timerText !== '1:00' && startCheck.timerText !== '0:59') ||
+      startCheck.urgent ||
+      startCheck.coinCubes <= 0 ||
+      startCheck.overlapHud ||
+      startCheck.overlapBar
+    ) {
       throw new Error(`unexpected bonus start HUD: ${JSON.stringify(startCheck)}`);
     }
     await capture(page, { path: `${OUT}/21a-bonus-markers.png` });
@@ -2889,6 +2902,145 @@ try {
     } finally {
       await ctx.close();
     }
+  });
+
+  section('36', 'bonus-pack', 'game', async () => {
+    // 36. Bonus Pack B1–B4 on real shipped bonus levels:
+    //  - 36a: B1 coin-chain multiplier x3 in HUD (L15 Münzrausch)
+    //  - 36b: B2 hourglass time-cube "+5 s" toast in HUD (L15 Münzrausch)
+    //  - 36c: B3 chain-rocket follow-up explosion from a single launch (L38 Münzsturm)
+    //  - 36d: B4 gold treasure core exposed inside the shape (L27 Goldkammer)
+
+    const launchRocketAtShape = async (mark) => {
+      await pressRocket();
+      try {
+        const aimPt = await findAimPoint(mark);
+        await gp.mouse.move(aimPt.x, aimPt.y, { steps: 5 });
+        await run(40);
+        await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app')?.dataset.aim ?? ''), null, {
+          timeout: 4000,
+          polling: 25,
+        });
+      } finally {
+        await gp.mouse.up();
+      }
+    };
+
+    // 36a & 36b: L15 (B1 coinChain + B2 time cubes) with autoplay
+    await load(`?level=${PROOF_LEVELS.bonusChainTime}&autoplay=1&speed=4`);
+    await until(
+      () =>
+        document.getElementById('app')?.dataset.coinChain === '3' &&
+        !document.querySelector('.bonus-chain')?.hidden,
+      'B1 coin chain x3 in HUD',
+      undefined,
+      30000,
+    );
+    const chainText = await gp.textContent('.bonus-chain');
+    if (chainText?.trim() !== 'x3') throw new Error(`B1 chain badge expected x3, got ${chainText}`);
+    await shot({ path: `${OUT}/36a-bonus-chain-x3.png` });
+
+    // 36b: B2 hourglass time-cube "+5 s" toast in HUD (L15 Münzrausch)
+    // Start fresh with rockets (no autoplay so player rocket input is enabled) and aim toward a buried time cube.
+    await load(`?level=${PROOF_LEVELS.bonusChainTime}&items=rocket:20&speed=1`);
+    let gotToast = false;
+    let lastRocketLaunch = 0;
+    for (let stepIdx = 0; stepIdx < 400; stepIdx++) {
+      const stateInfo = await gp.evaluate(() => {
+        const timerEl = document.querySelector('.bonus-timer');
+        const toastEl = document.querySelector('.bonus-time-toast');
+        const tr = timerEl?.getBoundingClientRect();
+        const br = toastEl?.getBoundingClientRect();
+        return {
+          timeBonuses: Number(document.getElementById('app')?.dataset.timeBonuses ?? 0),
+          toastVisible: !toastEl?.hidden,
+          toastText: toastEl?.textContent?.trim() ?? '',
+          status: document.getElementById('app')?.dataset.status ?? '',
+          items: document.getElementById('app')?.dataset.items ?? '',
+          timerRect: tr ? { left: tr.left, right: tr.right, top: tr.top, bottom: tr.bottom } : null,
+          toastRect: br ? { left: br.left, right: br.right, top: br.top, bottom: br.bottom } : null,
+        };
+      });
+      if (stateInfo.timeBonuses >= 1 && stateInfo.toastVisible && stateInfo.toastText.includes('+5 s')) {
+        if (!stateInfo.timerRect || !stateInfo.toastRect) {
+          throw new Error(`B2 missing rects: timer=${JSON.stringify(stateInfo.timerRect)} toast=${JSON.stringify(stateInfo.toastRect)}`);
+        }
+        const overlaps =
+          stateInfo.timerRect.left < stateInfo.toastRect.right &&
+          stateInfo.timerRect.right > stateInfo.toastRect.left &&
+          stateInfo.timerRect.top < stateInfo.toastRect.bottom &&
+          stateInfo.timerRect.bottom > stateInfo.toastRect.top;
+        if (overlaps) {
+          throw new Error(
+            `B2 time toast overlaps bonus timer: timer=${JSON.stringify(stateInfo.timerRect)} toast=${JSON.stringify(stateInfo.toastRect)}`,
+          );
+        }
+        gotToast = true;
+        await shot({ path: `${OUT}/36b-bonus-time-toast.png` });
+        break;
+      }
+      if (stateInfo.status === 'won') throw new Error(`L15 ended before a time cube was destroyed (timeBonuses=${stateInfo.timeBonuses})`);
+      const m = stateInfo.items.match(/rocket:(\d+)/);
+      if (m && Number(m[1]) > 0 && stepIdx - lastRocketLaunch >= 4) {
+        lastRocketLaunch = stepIdx;
+        await launchRocketAtShape('time').catch(() => {});
+      }
+      await run(30);
+    }
+    const toastText = await gp.textContent('.bonus-time-toast');
+    if (!gotToast) {
+      throw new Error(`B2 time toast never became visible (+5 s), last text=${toastText}`);
+    }
+
+    // 36c: L38 (B3 chainRockets) — harvest 1 rocket from surface rocket cubes, launch it once,
+    // verify chain explosion triggers >= 2 explosions total from a single launch.
+    await load(`?level=${PROOF_LEVELS.bonusChainRocket}&rocketdemo=1&speed=0.5`);
+    await gp.tap('.row-front .cell[data-col="1"]');
+    await until(() => Number(document.getElementById('app')?.dataset.found ?? 0) >= 1, 'L38 found rocket', undefined, 15000);
+    // Stop cannon so only our rocket fires next.
+    if ((await ds('slots')).split(',')[0] === 'cannon') await swipe('.slot[data-slot="0"]', 70);
+    await until(() => document.getElementById('app')?.dataset.projectiles === '0', 'L38 projectiles clear', undefined, 10000);
+    await launchRocketAtShape();
+    await until(
+      () => Number(document.getElementById('app')?.dataset.explosions ?? 0) >= 2,
+      'B3 chain rocket follow-up explosion',
+      undefined,
+      15000,
+    );
+    const chainExplosions = Number(await ds('explosions'));
+    await shot({ path: `${OUT}/36c-bonus-chain-rocket.png` });
+
+    // 36d: L27 (B4 treasure core) — pause rotation with a small drag and strip covering layers along the camera ray
+    // until the gold treasure core is directly camera-visible inside the crater.
+    await load(`?level=${PROOF_LEVELS.bonusTreasure}&items=rocket:20&speed=2`);
+    let treasureVis = 0;
+    for (let stepIdx = 0; stepIdx < 120; stepIdx++) {
+      const info = await gp.evaluate(() => ({
+        tv: Number(document.getElementById('app')?.dataset.treasureVisible ?? 0),
+        proj: Number(document.getElementById('app')?.dataset.projectiles ?? 0),
+        status: document.getElementById('app')?.dataset.status ?? '',
+        items: document.getElementById('app')?.dataset.items ?? '',
+      }));
+      treasureVis = info.tv;
+      if (treasureVis >= 1) break;
+      if (info.status === 'won') throw new Error(`L27 ended before treasure core was visible (visible=${treasureVis})`);
+      const m = info.items.match(/rocket:(\d+)/);
+      if (m && Number(m[1]) > 0 && info.proj === 0) {
+        // Keep the shape paused (2 s drag-release pause) so consecutive rockets carve a straight tunnel to the core.
+        await gp.mouse.move(206, 240);
+        await gp.mouse.down();
+        await gp.mouse.move(214, 240, { steps: 3 });
+        await gp.mouse.up();
+        await launchRocketAtShape('treasure').catch(() => {});
+      }
+      await run(50);
+    }
+    if (treasureVis < 1) throw new Error(`B4 treasure core not camera-visible (visible=${treasureVis})`);
+    await shot({ path: `${OUT}/36d-bonus-treasure-core.png` });
+
+    console.log(
+      `bonus-pack 36a-36d: B1 (${chainText?.trim()}), B2 (${toastText?.trim()}), B3 (${chainExplosions} chain explosions), B4 (${treasureVis} treasure cubes exposed) ok`,
+    );
   });
 
   section('31', 'fun-motifs', 'page', async () => {

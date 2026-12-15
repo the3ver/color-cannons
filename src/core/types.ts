@@ -50,14 +50,18 @@ export interface Level {
 }
 
 /** Kinds of marked cubes with an effect when destroyed (registry: src/core/cell-marks.ts). */
-export type CellMarkId = 'rocket' | 'coin';
+export type CellMarkId = 'rocket' | 'coin' | 'time' | 'treasure';
 
 /** Per-level mechanics switches. Every field optional; absent = default behaviour. */
 export interface LevelMechanics {
-  /** Marked-cube kinds that may appear in this level; absent = all kinds by their own mode rules. */
+  /** Marked-cube kinds that may appear in this level; absent = default kinds by their own mode rules. */
   marks?: readonly CellMarkId[];
   /** Cannon slots (lanes) of this level; absent = 4. */
   slots?: SlotCount;
+  /** Bonus B1: consecutive coin/treasure pickups within the chain window ramp the coin multiplier (x1 -> x2 -> x3). */
+  coinChain?: boolean;
+  /** Bonus B3: a rocket explosion hitting a rocket cube schedules a follow-up explosion at that cell. */
+  chainRockets?: boolean;
   /** True when exposed niche colors require tilting the camera (niche-shells). */
   tilt?: boolean;
 }

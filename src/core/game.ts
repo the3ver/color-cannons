@@ -1,7 +1,7 @@
 import { BALANCE } from './balance';
-import { pickCellMarks, triggerCellMarks, type CellMarks } from './cell-marks';
+import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, type DestroyCause } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
-import { VoxelGrid } from './grid';
+import { voxelDepths, VoxelGrid } from './grid';
 import { emptyInventory, type Inventory, type ItemId } from './items';
 import { Rng } from './rng';
 import type { ColorId, Level, Vec3, Voxel } from './types';
@@ -59,6 +59,14 @@ export const CUBES_PER_ROCKET = BALANCE.items.rocket.cubesPerRocket;
 export const MAX_ROCKET_CELLS = BALANCE.items.rocket.maxRocketCells;
 /** Duration of a timed bonus level in ticks (60 s at 60 Hz = 3600 ticks). */
 export const BONUS_TICKS = BALANCE.bonus.durationSeconds * TICK_HZ;
+/** B1 coin-chain window in ticks (2 s at 60 Hz = 120 ticks). */
+export const COIN_CHAIN_TICKS = Math.round(BALANCE.bonus.coinChainWindowSeconds * TICK_HZ);
+/** B2 time cube extension in ticks (+5 s = 300 ticks). */
+export const TIME_CUBE_TICKS = Math.round(BALANCE.bonus.timeCubeSeconds * TICK_HZ);
+/** B2 hard cap for bonus timer in ticks (90 s = 5400 ticks). */
+export const MAX_BONUS_TICKS = Math.round(BALANCE.bonus.maxTimeSeconds * TICK_HZ);
+/** B3 delay in ticks before a rocket cube hit by an explosion triggers a chain blast (0.2 s = 12 ticks). */
+export const CHAIN_ROCKET_TICKS = Math.round(BALANCE.bonus.chainRocketDelaySeconds * TICK_HZ);
 /** Full turn of the shape in ticks. */
 export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
 
@@ -123,8 +131,10 @@ export type GameEvent =
   | { type: 'refill'; cannons: Cannon[] }
   /** A destroyed cube held an item: it went into the inventory. */
   | { type: 'itemFound'; item: ItemId; voxel: Voxel }
-  /** A destroyed cube held a bonus coin (bonus mode). */
-  | { type: 'coinFound'; voxel: Voxel }
+  /** A destroyed cube held a bonus coin or treasure (bonus mode). */
+  | { type: 'coinFound'; voxel: Voxel; value?: number; multiplier?: number; treasure?: boolean }
+  /** B2: a destroyed time cube extended the bonus timer. */
+  | { type: 'timeBonus'; voxel: Voxel; addedTicks: number }
   | { type: 'rocketLaunch'; projectile: Projectile }
   | { type: 'turboStart'; ticks: number }
   | { type: 'jokerPlace'; slot: number; cannon: SlotCannon }
@@ -147,6 +157,20 @@ export interface Infection {
   origin: Vec3;
   /** Tick of infection; the cube crumbles at `tick + DECAY_TICKS`. */
   tick: number;
+}
+
+/** B3: a delayed follow-up explosion scheduled when an explosion destroys a rocket cube. */
+export interface PendingExplosion {
+  center: Voxel;
+  /** Simulation tick on which the follow-up explosion fires. */
+  tick: number;
+}
+
+/** Active B1 coin-chain multiplier (1 when inactive, up to BALANCE.bonus.coinChainMultipliers max). */
+export function coinChainMultiplier(state: Pick<GameState, 'coinChainCount' | 'coinChainTicks'>): number {
+  if (state.coinChainCount <= 0 || state.coinChainTicks <= 0) return 1;
+  const mults = BALANCE.bonus.coinChainMultipliers;
+  return mults[Math.min(state.coinChainCount, mults.length) - 1] ?? 1;
 }
 
 export type GameMode = 'normal' | 'rockets-only' | 'bonus';
@@ -206,8 +230,14 @@ export interface GameState {
   rocketCells: Set<number>;
   /** Alias for `marks.coin`: cubes that release a coin when destroyed (bonus mode). */
   coinCells: Set<number>;
-  /** Number of coin cubes collected during this bonus run. */
+  /** Number of coin units collected during this bonus run (including B1 multipliers and B4 treasure values). */
   bonusCoinsCollected: number;
+  /** B1: consecutive coin/treasure pickups within COIN_CHAIN_TICKS (0 when chain expired). */
+  coinChainCount: number;
+  /** B1: remaining ticks in the active coin-chain window. */
+  coinChainTicks: number;
+  /** B3: delayed chain-rocket explosions waiting for their trigger tick. */
+  pendingExplosions: PendingExplosion[];
   /** Remaining timer ticks in bonus mode (counts down from BONUS_TICKS to 0), null in other modes. */
   timeLeftTicks: number | null;
   /** Items held in the item bar (count per item). */
@@ -335,50 +365,7 @@ function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[], tilt = 0): Cannon[]
  */
 function minColorDepth(grid: VoxelGrid): number[] {
   const { x: sx, y: sy, z: sz } = grid.size;
-  const total = sx * sy * sz;
-  const depth = new Int16Array(total).fill(-1);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-
-  for (let y = 0; y < sy; y++) {
-    for (let z = 0; z < sz; z++) {
-      for (let x = 0; x < sx; x++) {
-        if (!grid.isExposed(x, y, z)) continue;
-        const idx = grid.index(x, y, z);
-        depth[idx] = 0;
-        queue[tail++] = idx;
-      }
-    }
-  }
-
-  const dirs: readonly (readonly [number, number, number])[] = [
-    [1, 0, 0],
-    [-1, 0, 0],
-    [0, 1, 0],
-    [0, -1, 0],
-    [0, 0, 1],
-    [0, 0, -1],
-  ];
-  while (head < tail) {
-    const cur = queue[head++]!;
-    const x = cur % sx;
-    const rem = (cur - x) / sx;
-    const z = rem % sz;
-    const y = (rem - z) / sz;
-    const nextD = depth[cur]! + 1;
-    for (const [dx, dy, dz] of dirs) {
-      const nx = x + dx;
-      const ny = y + dy;
-      const nz = z + dz;
-      if (!grid.inBounds(nx, ny, nz) || !grid.has(nx, ny, nz)) continue;
-      const nIdx = grid.index(nx, ny, nz);
-      if (depth[nIdx] !== -1) continue;
-      depth[nIdx] = nextD;
-      queue[tail++] = nIdx;
-    }
-  }
-
+  const depth = voxelDepths(grid);
   const minD = [Infinity, Infinity, Infinity, Infinity, Infinity, Infinity];
   for (let y = 0; y < sy; y++) {
     for (let z = 0; z < sz; z++) {
@@ -547,6 +534,9 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
       this.marks.coin = cells;
     },
     bonusCoinsCollected: 0,
+    coinChainCount: 0,
+    coinChainTicks: 0,
+    pendingExplosions: [],
     timeLeftTicks: mode === 'bonus' ? BONUS_TICKS : null,
     inventory: emptyInventory(),
     turboTicks: 0,
@@ -683,14 +673,15 @@ function advanceColumn(state: GameState, column: number): void {
  * effects, updates bonus stars and drops cannons of colors that are now finished.
  * Cubes already gone are skipped. Callers push their own event (`hit`, `explosion`, `decay`) before.
  */
-export function destroyCubes(state: GameState, voxels: readonly Voxel[]): void {
+export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: DestroyCause = 'shot'): void {
   const { grid } = state;
+  const batch: DestroyBatch = { coinChainStepped: false };
   for (const v of voxels) {
     // A mark effect earlier in this batch (or a nested call) may already have removed it.
     if (!grid.has(v.x, v.y, v.z)) continue;
     grid.remove(v.x, v.y, v.z);
     state.remaining[v.color]!--;
-    triggerCellMarks(state, grid.index(v.x, v.y, v.z), v);
+    triggerCellMarks(state, grid.index(v.x, v.y, v.z), v, cause, batch);
   }
   syncBonusStars(state);
   for (const c of new Set(voxels.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);
@@ -969,7 +960,7 @@ function explode(state: GameState, center: Voxel): void {
         removed.push({ x, y, z, color });
       }
   state.events.push({ type: 'explosion', center, removed });
-  destroyCubes(state, removed);
+  destroyCubes(state, removed, 'explosion');
 }
 
 /** Marks `voxels` infected at the current tick; they spread within DECAY_RADIUS of `origin`. */
@@ -1028,7 +1019,7 @@ function updateInfection(state: GameState): void {
   const beforeCount = grid.count;
   state.events.push({ type: 'decay', removed });
   for (const v of removed) state.infected.delete(grid.index(v.x, v.y, v.z));
-  destroyCubes(state, removed);
+  destroyCubes(state, removed, 'decay');
   if (state.deckDeferred && grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) fillRows(state);
 }
 
@@ -1109,6 +1100,18 @@ export function step(state: GameState): void {
       fillRows(state);
     }
   }
+  // B3: fire scheduled chain-rocket explosions whose delay has elapsed.
+  if (state.pendingExplosions.length > 0) {
+    const due = state.pendingExplosions.filter((e) => e.tick <= state.tick);
+    if (due.length > 0) {
+      const beforeCount = state.grid.count;
+      state.pendingExplosions = state.pendingExplosions.filter((e) => e.tick > state.tick);
+      for (const e of due) explode(state, e.center);
+      if (state.deckDeferred && state.grid.count < beforeCount && state.deck.length > 0 && hasEmptyRowCell(state)) {
+        fillRows(state);
+      }
+    }
+  }
   updateInfection(state);
 
   if (
@@ -1168,6 +1171,10 @@ export function step(state: GameState): void {
   }
   if (state.turboTicks > 0) state.turboTicks--;
   if (state.rocketCooldownTicks > 0) state.rocketCooldownTicks--;
+  if (state.coinChainTicks > 0) {
+    state.coinChainTicks--;
+    if (state.coinChainTicks === 0) state.coinChainCount = 0;
+  }
 
   refillIfNeeded(state);
 

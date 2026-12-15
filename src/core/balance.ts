@@ -166,6 +166,24 @@ export const BALANCE = {
     fullClearBonusRepeat: 20,
     /** Cleared-cube share thresholds for [3 stars, 2 stars]; any cleared cube below yields 1 star, 0 cleared yields 0. */
     starThresholds: [0.65, 0.35] as readonly [number, number],
+    /** B1 coin-chain window in seconds: consecutive coin/treasure pickups within this time ramp the multiplier. */
+    coinChainWindowSeconds: 2,
+    /** B1 coin-chain multiplier steps (1st pickup -> x1, 2nd -> x2, 3rd+ -> x3). */
+    coinChainMultipliers: [1, 2, 3] as readonly number[],
+    /** B2 hourglass time cubes spawned deep inside the shape when marker 'time' is active. */
+    minTimeCells: 3,
+    maxTimeCells: 5,
+    /** B2 extra seconds added to the bonus timer per destroyed time cube. */
+    timeCubeSeconds: 5,
+    /** B2 hard cap for remaining bonus time in seconds. */
+    maxTimeSeconds: 90,
+    /** B3 delay in seconds before a rocket cube hit by an explosion triggers a follow-up explosion. */
+    chainRocketDelaySeconds: 0.2,
+    /** B4 gold treasure-core cubes bundled at maximum depth when marker 'treasure' is active. */
+    minTreasureCells: 8,
+    maxTreasureCells: 12,
+    /** B4 coin value of a treasure cube relative to a normal coin cube (2 = double). */
+    treasureCoinValue: 2,
   },
 } as const;
 

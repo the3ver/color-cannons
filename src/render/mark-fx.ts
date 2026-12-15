@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { CELL_MARKS } from '../core/cell-marks';
 import type { CellMarkId } from '../core/types';
+import { TimeMarkers, TreasureMarkers } from './bonus-fx';
 import { CoinMarkers } from './coin-fx';
 import { RocketMarkers } from './rocket-fx';
 
@@ -15,6 +16,8 @@ export interface MarkerFx {
 export const MARK_FX: Record<CellMarkId, () => MarkerFx> = {
   rocket: () => new RocketMarkers(),
   coin: () => new CoinMarkers(),
+  treasure: () => new TreasureMarkers(),
+  time: () => new TimeMarkers(),
 };
 
 /** Marker mesh per kind; null when the level has no cells of that kind. */

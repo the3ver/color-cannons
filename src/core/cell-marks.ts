@@ -1,8 +1,24 @@
 import { BALANCE } from './balance';
-import type { GameMode, GameState } from './game';
-import type { VoxelGrid } from './grid';
+import {
+  CHAIN_ROCKET_TICKS,
+  COIN_CHAIN_TICKS,
+  coinChainMultiplier,
+  MAX_BONUS_TICKS,
+  TIME_CUBE_TICKS,
+  type GameMode,
+  type GameState,
+} from './game';
+import { voxelDepths, type VoxelGrid } from './grid';
 import { Rng } from './rng';
 import type { CellMarkId, Level, Voxel } from './types';
+
+/** What destroyed a cube (lets marks react specifically to explosions, e.g. B3 chain rockets). */
+export type DestroyCause = 'shot' | 'explosion' | 'decay';
+
+/** Per-`destroyCubes` batch state shared across marks removed in the same call. */
+export interface DestroyBatch {
+  coinChainStepped: boolean;
+}
 
 /** Input for choosing the marked cells of one kind at level start. */
 export interface MarkPickContext {
@@ -21,11 +37,38 @@ export interface MarkPickContext {
  */
 export interface CellMarkDef {
   readonly id: CellMarkId;
+  /** When true, only picked if `level.mechanics.marks` explicitly lists this id. */
+  readonly optIn?: boolean;
   /** Grid indices carrying this mark at level start. Deterministic: use `Rng` with a kind-specific salt. */
   pick(ctx: MarkPickContext): Set<number>;
   /** A marked cube was destroyed (shot, explosion or decay). The mark is already gone from `state.marks`. */
-  onDestroy(state: GameState, voxel: Voxel): void;
+  onDestroy(state: GameState, voxel: Voxel, cause: DestroyCause, batch?: DestroyBatch): void;
 }
+
+/** Credits a bonus coin or treasure cube, applying the B1 coin-chain multiplier when enabled. */
+function collectBonusCoin(state: GameState, voxel: Voxel, baseValue: number, batch?: DestroyBatch): void {
+  let multiplier = 1;
+  if (state.level.mechanics?.coinChain) {
+    if (!batch?.coinChainStepped) {
+      if (batch) batch.coinChainStepped = true;
+      state.coinChainCount = state.coinChainTicks > 0 ? state.coinChainCount + 1 : 1;
+      state.coinChainTicks = COIN_CHAIN_TICKS;
+    }
+    multiplier = coinChainMultiplier(state);
+  }
+  const value = baseValue * multiplier;
+  state.bonusCoinsCollected += value;
+  state.events.push({ type: 'coinFound', voxel, value, multiplier, treasure: baseValue > 1 });
+}
+
+const SIX_DIRS: readonly (readonly [number, number, number])[] = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
 
 /** Rocket cubes: normal mode uses min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), bonus mode spawns more for chains. */
 const rocketMark: CellMarkDef = {
@@ -50,11 +93,14 @@ const rocketMark: CellMarkDef = {
     const cells = shuffled.map((i) => grid.index(level.voxels[i]!.x, level.voxels[i]!.y, level.voxels[i]!.z));
     return new Set(cells.filter((i) => !taken.has(i)).slice(0, count));
   },
-  /** The rocket goes into the inventory. */
-  onDestroy(state, voxel) {
+  /** The rocket goes into the inventory; in B3 chain-rocket levels, an explosion triggers a delayed follow-up blast. */
+  onDestroy(state, voxel, cause) {
     if (state.mode === 'rockets-only') return;
     state.inventory.rocket++;
     state.events.push({ type: 'itemFound', item: 'rocket', voxel });
+    if (cause === 'explosion' && state.level.mechanics?.chainRockets) {
+      state.pendingExplosions.push({ center: voxel, tick: state.tick + CHAIN_ROCKET_TICKS });
+    }
   },
 };
 
@@ -77,27 +123,144 @@ const coinMark: CellMarkDef = {
     return new Set(new Rng((seed ^ 0xc014) >>> 0).shuffle(candidates).slice(0, count));
   },
   /** Counts toward this run's payout (credited only on completion). */
+  onDestroy(state, voxel, _cause, batch) {
+    collectBonusCoin(state, voxel, 1, batch);
+  },
+};
+
+/** B4 treasure core: 8–12 gold cubes (double coin value) clustered at maximum depth. */
+const treasureMark: CellMarkDef = {
+  id: 'treasure',
+  optIn: true,
+  pick({ level, grid, seed, mode, taken }) {
+    if (mode !== 'bonus') return new Set();
+    const depths = voxelDepths(grid);
+    const available: { idx: number; x: number; y: number; z: number; depth: number }[] = [];
+    const availableMap = new Map<number, { idx: number; x: number; y: number; z: number; depth: number }>();
+    let maxD = -1;
+    for (const v of level.voxels) {
+      const idx = grid.index(v.x, v.y, v.z);
+      if (taken.has(idx)) continue;
+      const d = depths[idx]!;
+      if (d < 0) continue;
+      const entry = { idx, x: v.x, y: v.y, z: v.z, depth: d };
+      available.push(entry);
+      availableMap.set(idx, entry);
+      if (d > maxD) maxD = d;
+    }
+    if (available.length === 0) return new Set();
+
+    const rng = new Rng((seed ^ 0x7ea5) >>> 0);
+    const target = Math.min(
+      available.length,
+      rng.int(BALANCE.bonus.minTreasureCells, BALANCE.bonus.maxTreasureCells),
+    );
+    const deepest = available.filter((c) => c.depth === maxD);
+    const start = deepest[rng.int(0, deepest.length - 1)]!;
+
+    // Grow a compact cluster around the deepest seed cell via BFS, preferring deeper neighbours.
+    const picked = new Set<number>([start.idx]);
+    const queue = [start];
+    let head = 0;
+    while (head < queue.length && picked.size < target) {
+      const cur = queue[head++]!;
+      const neighbours: typeof available = [];
+      for (const [dx, dy, dz] of SIX_DIRS) {
+        const nx = cur.x + dx;
+        const ny = cur.y + dy;
+        const nz = cur.z + dz;
+        if (!grid.inBounds(nx, ny, nz)) continue;
+        const nIdx = grid.index(nx, ny, nz);
+        if (picked.has(nIdx)) continue;
+        const entry = availableMap.get(nIdx);
+        if (entry) neighbours.push(entry);
+      }
+      neighbours.sort((a, b) => b.depth - a.depth || a.idx - b.idx);
+      for (const n of neighbours) {
+        if (picked.size >= target) break;
+        picked.add(n.idx);
+        queue.push(n);
+      }
+    }
+    // Fallback if taken cells fragmented the core: fill with deepest/nearest remaining cells.
+    if (picked.size < target) {
+      const rest = available
+        .filter((c) => !picked.has(c.idx))
+        .sort((a, b) => {
+          const da = (a.x - start.x) ** 2 + (a.y - start.y) ** 2 + (a.z - start.z) ** 2;
+          const db = (b.x - start.x) ** 2 + (b.y - start.y) ** 2 + (b.z - start.z) ** 2;
+          return b.depth - a.depth || da - db || a.idx - b.idx;
+        });
+      for (const c of rest) {
+        if (picked.size >= target) break;
+        picked.add(c.idx);
+      }
+    }
+    return picked;
+  },
+  onDestroy(state, voxel, _cause, batch) {
+    collectBonusCoin(state, voxel, BALANCE.bonus.treasureCoinValue, batch);
+  },
+};
+
+/** B2 time cubes: 3–5 hourglass cubes buried deep inside the shape; +5 s on bonus timer (capped). */
+const timeMark: CellMarkDef = {
+  id: 'time',
+  optIn: true,
+  pick({ level, grid, seed, mode, taken }) {
+    if (mode !== 'bonus') return new Set();
+    const depths = voxelDepths(grid);
+    const available: { idx: number; depth: number }[] = [];
+    let maxD = -1;
+    for (const v of level.voxels) {
+      const idx = grid.index(v.x, v.y, v.z);
+      if (taken.has(idx)) continue;
+      const d = depths[idx]!;
+      if (d < 0) continue;
+      available.push({ idx, depth: d });
+      if (d > maxD) maxD = d;
+    }
+    if (available.length === 0) return new Set();
+
+    const rng = new Rng((seed ^ 0x71ae) >>> 0);
+    const target = Math.min(available.length, rng.int(BALANCE.bonus.minTimeCells, BALANCE.bonus.maxTimeCells));
+    // Deep under the surface (depth >= 2 on large shapes, >= 1 on small) so players dig into them mid-run.
+    const minDeep = Math.min(maxD, maxD >= 3 ? 2 : 1);
+    const maxDeep = Math.max(minDeep, Math.ceil(maxD * 0.65));
+    let pool = available.filter((c) => c.depth >= minDeep && c.depth <= maxDeep).map((c) => c.idx);
+    if (pool.length < target) {
+      pool = available
+        .sort((a, b) => b.depth - a.depth || a.idx - b.idx)
+        .slice(0, Math.min(available.length, Math.max(target * 2, Math.ceil(available.length * 0.2))))
+        .map((c) => c.idx);
+    }
+    return new Set(rng.shuffle(pool).slice(0, target));
+  },
   onDestroy(state, voxel) {
-    state.bonusCoinsCollected++;
-    state.events.push({ type: 'coinFound', voxel });
+    if (state.timeLeftTicks === null) return;
+    const before = state.timeLeftTicks;
+    const after = Math.min(MAX_BONUS_TICKS, before + TIME_CUBE_TICKS);
+    state.timeLeftTicks = after;
+    state.events.push({ type: 'timeBonus', voxel, addedTicks: after - before });
   },
 };
 
 /** All kinds of marked cubes. Order = pick order (disjointness) and effect order on destroy. */
-export const CELL_MARKS: readonly CellMarkDef[] = [rocketMark, coinMark];
+export const CELL_MARKS: readonly CellMarkDef[] = [rocketMark, coinMark, treasureMark, timeMark];
 
 export type CellMarks = Record<CellMarkId, Set<number>>;
 
 /**
  * Marked cells per kind at level start. `level.mechanics.marks`, when set, limits which kinds
- * are picked; without it every kind decides by itself (e.g. coins only in bonus mode).
+ * are picked; without it every non-opt-in kind decides by itself (e.g. coins only in bonus mode).
  */
 export function pickCellMarks(level: Level, grid: VoxelGrid, seed: number, mode: GameMode): CellMarks {
   const allowed = level.mechanics?.marks;
   const taken = new Set<number>();
   const marks = {} as CellMarks;
   for (const def of CELL_MARKS) {
-    const cells = allowed && !allowed.includes(def.id) ? new Set<number>() : def.pick({ level, grid, seed, mode, taken });
+    const enabled = allowed ? allowed.includes(def.id) : !def.optIn;
+    const cells = enabled ? def.pick({ level, grid, seed, mode, taken }) : new Set<number>();
     for (const i of cells) taken.add(i);
     marks[def.id] = cells;
   }
@@ -105,8 +268,14 @@ export function pickCellMarks(level: Level, grid: VoxelGrid, seed: number, mode:
 }
 
 /** Runs the destroy effect of every mark on grid cell `index`, consuming the marks. */
-export function triggerCellMarks(state: GameState, index: number, voxel: Voxel): void {
+export function triggerCellMarks(
+  state: GameState,
+  index: number,
+  voxel: Voxel,
+  cause: DestroyCause = 'shot',
+  batch?: DestroyBatch,
+): void {
   for (const def of CELL_MARKS) {
-    if (state.marks[def.id].delete(index)) def.onDestroy(state, voxel);
+    if (state.marks[def.id].delete(index)) def.onDestroy(state, voxel, cause, batch);
   }
 }

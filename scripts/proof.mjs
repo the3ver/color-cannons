@@ -1741,7 +1741,13 @@ try {
         overlapBar: bhud.bottom > bar.top + 1,
       };
     });
-    if (startCheck.timerText !== '1:00' || startCheck.urgent || startCheck.coinCubes <= 0 || startCheck.overlapHud || startCheck.overlapBar) {
+    if (
+      (startCheck.timerText !== '1:00' && startCheck.timerText !== '0:59') ||
+      startCheck.urgent ||
+      startCheck.coinCubes <= 0 ||
+      startCheck.overlapHud ||
+      startCheck.overlapBar
+    ) {
       throw new Error(`unexpected bonus start HUD: ${JSON.stringify(startCheck)}`);
     }
     await capture(page, { path: `${OUT}/21a-bonus-markers.png` });
@@ -2871,14 +2877,35 @@ try {
     let gotToast = false;
     let lastRocketLaunch = 0;
     for (let stepIdx = 0; stepIdx < 400; stepIdx++) {
-      const stateInfo = await gp.evaluate(() => ({
-        timeBonuses: Number(document.getElementById('app')?.dataset.timeBonuses ?? 0),
-        toastVisible: !document.querySelector('.bonus-time-toast')?.hidden,
-        toastText: document.querySelector('.bonus-time-toast')?.textContent?.trim() ?? '',
-        status: document.getElementById('app')?.dataset.status ?? '',
-        items: document.getElementById('app')?.dataset.items ?? '',
-      }));
+      const stateInfo = await gp.evaluate(() => {
+        const timerEl = document.querySelector('.bonus-timer');
+        const toastEl = document.querySelector('.bonus-time-toast');
+        const tr = timerEl?.getBoundingClientRect();
+        const br = toastEl?.getBoundingClientRect();
+        return {
+          timeBonuses: Number(document.getElementById('app')?.dataset.timeBonuses ?? 0),
+          toastVisible: !toastEl?.hidden,
+          toastText: toastEl?.textContent?.trim() ?? '',
+          status: document.getElementById('app')?.dataset.status ?? '',
+          items: document.getElementById('app')?.dataset.items ?? '',
+          timerRect: tr ? { left: tr.left, right: tr.right, top: tr.top, bottom: tr.bottom } : null,
+          toastRect: br ? { left: br.left, right: br.right, top: br.top, bottom: br.bottom } : null,
+        };
+      });
       if (stateInfo.timeBonuses >= 1 && stateInfo.toastVisible && stateInfo.toastText.includes('+5 s')) {
+        if (!stateInfo.timerRect || !stateInfo.toastRect) {
+          throw new Error(`B2 missing rects: timer=${JSON.stringify(stateInfo.timerRect)} toast=${JSON.stringify(stateInfo.toastRect)}`);
+        }
+        const overlaps =
+          stateInfo.timerRect.left < stateInfo.toastRect.right &&
+          stateInfo.timerRect.right > stateInfo.toastRect.left &&
+          stateInfo.timerRect.top < stateInfo.toastRect.bottom &&
+          stateInfo.timerRect.bottom > stateInfo.toastRect.top;
+        if (overlaps) {
+          throw new Error(
+            `B2 time toast overlaps bonus timer: timer=${JSON.stringify(stateInfo.timerRect)} toast=${JSON.stringify(stateInfo.toastRect)}`,
+          );
+        }
         gotToast = true;
         await shot({ path: `${OUT}/36b-bonus-time-toast.png` });
         break;

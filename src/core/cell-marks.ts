@@ -15,6 +15,11 @@ import type { CellMarkId, Level, Voxel } from './types';
 /** What destroyed a cube (lets marks react specifically to explosions, e.g. B3 chain rockets). */
 export type DestroyCause = 'shot' | 'explosion' | 'decay';
 
+/** Per-`destroyCubes` batch state shared across marks removed in the same call. */
+export interface DestroyBatch {
+  coinChainStepped: boolean;
+}
+
 /** Input for choosing the marked cells of one kind at level start. */
 export interface MarkPickContext {
   level: Level;
@@ -37,15 +42,18 @@ export interface CellMarkDef {
   /** Grid indices carrying this mark at level start. Deterministic: use `Rng` with a kind-specific salt. */
   pick(ctx: MarkPickContext): Set<number>;
   /** A marked cube was destroyed (shot, explosion or decay). The mark is already gone from `state.marks`. */
-  onDestroy(state: GameState, voxel: Voxel, cause: DestroyCause): void;
+  onDestroy(state: GameState, voxel: Voxel, cause: DestroyCause, batch?: DestroyBatch): void;
 }
 
 /** Credits a bonus coin or treasure cube, applying the B1 coin-chain multiplier when enabled. */
-function collectBonusCoin(state: GameState, voxel: Voxel, baseValue: number): void {
+function collectBonusCoin(state: GameState, voxel: Voxel, baseValue: number, batch?: DestroyBatch): void {
   let multiplier = 1;
   if (state.level.mechanics?.coinChain) {
-    state.coinChainCount = state.coinChainTicks > 0 ? state.coinChainCount + 1 : 1;
-    state.coinChainTicks = COIN_CHAIN_TICKS;
+    if (!batch?.coinChainStepped) {
+      if (batch) batch.coinChainStepped = true;
+      state.coinChainCount = state.coinChainTicks > 0 ? state.coinChainCount + 1 : 1;
+      state.coinChainTicks = COIN_CHAIN_TICKS;
+    }
     multiplier = coinChainMultiplier(state);
   }
   const value = baseValue * multiplier;
@@ -115,8 +123,8 @@ const coinMark: CellMarkDef = {
     return new Set(new Rng((seed ^ 0xc014) >>> 0).shuffle(candidates).slice(0, count));
   },
   /** Counts toward this run's payout (credited only on completion). */
-  onDestroy(state, voxel) {
-    collectBonusCoin(state, voxel, 1);
+  onDestroy(state, voxel, _cause, batch) {
+    collectBonusCoin(state, voxel, 1, batch);
   },
 };
 
@@ -190,8 +198,8 @@ const treasureMark: CellMarkDef = {
     }
     return picked;
   },
-  onDestroy(state, voxel) {
-    collectBonusCoin(state, voxel, BALANCE.bonus.treasureCoinValue);
+  onDestroy(state, voxel, _cause, batch) {
+    collectBonusCoin(state, voxel, BALANCE.bonus.treasureCoinValue, batch);
   },
 };
 
@@ -260,8 +268,14 @@ export function pickCellMarks(level: Level, grid: VoxelGrid, seed: number, mode:
 }
 
 /** Runs the destroy effect of every mark on grid cell `index`, consuming the marks. */
-export function triggerCellMarks(state: GameState, index: number, voxel: Voxel, cause: DestroyCause = 'shot'): void {
+export function triggerCellMarks(
+  state: GameState,
+  index: number,
+  voxel: Voxel,
+  cause: DestroyCause = 'shot',
+  batch?: DestroyBatch,
+): void {
   for (const def of CELL_MARKS) {
-    if (state.marks[def.id].delete(index)) def.onDestroy(state, voxel, cause);
+    if (state.marks[def.id].delete(index)) def.onDestroy(state, voxel, cause, batch);
   }
 }

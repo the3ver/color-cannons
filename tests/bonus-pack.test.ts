@@ -91,6 +91,25 @@ describe('B1: coin chain multiplier', () => {
     expect(state.bonusCoinsCollected).toBe(10);
   });
 
+  it('counts multiple coins in a single destroyCubes call as one chain step', () => {
+    const level = makeBonusCube(7, { marks: ['coin'], coinChain: true });
+    const state = createGame(level);
+    const coins = [...state.marks.coin].slice(0, 6).map((i) => decode(state.grid, i));
+    expect(coins).toHaveLength(6);
+
+    // 4 coins in one explosion/batch -> only step 1 (x1), so +4 coins total (not 1+2+3+3).
+    destroyCubes(state, coins.slice(0, 4), 'explosion');
+    expect(state.coinChainCount).toBe(1);
+    expect(coinChainMultiplier(state)).toBe(1);
+    expect(state.bonusCoinsCollected).toBe(4);
+
+    // Next batch of 2 coins within 2 s -> step 2 (x2), so +4 coins -> total 8.
+    destroyCubes(state, coins.slice(4, 6), 'explosion');
+    expect(state.coinChainCount).toBe(2);
+    expect(coinChainMultiplier(state)).toBe(2);
+    expect(state.bonusCoinsCollected).toBe(8);
+  });
+
   it('stays x1 when coinChain mechanic is off', () => {
     const level = makeBonusCube(7, { marks: ['coin'] });
     const state = createGame(level);
@@ -236,9 +255,9 @@ describe('B4: treasure core', () => {
     }
     expect(visited.size).toBe(set.size);
 
-    // Double coin value + B1 chain: 1st = 2*1 (2), 2nd = 2*2 (4 -> 6), 3rd = 2*3 (6 -> 12).
+    // Double coin value + B1 chain on consecutive hits: 1st = 2*1 (2), 2nd = 2*2 (4 -> 6), 3rd = 2*3 (6 -> 12).
     const picks = [...set].slice(0, 3).map((i) => decode(state.grid, i));
-    destroyCubes(state, picks);
+    for (const v of picks) destroyCubes(state, [v]);
     expect(state.bonusCoinsCollected).toBe(2 + 4 + 6);
   });
 });

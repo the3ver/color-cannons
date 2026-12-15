@@ -2508,7 +2508,18 @@ button {
   font-weight: 900;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-  animation: endspurt-pop 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+  animation: bonus-badge-pop 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+@keyframes bonus-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .bonus-time-toast[hidden],

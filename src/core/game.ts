@@ -1,5 +1,5 @@
 import { BALANCE } from './balance';
-import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyCause } from './cell-marks';
+import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, type DestroyCause } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { voxelDepths, VoxelGrid } from './grid';
 import { emptyInventory, type Inventory, type ItemId } from './items';
@@ -675,12 +675,13 @@ function advanceColumn(state: GameState, column: number): void {
  */
 export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: DestroyCause = 'shot'): void {
   const { grid } = state;
+  const batch: DestroyBatch = { coinChainStepped: false };
   for (const v of voxels) {
     // A mark effect earlier in this batch (or a nested call) may already have removed it.
     if (!grid.has(v.x, v.y, v.z)) continue;
     grid.remove(v.x, v.y, v.z);
     state.remaining[v.color]!--;
-    triggerCellMarks(state, grid.index(v.x, v.y, v.z), v, cause);
+    triggerCellMarks(state, grid.index(v.x, v.y, v.z), v, cause, batch);
   }
   syncBonusStars(state);
   for (const c of new Set(voxels.map((v) => v.color))) if (state.remaining[c] === 0) dropFinishedColor(state, c);

@@ -3345,6 +3345,151 @@ try {
     );
   });
 
+  section('39', 'special-sandstorm', 'page', async () => {
+    // 39. Sandsturm special level (id 203, Wüste / Welt 2):
+    //  - 39a: Card in World 2 locked before L30, unlocked via unlock-all with its own icon
+    //  - 39b: Start before storm (calm, multi-color cubes & cannons, countdown banner)
+    //  - 39c: During storm (uniform sand color on cubes & cannons, "Sandsturm!" banner, veil + reduced-motion check)
+    //  - 39d: Autoplay win (3 stars, >= 1 storm experienced)
+    await page.setViewportSize(phone.viewport);
+
+    // 39a: Locked before L30, unlocked with unlock-all in World 2.
+    await page.evaluate(() => {
+      localStorage.removeItem('color-cannons.unlock-all.v1');
+      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'done' }));
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 29: 3 }, bestTimeMs: {} }));
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const lockedBefore = await page
+      .locator('.world-section[data-world="2"] .special-btn[data-special="sandstorm"].locked')
+      .count();
+    if (lockedBefore !== 1) {
+      throw new Error(`special-sandstorm 39a: expected sandstorm locked in world 2 before L30, got ${lockedBefore}`);
+    }
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.unlock-all.v1', '1');
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const sandBtn = page.locator('.world-section[data-world="2"] .special-btn[data-special="sandstorm"]:not(.locked)');
+    if ((await sandBtn.count()) !== 1) {
+      throw new Error('special-sandstorm 39a: expected sandstorm unlocked in world 2 with unlock-all');
+    }
+    const sandIconSvg = await sandBtn.locator('.special-icon').innerHTML();
+    if (!sandIconSvg.includes('<path') || !sandIconSvg.includes('#c88c32')) {
+      throw new Error(`special-sandstorm 39a: expected sandstorm SVG icon, got ${sandIconSvg.slice(0, 80)}`);
+    }
+    await sandBtn.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/39a-sandstorm-list-w2.png` });
+
+    // Clean unlock-all so subsequent sections start cleanly.
+    await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
+
+    // 39b: Start (?special=sandstorm) — calm phase before first storm.
+    await page.goto(`${BASE}?special=sandstorm`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="203"][data-world="2"][data-sandstorm="calm"]');
+    await page.waitForTimeout(250);
+    const beforeInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) =>
+        c.style.getPropertyValue('--c').trim(),
+      );
+      const banner = document.querySelector('.sandstorm-banner');
+      const veil = document.querySelector('.sandstorm-veil');
+      return {
+        cubeColors: Number(app?.dataset.cubeColors ?? 0),
+        cannonColors: [...new Set(cannons.filter(Boolean))],
+        bannerVisible: banner ? !banner.closest('.sandstorm-hud')?.hidden : false,
+        bannerText: banner?.textContent?.trim() ?? '',
+        veilHidden: veil ? veil.hidden : true,
+      };
+    });
+    if (
+      beforeInfo.cubeColors < 3 ||
+      beforeInfo.cannonColors.length < 2 ||
+      !beforeInfo.bannerVisible ||
+      !beforeInfo.bannerText.includes('Sandsturm') ||
+      !beforeInfo.veilHidden
+    ) {
+      throw new Error(`special-sandstorm 39b: unexpected pre-storm state ${JSON.stringify(beforeInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/39b-sandstorm-before.png` });
+
+    // 39c: During sandstorm (?special=sandstorm&autoplay=1&speed=4) — uniform sand color on cubes & cannons.
+    await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=4`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="203"][data-sandstorm="on"]', { timeout: 20000 });
+    await page.waitForTimeout(120);
+    const duringInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) =>
+        c.style.getPropertyValue('--c').trim(),
+      );
+      const banner = document.querySelector('.sandstorm-banner');
+      const veil = document.querySelector('.sandstorm-veil');
+      return {
+        sandstorm: app?.dataset.sandstorm ?? '',
+        cubeColors: Number(app?.dataset.cubeColors ?? 0),
+        cannonCount: cannons.length,
+        cannonColors: [...new Set(cannons.filter(Boolean))],
+        bannerActive: banner?.classList.contains('active') ?? false,
+        bannerText: banner?.textContent?.trim() ?? '',
+        veilHidden: veil ? veil.hidden : true,
+      };
+    });
+    if (
+      duringInfo.sandstorm !== 'on' ||
+      duringInfo.cubeColors !== 1 ||
+      duringInfo.cannonCount === 0 ||
+      duringInfo.cannonColors.length !== 1 ||
+      !duringInfo.bannerActive ||
+      !duringInfo.bannerText.includes('Sandsturm!') ||
+      duringInfo.veilHidden
+    ) {
+      throw new Error(`special-sandstorm 39c: unexpected storm state ${JSON.stringify(duringInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/39c-sandstorm-during.png` });
+
+    // Accessibility: prefers-reduced-motion dampens sandstorm particles and stops drift animations.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const reducedInfo = await page.evaluate(() => {
+      const veil = document.querySelector('.sandstorm-veil');
+      if (!veil) return null;
+      const before = getComputedStyle(veil, '::before');
+      return { animationName: before.animationName, opacity: Number(before.opacity) };
+    });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    if (!reducedInfo || reducedInfo.animationName !== 'none' || reducedInfo.opacity > 0.3) {
+      throw new Error(`special-sandstorm 39c reduced-motion check failed: ${JSON.stringify(reducedInfo)}`);
+    }
+
+    // 39d: Autoplay win (fast-forward with skipRender, then redraw for capture).
+    await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="203"]');
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    const winInfo = await page.evaluate(() => ({
+      cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
+      sandstormStarts: Number(document.getElementById('app')?.dataset.sandstormStarts ?? 0),
+      veilHidden: document.querySelector('.sandstorm-veil')?.hidden ?? false,
+      stars: document.querySelectorAll('.overlay:not([hidden]) .win-stars .star.lit').length,
+    }));
+    if (winInfo.cubes !== 0 || winInfo.sandstormStarts < 1 || !winInfo.veilHidden) {
+      throw new Error(`special-sandstorm 39d: unexpected win state ${JSON.stringify(winInfo)}`);
+    }
+    await page.waitForTimeout(200);
+    await capture(page, { path: `${OUT}/39d-sandstorm-win.png` });
+    console.log(
+      `special-sandstorm 39a-39d: W2 locked/unlock-all ok, pre cubeColors=${beforeInfo.cubeColors} cannons=${beforeInfo.cannonColors.length} -> storm cubeColors=${duringInfo.cubeColors} cannons=${duringInfo.cannonColors[0]} (reduced-motion opacity=${reducedInfo.opacity}), win (${winInfo.sandstormStarts} storms) ok`,
+    );
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

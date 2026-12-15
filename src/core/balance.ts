@@ -148,6 +148,16 @@ export const BALANCE = {
       /** Effective level tier used for coin reward calculation. */
       rewardTier: 55,
     },
+    sandstorm: {
+      /** Regular level ID that must be cleared to unlock "Sandsturm" (5th level of Wüste). */
+      unlockAfterLevel: 30,
+      /** Effective level tier used for coin reward calculation. */
+      rewardTier: 30,
+      /** Calm seconds between sandstorms. */
+      intervalSeconds: 15,
+      /** Duration of each sandstorm in seconds. */
+      durationSeconds: 6,
+    },
   },
 
   /** R1 two-stage cube tuning (outer color A -> inner color B on first hit). */

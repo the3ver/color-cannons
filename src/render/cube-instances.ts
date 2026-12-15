@@ -15,6 +15,9 @@ export const ICE_TINT = 0xdff6ff;
 /** ...by this share (keeps underlying cannon color clearly readable). */
 export const ICE_TINT_MIX = 0.22;
 
+/** Sandsturm: uniform dusty sand-gray display color hiding all cube, projectile, and cannon colors. */
+export const SANDSTORM_CUBE_HEX = 0xb8aa94;
+
 function mixHex(hex: number, target: number, ratio: number): number {
   const mix = (shift: number) => {
     const a = (hex >> shift) & 0xff;
@@ -62,6 +65,7 @@ const NEIGHBOURS: readonly (readonly [number, number, number])[] = [
  */
 export class CubeInstances {
   private full = true;
+  private lastSandstorm = false;
   /** Cells whose surface state may have changed since the last update. */
   private readonly pending: number[] = [];
   private markersDirty = false;
@@ -118,6 +122,9 @@ export class CubeInstances {
 
   /** Applies pending changes. Returns true if anything was written. */
   update(): boolean {
+    if (this.state.sandstormActive !== this.lastSandstorm) {
+      this.full = true;
+    }
     if (this.full) {
       this.rebuild();
       this.rebuildMarkers();
@@ -135,8 +142,20 @@ export class CubeInstances {
     return true;
   }
 
+  /** Number of distinct display colors currently written into the cube InstancedMesh. */
+  distinctColorCount(): number {
+    if (!this.cubes.instanceColor || this.count === 0) return 0;
+    const seen = new Set<number>();
+    for (let i = 0; i < this.count; i++) {
+      this.cubes.getColorAt(i, this.tmpColor);
+      seen.add(this.tmpColor.getHex());
+    }
+    return seen.size;
+  }
+
   private rebuild(): void {
     const { cubes } = this;
+    this.lastSandstorm = this.state.sandstormActive;
     this.instanceOf.fill(-1);
     this.count = 0;
     this.state.grid.forEachSurfaceCell(null, (i, x, y, z, c) => this.write(this.count++, i, x, y, z, c));
@@ -192,6 +211,7 @@ export class CubeInstances {
   }
 
   private cellHex(cell: number, color: ColorId): number {
+    if (this.state.sandstormActive) return SANDSTORM_CUBE_HEX;
     let hex = this.palette[color]!;
     if (this.state.infected.has(cell)) hex = infectedHex(hex);
     if (this.state.iceCells.has(cell)) hex = icedHex(hex);

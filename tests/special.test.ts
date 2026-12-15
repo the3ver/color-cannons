@@ -6,6 +6,8 @@ import {
   EXPLOSION_RADIUS,
   ROCKET_COOLDOWN_TICKS,
   ROCKET_TICKS,
+  SANDSTORM_DURATION_TICKS,
+  SANDSTORM_INTERVAL_TICKS,
   shotsNeeded,
   SLOT_COUNT,
   starsForRockets,
@@ -18,6 +20,7 @@ import {
 } from '../src/core/game';
 import { validateLevelFormat } from '../src/core/level';
 import { emptyInventory } from '../src/core/items';
+import { colorHex } from '../src/core/palette';
 import { LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
 import {
@@ -147,6 +150,97 @@ describe('special level specs', () => {
     expect(hits).toBe(level.voxels.length);
   });
 
+  it('ships sandstorm (id 203) in world 2 (Wüste), unlocks after L30, has its own icon, and is bot-solvable', () => {
+    const { spec, level } = getSpecialLevel('sandstorm');
+    expect(spec.id).toBe(203);
+    expect(spec.worldId).toBe(2);
+    expect(spec.unlockAfterLevel).toBe(30);
+    expect(spec.icon).toBe('sandstorm');
+    expect(specialIconSvg('sandstorm')).not.toBe(specialIconSvg('rocket'));
+    expect(specialIconSvg('sandstorm')).not.toBe(specialIconSvg('ice'));
+    expect(getSpecialLevelBySlug('sandstorm')).toBe(spec);
+    expect(getSpecialLevelById(203)).toBe(spec);
+    expect(getSpecialLevelsForWorld(2)).toEqual([spec]);
+    expect(LEVELS.some((l) => l.id === spec.id)).toBe(false);
+
+    expect(validateLevelFormat(level)).toEqual([]);
+    expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
+    expect(JSON.parse(JSON.stringify(level))).toEqual(level);
+
+    const state = createGame(level, { mode: spec.mode });
+    expect(state.sandstormActive).toBe(false);
+    expect(state.sandstormTicks).toBe(SANDSTORM_INTERVAL_TICKS);
+
+    const mem = newBotMemory();
+    let stormStarts = 0;
+    let stormEnds = 0;
+    for (let t = 0; t < 60 * 60 * TICK_HZ && state.status === 'playing'; t++) {
+      botAct(state, { allowDiscard: false }, mem);
+      step(state);
+      for (const e of state.events) {
+        if (e.type === 'sandstormStart') stormStarts++;
+        if (e.type === 'sandstormEnd') stormEnds++;
+      }
+      state.events.length = 0;
+    }
+    expect(state.status).toBe('won');
+    expect(state.grid.count).toBe(0);
+    expect(state.stars).toBe(3);
+    expect(stormStarts).toBeGreaterThanOrEqual(1);
+    expect(stormEnds).toBeGreaterThanOrEqual(1);
+  });
+
+  it('runs sandstorm timer deterministically, emits sandstormStart/End, and leaves colorHex untouched', () => {
+    const { level } = getSpecialLevel('sandstorm');
+    const a = createGame(level);
+    const b = createGame(level);
+    const colorsBefore = ([0, 1, 2, 3, 4, 5] as const).map((c) => colorHex(c, 2));
+
+    expect(a.sandstormActive).toBe(false);
+    expect(a.sandstormTicks).toBe(SANDSTORM_INTERVAL_TICKS);
+
+    // Just before first storm: still calm, no storm event.
+    const preEvents = stepMany(a, SANDSTORM_INTERVAL_TICKS - 1);
+    expect(a.sandstormActive).toBe(false);
+    expect(a.sandstormTicks).toBe(1);
+    expect(preEvents.some((e) => e.type === 'sandstormStart')).toBe(false);
+
+    // Exact transition tick -> sandstormStart.
+    const startEvents = stepMany(a, 1);
+    expect(a.sandstormActive).toBe(true);
+    expect(a.sandstormTicks).toBe(SANDSTORM_DURATION_TICKS);
+    expect(startEvents).toContainEqual({ type: 'sandstormStart', ticks: SANDSTORM_DURATION_TICKS });
+    expect(([0, 1, 2, 3, 4, 5] as const).map((c) => colorHex(c, 2))).toEqual(colorsBefore);
+
+    // Just before storm ends: still active.
+    const midEvents = stepMany(a, SANDSTORM_DURATION_TICKS - 1);
+    expect(a.sandstormActive).toBe(true);
+    expect(a.sandstormTicks).toBe(1);
+    expect(midEvents.some((e) => e.type === 'sandstormEnd')).toBe(false);
+
+    // Exact storm end tick -> sandstormEnd.
+    const endEvents = stepMany(a, 1);
+    expect(a.sandstormActive).toBe(false);
+    expect(a.sandstormTicks).toBe(SANDSTORM_INTERVAL_TICKS);
+    expect(endEvents).toContainEqual({ type: 'sandstormEnd' });
+
+    // Second cycle deterministic and identical across independent runs.
+    stepMany(a, SANDSTORM_INTERVAL_TICKS);
+    stepMany(b, SANDSTORM_INTERVAL_TICKS * 2 + SANDSTORM_DURATION_TICKS);
+    expect(a.sandstormActive).toBe(true);
+    expect(b.sandstormActive).toBe(true);
+    expect(a.sandstormTicks).toBe(b.sandstormTicks);
+
+    // Non-sandstorm level keeps sandstormTicks === null and never emits storm events.
+    const normal = createGame(LEVELS[0]!);
+    expect(normal.sandstormActive).toBe(false);
+    expect(normal.sandstormTicks).toBeNull();
+    const normalEvents = stepMany(normal, SANDSTORM_INTERVAL_TICKS + 10);
+    expect(normal.sandstormActive).toBe(false);
+    expect(normal.sandstormTicks).toBeNull();
+    expect(normalEvents.some((e) => e.type === 'sandstormStart' || e.type === 'sandstormEnd')).toBe(false);
+  });
+
   it('rockets-only level is winnable with 3 stars via greedy rocket aiming', () => {
     const { spec, level } = getSpecialLevel('rockets-only');
     const state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar });
@@ -246,8 +340,11 @@ describe('special level unlocking', () => {
     expect(isSpecialUnlocked({ stars: { 80: 1 } }, 80, storage)).toBe(true);
     expect(isSpecialUnlocked({ stars: { 54: 3 } }, 55, storage)).toBe(false);
     expect(isSpecialUnlocked({ stars: { 55: 1 } }, 55, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: { 29: 3 } }, 30, storage)).toBe(false);
+    expect(isSpecialUnlocked({ stars: { 30: 1 } }, 30, storage)).toBe(true);
     mem.set(UNLOCK_ALL_KEY, '1');
     expect(isSpecialUnlocked({ stars: {} }, 80, storage)).toBe(true);
     expect(isSpecialUnlocked({ stars: {} }, 55, storage)).toBe(true);
+    expect(isSpecialUnlocked({ stars: {} }, 30, storage)).toBe(true);
   });
 });

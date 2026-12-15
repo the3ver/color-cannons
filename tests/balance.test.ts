@@ -27,6 +27,8 @@ import {
   ROCKET_COOLDOWN_TICKS,
   ROCKET_TICKS,
   ROTATION_TICKS,
+  SANDSTORM_DURATION_TICKS,
+  SANDSTORM_INTERVAL_TICKS,
   SLOT_COUNT,
   START_STARS,
   TICK_HZ,
@@ -56,6 +58,8 @@ describe('centralized balance config', () => {
     expect(CUBES_PER_ROCKET).toBe(BALANCE.items.rocket.cubesPerRocket);
     expect(MAX_ROCKET_CELLS).toBe(BALANCE.items.rocket.maxRocketCells);
     expect(BONUS_TICKS).toBe(BALANCE.bonus.durationSeconds * BALANCE.timing.tickHz);
+    expect(SANDSTORM_INTERVAL_TICKS).toBe(Math.round(BALANCE.special.sandstorm.intervalSeconds * BALANCE.timing.tickHz));
+    expect(SANDSTORM_DURATION_TICKS).toBe(Math.round(BALANCE.special.sandstorm.durationSeconds * BALANCE.timing.tickHz));
     expect(START_STARS).toBe(BALANCE.deck.startStars);
     expect(LANES).toBe(BALANCE.lanes.positions);
     expect(SLOT_COUNT).toBe(BALANCE.lanes.positions.length);
@@ -94,6 +98,11 @@ describe('centralized balance config', () => {
     expect(frostArmor).toBeDefined();
     expect(frostArmor!.unlockAfterLevel).toBe(BALANCE.special.frostArmor.unlockAfterLevel);
     expect(frostArmor!.rewardTier).toBe(BALANCE.special.frostArmor.rewardTier);
+
+    const sandstorm = getSpecialLevelBySlug('sandstorm');
+    expect(sandstorm).toBeDefined();
+    expect(sandstorm!.unlockAfterLevel).toBe(BALANCE.special.sandstorm.unlockAfterLevel);
+    expect(sandstorm!.rewardTier).toBe(BALANCE.special.sandstorm.rewardTier);
   });
 
   it('keeps balancing invariants valid', () => {
@@ -114,5 +123,7 @@ describe('centralized balance config', () => {
     expect(BALANCE.twoStage.ratio).toBeGreaterThan(0);
     expect(BALANCE.twoStage.ratio).toBeLessThanOrEqual(1);
     expect(BALANCE.twoStage.maxDepth).toBeGreaterThanOrEqual(0);
+    expect(BALANCE.special.sandstorm.intervalSeconds).toBe(15);
+    expect(BALANCE.special.sandstorm.durationSeconds).toBe(6);
   });
 });

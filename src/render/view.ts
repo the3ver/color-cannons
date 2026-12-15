@@ -9,7 +9,7 @@ import { themeWorldId } from '../levels/worlds';
 import type { CellMarkId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
-import { CubeInstances, infectedHex, type StageOverlays } from './cube-instances';
+import { CubeInstances, infectedHex, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { DrillEffects } from './fun-fx';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
@@ -378,7 +378,8 @@ export class GameView {
   /** Spawn hit particles for a destroyed cube. */
   burst(v: Voxel, angle: number, tilt = 0): void {
     const p = this.cubeWorld(v, angle, this.tmpVec, tilt);
-    this.particles.burst(p.x, p.y, p.z, this.palette[v.color]!);
+    const hex = this.state?.sandstormActive ? SANDSTORM_CUBE_HEX : this.palette[v.color]!;
+    this.particles.burst(p.x, p.y, p.z, hex);
   }
 
   /** Spawn icy shard particles when a Frost-Panzer ice shell breaks. */
@@ -391,6 +392,17 @@ export class GameView {
   /** Cubes at these cells changed color or stage (R1 recolor, Frost-Panzer ice break). */
   cubesChanged(cells: readonly Vec3[]): void {
     this.instances?.recolor(cells);
+  }
+
+  /** Immediately refresh cube display colors after a sandstorm state transition. */
+  syncSandstorm(): void {
+    this.instances?.invalidate();
+    this.instances?.update();
+  }
+
+  /** Number of distinct cube display colors currently written into the cube InstancedMesh. */
+  distinctCubeColors(): number {
+    return this.instances?.distinctColorCount() ?? 0;
   }
 
   /** Screen position (CSS px) of a cube centre at the given shape rotation and tilt. */
@@ -488,7 +500,10 @@ export class GameView {
       }
       if (n >= MAX_PROJECTILES) continue;
       if (p.kind === 'decay') this.placeProjectile(n++, p, t, angle, tilt, itemOrigins.decay ?? FALLBACK_ORIGIN, DECAY_COLOR);
-      else this.placeProjectile(n++, p, t, angle, tilt, slotOrigins[p.slot] ?? FALLBACK_ORIGIN, this.palette[p.color]!);
+      else {
+        const hex = state.sandstormActive ? SANDSTORM_CUBE_HEX : this.palette[p.color]!;
+        this.placeProjectile(n++, p, t, angle, tilt, slotOrigins[p.slot] ?? FALLBACK_ORIGIN, hex);
+      }
     }
     this.rockets.end();
     this.projectiles.count = n;

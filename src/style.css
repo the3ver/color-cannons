@@ -2531,6 +2531,169 @@ button {
   box-shadow: 0 4px 14px rgba(230, 57, 70, 0.42);
 }
 
+/* ---------- sandstorm special level ---------- */
+
+.sandstorm-hud {
+  display: flex;
+  justify-content: center;
+  padding: 8px 14px 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.sandstorm-hud[hidden] {
+  display: none;
+}
+
+.sandstorm-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(246, 232, 206, 0.92);
+  color: #5c3a12;
+  font-weight: 800;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    0 3px 10px rgba(92, 58, 18, 0.18),
+    inset 0 0 0 1.5px rgba(176, 128, 56, 0.45);
+  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.sandstorm-banner.soon {
+  background: rgba(247, 212, 146, 0.96);
+  color: #4a2a06;
+  animation: sandstorm-pulse 0.7s ease-in-out infinite alternate;
+}
+
+.sandstorm-banner.active {
+  background: linear-gradient(135deg, #c98f3a, #9e6522);
+  color: #fff9ee;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  box-shadow:
+    0 4px 14px rgba(92, 58, 18, 0.36),
+    inset 0 0 0 1.5px rgba(255, 240, 205, 0.6);
+}
+
+.sandstorm-icon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.sandstorm-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.sandstorm-banner.active .sandstorm-icon svg path {
+  stroke: #fff3d6;
+}
+
+.sandstorm-banner.active .sandstorm-icon svg circle {
+  fill: #ffe2a8;
+}
+
+@keyframes sandstorm-pulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.04);
+  }
+}
+
+.sandstorm-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(206, 186, 152, 0.22), rgba(164, 140, 104, 0.42)),
+    linear-gradient(115deg, rgba(196, 172, 134, 0.24), rgba(174, 150, 114, 0.32));
+}
+
+.sandstorm-veil[hidden] {
+  display: none;
+}
+
+.sandstorm-veil::before,
+.sandstorm-veil::after {
+  content: '';
+  position: absolute;
+  inset: -40px -80px;
+  pointer-events: none;
+}
+
+.sandstorm-veil::before {
+  opacity: 0.72;
+  background-image:
+    radial-gradient(2px 2px at 14% 22%, rgba(255, 246, 224, 0.85) 50%, transparent 100%),
+    radial-gradient(2.5px 2.5px at 38% 64%, rgba(168, 132, 82, 0.75) 50%, transparent 100%),
+    radial-gradient(1.8px 1.8px at 66% 31%, rgba(255, 244, 218, 0.8) 50%, transparent 100%),
+    radial-gradient(2.2px 2.2px at 84% 78%, rgba(154, 118, 70, 0.7) 50%, transparent 100%),
+    radial-gradient(1.6px 1.6px at 52% 12%, rgba(246, 230, 198, 0.75) 50%, transparent 100%),
+    radial-gradient(2px 2px at 24% 86%, rgba(180, 144, 92, 0.7) 50%, transparent 100%);
+  background-size: 160px 120px;
+  animation: sandstorm-drift 1.1s linear infinite;
+}
+
+.sandstorm-veil::after {
+  inset: -40px -240px;
+  opacity: 0.55;
+  background-image: repeating-linear-gradient(
+    -12deg,
+    transparent 0 26px,
+    rgba(244, 228, 196, 0.28) 26px 32px,
+    transparent 32px 68px,
+    rgba(176, 142, 92, 0.22) 68px 73px
+  );
+  animation: sandstorm-gust 1.6s linear infinite;
+}
+
+@keyframes sandstorm-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(160px, 24px, 0);
+  }
+}
+
+@keyframes sandstorm-gust {
+  from {
+    transform: translate3d(-60px, 0, 0);
+  }
+  to {
+    transform: translate3d(200px, 18px, 0);
+  }
+}
+
+#app[data-sandstorm='on'] .cannon.joker .cannon-body,
+#app[data-sandstorm='on'] .cannon.joker .barrel,
+#app[data-sandstorm='on'] .cannon.joker .barrel::before,
+#app[data-sandstorm='on'] .cannon.joker .barrel::after {
+  background: #b8aa94;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sandstorm-banner.soon,
+  .sandstorm-veil::before,
+  .sandstorm-veil::after {
+    animation: none;
+  }
+
+  .sandstorm-veil::before,
+  .sandstorm-veil::after {
+    opacity: 0.22;
+  }
+}
+
 .bonus-timer,
 .bonus-coins {
   display: inline-flex;
@@ -2644,13 +2807,15 @@ button {
 @media (orientation: portrait) and (min-width: 600px) {
   .game .hud,
   .game .pvp-hud,
-  .game .bonus-hud {
+  .game .bonus-hud,
+  .game .sandstorm-hud {
     align-self: center;
     width: min(100% - 28px, 900px);
   }
 
   .game .hud,
-  .game .bonus-hud {
+  .game .bonus-hud,
+  .game .sandstorm-hud {
     padding-left: 0;
     padding-right: 0;
   }
@@ -2675,9 +2840,10 @@ button {
     grid-row: 1;
   }
 
-  /* PvP and bonus HUD never show together; both sit below the HUD over the full width. */
+  /* PvP, bonus, and sandstorm HUD never show together; all sit below the HUD over the full width. */
   .game .pvp-hud,
-  .game .bonus-hud {
+  .game .bonus-hud,
+  .game .sandstorm-hud {
     grid-column: 1 / -1;
     grid-row: 2;
   }

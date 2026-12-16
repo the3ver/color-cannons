@@ -363,12 +363,30 @@ export class GameView {
     this.pivot.rotation.set(this.state.tilt, this.state.angle, 0);
     this.pivot.updateMatrixWorld(true);
     this.camera.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(new THREE.Vector2((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1), this.camera);
     const hit = this.raycaster.intersectObject(cubes, false)[0];
     if (!hit || hit.instanceId === undefined) return null;
     cubes.getMatrixAt(hit.instanceId, this.tmpMatrix);
     this.tmpVec.setFromMatrixPosition(this.tmpMatrix);
     return { x: Math.floor(this.tmpVec.x), y: Math.floor(this.tmpVec.y), z: Math.floor(this.tmpVec.z) };
+  }
+
+  /** Screen position (CSS px) of each cannon shot as last drawn, with its slot and flight share; proof hook. */
+  shotScreens(): { slot: number; k: number; x: number; y: number }[] {
+    const state = this.state;
+    if (!state) return [];
+    const out: { slot: number; k: number; x: number; y: number }[] = [];
+    let i = 0;
+    for (const p of state.projectiles) {
+      if (p.kind === 'rocket') continue;
+      if (i >= this.projectiles.count) break;
+      this.projectiles.getMatrixAt(i++, this.tmpMatrix);
+      if (p.kind === 'decay') continue;
+      const s = this.worldToScreen(this.tmpVec.setFromMatrixPosition(this.tmpMatrix));
+      out.push({ slot: p.slot, k: flightProgress(p, state.tick), x: Math.round(s.x), y: Math.round(s.y) });
+    }
+    return out;
   }
 
   /**

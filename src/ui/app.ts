@@ -314,7 +314,7 @@ export class App {
       },
     );
     onBackButton(() => {
-      if (this.closeSettings()) return true;
+      if (this.closeTopModal()) return true;
       if (this.root.dataset.screen === 'pvp') {
         if (this.pvpSession) {
           this.cleanupPvpSession();
@@ -388,8 +388,7 @@ export class App {
   }
 
   private syncPaused(): void {
-    const shouldPause =
-      this.lifecyclePaused || (this.settingsOverlay !== null && this.root.dataset.screen === 'game');
+    const shouldPause = this.lifecyclePaused || (this.isModalOpen() && this.root.dataset.screen === 'game');
     if (shouldPause !== this.paused) this.setPaused(shouldPause);
   }
 
@@ -2971,6 +2970,16 @@ export class App {
     this.settingsOverlay = overlay;
     this.root.append(overlay);
     this.syncPaused();
+  }
+
+  /** True while a dialog (settings, later also mechanic cards) covers the screen; the game pauses under it. */
+  private isModalOpen(): boolean {
+    return this.settingsOverlay !== null;
+  }
+
+  /** Android back: closes the topmost dialog; false when none is open. */
+  private closeTopModal(): boolean {
+    return this.closeSettings();
   }
 
   private closeSettings(): boolean {

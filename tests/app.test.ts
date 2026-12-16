@@ -410,6 +410,22 @@ describe('App (jsdom)', () => {
       expect(root.dataset.paused).toBe('false');
     });
 
+    it('PvP after a solo level with mechanics hides the "i" and any leftover toast', () => {
+      const app = new App(root, { level: 10 }) as unknown as Inner & {
+        startPvpMatch(snap: unknown): void;
+        onEvent(s: unknown, e: unknown): void;
+      };
+      flushFrames(16);
+      root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+      root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+      app.onEvent(app.state, { type: 'columnUnlock', column: 1, keyColor: 0 });
+      expect(root.querySelector<HTMLButtonElement>('.info-btn')!.hidden).toBe(false);
+      expect(root.querySelector<HTMLElement>('.mech-toast')!.hidden).toBe(false);
+      app.startPvpMatch({ selectedLevelId: 10, matchSeed: 7, phase: 'playing', opponentCleared: 0, opponentTotal: 0, countdownRemainingMs: 0 });
+      expect(root.querySelector<HTMLButtonElement>('.info-btn')!.hidden).toBe(true);
+      expect(root.querySelector<HTMLElement>('.mech-toast')!.hidden).toBe(true);
+    });
+
     it('"i" is hidden in a level without mechanics', () => {
       new App(root, { level: 2 });
       flushFrames(16);

@@ -165,3 +165,25 @@ describe('mechanic toasts', () => {
     expect(th.allow('a', 0)).toBe(true);
   });
 });
+
+describe('sandstorm card text matches the storm rhythm', () => {
+  it('calm interval, then storm duration, then calm again', async () => {
+    const { createGame, step } = await import('../src/core/game');
+    const { BALANCE } = await import('../src/core/balance');
+    const { interval, duration } = {
+      interval: BALANCE.special.sandstorm.intervalSeconds * 60,
+      duration: BALANCE.special.sandstorm.durationSeconds * 60,
+    };
+    const state = createGame(getSpecialLevel('sandstorm').level, { allowEndspurt: false });
+    const starts: number[] = [];
+    for (let t = 0; t < 2 * interval + duration + 5 && state.status === 'playing'; t++) {
+      state.events.length = 0;
+      step(state);
+      for (const e of state.events) if (e.type === 'sandstormStart') starts.push(state.tick);
+    }
+    expect(starts).toEqual([interval, 2 * interval + duration]);
+    const text = mechanicById('sandstorm')!.text;
+    expect(text).toContain(`${BALANCE.special.sandstorm.intervalSeconds} Sekunden Ruhe`);
+    expect(text).toContain(`${BALANCE.special.sandstorm.durationSeconds} Sekunden lang`);
+  });
+});

@@ -2871,6 +2871,8 @@ export class App {
     this.setHudLabel(levelLabel(level.id));
     this.hudStars.hidden = true;
     this.tutorialSkipBtn.hidden = true;
+    this.resetMechanicUi(); // no "i", toast or cards in a match: they would pause the local simulation
+
     this.pvpHud.hidden = false;
     this.winOverlay.hidden = true;
     this.pvpCountdownSub.textContent = `Level ${level.id} · ${level.name}`;
@@ -3048,15 +3050,20 @@ export class App {
    */
   private introduceMechanics(isTutorial: boolean): void {
     const state = this.state;
-    this.mechToast.hidden = true;
-    this.toastThrottle.reset();
-    this.mechToastUntilTick = 0;
-    this.infoBtn.hidden = true;
+    this.resetMechanicUi();
     if (!state || isTutorial || this.pvpActive) return;
     this.infoBtn.hidden = mechanicsOf(state.level, state.mode).length === 0;
     if (this.opts.autoplay) return;
     const fresh = newMechanics(state.level, state.mode, loadSeen(localStorage));
     if (fresh.length > 0) this.openMechanicCards(fresh, 'intro');
+  }
+
+  /** Hides the HUD "i" and the mechanic toast and resets the toast throttle. */
+  private resetMechanicUi(): void {
+    this.mechToast.hidden = true;
+    this.toastThrottle.reset();
+    this.mechToastUntilTick = 0;
+    this.infoBtn.hidden = true;
   }
 
   /** Marks the shown intro card as seen and moves on to the next one, or starts the level. */

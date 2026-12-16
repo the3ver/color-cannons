@@ -163,7 +163,7 @@ export const MECHANICS: readonly MechanicDef[] = [
   {
     id: 'sandstorm',
     name: 'Sandsturm',
-    text: `Alle ${BALANCE.special.sandstorm.intervalSeconds} Sekunden verdeckt ein Sandsturm ${BALANCE.special.sandstorm.durationSeconds} Sekunden lang die Farben von Würfeln, Geschossen und Kanonen. Das Spiel läuft weiter.`,
+    text: `Nach jeweils ${BALANCE.special.sandstorm.intervalSeconds} Sekunden Ruhe verdeckt ein Sandsturm ${BALANCE.special.sandstorm.durationSeconds} Sekunden lang die Farben von Würfeln, Geschossen und Kanonen. Das Spiel läuft weiter.`,
     icon: svg(`<path d="M6 16h24a5 5 0 10-5-5M6 26h32a5 5 0 11-5 5M6 36h18" fill="none" stroke="#e0a458" stroke-width="4" stroke-linecap="round"/>`),
     appliesTo: (level) => level.mechanics?.sandstorm === true,
   },

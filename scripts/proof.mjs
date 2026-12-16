@@ -187,7 +187,16 @@ try {
     await p.reload();
     await p.waitForSelector('.level-btn');
   };
+  // Intro cards pause the game on first sight of a mechanic; sections other than 45 start from "everything seen"
+  // (`*`, see src/ui/seen.ts). The script also re-seeds after a section's `localStorage.clear()` + reload.
+  const seedSeenAll = (ctx) =>
+    ctx.addInitScript(() => {
+      if (localStorage.getItem('color-cannons.seen.v1') === null) {
+        localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
+      }
+    });
   const context = await browser.newContext(phone);
+  await seedSeenAll(context);
   const page = watch(await context.newPage());
   section('1', 'level-list', 'page', async () => {
     // 1. Level list with some progress.
@@ -314,6 +323,7 @@ try {
   let gp;
   const openGame = async () => {
     gameContext = await browser.newContext(phone);
+    await seedSeenAll(gameContext);
     gp = watch(await gameContext.newPage());
     await gp.clock.install({ time: 0 });
   };
@@ -2433,6 +2443,7 @@ try {
     // 26. Issue #61: Shop purchase & rejection feedback with Fake-Clock mid-animation screenshots,
     // class addition/removal checks, visible coin countdown, and prefers-reduced-motion check.
     const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
     const sp = watch(await ctx.newPage());
     try {
       await sp.clock.install({ time: 0 });
@@ -4166,6 +4177,170 @@ try {
     console.log(
       `locked-column 44a-44c: L${levelId} (3 slots, col 2 locked key=5) -> unlocked (cubes left=${unlockedInfo.cubes}) -> win ok`,
     );
+  });
+
+  section('45', 'mechanic-intro', 'page', async () => {
+    // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
+    const fresh = async (viewport) => {
+      const ctx = await browser.newContext({ ...phone, viewport });
+      const p = watch(await ctx.newPage());
+      await p.goto(BASE);
+      await p.evaluate(() => {
+        localStorage.clear();
+        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
+      });
+      return { ctx, p };
+    };
+    const tickOf = (p) => p.evaluate(() => Number(document.getElementById('app')?.dataset.tick ?? -1));
+    // Box checks run in the page: a rect inside the viewport and clear of the named elements.
+    const layoutCheck = (p, selector, avoid) =>
+      p.evaluate(
+        ([sel, avoidSels]) => {
+          const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+          const el = document.querySelector(sel);
+          if (!el || el.hidden) return { missing: true };
+          const r = el.getBoundingClientRect();
+          const hits = [];
+          for (const a of avoidSels) {
+            for (const other of document.querySelectorAll(a)) {
+              if (other.hidden || other === el || el.contains(other)) continue;
+              const o = other.getBoundingClientRect();
+              if (o.width > 0 && o.height > 0 && overlaps(r, o)) hits.push(a);
+            }
+          }
+          const inside = r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight;
+          return { missing: false, inside, hits };
+        },
+        [selector, avoid],
+      );
+    const lockLevel = 10; // Schloss-Steine + Raketen-Würfel
+    const comboLevel = 5; // Farb-Combo
+    const must = (cond, msg) => {
+      if (!cond) throw new Error(`mechanic-intro 45: ${msg}`);
+    };
+    const toastAvoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.endspurt-banner', '.combo-banner'];
+
+    // 45a/45b/45c at 412 px: fresh save, level 10 (lock stones + rocket cubes).
+    const a = await fresh(phone.viewport);
+    try {
+      const p = a.p;
+      await p.goto(`${BASE}?level=${lockLevel}`);
+      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+      await p.waitForTimeout(400);
+      const t0 = await tickOf(p);
+      await p.waitForTimeout(500);
+      const paused = await p.evaluate(() => document.getElementById('app')?.dataset.paused);
+      must((await tickOf(p)) === t0 && paused === 'true', `game must stand still behind the card (tick ${t0} -> ${await tickOf(p)}, paused=${paused})`);
+      await capture(p, { path: `${OUT}/45a-intro-lock-stone.png` });
+
+      await p.click('.mech-ok'); // next card: rocket cube
+      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="rocket-cube"]');
+      await capture(p, { path: `${OUT}/45a2-intro-rocket-cube.png` });
+      await p.click('.mech-ok');
+      await p.waitForSelector('.info-dialog', { state: 'detached' });
+      const t1 = await tickOf(p);
+      await p.waitForFunction((t) => Number(document.getElementById('app')?.dataset.tick) > t + 20, t1, { timeout: 10000 });
+      const seen = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
+      must(seen === '["lock-stone","rocket-cube"]', `seen.v1 after both cards: ${seen}`);
+      await capture(p, { path: `${OUT}/45b-running-after-ok.png` });
+
+      await p.reload();
+      await p.waitForSelector('#app[data-screen="game"][data-level="10"]');
+      await p.waitForTimeout(600);
+      must((await p.locator('.info-dialog').count()) === 0, 'card shown again after reload');
+      const r1 = await tickOf(p);
+      await p.waitForTimeout(300);
+      must((await tickOf(p)) > r1, 'level must run after reload without card');
+      await capture(p, { path: `${OUT}/45b-after-reload-no-card.png` });
+
+      // 45c: lexicon in settings, then the HUD "i" (also pauses).
+      await p.click('.game .settings-btn');
+      await p.click('.settings-lexicon');
+      await p.waitForSelector('.mech-lexicon .mech-card');
+      const lex = await p.evaluate(() => [...document.querySelectorAll('.mech-lexicon .mech-card')].map((c) => c.dataset.mechanic));
+      must(lex.join() === 'lock-stone,rocket-cube', `lexicon cards ${lex}`);
+      await capture(p, { path: `${OUT}/45c-lexicon.png` });
+      await p.click('.mech-close');
+      await p.click('.info-btn');
+      await p.waitForSelector('.mech-info .mech-card[data-mechanic="lock-stone"]');
+      must((await p.evaluate(() => document.getElementById('app')?.dataset.paused)) === 'true', 'info dialog must pause');
+      await capture(p, { path: `${OUT}/45c-hud-info.png` });
+      await p.click('.mech-close');
+      console.log('mechanic-intro 45a-45c: card pauses, Verstanden runs, no card after reload, lexicon and HUD info ok');
+    } finally {
+      await a.ctx.close();
+    }
+
+    // 45e: 360 px: card, lexicon, HUD info button without overlap.
+    const c = await fresh({ width: 360, height: 780 });
+    try {
+      const p = c.p;
+      await p.goto(`${BASE}?level=${lockLevel}`);
+      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+      const card = await layoutCheck(p, '.mech-dialog', []);
+      must(!card.missing && card.inside, `intro card outside the 360 px screen: ${JSON.stringify(card)}`);
+      await capture(p, { path: `${OUT}/45e-360-intro-card.png` });
+      await p.click('.mech-ok');
+      await p.click('.mech-ok');
+      await p.waitForSelector('.info-dialog', { state: 'detached' });
+      const info = await layoutCheck(p, '.info-btn', ['.hud-back', '.hud-mid', '.hud-stars', '.settings-btn']);
+      must(!info.missing && info.inside && info.hits.length === 0, `360 px info button overlaps: ${JSON.stringify(info)}`);
+      await p.click('.game .settings-btn');
+      await p.click('.settings-lexicon');
+      await p.waitForSelector('.mech-lexicon .mech-card');
+      const lex = await layoutCheck(p, '.mech-dialog', []);
+      must(!lex.missing && lex.inside, `lexicon outside the 360 px screen: ${JSON.stringify(lex)}`);
+      await capture(p, { path: `${OUT}/45e-360-lexicon.png` });
+      console.log('mechanic-intro 45e: 360 px card, info button and lexicon fit');
+    } finally {
+      await c.ctx.close();
+    }
+
+    // 45d/45e toast: level 5 (Farb-Combo) under autoplay with a fake clock, so the screenshot catches the toast.
+    for (const [viewport, tag] of [
+      [phone.viewport, '412'],
+      [{ width: 360, height: 780 }, '360'],
+    ]) {
+      const t = await fresh(viewport);
+      try {
+        const p = t.p;
+        await p.clock.install({ time: 0 });
+        await p.goto(`${BASE}?level=${comboLevel}&autoplay=1&speed=8`);
+        await p.waitForSelector('#app[data-screen="game"][data-level="5"]');
+        must((await p.locator('.info-dialog').count()) === 0, 'autoplay must not show cards');
+        await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 250);
+        let text = '';
+        for (let i = 0; i < 600 && !text; i++) {
+          await p.clock.runFor(100);
+          text = await p.evaluate(() => {
+            const el = document.querySelector('.mech-toast');
+            return el && !el.hidden ? (el.textContent ?? '') : '';
+          });
+        }
+        must(/^Combo ×\d$/.test(text), `expected a "Combo ×n" toast, got "${text}"`);
+        await p.clock.runFor(30);
+        const box = await layoutCheck(p, '.mech-toast', toastAvoid);
+        must(!box.missing && box.inside && box.hits.length === 0, `${tag} px toast overlaps: ${JSON.stringify(box)}`);
+        await capture(p, { path: `${OUT}/45${tag === '412' ? 'd' : 'e'}-toast-${tag}.png` });
+        console.log(`mechanic-intro 45 toast ${tag} px: "${text}" clear of HUD, item bar, slots and rows`);
+      } finally {
+        await t.ctx.close();
+      }
+    }
+
+    // 45f: autoplay URL shows no card and writes nothing.
+    const f = await fresh(phone.viewport);
+    try {
+      await f.p.goto(`${BASE}?level=${lockLevel}&autoplay=1`);
+      await f.p.waitForSelector('#app[data-screen="game"][data-level="10"]');
+      await f.p.waitForTimeout(500);
+      must((await f.p.locator('.info-dialog').count()) === 0, 'autoplay showed a card');
+      must((await f.p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'))) === null, 'autoplay wrote seen.v1');
+      await capture(f.p, { path: `${OUT}/45f-autoplay-no-card.png` });
+      console.log('mechanic-intro 45f: autoplay URL without card');
+    } finally {
+      await f.ctx.close();
+    }
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

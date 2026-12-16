@@ -1,0 +1,193 @@
+import { BALANCE } from '../core/balance';
+import type { GameMode } from '../core/game';
+import type { CellMarkId, Level } from '../core/types';
+import { LEVEL_SPECS } from '../levels/index';
+
+/** Rule cards for every block/rule mechanic (intro card, HUD info, lexicon). Pure data, no DOM. */
+export interface MechanicDef {
+  readonly id: string;
+  readonly name: string;
+  /** One sentence of rule in player language. */
+  readonly text: string;
+  /** Inline SVG (48x48 viewBox) shown large on the card. */
+  readonly icon: string;
+  /** True when a level with this `level`/`mode` uses the mechanic. */
+  appliesTo(level: Level, mode: GameMode): boolean;
+}
+
+const FRAME = 'viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"';
+const svg = (inner: string): string => `<svg ${FRAME}>${inner}</svg>`;
+/** Isometric-looking cube silhouette in one color, base of most icons. */
+const cube = (fill: string, x = 8, y = 8, s = 32): string =>
+  `<rect x="${x}" y="${y}" width="${s}" height="${s}" rx="6" fill="${fill}" stroke="#fff" stroke-width="2"/>`;
+
+/** Mark kinds enabled for a level: absent `marks` = every non-opt-in kind (rocket by default). */
+function marks(level: Level): readonly CellMarkId[] | undefined {
+  return level.mechanics?.marks;
+}
+const hasMark = (level: Level, id: CellMarkId): boolean => marks(level)?.includes(id) ?? false;
+const isPinata = (level: Level): boolean => LEVEL_SPECS.find((s) => s.id === level.id)?.pattern === 'pinata';
+/** Normal and bonus levels carry rocket cubes when the shape is big enough (see rocketMark). */
+function hasRocketCubes(level: Level, mode: GameMode): boolean {
+  if (mode !== 'normal' && mode !== 'bonus') return false;
+  const m = marks(level);
+  if (m && !m.includes('rocket')) return false;
+  return mode === 'bonus' || Math.round(level.voxels.length / BALANCE.items.rocket.cubesPerRocket) > 0;
+}
+
+const { coinChainWindowSeconds, coinChainMultipliers, timeCubeSeconds, maxTimeSeconds } = BALANCE.bonus;
+const { resonanceRadius, colorComboMultipliers } = BALANCE.fun;
+const fmt = (n: number): string => String(n).replace('.', ',');
+
+/** Registry order = order of cards when a level introduces several mechanics at once (level rule first, general item rule last). */
+export const MECHANICS: readonly MechanicDef[] = [
+  {
+    id: 'two-stage',
+    name: 'Zweistufiger Würfel',
+    text: 'Der erste Treffer färbt ihn in die Farbe seines weißen Kerns um, erst der zweite Treffer entfernt ihn.',
+    icon: svg(`${cube('#4dabf7')}<circle cx="24" cy="24" r="9" fill="#ffd43b" stroke="#fff" stroke-width="3"/>`),
+    appliesTo: (level) => level.mechanics?.twoStage === true,
+  },
+  {
+    id: 'frost-shell',
+    name: 'Frost-Panzer',
+    text: 'Die Würfel der Außenschicht stecken in Eis: der erste Treffer bricht das Eis, erst der zweite entfernt den Würfel.',
+    icon: svg(`${cube('#74c0fc')}<path d="M24 10v28M12 17l24 14M36 17L12 31" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`),
+    appliesTo: (level) => level.mechanics?.frostShell === true,
+  },
+  {
+    id: 'lock-stone',
+    name: 'Schloss-Stein',
+    text: 'Graue Steine mit Schloss kannst du nicht abschießen. Sie verschwinden, sobald alle Würfel in der Farbe des Schlosses weg sind.',
+    icon: svg(`${cube('#adb5bd')}<rect x="16" y="23" width="16" height="12" rx="3" fill="#ff922b"/><path d="M19 23v-4a5 5 0 0110 0v4" fill="none" stroke="#ff922b" stroke-width="3"/>`),
+    appliesTo: (level) => level.mechanics?.lockStones === true,
+  },
+  {
+    id: 'locked-column',
+    name: 'Gesperrte Warte-Spalte',
+    text: 'Eine Warte-Spalte ist verschlossen. Sie öffnet sich, sobald alle Würfel ihrer Schlüsselfarbe abgeräumt sind.',
+    icon: svg(`<rect x="12" y="6" width="24" height="36" rx="6" fill="#dee2e6" stroke="#fff" stroke-width="2"/><rect x="18" y="22" width="12" height="10" rx="2" fill="#ff922b"/><path d="M20 22v-3a4 4 0 018 0v3" fill="none" stroke="#ff922b" stroke-width="2.5"/>`),
+    appliesTo: (level) => level.mechanics?.lockedColumn !== undefined,
+  },
+  {
+    id: 'three-slots',
+    name: '3 Plätze',
+    text: 'Hier gibt es nur 3 Kanonen-Plätze statt 4. Überlege, welche Kanonen du zusammen platzierst.',
+    icon: svg(`<rect x="5" y="14" width="10" height="20" rx="4" fill="#8b7cf6"/><rect x="19" y="14" width="10" height="20" rx="4" fill="#8b7cf6"/><rect x="33" y="14" width="10" height="20" rx="4" fill="#8b7cf6"/>`),
+    appliesTo: (level) => level.mechanics?.slots === 3,
+  },
+  {
+    id: 'niche-tilt',
+    name: 'Nischen & Kippen',
+    text: 'Manche Würfel liegen in Nischen und sind von vorn verdeckt. Zieh die Form nach oben oder unten, um sie zu kippen und die Würfel freizulegen.',
+    icon: svg(`${cube('#69db7c')}<path d="M24 8v32M16 16l8-8 8 8M16 32l8 8 8-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`),
+    appliesTo: (level) => level.mechanics?.tilt === true,
+  },
+  {
+    id: 'resonance',
+    name: 'Resonanz',
+    text: `Zerstörst du einen Resonanz-Würfel, verschwinden verbundene Würfel derselben Farbe im Umkreis von ${resonanceRadius} Würfeln mit.`,
+    icon: svg(`${cube('#f06595', 14, 14, 20)}<circle cx="24" cy="24" r="14" fill="none" stroke="#f06595" stroke-width="3"/><circle cx="24" cy="24" r="21" fill="none" stroke="#f06595" stroke-width="2" opacity=".5"/>`),
+    appliesTo: (level) => hasMark(level, 'resonance'),
+  },
+  {
+    id: 'drill',
+    name: 'Bohrer',
+    text: 'Zerstörst du einen Bohrer-Würfel, bohrt er einen geraden Tunnel durch die Form und entfernt alle Würfel in einer Linie, egal welche Farbe.',
+    icon: svg(`${cube('#fcc419', 6, 14, 20)}<path d="M26 24h16M34 17l8 7-8 7" fill="none" stroke="#e8590c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`),
+    appliesTo: (level) => hasMark(level, 'drill'),
+  },
+  {
+    id: 'pinata',
+    name: 'Piñata-Kern',
+    text: 'Eine bunte Hülle verbirgt einen Kern in nur einer Farbe. Trage die Hülle ab: dann bleibt eine Farbe übrig und der Endspurt startet.',
+    icon: svg(`<circle cx="24" cy="24" r="17" fill="#ff8787" stroke="#fff" stroke-width="2"/><path d="M24 33c-7-5-9-8-9-11a5 5 0 019-3 5 5 0 019 3c0 3-2 6-9 11z" fill="#fff"/>`),
+    appliesTo: (level) => isPinata(level),
+  },
+  {
+    id: 'color-combo',
+    name: 'Farb-Combo',
+    text: `Stehen 2 oder mehr aktive Kanonen derselben Farbe auf den Plätzen, schießen sie schneller: ×${fmt(colorComboMultipliers[1]!)} bei 2, ×${fmt(colorComboMultipliers[2]!)} bei 3, ×${fmt(colorComboMultipliers[3]!)} bei 4.`,
+    icon: svg(`<rect x="4" y="16" width="12" height="18" rx="4" fill="#ff6b6b"/><rect x="18" y="16" width="12" height="18" rx="4" fill="#ff6b6b"/><rect x="32" y="16" width="12" height="18" rx="4" fill="#ff6b6b"/><path d="M8 10h32" stroke="#ffd43b" stroke-width="4" stroke-linecap="round"/>`),
+    appliesTo: (level) => level.mechanics?.colorCombo === true,
+  },
+  {
+    id: 'bonus-coins',
+    name: 'Bonus-Level',
+    text: `Du hast ${BALANCE.bonus.durationSeconds} Sekunden. Würfel mit Münze bringen Münzen; räumst du die ganze Form ab, gibt es einen Extra-Bonus.`,
+    icon: svg(`<circle cx="24" cy="24" r="17" fill="#ffd43b" stroke="#e8a800" stroke-width="3"/><text x="24" y="31" text-anchor="middle" font-size="22" font-weight="900" fill="#b37400">$</text>`),
+    appliesTo: (_level, mode) => mode === 'bonus',
+  },
+  {
+    id: 'coin-chain',
+    name: 'Münz-Kette',
+    text: `Sammelst du Münz- oder Schatzwürfel innerhalb von ${coinChainWindowSeconds} Sekunden hintereinander, steigt der Münz-Faktor auf ×${coinChainMultipliers[1]}, dann ×${coinChainMultipliers[2]}.`,
+    icon: svg(`<circle cx="14" cy="24" r="10" fill="#ffd43b" stroke="#e8a800" stroke-width="3"/><circle cx="34" cy="24" r="10" fill="#ffd43b" stroke="#e8a800" stroke-width="3"/><path d="M22 24h4" stroke="#b37400" stroke-width="4" stroke-linecap="round"/>`),
+    appliesTo: (level) => level.mechanics?.coinChain === true,
+  },
+  {
+    id: 'time-cube',
+    name: 'Zeit-Würfel',
+    text: `Tief in der Form stecken Sanduhr-Würfel. Jeder zerstörte gibt +${timeCubeSeconds} Sekunden, die Zeit steigt höchstens auf ${maxTimeSeconds} Sekunden.`,
+    icon: svg(`${cube('#63e6be')}<path d="M17 12h14M17 36h14M18 12c0 8 12 8 12 12s-12 4-12 12M30 12c0 8-12 8-12 12" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`),
+    appliesTo: (level) => hasMark(level, 'time'),
+  },
+  {
+    id: 'chain-rockets',
+    name: 'Ketten-Raketen',
+    text: 'Trifft eine Raketen-Explosion einen Raketen-Würfel, löst er kurz danach seine eigene Explosion aus. So entstehen Ketten.',
+    icon: svg(`<circle cx="14" cy="24" r="8" fill="#ff922b"/><circle cx="34" cy="24" r="8" fill="#ff6b6b"/><path d="M22 24h4M24 18v12" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`),
+    appliesTo: (level) => level.mechanics?.chainRockets === true,
+  },
+  {
+    id: 'treasure',
+    name: 'Schatzkern',
+    text: `Im Kern der Form liegen ${BALANCE.bonus.minTreasureCells} bis ${BALANCE.bonus.maxTreasureCells} goldene Würfel. Jeder zählt ${BALANCE.bonus.treasureCoinValue}-fach: ${BALANCE.bonus.treasureCoinValue} Münzen statt 1.`,
+    icon: svg(`${cube('#ffd43b')}<path d="M24 14l3 7 7 1-5 5 1 8-6-4-6 4 1-8-5-5 7-1z" fill="#fff"/>`),
+    appliesTo: (level) => hasMark(level, 'treasure'),
+  },
+  {
+    id: 'rockets-only',
+    name: 'Nur Raketen',
+    text: 'Keine Kanonen. Du hast unendlich Raketen mit kurzer Abklingzeit. Je weniger Raketen du brauchst, desto mehr Sterne.',
+    icon: svg(`<path d="M24 5c6 6 8 14 6 24H18c-2-10 0-18 6-24z" fill="#ff6b6b" stroke="#fff" stroke-width="2"/><path d="M18 29l-6 8 8-2M30 29l6 8-8-2" fill="#ff922b"/><circle cx="24" cy="18" r="4" fill="#fff"/>`),
+    appliesTo: (_level, mode) => mode === 'rockets-only',
+  },
+  {
+    id: 'spores',
+    name: 'Blüten-Sporen',
+    text: `Keine Kanonen. Eine Spore steckt den getroffenen Würfel an. Er steckt Nachbarn an und zerfällt nach ${fmt(BALANCE.items.decay.crumbleSeconds)} Sekunden. Je weniger Sporen, desto mehr Sterne.`,
+    icon: svg(`<circle cx="24" cy="24" r="6" fill="#ffd43b"/><circle cx="24" cy="10" r="6" fill="#f783ac"/><circle cx="38" cy="24" r="6" fill="#f783ac"/><circle cx="24" cy="38" r="6" fill="#f783ac"/><circle cx="10" cy="24" r="6" fill="#f783ac"/>`),
+    appliesTo: (_level, mode) => mode === 'spores-only',
+  },
+  {
+    id: 'sandstorm',
+    name: 'Sandsturm',
+    text: `Alle ${BALANCE.special.sandstorm.intervalSeconds} Sekunden verdeckt ein Sandsturm ${BALANCE.special.sandstorm.durationSeconds} Sekunden lang die Farben von Würfeln, Geschossen und Kanonen. Das Spiel läuft weiter.`,
+    icon: svg(`<path d="M6 16h24a5 5 0 10-5-5M6 26h32a5 5 0 11-5 5M6 36h18" fill="none" stroke="#e0a458" stroke-width="4" stroke-linecap="round"/>`),
+    appliesTo: (level) => level.mechanics?.sandstorm === true,
+  },
+  {
+    id: 'rocket-cube',
+    name: 'Raketen-Würfel',
+    text: 'Zerstörst du einen Würfel mit Raketen-Symbol, bekommst du eine Rakete. Zieh sie aus der Leiste auf die Form: sie sprengt alles im Umkreis von 2 Würfeln.',
+    icon: svg(`${cube('#ff6b6b')}<path d="M24 12l5 9v10l-5 5-5-5V21z" fill="#fff"/><circle cx="24" cy="23" r="3" fill="#ff6b6b"/>`),
+    appliesTo: (level, mode) => hasRocketCubes(level, mode),
+  },
+];
+
+const BY_ID = new Map(MECHANICS.map((m) => [m.id, m]));
+
+export function mechanicById(id: string): MechanicDef | undefined {
+  return BY_ID.get(id);
+}
+
+/** Mechanics a level uses, in registry order. */
+export function mechanicsOf(level: Level, mode: GameMode): MechanicDef[] {
+  return MECHANICS.filter((m) => m.appliesTo(level, mode));
+}
+
+/** Mechanics of the level the player has not seen yet (`seen` = stored ids, `'*'` = everything seen). */
+export function newMechanics(level: Level, mode: GameMode, seen: ReadonlySet<string>): MechanicDef[] {
+  return mechanicsOf(level, mode).filter((m) => !seen.has(m.id) && !seen.has('*'));
+}

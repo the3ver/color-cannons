@@ -87,6 +87,9 @@ import {
   createPvpHud,
   pvpEntryIconSvg,
 } from './pvp-ui';
+import { MECHANICS, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
+import { TOAST_SHOW_TICKS, ToastThrottle, toastForEvent } from './mechanic-toast';
+import { loadSeen, markSeen, SEEN_ALL } from './seen';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import {
   advanceTutorial,
@@ -262,6 +265,15 @@ export class App {
   private lifecyclePaused = false;
   private settings: Settings;
   private settingsOverlay: HTMLElement | null = null;
+  /** Mechanic card dialog (intro, level info or lexicon); pauses the game like settings. */
+  private infoOverlay: HTMLElement | null = null;
+  /** Intro cards still to show for the running level, current one first. */
+  private introQueue: MechanicDef[] = [];
+  private readonly infoBtn = el('button', 'info-btn', 'i');
+  private readonly mechToast = el('div', 'mech-toast');
+  private readonly toastThrottle = new ToastThrottle();
+  private mechToastUntilTick = 0;
+  private mechToasts = 0;
   private bot: { opts: BotOptions; mem: BotMemory } | null = null;
   private readonly speed: number;
   private slotOrigins: Vec3[] = [];
@@ -620,7 +632,7 @@ export class App {
   // ---------- level list ----------
 
   private showList(): void {
-    this.closeSettings();
+    this.closeModals();
     this.cleanupPvpSession();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
@@ -899,7 +911,7 @@ export class App {
   private showShop(levelId: number, tutorialMode = false): void {
     const spec = tutorialMode ? null : LEVEL_SPECS.find((s) => s.id === levelId);
     if (!tutorialMode && !spec) return;
-    this.closeSettings();
+    this.closeModals();
     this.cleanupPvpSession();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
@@ -1261,7 +1273,15 @@ export class App {
       this.audio.play('tap');
       this.skipTutorial();
     });
-    hud.append(back, mid, this.hudStars, this.tutorialSkipBtn, this.makeSettingsButton());
+    this.infoBtn.type = 'button';
+    this.infoBtn.hidden = true;
+    this.infoBtn.setAttribute('aria-label', 'Blöcke und Regeln dieses Levels');
+    this.infoBtn.addEventListener('click', () => {
+      this.audio.play('tap');
+      const state = this.state;
+      if (state) this.openMechanicCards(mechanicsOf(state.level, state.mode), 'info');
+    });
+    hud.append(back, mid, this.hudStars, this.tutorialSkipBtn, this.infoBtn, this.makeSettingsButton());
 
     const board = this.boardEl;
     this.endspurtBanner.setAttribute('role', 'status');
@@ -1272,7 +1292,10 @@ export class App {
     this.comboBanner.setAttribute('aria-live', 'polite');
     this.comboBanner.append(this.comboDot, this.comboText);
     this.comboBanner.hidden = true;
-    board.append(this.endspurtBanner, this.comboBanner);
+    this.mechToast.hidden = true;
+    this.mechToast.setAttribute('role', 'status');
+    this.mechToast.setAttribute('aria-live', 'polite');
+    board.append(this.mechToast, this.endspurtBanner, this.comboBanner);
     board.append(this.slotsEl, this.rowContainers[0], this.rowContainers[1]);
     this.buildLanes(LANES);
     for (const id of ITEM_IDS) {
@@ -1571,7 +1594,7 @@ export class App {
   }
 
   private startLevel(level: Level, tutorialStage?: TutorialStage): void {
-    this.closeSettings();
+    this.closeModals();
     this.cleanupPvpSession();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
@@ -1632,6 +1655,7 @@ export class App {
       this.updateSlotOrigins();
       this.syncTutorialUi();
     });
+    this.introduceMechanics(tutorialStage !== undefined);
   }
 
   private setHudLabel(label: LevelLabel | undefined): void {
@@ -1696,7 +1720,7 @@ export class App {
   }
 
   private startSpecialLevel(spec: SpecialLevelSpec): void {
-    this.closeSettings();
+    this.closeModals();
     this.cleanupPvpSession();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
@@ -1740,6 +1764,7 @@ export class App {
       this.updateSlotOrigins();
       this.syncTutorialUi();
     });
+    this.introduceMechanics(false);
   }
 
   private consumeEvents(): void {
@@ -1750,6 +1775,7 @@ export class App {
   }
 
   private onEvent(state: GameState, e: GameEvent): void {
+    this.showMechanicToast(state, e);
     switch (e.type) {
       case 'shot': {
         const prevTick = this.lastShotTickBySlot[e.projectile.slot] ?? null;
@@ -2170,6 +2196,7 @@ export class App {
         if (state.status !== 'playing' || this.isPvpInputBlocked()) break;
       }
       if (this.acc > DT * maxSteps) this.acc = 0; // drop backlog after stalls
+      if (!this.mechToast.hidden && state.tick >= this.mechToastUntilTick) this.mechToast.hidden = true;
       if (this.pvpSession && this.pvpSession.snapshot().phase === 'playing') {
         const total = state.level.voxels.length;
         this.pvpSession.reportProgress(total - state.grid.count, total);
@@ -2531,7 +2558,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.32';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.33';
   }
 
   private cleanupPvpSession(): void {
@@ -2548,7 +2575,7 @@ export class App {
   }
 
   private showPvpEntry(): void {
-    this.closeSettings();
+    this.closeModals();
     this.cleanupPvpSession();
     this.endAim(null);
     window.clearTimeout(this.winTimer);
@@ -2812,7 +2839,7 @@ export class App {
     const levelId = snap.selectedLevelId ?? 1;
     const level = getLevel(levelId);
     if (!level) return;
-    this.closeSettings();
+    this.closeModals();
     window.clearTimeout(this.winTimer);
     this.endAim(null);
     this.winAwarded = false;
@@ -2965,7 +2992,19 @@ export class App {
       this.closeSettings();
     });
 
-    card.append(rows, tutorialBtn, close);
+    const lexiconBtn = el('button', 'btn secondary settings-lexicon', 'Blöcke & Regeln');
+    lexiconBtn.type = 'button';
+    lexiconBtn.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.closeSettings();
+      const seen = loadSeen(localStorage);
+      this.openMechanicCards(
+        MECHANICS.filter((m) => seen.has(SEEN_ALL) || seen.has(m.id)),
+        'lexicon',
+      );
+    });
+
+    card.append(rows, lexiconBtn, tutorialBtn, close);
     overlay.append(card);
     this.settingsOverlay = overlay;
     this.root.append(overlay);
@@ -2974,12 +3013,23 @@ export class App {
 
   /** True while a dialog (settings, later also mechanic cards) covers the screen; the game pauses under it. */
   private isModalOpen(): boolean {
-    return this.settingsOverlay !== null;
+    return this.settingsOverlay !== null || this.infoOverlay !== null;
   }
 
   /** Android back: closes the topmost dialog; false when none is open. */
   private closeTopModal(): boolean {
+    if (this.infoOverlay) {
+      if (this.introQueue.length > 0) this.dismissIntroCard();
+      else this.closeInfo();
+      return true;
+    }
     return this.closeSettings();
+  }
+
+  /** Closes every dialog without side effects (screen switches, level starts). */
+  private closeModals(): void {
+    this.closeSettings();
+    this.closeInfo();
   }
 
   private closeSettings(): boolean {
@@ -2988,6 +3038,125 @@ export class App {
     this.settingsOverlay = null;
     this.syncPaused();
     return true;
+  }
+
+  // ---------- mechanic cards ----------
+
+  /**
+   * Start of a level: queues an intro card per mechanic the player has not seen. Not in the tutorial,
+   * not under autoplay (proof, bot tests) and not in PvP; then the level runs straight away.
+   */
+  private introduceMechanics(isTutorial: boolean): void {
+    const state = this.state;
+    this.mechToast.hidden = true;
+    this.toastThrottle.reset();
+    this.mechToastUntilTick = 0;
+    this.infoBtn.hidden = true;
+    if (!state || isTutorial || this.pvpActive) return;
+    this.infoBtn.hidden = mechanicsOf(state.level, state.mode).length === 0;
+    if (this.opts.autoplay) return;
+    const fresh = newMechanics(state.level, state.mode, loadSeen(localStorage));
+    if (fresh.length > 0) this.openMechanicCards(fresh, 'intro');
+  }
+
+  /** Marks the shown intro card as seen and moves on to the next one, or starts the level. */
+  private dismissIntroCard(): void {
+    const card = this.introQueue.shift();
+    if (card) markSeen(localStorage, [card.id]);
+    if (this.introQueue.length > 0) this.renderIntroCard();
+    else this.closeInfo();
+  }
+
+  /** 'intro' shows one card after another with "Verstanden"; 'info' and 'lexicon' list all cards. */
+  private openMechanicCards(cards: readonly MechanicDef[], kind: 'intro' | 'info' | 'lexicon'): void {
+    this.closeInfo();
+    const overlay = el('div', `overlay info-dialog mech-${kind}`);
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', kind === 'lexicon' ? 'Blöcke und Regeln' : 'Neue Regel');
+    this.infoOverlay = overlay;
+    this.root.dataset.infoDialog = kind;
+    if (kind === 'intro') {
+      this.introQueue = [...cards];
+      this.renderIntroCard();
+    } else {
+      overlay.addEventListener('click', (ev) => {
+        if (ev.target === overlay) this.closeInfo();
+      });
+      const card = el('div', 'mech-dialog');
+      card.append(el('h2', '', kind === 'lexicon' ? 'Blöcke & Regeln' : 'Regeln in diesem Level'));
+      const list = el('div', 'mech-list');
+      for (const m of cards) list.append(this.mechanicCardEl(m));
+      if (cards.length === 0) list.append(el('p', 'mech-empty', 'Noch keine Blöcke entdeckt. Sie erscheinen hier, sobald du sie im Spiel siehst.'));
+      const close = el('button', 'btn mech-close', 'Schließen');
+      close.type = 'button';
+      close.addEventListener('click', () => {
+        this.audio.play('tap');
+        this.closeInfo();
+      });
+      card.append(list, close);
+      if (kind === 'lexicon') {
+        card.append(el('div', 'mech-count', `${cards.length} von ${MECHANICS.length} entdeckt`));
+      }
+      overlay.append(card);
+    }
+    this.root.append(overlay);
+    this.syncPaused();
+  }
+
+  private mechanicCardEl(m: MechanicDef, large = false): HTMLElement {
+    const card = el('div', large ? 'mech-card mech-card-large' : 'mech-card');
+    card.dataset.mechanic = m.id;
+    const icon = el('div', 'mech-icon');
+    icon.innerHTML = m.icon;
+    const body = el('div', 'mech-body');
+    body.append(el('h3', 'mech-name', m.name), el('p', 'mech-text', m.text));
+    card.append(icon, body);
+    return card;
+  }
+
+  private renderIntroCard(): void {
+    const overlay = this.infoOverlay;
+    const m = this.introQueue[0];
+    if (!overlay || !m) return;
+    const dialog = el('div', 'mech-dialog');
+    dialog.append(el('h2', 'mech-new', 'Neu!'), this.mechanicCardEl(m, true));
+    const ok = el('button', 'btn mech-ok', 'Verstanden');
+    ok.type = 'button';
+    ok.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.dismissIntroCard();
+    });
+    dialog.append(ok);
+    overlay.replaceChildren(dialog);
+    this.root.dataset.introCard = m.id;
+  }
+
+  private closeInfo(): boolean {
+    if (!this.infoOverlay) return false;
+    this.infoOverlay.remove();
+    this.infoOverlay = null;
+    this.introQueue = [];
+    this.root.dataset.infoDialog = '';
+    this.root.dataset.introCard = '';
+    this.syncPaused();
+    return true;
+  }
+
+  /** Short text near the board when a mechanic fires; throttled so hits do not stack. */
+  private showMechanicToast(state: GameState, e: GameEvent): void {
+    if (this.tutorial) return;
+    const toast = toastForEvent(e);
+    if (!toast || !this.toastThrottle.allow(toast.key, state.tick)) return;
+    this.mechToast.textContent = toast.text;
+    this.mechToast.hidden = false;
+    this.mechToast.classList.remove('show');
+    void this.mechToast.offsetWidth;
+    this.mechToast.classList.add('show');
+    this.mechToastUntilTick = state.tick + TOAST_SHOW_TICKS;
+    this.mechToasts++;
+    this.root.dataset.mechToast = toast.text;
+    this.root.dataset.mechToasts = String(this.mechToasts);
   }
 
   // ---------- tutorial ----------

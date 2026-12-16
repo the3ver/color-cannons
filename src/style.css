@@ -3028,3 +3028,182 @@ button {
   padding: 4px 10px;
   box-shadow: 0 4px 12px rgba(40, 30, 70, 0.14);
 }
+
+/* ---------- mechanic cards (intro, level info, lexicon) and trigger toast ---------- */
+
+.info-dialog {
+  z-index: 5;
+}
+
+.mech-dialog {
+  width: min(88vw, 360px);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 22px 18px 18px;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow: 0 18px 40px rgba(80, 60, 140, 0.25);
+  animation: pop 0.25s cubic-bezier(0.2, 1.4, 0.5, 1);
+}
+
+.mech-dialog h2 {
+  margin: 0 0 14px;
+  font-size: 24px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.mech-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.mech-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: #f6f3ff;
+  border-left: 6px solid var(--bg-bottom);
+}
+
+.mech-icon {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+}
+
+.mech-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.mech-name {
+  margin: 0 0 2px;
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.mech-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.mech-card-large {
+  flex-direction: column;
+  text-align: center;
+  padding: 18px 14px;
+  margin-bottom: 16px;
+  border-left: 0;
+  border-top: 6px solid var(--bg-bottom);
+}
+
+.mech-card-large .mech-icon {
+  flex-basis: 96px;
+  width: 96px;
+  height: 96px;
+}
+
+.mech-card-large .mech-name {
+  font-size: 22px;
+  margin-bottom: 6px;
+}
+
+.mech-card-large .mech-text {
+  font-size: 16px;
+}
+
+.mech-ok,
+.mech-close {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+}
+
+.mech-empty,
+.mech-count {
+  margin: 0 0 8px;
+  text-align: center;
+  font-size: 14px;
+  opacity: 0.75;
+}
+
+.mech-count {
+  margin: 12px 0 0;
+}
+
+.settings-lexicon {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.info-btn {
+  width: 40px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  background: var(--card);
+  font-size: 20px;
+  font-weight: 900;
+  font-style: italic;
+  font-family: Georgia, 'Times New Roman', serif;
+  box-shadow: 0 4px 12px rgba(80, 60, 140, 0.12);
+}
+
+.info-btn[hidden] {
+  display: none;
+}
+
+.info-btn:active {
+  transform: scale(0.95);
+}
+
+/* Toast sits above the board, one row above the endspurt/combo banners (those sit 6 px above). */
+.mech-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 44px);
+  transform: translateX(-50%);
+  max-width: min(60vw, 240px);
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: #3b3355;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75), 0 6px 16px rgba(60, 40, 120, 0.35);
+}
+
+.mech-toast[hidden] {
+  display: none;
+}
+
+.mech-toast.show {
+  animation: mech-toast-in 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+@keyframes mech-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mech-dialog,
+  .mech-toast.show {
+    animation: none;
+  }
+}

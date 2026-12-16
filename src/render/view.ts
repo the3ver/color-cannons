@@ -12,6 +12,7 @@ import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState 
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { DrillEffects } from './fun-fx';
+import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
 import { IceOverlay, LockStoneOverlay, TwoStageOverlay } from './stage-fx';
@@ -329,6 +330,7 @@ export class GameView {
     }
     this.camera.setViewOffset(this.width, this.height, offsetX, offsetY, this.width, this.height);
     this.camera.updateProjectionMatrix();
+    setMarkerViewport(this.height);
   }
 
   /** World point for a screen position (CSS px), on the plane between camera and shape. */
@@ -372,6 +374,30 @@ export class GameView {
     cubes.getMatrixAt(hit.instanceId, this.tmpMatrix);
     this.tmpVec.setFromMatrixPosition(this.tmpMatrix);
     return { x: Math.floor(this.tmpVec.x), y: Math.floor(this.tmpVec.y), z: Math.floor(this.tmpVec.z) };
+  }
+
+  /**
+   * Proof hook: on-screen edge (CSS px) of every shown marker symbol, same formula as the vertex shader.
+   * Empty without markers.
+   */
+  markerScreenSizes(): { mark: CellMarkId; px: number }[] {
+    const out: { mark: CellMarkId; px: number }[] = [];
+    if (!this.state) return out;
+    this.pivot.rotation.set(this.state.tilt, this.state.angle, 0);
+    this.pivot.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld();
+    const projY = this.camera.projectionMatrix.elements[5]!;
+    for (const id of MARK_IDS) {
+      const mesh = this.markerMeshes[id];
+      if (!mesh) continue;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, this.tmpMatrix);
+        this.tmpVec.setFromMatrixPosition(this.tmpMatrix).applyMatrix4(mesh.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
+        const world = markerWorldSize(-this.tmpVec.z, projY);
+        out.push({ mark: id, px: (world * projY * (this.height / 2)) / -this.tmpVec.z });
+      }
+    }
+    return out;
   }
 
   /** Highlight the aimed cube (grid cell) or hide the highlight (null). */

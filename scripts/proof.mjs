@@ -3932,6 +3932,116 @@ try {
   });
 
   // 43. F5 Farb-Combo (Fun): L5 (Zauberwürfel) triggers Farb-Combo banner + glowing combo slots, then autoplay wins with 3*.
+  section('46', 'mechanic-markers', 'game', async () => {
+    // 46: cell markers are camera-facing symbols (>= 24 CSS px on screen at 412 px), readable on any cube colour.
+    const cases = [
+      ['a', 'resonance', `?level=${PROOF_LEVELS.funResonance}&speed=1`],
+      ['b', 'drill', `?level=${PROOF_LEVELS.funDrill}&speed=1`],
+      ['c', 'coin', `?level=${PROOF_LEVELS.bonusChainTime}&speed=1`],
+      ['d', 'treasure', `?level=${PROOF_LEVELS.bonusTreasure}&speed=2`],
+      ['e', 'rocket', `?level=${PROOF_LEVELS.fun}&rocketdemo=1&speed=1`],
+    ];
+    const seen = [];
+    for (const [letter, mark, query] of cases) {
+      await load(query);
+      await run(150);
+      const sizes = await gp.evaluate(() => window.__markerSizes?.() ?? []);
+      const mine = sizes.filter((s) => s.mark === mark);
+      if (mine.length === 0) throw new Error(`markers 46${letter}: no ${mark} symbol shown (${JSON.stringify(sizes.slice(0, 3))})`);
+      const min = Math.min(...mine.map((s) => s.px));
+      if (min < 24) throw new Error(`markers 46${letter}: ${mark} symbol only ${min.toFixed(1)} px (< 24)`);
+      seen.push(`${mark} n=${mine.length} min ${min.toFixed(1)} px`);
+      await shot({ path: `${OUT}/46${letter}-marker-${mark}.png` });
+    }
+    console.log(`markers 46a-46e: ${seen.join('; ')}`);
+  });
+
+  section('47', 'mechanic-locks', 'page', async () => {
+    // 47: locked column (L16) shows a cage + "noch N", cage falls away on unlock; lock stones (L10) show the HUD counter.
+    const keyChips = (p) =>
+      p.evaluate(() => ({
+        chips: [...document.querySelectorAll('.key-chip')].map((c) => ({ color: Number(c.dataset.keyColor), left: Number(c.dataset.keyLeft), text: c.textContent.trim() })),
+        counts: (document.getElementById('app')?.dataset.colorCounts ?? '').split(',').map(Number),
+        badge: document.querySelector('.cell[data-col].col-locked .key-left')?.textContent ?? null,
+        grids: document.querySelectorAll('.cell.col-locked > .col-lock-grid').length,
+      }));
+    const layout = (p) =>
+      p.evaluate(() => {
+        const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+        const hud = document.querySelector('.hud')?.getBoundingClientRect();
+        const barEl = document.querySelector('.item-bar');
+        const bar = barEl && !barEl.hidden ? barEl.getBoundingClientRect() : null;
+        const slots = [...document.querySelectorAll('.slots .slot')].map((e) => e.getBoundingClientRect());
+        const chips = [...document.querySelectorAll('.key-chip')].map((e) => e.getBoundingClientRect());
+        const badge = document.querySelector('.col-lock-badge')?.getBoundingClientRect();
+        const grids = [...document.querySelectorAll('.cell.col-locked > .col-lock-grid')].map((e) => e.getBoundingClientRect());
+        const other = [...document.querySelectorAll('.row-front .cell:not(.col-locked), .row-back .cell:not(.col-locked)')].map((e) => e.getBoundingClientRect());
+        const inHud = (r) => hud && r.left >= hud.left - 1 && r.right <= hud.right + 1 && r.top >= hud.top - 1 && r.bottom <= hud.bottom + 1;
+        return {
+          chipsInHud: chips.every(inHud),
+          chipsClear: chips.every((c) => !(bar && overlaps(c, bar))),
+          gridsClear: grids.every((g) => !slots.some((s) => overlaps(g, s)) && !other.some((o) => overlaps(g, o)) && !(bar && overlaps(g, bar)) && !(hud && overlaps(g, hud))),
+          badgeInGrid: !badge || grids.some((g) => badge.left >= g.left - 1 && badge.right <= g.right + 1 && badge.top >= g.top - 1 && badge.bottom <= g.bottom + 1),
+          nChips: chips.length,
+          nGrids: grids.length,
+        };
+      });
+    const vps = [
+      { width: 412, height: 915, tag: '412x915' },
+      { width: 360, height: 780, tag: '360x780' },
+      { width: 1024, height: 768, tag: '1024x768' },
+    ];
+    const colLevel = 16;
+    const stoneLevel = 10;
+    // 47a/b: L16 locked column, then unlock via autoplay.
+    await page.setViewportSize(phone.viewport);
+    await page.goto(`${BASE}?level=${colLevel}`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${colLevel}"]`);
+    await page.waitForTimeout(300);
+    const start = await keyChips(page);
+    const key = Number(await page.evaluate(() => document.getElementById('app').dataset.lockedColumnColor));
+    if (start.grids !== 2 || start.chips.length !== 1 || start.chips[0].color !== key || start.chips[0].left !== start.counts[key] || start.badge !== `noch ${start.counts[key]}` || start.counts[key] <= 0) {
+      throw new Error(`locks 47a: unexpected start ${JSON.stringify(start)}`);
+    }
+    await capture(page, { path: `${OUT}/47a-locked-column-cage.png` });
+    for (const vp of vps) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.waitForTimeout(150);
+      const l = await layout(page);
+      if (!l.chipsInHud || !l.chipsClear || !l.gridsClear || !l.badgeInGrid || l.nChips !== 1 || l.nGrids !== 2) {
+        throw new Error(`locks 47a (${vp.tag}): layout ${JSON.stringify(l)}`);
+      }
+      if (vp.width !== 412) await capture(page, { path: `${OUT}/47a-locked-column-${vp.tag}.png` });
+    }
+    await page.setViewportSize(phone.viewport);
+    await page.goto(`${BASE}?level=${colLevel}&autoplay=1&speed=16`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${colLevel}"]`);
+    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.columnUnlocks ?? 0) >= 1, null, { timeout: 45000 });
+    await page.waitForFunction(() => document.querySelectorAll('.col-lock-grid').length === 0, null, { timeout: 5000 });
+    const after = await keyChips(page);
+    if (after.chips.length !== 0) throw new Error(`locks 47b: key chip stays after unlock ${JSON.stringify(after)}`);
+    await capture(page, { path: `${OUT}/47b-locked-column-open.png` });
+    // 47c: L10 lock stones counter.
+    await page.goto(`${BASE}?level=${stoneLevel}`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${stoneLevel}"]`);
+    await page.waitForTimeout(300);
+    const stones = await keyChips(page);
+    if (stones.chips.length < 1 || stones.chips.some((c) => c.left !== stones.counts[c.color] || c.left <= 0 || c.text !== `noch ${c.left}`)) {
+      throw new Error(`locks 47c: unexpected stone counter ${JSON.stringify(stones)}`);
+    }
+    for (const vp of vps) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.waitForTimeout(150);
+      const l = await layout(page);
+      if (!l.chipsInHud || !l.chipsClear) throw new Error(`locks 47c (${vp.tag}): layout ${JSON.stringify(l)}`);
+      if (vp.width !== 412) await capture(page, { path: `${OUT}/47c-lock-stones-${vp.tag}.png` });
+    }
+    await page.setViewportSize(phone.viewport);
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/47c-lock-stones-counter.png` });
+    console.log(`locks 47a-47c: L16 key ${key} noch ${start.counts[key]} (cage x2, gone after unlock); L10 chips ${JSON.stringify(stones.chips)}`);
+  });
+
   section('43', 'fun-color-combo', 'page', async () => {
     const comboLevelId = 5;
     await resetStorageTutorialSeen(page);

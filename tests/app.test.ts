@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameAudio } from '../src/audio';
 import { LEVEL_COUNT } from '../src/core/types';
 import { dragRadians, dragRefPx } from '../src/ui/gesture';
+import { SEEN_ALL, SEEN_KEY } from '../src/ui/seen';
 
 // --- Capacitor mocks ---
 let nativePlatform = true;
@@ -226,6 +227,8 @@ describe('App (jsdom)', () => {
     nativeVibrate.mockReset();
     localStorage.clear();
     localStorage.setItem(TUTORIAL_KEY, JSON.stringify({ status: 'completed' }));
+    // Intro cards pause the game; tests start from "everything seen" unless they test the cards.
+    localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
     setVibrationEnabled(true);
     lastAudio = null;
     audioSuspendSpy = null;
@@ -305,6 +308,141 @@ describe('App (jsdom)', () => {
     expect(css.length).toBeGreaterThan(0);
     const world2 = paletteHex(2).map((h) => `#${h.toString(16).padStart(6, '0')}`);
     for (const c of css) expect(world2).toContain(c);
+  });
+
+  describe('mechanic intro cards', () => {
+    type Inner = { state: { tick: number; events: unknown[] } };
+    const card = () => root.querySelector<HTMLElement>('.info-dialog .mech-card');
+    const openSettings = () => root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+
+    beforeEach(() => localStorage.removeItem(SEEN_KEY));
+
+    const clickOk = () => root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+
+    it('first start of a level with lock stones pauses behind a card; "Verstanden" runs it and saves the ids', () => {
+      const app = new App(root, { level: 10 }) as unknown as Inner;
+      flushFrames(16);
+      expect(card()?.dataset.mechanic).toBe('lock-stone');
+      expect(root.dataset.paused).toBe('true');
+      const tick = app.state.tick;
+      flushFrames(300);
+      flushFrames(600);
+      expect(app.state.tick).toBe(tick);
+      clickOk();
+      expect(card()?.dataset.mechanic).toBe('rocket-cube');
+      expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual(['lock-stone']);
+      clickOk();
+      expect(root.querySelector('.info-dialog')).toBeNull();
+      expect(root.dataset.paused).toBe('false');
+      expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual(['lock-stone', 'rocket-cube']);
+      flushFrames(1000);
+      flushFrames(2000);
+      expect(app.state.tick).toBeGreaterThan(tick);
+    });
+
+    it('does not show the card again after a reload', () => {
+      new App(root, { level: 10 });
+      flushFrames(16);
+      clickOk();
+      clickOk();
+      document.body.replaceChildren((root = document.createElement('div')));
+      new App(root, { level: 10 });
+      flushFrames(16);
+      expect(card()).toBeNull();
+      expect(root.dataset.paused).not.toBe('true');
+    });
+
+    it('shows one card per new mechanic, one after the other (level 16: gesperrte Spalte, 3 Plätze, Raketen-Würfel)', () => {
+      new App(root, { level: 16 });
+      flushFrames(16);
+      const seen: (string | undefined)[] = [];
+      while (card()) {
+        seen.push(card()!.dataset.mechanic);
+        expect(root.dataset.paused).toBe('true');
+        root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+      }
+      expect(seen).toEqual(['locked-column', 'three-slots', 'rocket-cube']);
+      expect(root.dataset.paused).toBe('false');
+    });
+
+    it('Android back dismisses the current intro card like "Verstanden"', () => {
+      new App(root, { level: 10 });
+      flushFrames(16);
+      for (const cb of appListeners.get('backButton') ?? []) cb({ canGoBack: false });
+      expect(card()?.dataset.mechanic).toBe('rocket-cube');
+      expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual(['lock-stone']);
+      expect(root.dataset.screen).toBe('game');
+    });
+
+    it('autoplay and special-level autoplay show no card', () => {
+      new App(root, { level: 10, autoplay: { allowDiscard: false } });
+      flushFrames(16);
+      expect(card()).toBeNull();
+      expect(root.dataset.paused).not.toBe('true');
+      expect(localStorage.getItem(SEEN_KEY)).toBeNull();
+    });
+
+    it('a special level introduces its own rule (Nur Raketen)', () => {
+      new App(root, { special: 'rockets-only' });
+      flushFrames(16);
+      expect(card()?.dataset.mechanic).toBe('rockets-only');
+    });
+
+    it('lexicon in settings lists only seen cards; the HUD "i" lists the level cards', () => {
+      new App(root, { level: 10 });
+      flushFrames(16);
+      root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+      root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+      openSettings();
+      root.querySelector<HTMLButtonElement>('.settings-lexicon')!.click();
+      expect([...root.querySelectorAll<HTMLElement>('.mech-lexicon .mech-card')].map((c) => c.dataset.mechanic)).toEqual(['lock-stone', 'rocket-cube']);
+      expect(root.querySelector('.mech-count')?.textContent).toMatch(/^2 von \d+ entdeckt$/);
+      expect(root.dataset.paused).toBe('true');
+      root.querySelector<HTMLButtonElement>('.mech-close')!.click();
+      expect(root.dataset.paused).toBe('false');
+      const info = root.querySelector<HTMLButtonElement>('.info-btn')!;
+      expect(info.hidden).toBe(false);
+      info.click();
+      expect(root.querySelector('.mech-info .mech-card')?.getAttribute('data-mechanic')).toBe('lock-stone');
+      expect(root.dataset.paused).toBe('true');
+      for (const cb of appListeners.get('backButton') ?? []) cb({ canGoBack: false });
+      expect(root.querySelector('.info-dialog')).toBeNull();
+      expect(root.dataset.paused).toBe('false');
+    });
+
+    it('PvP after a solo level with mechanics hides the "i" and any leftover toast', () => {
+      const app = new App(root, { level: 10 }) as unknown as Inner & {
+        startPvpMatch(snap: unknown): void;
+        onEvent(s: unknown, e: unknown): void;
+      };
+      flushFrames(16);
+      root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+      root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
+      app.onEvent(app.state, { type: 'columnUnlock', column: 1, keyColor: 0 });
+      expect(root.querySelector<HTMLButtonElement>('.info-btn')!.hidden).toBe(false);
+      expect(root.querySelector<HTMLElement>('.mech-toast')!.hidden).toBe(false);
+      app.startPvpMatch({ selectedLevelId: 10, matchSeed: 7, phase: 'playing', opponentCleared: 0, opponentTotal: 0, countdownRemainingMs: 0 });
+      expect(root.querySelector<HTMLButtonElement>('.info-btn')!.hidden).toBe(true);
+      expect(root.querySelector<HTMLElement>('.mech-toast')!.hidden).toBe(true);
+    });
+
+    it('"i" is hidden in a level without mechanics', () => {
+      new App(root, { level: 2 });
+      flushFrames(16);
+      expect(root.querySelector<HTMLButtonElement>('.info-btn')!.hidden).toBe(true);
+    });
+
+    it('shows a toast when a mechanic fires and throttles repeats', () => {
+      const app = new App(root, { level: 1 }) as unknown as Inner & { onEvent(s: unknown, e: unknown): void };
+      flushFrames(16);
+      const toast = root.querySelector<HTMLElement>('.mech-toast')!;
+      expect(toast.hidden).toBe(true);
+      app.onEvent(app.state, { type: 'columnUnlock', column: 1, keyColor: 0 });
+      expect(toast.hidden).toBe(false);
+      expect(toast.textContent).toBe('Spalte frei!');
+      app.onEvent(app.state, { type: 'columnUnlock', column: 1, keyColor: 0 });
+      expect(root.dataset.mechToasts).toBe('1');
+    });
   });
 
   it('drops the world theme when leaving the level for the list', () => {

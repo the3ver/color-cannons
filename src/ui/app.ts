@@ -31,7 +31,7 @@ import {
 } from '../core/game';
 import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
 import { paletteHex, PALETTE } from '../core/palette';
-import type { CellMarkId, Level, SlotCount, Vec3 } from '../core/types';
+import type { CellMarkId, ColorId, Level, SlotCount, Vec3 } from '../core/types';
 import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
@@ -179,6 +179,7 @@ export class App {
   private readonly hudLabel = el('span', 'level-label hud-label');
   private readonly hudStars = el('div', 'hud-stars');
   private readonly hudLeft = el('div', 'hud-left');
+  private readonly keyHud = el('span', 'key-hud');
   private readonly bonusHud = el('div', 'bonus-hud');
   private readonly bonusTimerEl = el('span', 'bonus-timer', '1:00');
   private readonly bonusTimeToast = el('span', 'bonus-time-toast', '+5 s');
@@ -349,6 +350,9 @@ export class App {
     (window as unknown as { __pickableCubeScreen?: (mark?: CellMarkId) => { x: number; y: number } | null }).__pickableCubeScreen = (
       mark?: CellMarkId,
     ) => this.pickableCubeScreen(mark);
+    // Proof helper: on-screen size (CSS px) of each marker symbol.
+    (window as unknown as { __markerSizes?: () => { mark: CellMarkId; px: number }[] }).__markerSizes = () =>
+      this.view.markerScreenSizes();
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
     // Proof helper: skip WebGL draw calls while fast-forwarding on the fake clock; simulation, DOM and effects still advance.
@@ -1264,7 +1268,8 @@ export class App {
     const mid = el('div', 'hud-mid');
     const hudSub = el('div', 'hud-sub');
     this.hudLabel.hidden = true;
-    hudSub.append(this.hudLeft, this.hudLabel);
+    this.keyHud.hidden = true;
+    hudSub.append(this.hudLeft, this.keyHud, this.hudLabel);
     mid.append(this.hudName, hudSub);
     this.tutorialSkipBtn.type = 'button';
     this.tutorialSkipBtn.dataset.tutorialSkip = '1';
@@ -1831,6 +1836,11 @@ export class App {
         for (const r of [0, 1] as const) {
           const cell = this.rowEls[r][e.column];
           if (!cell || reduced) continue;
+          const fall = el('div', 'col-lock-grid col-grid-fall');
+          fall.setAttribute('aria-hidden', 'true');
+          fall.style.setProperty('--lock-color', unlockColor);
+          cell.append(fall);
+          fall.addEventListener('animationend', () => fall.remove(), { once: true });
           cell.style.setProperty('--unlock-color', unlockColor);
           cell.classList.remove('col-unlocking');
           void cell.offsetWidth;
@@ -2385,6 +2395,7 @@ export class App {
     this.root.dataset.iceBreaks = String(this.iceBreaks);
     this.root.dataset.lockStonesUnlocked = String(this.lockStonesUnlocked);
     this.syncLockedColumn(state);
+    this.syncKeyHud(state);
     if (state.sandstormTicks !== null) {
       const playing = state.status === 'playing';
       const active = playing && state.sandstormActive;
@@ -2539,6 +2550,18 @@ export class App {
           cell.removeAttribute('aria-disabled');
         }
       }
+      for (const r of [0, 1] as const) {
+        const cell = this.rowEls[r][c];
+        if (!cell) continue;
+        const grid = cell.querySelector<HTMLElement>(':scope > .col-lock-grid:not(.col-grid-fall)');
+        if (isColLocked && !grid) {
+          const g = el('div', 'col-lock-grid');
+          g.setAttribute('aria-hidden', 'true');
+          cell.append(g);
+        } else if (!isColLocked && grid) {
+          grid.remove();
+        }
+      }
       const frontCell = this.rowEls[0][c];
       if (!frontCell) continue;
       let badge = frontCell.querySelector<HTMLElement>(':scope > .col-lock-badge');
@@ -2546,19 +2569,46 @@ export class App {
         if (!badge) {
           badge = el('div', 'col-lock-badge');
           badge.setAttribute('aria-hidden', 'true');
-          badge.innerHTML = lockBadgeSvg();
+          badge.innerHTML = `${lockBadgeSvg()}<span class="key-left"></span>`;
           frontCell.append(badge);
         }
+        const left = badge.querySelector<HTMLElement>('.key-left');
+        const text = `noch ${state.remaining[locked.keyColor] ?? 0}`;
+        if (left && left.textContent !== text) left.textContent = text;
       } else if (badge) {
         badge.remove();
       }
     }
   }
 
+  /** HUD chips "noch N" per key colour of the level's locks (column and stones); hidden without locks. */
+  private syncKeyHud(state: GameState): void {
+    const keys: ColorId[] = [];
+    if (state.lockedColumn) keys.push(state.lockedColumn.keyColor);
+    for (const k of state.lockStones.values()) if (!keys.includes(k)) keys.push(k);
+    const storm = Boolean(state.sandstormActive && state.status === 'playing');
+    const palette = paletteHex(themeWorldId(state.level.id));
+    this.root.dataset.colorCounts = state.remaining.join(',');
+    const sig = keys.map((k) => `${k}:${state.remaining[k] ?? 0}:${storm ? 1 : 0}`).join('|');
+    if (this.keyHud.dataset.sig === sig) return;
+    this.keyHud.dataset.sig = sig;
+    this.keyHud.hidden = keys.length === 0;
+    this.keyHud.replaceChildren(
+      ...keys.map((k) => {
+        const chip = el('span', 'key-chip');
+        chip.style.setProperty('--key-color', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[k]!));
+        chip.dataset.keyColor = String(k);
+        chip.dataset.keyLeft = String(state.remaining[k] ?? 0);
+        chip.append(el('span', 'key-dot'), document.createTextNode(`noch ${state.remaining[k] ?? 0}`));
+        return chip;
+      }),
+    );
+  }
+
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.33';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.34';
   }
 
   private cleanupPvpSession(): void {

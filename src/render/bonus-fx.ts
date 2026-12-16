@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MarkerBase } from './marker-base';
 
 /**
  * Marker texture for B2 time cubes: cyan-rimmed hourglass disc, transparent outside
@@ -70,30 +71,10 @@ export function timeMarkerTexture(): THREE.Texture {
   return tex;
 }
 
-/** Instanced marker boxes (hourglass icon on each face) for B2 time cubes. */
-export class TimeMarkers {
-  readonly geometry = new THREE.BoxGeometry(1, 1, 1);
-  readonly material = new THREE.MeshBasicMaterial({ map: timeMarkerTexture(), transparent: true, alphaTest: 0.4 });
-  private static readonly GLOW = new THREE.Color(0x90e0ef);
-  private time = 0;
-
-  create(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
-    mesh.count = 0;
-    return mesh;
-  }
-
-  /** Gentle cyan pulse so buried hourglass cubes catch the eye once exposed. */
-  update(dt: number): void {
-    this.time += dt;
-    const k = 0.5 + 0.5 * Math.sin(this.time * Math.PI * 2.8);
-    this.material.color.setRGB(1, 1, 1).lerp(TimeMarkers.GLOW, k * 0.4);
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.map?.dispose();
-    this.material.dispose();
+/** Instanced marker for time cubes. */
+export class TimeMarkers extends MarkerBase {
+  constructor() {
+    super(timeMarkerTexture(), { glow: 0x90e0ef, speed: 2.8, mix: 0.4 });
   }
 }
 
@@ -168,29 +149,9 @@ export function treasureMarkerTexture(): THREE.Texture {
   return tex;
 }
 
-/** Instanced marker boxes (rich gold ingot + star gem) for B4 treasure-core cubes. */
-export class TreasureMarkers {
-  readonly geometry = new THREE.BoxGeometry(1, 1, 1);
-  readonly material = new THREE.MeshBasicMaterial({ map: treasureMarkerTexture(), transparent: true, alphaTest: 0.4 });
-  private static readonly SHINE = new THREE.Color(0xfffbe0);
-  private time = 0;
-
-  create(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
-    mesh.count = 0;
-    return mesh;
-  }
-
-  /** Rich golden shimmer on the exposed treasure core. */
-  update(dt: number): void {
-    this.time += dt;
-    const k = 0.5 + 0.5 * Math.sin(this.time * Math.PI * 3.2);
-    this.material.color.setRGB(1, 1, 1).lerp(TreasureMarkers.SHINE, k * 0.55);
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.map?.dispose();
-    this.material.dispose();
+/** Instanced marker for treasure cubes. */
+export class TreasureMarkers extends MarkerBase {
+  constructor() {
+    super(treasureMarkerTexture(), { glow: 0xfffbe0, speed: 3.2, mix: 0.55 });
   }
 }

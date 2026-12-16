@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MarkerBase } from './marker-base';
 import type { Vec3 } from '../core/types';
 
 /**
@@ -47,30 +48,10 @@ export function resonanceMarkerTexture(): THREE.Texture {
   return tex;
 }
 
-/** Instanced marker boxes (concentric ripple rings) for F1 resonance cubes. */
-export class ResonanceMarkers {
-  readonly geometry = new THREE.BoxGeometry(1, 1, 1);
-  readonly material = new THREE.MeshBasicMaterial({ map: resonanceMarkerTexture(), transparent: true, alphaTest: 0.4 });
-  private static readonly GLOW = new THREE.Color(0xffb3f7);
-  private time = 0;
-
-  create(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
-    mesh.count = 0;
-    return mesh;
-  }
-
-  /** Gentle magenta pulse so resonance cubes stand out on the surface. */
-  update(dt: number): void {
-    this.time += dt;
-    const k = 0.5 + 0.5 * Math.sin(this.time * Math.PI * 3.0);
-    this.material.color.setRGB(1, 1, 1).lerp(ResonanceMarkers.GLOW, k * 0.45);
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.map?.dispose();
-    this.material.dispose();
+/** Instanced marker for resonance cubes. */
+export class ResonanceMarkers extends MarkerBase {
+  constructor() {
+    super(resonanceMarkerTexture(), { glow: 0xffb3f7, speed: 3.0, mix: 0.45 });
   }
 }
 
@@ -130,30 +111,10 @@ export function drillMarkerTexture(): THREE.Texture {
   return tex;
 }
 
-/** Instanced marker boxes (drill bit icon) for F2 drill cubes. */
-export class DrillMarkers {
-  readonly geometry = new THREE.BoxGeometry(1, 1, 1);
-  readonly material = new THREE.MeshBasicMaterial({ map: drillMarkerTexture(), transparent: true, alphaTest: 0.4 });
-  private static readonly SHINE = new THREE.Color(0xffe066);
-  private time = 0;
-
-  create(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
-    mesh.count = 0;
-    return mesh;
-  }
-
-  /** Subtle golden-amber pulse on drill cubes. */
-  update(dt: number): void {
-    this.time += dt;
-    const k = 0.5 + 0.5 * Math.sin(this.time * Math.PI * 3.4);
-    this.material.color.setRGB(1, 1, 1).lerp(DrillMarkers.SHINE, k * 0.45);
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.map?.dispose();
-    this.material.dispose();
+/** Instanced marker for drill cubes. */
+export class DrillMarkers extends MarkerBase {
+  constructor() {
+    super(drillMarkerTexture(), { glow: 0xffe066, speed: 3.4, mix: 0.45 });
   }
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MarkerBase } from './marker-base';
 
 /**
  * Marker texture for bonus coin cubes: golden coin disc with inner rim and gleam,
@@ -48,29 +49,9 @@ export function coinMarkerTexture(): THREE.Texture {
   return tex;
 }
 
-/** Instanced marker boxes (gold coin icon on each face) for visible coin cubes in bonus mode. */
-export class CoinMarkers {
-  readonly geometry = new THREE.BoxGeometry(1, 1, 1);
-  readonly material = new THREE.MeshBasicMaterial({ map: coinMarkerTexture(), transparent: true, alphaTest: 0.4 });
-  private static readonly SHINE = new THREE.Color(0xfff6b8);
-  private time = 0;
-
-  create(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
-    mesh.count = 0;
-    return mesh;
-  }
-
-  /** Gentle golden shimmer so coin cubes stand out clearly on the shape. */
-  update(dt: number): void {
-    this.time += dt;
-    const k = 0.5 + 0.5 * Math.sin(this.time * Math.PI * 2.4);
-    this.material.color.setRGB(1, 1, 1).lerp(CoinMarkers.SHINE, k * 0.45);
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.map?.dispose();
-    this.material.dispose();
+/** Instanced marker for coin cubes. */
+export class CoinMarkers extends MarkerBase {
+  constructor() {
+    super(coinMarkerTexture(), { glow: 0xfff6b8, speed: 2.4, mix: 0.45 });
   }
 }

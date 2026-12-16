@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MarkerBase } from './marker-base';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROCKET_PARTS } from './rocket-icon';
 
@@ -51,30 +52,10 @@ export function rocketMarkerTexture(): THREE.Texture {
   return tex;
 }
 
-/** Instanced marker boxes (icon on each face) for the visible rocket cubes. */
-export class RocketMarkers {
-  readonly geometry = new THREE.BoxGeometry(1, 1, 1);
-  readonly material = new THREE.MeshBasicMaterial({ map: rocketMarkerTexture(), transparent: true, alphaTest: 0.4 });
-  private static readonly GLOW = new THREE.Color(0xffe066);
-  private time = 0;
-
-  create(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
-    mesh.count = 0;
-    return mesh;
-  }
-
-  /** Gentle white/yellow pulse so the markers draw the eye. */
-  update(dt: number): void {
-    this.time += dt;
-    const k = 0.5 + 0.5 * Math.sin(this.time * Math.PI * 3);
-    this.material.color.setRGB(1, 1, 1).lerp(RocketMarkers.GLOW, k * 0.6);
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.map?.dispose();
-    this.material.dispose();
+/** Instanced marker for rocket cubes. */
+export class RocketMarkers extends MarkerBase {
+  constructor() {
+    super(rocketMarkerTexture(), { glow: 0xffe066, speed: 3, mix: 0.6 });
   }
 }
 

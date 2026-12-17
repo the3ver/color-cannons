@@ -32,7 +32,7 @@ jobs:
         if: env.TAG != ''
         run: |
           version="$(node -p "require('./package.json').version")"
-          test "${TAG#v}" = "$version" || { echo "::error::Tag $TAG passt nicht zu package.json version $version"; exit 1; }
+          test "v$version" = "$TAG" || { echo "::error::Tag $TAG passt nicht zu package.json version $version"; exit 1; }
 
       - uses: actions/setup-node@v7
         with:

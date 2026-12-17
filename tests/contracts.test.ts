@@ -159,7 +159,7 @@ describe('release workflow', () => {
     expect(check).toBeLessThan(stepIndex('Build debug APK'));
     const step = yml.slice(check, yml.indexOf('\n\n', check));
     expect(step).toContain("if: env.TAG != ''");
-    expect(step).toContain('${TAG#v}');
+    expect(step).toContain('"v$version" = "$TAG"');
     expect(step).toContain("require('./package.json').version");
     expect(step).toContain('exit 1');
   });

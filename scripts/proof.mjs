@@ -3339,19 +3339,26 @@ try {
     await run(120);
     await shot({ path: `${OUT}/38c-drill-mark.png` });
 
-    // 38d: drill tunnel (speed 4 reaches the first drill cube quickly and captures the tunnel/beam)
-    await load(`?level=${PROOF_LEVELS.funDrill}&autoplay=1&speed=4`);
-    await until(
-      () =>
-        Number(document.getElementById('app')?.dataset.drills ?? 0) >= 1 &&
-        Number(document.getElementById('app')?.dataset.drillCubes ?? 0) >= 5,
-      'F2 drill tunnel triggered',
-      undefined,
-      60000,
-    );
+    // 38d: drill mid-bore. Speed 1 so the 0.55 s drill run is observable: stop ~0.2 s after the event.
+    const drillMid = async (name) => {
+      await until(
+        () => Number(document.getElementById('app')?.dataset.drills ?? 0) >= 1,
+        'F2 drill triggered',
+        undefined,
+        120000,
+      );
+      await run(60);
+      await shot({ path: `${OUT}/${name}` });
+    };
+    await load(`?level=${PROOF_LEVELS.funDrill}&autoplay=1&speed=1`);
+    await drillMid('38d-drill-tunnel.png');
     const drills = Number(await ds('drills'));
     const drillCubes = Number(await ds('drillCubes'));
-    await shot({ path: `${OUT}/38d-drill-tunnel.png` });
+    // 38e: same at 360 px width
+    await gp.setViewportSize({ width: 360, height: 780 });
+    await load(`?level=${PROOF_LEVELS.funDrill}&autoplay=1&speed=1`);
+    await drillMid('38e-drill-tunnel-360.png');
+    await gp.setViewportSize(phone.viewport);
 
     console.log(
       `fun-resonance-drill 38a-38d: F1 (${resonances}x, ${resonanceCubes} cubes), F2 (${drills}x, ${drillCubes} cubes) ok`,

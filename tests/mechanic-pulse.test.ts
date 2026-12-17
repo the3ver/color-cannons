@@ -10,6 +10,9 @@ import {
   pulseIntensity,
   visiblePulseCells,
   everVisible,
+  thinRings,
+  MAX_RINGS,
+  PULSE_RING_MIN_DIST,
 } from '../src/ui/mechanic-pulse';
 
 const state10 = () => createGame(getLevel(10)!);
@@ -103,5 +106,18 @@ describe('mechanic pulse', () => {
     expect(vis.length).toBeGreaterThan(0);
     expect(vis.length).toBeLessThanOrEqual(all.length);
     expect(visiblePulseCells(s, all, 1).length).toBe(1);
+  });
+
+  it('thinRings: a 3x3 field of cells 40 px apart keeps well separated rings, at most MAX_RINGS', () => {
+    const pts = Array.from({ length: 9 }, (_, k) => ({ x: (k % 3) * 40, y: Math.floor(k / 3) * 40 }));
+    const out = thinRings(pts);
+    expect(out.length).toBeLessThan(pts.length);
+    expect(out.length).toBeGreaterThanOrEqual(1);
+    for (let a = 0; a < out.length; a++)
+      for (let b = a + 1; b < out.length; b++)
+        expect(Math.hypot(out[a]!.x - out[b]!.x, out[a]!.y - out[b]!.y)).toBeGreaterThanOrEqual(PULSE_RING_MIN_DIST);
+    const far = Array.from({ length: 20 }, (_, k) => ({ x: k * 200, y: 0 }));
+    expect(thinRings(far)).toHaveLength(MAX_RINGS);
+    expect(thinRings([{ x: 5, y: 5 }])).toHaveLength(1);
   });
 });

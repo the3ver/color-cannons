@@ -524,6 +524,11 @@ export class GameView {
     this.instances?.update();
   }
 
+  /** Proof hook: cube instances shown and tunnel cubes still held back for the drill tip. */
+  cubeStats(): { shown: number; held: number } {
+    return { shown: this.cubes?.count ?? 0, held: this.instances?.heldCount() ?? 0 };
+  }
+
   /** Number of distinct cube display colors currently written into the cube InstancedMesh. */
   distinctCubeColors(): number {
     return this.instances?.distinctColorCount() ?? 0;
@@ -572,6 +577,7 @@ export class GameView {
   /** F2 drill bore: short tunnel streak + spinning drill cone through the shape, plus debris along the tunnel. */
   drill(start: Vec3, end: Vec3, removed: readonly Voxel[], angle: number, tilt = 0): void {
     if (this.state) this.drills.spawn(start, end, this.state.level.size, removed);
+    this.instances?.hold(removed);
     for (const v of burstSample(removed)) this.burst(v, angle, tilt);
     this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.65);
     // Display removal follows the drill tip (DrillEffects.update); game state is already updated.

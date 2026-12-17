@@ -3352,6 +3352,18 @@ try {
     };
     await load(`?level=${PROOF_LEVELS.funDrill}&autoplay=1&speed=1`);
     await drillMid('38d-drill-tunnel.png');
+    // Order: cubes of the tunnel vanish while the tip passes, not all at once or before it. Early image above (~60 ms),
+    // late image ~120 ms later; held tunnel cubes (still drawn, already gone from the grid) must fall between them and end at 0. The instance total is only logged: walls exposed by the tunnel add instances while tunnel cubes leave, so it does not fall monotonically.
+    const early = await gp.evaluate(() => window.__cubeStats());
+    await run(120);
+    await shot({ path: `${OUT}/38f-drill-late.png` });
+    const late = await gp.evaluate(() => window.__cubeStats());
+    await run(600);
+    const done = await gp.evaluate(() => window.__cubeStats());
+    if (!(early.held >= 2 && late.held < early.held && done.held === 0)) {
+      throw new Error(`drill 38: held tunnel cubes early/late/done ${early.held}/${late.held}/${done.held} (need early >= 2, falling, 0)`);
+    }
+    console.log(`drill 38 order: instances ${early.shown} -> ${late.shown} -> ${done.shown}, held ${early.held} -> ${late.held} -> ${done.held}`);
     const drills = Number(await ds('drills'));
     const drillCubes = Number(await ds('drillCubes'));
     // 38e: same at 360 px width
@@ -4398,7 +4410,11 @@ try {
     // 51: R2 lock stones (level 10): dark cracked stone body that overhangs its cube, padlock in the key color with a glyph per key colour.
     // Measured: (a) padlock quad >= 26 CSS px (like proof 46), (b) body edge >= 1.1 cube edges, (c) share of dark neutral stone pixels
     // around the front stones >= STONE_MIN (the body must show next to the padlock), (d) glyph per key colour is distinct in HUD chips.
-    const STONE_MIN = 0.22;
+    // Measured median dark-stone share (proof 51, 2026-12-17): 0.42 at 412 px, 0.39 at 360 px.
+    // The lower value is the reference; the check fails below 75 % of it (0.29), so render noise (+-0.03) passes
+    // but a body that no longer shows beside the padlock fails.
+    const STONE_REF = 0.39;
+    const STONE_MIN = STONE_REF * 0.75;
     const lockLevel = 10;
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
@@ -4497,6 +4513,20 @@ try {
         const cells = Number(await data(p, 'pulseCells'));
         const bubble = await data(p, 'pulseBubble');
         must(cells > 0, `no pulsing cells (${cells})`);
+        {
+          // Rings are thinned: at most 8, centres >= 0.75 ring diameters (72 px) apart, never more rings than cells.
+          const ringPts = await p.evaluate(() =>
+            [...document.querySelectorAll('.pulse-ring')].filter((e) => !e.hidden).map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }),
+          );
+          must(ringPts.length >= 1 && ringPts.length <= 8 && ringPts.length <= cells, `${ringPts.length} rings for ${cells} cells (max 8)`);
+          must(Number(await data(p, 'pulseRings')) === ringPts.length, 'data-pulse-rings differs from the visible rings');
+          for (let a = 0; a < ringPts.length; a++)
+            for (let b = a + 1; b < ringPts.length; b++) {
+              const d = Math.hypot(ringPts[a][0] - ringPts[b][0], ringPts[a][1] - ringPts[b][1]);
+              must(d >= 72 - 1, `rings ${a}/${b} only ${d.toFixed(0)} px apart (cells ${cells})`);
+            }
+          console.log(`[proof] 52 ${tag}: ${cells} cells -> ${ringPts.length} rings`);
+        }
         must(bubble === 'Schloss-Stein', `bubble text "${bubble}"`);
         const box = await p.evaluate(
           ([avoidSels]) => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MarkerBase } from './marker-base';
 import type { Vec3 } from '../core/types';
 
@@ -129,8 +130,15 @@ export const DRILL_DIAMETER = 2.6;
 
 /** Pure schedule: where the drill is along the path, 0 at run-up start, 1 at the end (eased constant speed). */
 export function drillPathLength(start: Vec3, end: Vec3): number {
-  return Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) + 1 + 2 * DRILL_LEAD_CELLS;
+  return Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) + 2 * DRILL_LEAD_CELLS;
 }
+
+/** Drill origin (shaft centre) starts this many cells behind `DRILL_LEAD_CELLS` before the first tunnel cell. */
+export const DRILL_ORIGIN_BACK = 2.3;
+/** Cone apex on the drill axis in geometry units (geometry is built for diameter 1.8). */
+export const DRILL_APEX_Y = 2.7;
+/** Cells the apex sits ahead of the drill origin once scaled to `DRILL_DIAMETER`. */
+export const DRILL_TIP_AHEAD = (DRILL_APEX_Y * DRILL_DIAMETER) / 1.8;
 
 /**
  * Seconds after the drill spawned at which its tip reaches `cell` (cell centre, projected on the tunnel axis).
@@ -146,8 +154,8 @@ export function drillCubeDelay(start: Vec3, end: Vec3, cell: Vec3): number {
     const dz = (end.z - start.z) / len;
     along = (cell.x - start.x) * dx + (cell.y - start.y) * dy + (cell.z - start.z) * dz;
   }
-  // Tip sits half a cube beyond the drill origin: path starts DRILL_LEAD_CELLS before the first cell.
-  const k = (DRILL_LEAD_CELLS + along + 0.5) / total;
+  // Origin runs from `-(LEAD + ORIGIN_BACK)` along the axis; the apex leads it by DRILL_TIP_AHEAD.
+  const k = (along + DRILL_LEAD_CELLS + DRILL_ORIGIN_BACK - DRILL_TIP_AHEAD) / total;
   return Math.max(0, Math.min(1, k)) * DRILL_TRAVEL_SECONDS;
 }
 
@@ -175,15 +183,8 @@ const OVERLAY_ORDER = 50;
  */
 function buildDrillParts(): { geometries: THREE.BufferGeometry[]; materials: THREE.Material[]; make: () => THREE.Group } {
   const r = 0.9; // geometry built for diameter 1.8, `make` scales it up to DRILL_DIAMETER
-  const mat = (color: number) =>
-    new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true });
-  const steel = mat(0xdfe6ee);
-  const dark = mat(0x7d8794);
-  const orange = mat(0xff8a00);
-  const amber = mat(0xffd23f);
-
   const tip = new THREE.ConeGeometry(r * 0.98, 1.1, 20);
-  tip.translate(0, 1.6 + 0.55, 0);
+  tip.translate(0, DRILL_APEX_Y - 0.55, 0);
   const core = new THREE.CylinderGeometry(r * 0.5, r * 0.5, 2.2, 14);
   core.translate(0, 0.5, 0);
   const shaft = new THREE.CylinderGeometry(r * 0.36, r * 0.36, 2.2, 12);
@@ -203,24 +204,40 @@ function buildDrillParts(): { geometries: THREE.BufferGeometry[]; materials: THR
   const flute1 = new THREE.TubeGeometry(new Helix(0), 40, r * 0.2, 6, false);
   const flute2 = new THREE.TubeGeometry(new Helix(Math.PI), 40, r * 0.2, 6, false);
 
+  // One geometry with vertex colors and one material: the whole drill is a single draw call.
+  // Part order = draw order (depth test is off, later parts paint over earlier ones).
+  const parts: [THREE.BufferGeometry, number][] = [
+    [core, 0x7d8794],
+    [flute1, 0xff8a00],
+    [flute2, 0xff8a00],
+    [tip, 0xdfe6ee],
+    [shaft, 0x7d8794],
+    [collar, 0xffd23f],
+  ];
+  const col = new THREE.Color();
+  const colored = parts.map(([g, hex]) => {
+    const geo = g.index ? g.toNonIndexed() : g;
+    col.setHex(hex);
+    const n = geo.getAttribute('position').count;
+    const rgb = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) rgb.set([col.r, col.g, col.b], i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    geo.deleteAttribute('uv');
+    geo.deleteAttribute('normal');
+    return geo;
+  });
+  const merged = mergeGeometries(colored)!;
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, transparent: true });
+
   const make = (): THREE.Group => {
     const g = new THREE.Group();
     g.scale.setScalar(DRILL_DIAMETER / 1.8);
-    const meshes = [
-      new THREE.Mesh(core, dark),
-      new THREE.Mesh(flute1, orange),
-      new THREE.Mesh(flute2, orange),
-      new THREE.Mesh(tip, steel),
-      new THREE.Mesh(shaft, dark),
-      new THREE.Mesh(collar, amber),
-    ];
-    for (const m of meshes) {
-      m.renderOrder = OVERLAY_ORDER;
-      g.add(m);
-    }
+    const m = new THREE.Mesh(merged, material);
+    m.renderOrder = OVERLAY_ORDER;
+    g.add(m);
     return g;
   };
-  return { geometries: [tip, core, shaft, collar, flute1, flute2], materials: [steel, dark, orange, amber], make };
+  return { geometries: [merged, ...parts.map(([g]) => g), ...colored], materials: [material], make };
 }
 
 /**
@@ -240,8 +257,8 @@ export class DrillEffects {
     const dir = b.clone().sub(a);
     if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
     dir.normalize();
-    const from = a.clone().addScaledVector(dir, -DRILL_LEAD_CELLS - 2.3);
-    const to = b.clone().addScaledVector(dir, DRILL_LEAD_CELLS - 2.3);
+    const from = a.clone().addScaledVector(dir, -DRILL_LEAD_CELLS - DRILL_ORIGIN_BACK);
+    const to = b.clone().addScaledVector(dir, DRILL_LEAD_CELLS - DRILL_ORIGIN_BACK);
 
     const root = new THREE.Group();
     root.quaternion.setFromUnitVectors(UP, dir);

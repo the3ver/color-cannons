@@ -959,3 +959,26 @@ export function generateLevel(spec: LevelSpec): Level {
   }
   throw new Error(`failed to generate valid level ${spec.id} (${spec.name}) after ${MAX_SEED_ATTEMPTS} seeds`);
 }
+
+/**
+ * Cheap stand-in for `generateLevel` where only id, `mechanics` and the cube count matter (level list
+ * symbols): counts the shape cells without coloring or checking. Voxels are placeholders, never play them.
+ */
+export function previewLevel(spec: LevelSpec): Level {
+  let n = 0;
+  for (let y = 0; y < spec.size.y; y++)
+    for (let z = 0; z < spec.size.z; z++)
+      for (let x = 0; x < spec.size.x; x++) if (inShape(spec.shape, x, y, z, spec.size)) n++;
+  const placeholder: Voxel = { x: 0, y: 0, z: 0, color: 0 };
+  const mechanics = spec.pattern === 'niche-shells' ? { ...spec.mechanics, tilt: true } : spec.mechanics;
+  return {
+    format: 1,
+    id: spec.id,
+    name: spec.name,
+    size: { ...spec.size },
+    voxels: Array.from({ length: n }, () => placeholder),
+    seed: spec.seed,
+    ...(spec.kind ? { kind: spec.kind } : {}),
+    ...(mechanics ? { mechanics } : {}),
+  };
+}

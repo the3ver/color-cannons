@@ -389,6 +389,78 @@ describe('App (jsdom)', () => {
       expect(card()?.dataset.mechanic).toBe('rockets-only');
     });
 
+    describe('mechanic symbols on tiles and in the shop', () => {
+      const tile = (n: number) => root.querySelector<HTMLElement>(`.level-btn[data-level="${n}"]`)!;
+      const tileIds = (n: number) => [...tile(n).querySelectorAll<HTMLElement>('.level-mech')].map((e) => e.dataset.mechanic);
+
+      it('tiles show registry symbols, max 3 plus "+N", marked new while unseen, also on locked tiles', () => {
+        new App(root);
+        expect(tileIds(1)).toEqual([]);
+        expect(tile(1).querySelector('.level-mechs')).toBeNull();
+        expect(tileIds(10)).toEqual(['lock-stone', 'rocket-cube']);
+        expect(tile(10).classList.contains('locked')).toBe(true);
+        expect(tile(10).querySelectorAll('.level-mech[data-new]')).toHaveLength(2);
+        expect(tileIds(85)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
+        expect(tile(85).querySelector('.level-mech-more')?.textContent).toBe('+2');
+        const first = tile(10).querySelector<HTMLElement>('.level-mech')!;
+        expect(first.getAttribute('role')).toBe('img');
+        expect(first.getAttribute('aria-label')).toContain('Schloss');
+        expect(root.querySelector('.special-btn .level-mech')).not.toBeNull();
+      });
+
+      it('seen mechanics are known (no new marker); "*" marks everything known', () => {
+        localStorage.setItem(SEEN_KEY, JSON.stringify(['lock-stone']));
+        new App(root);
+        expect(tile(10).querySelector('.level-mech[data-mechanic="lock-stone"]')?.hasAttribute('data-new')).toBe(false);
+        expect(tile(10).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(true);
+        localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
+        root.replaceChildren();
+        new App(root);
+        expect(tile(10).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
+      });
+
+      const openShopFor = (level: number) => {
+        localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 500, items: {} }));
+        localStorage.setItem('color-cannons.unlock-all.v1', '1');
+        new App(root);
+        tile(level).click();
+      };
+
+      it('shop lists unseen mechanics of the level; a tap opens the card read-only, back closes the card first', () => {
+        openShopFor(10);
+        const items = [...root.querySelectorAll<HTMLElement>('.shop-fresh-item')];
+        expect(items.map((i) => i.dataset.mechanic)).toEqual(['lock-stone', 'rocket-cube']);
+        expect(root.querySelector('.shop-fresh-label')?.textContent).toBe('Neu in diesem Level:');
+        items[0]!.click();
+        expect(root.querySelector('.info-dialog .mech-card')?.getAttribute('data-mechanic')).toBe('lock-stone');
+        expect(localStorage.getItem(SEEN_KEY)).toBeNull();
+        for (const cb of appListeners.get('backButton') ?? []) cb({ canGoBack: false });
+        expect(root.querySelector('.info-dialog')).toBeNull();
+        expect(root.dataset.screen).toBe('shop');
+        expect(localStorage.getItem(SEEN_KEY)).toBeNull();
+      });
+
+      it('no row when everything is seen or the level has no mechanics', () => {
+        openShopFor(1);
+        expect(root.querySelector('.shop-fresh')).toBeNull();
+        localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
+        root.replaceChildren();
+        openShopFor(10);
+        expect(root.querySelector('.shop-fresh')).toBeNull();
+      });
+
+      it('no row in the tutorial shop and under autoplay', () => {
+        localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 500, items: {} }));
+        const app = new App(root, { autoplay: { allowDiscard: false } }) as unknown as { showShop(id: number): void };
+        app.showShop(10);
+        expect(root.dataset.screen).toBe('shop');
+        expect(root.querySelector('.shop-fresh')).toBeNull();
+        const app2 = new App(root) as unknown as { showShop(id: number, t?: boolean): void };
+        app2.showShop(1, true);
+        expect(root.querySelector('.shop-fresh')).toBeNull();
+      });
+    });
+
     it('lexicon in settings lists only seen cards; the HUD "i" lists the level cards', () => {
       new App(root, { level: 10 });
       flushFrames(16);

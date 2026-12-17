@@ -28,6 +28,12 @@ jobs:
           ref: ${{ env.TAG != '' && format('refs/tags/{0}', env.TAG) || github.sha }}
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}  # '0' als String: Zahl 0 ist falsy und ergäbe 1
 
+      - name: Version matches tag
+        if: env.TAG != ''
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test "${TAG#v}" = "$version" || { echo "::error::Tag $TAG passt nicht zu package.json version $version"; exit 1; }
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -47,13 +53,9 @@ jobs:
       - name: Check for deleted tests
         # Escape hatch: add PR label "tests-removed" and document the reason in the PR body ("Tests entfernt: ...").
         if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'tests-removed')
-        run: |
-          git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
-          node scripts/check-deleted-tests.ts "origin/${{ github.base_ref }}" HEAD
-
-      - name: Version matches tag
-        if: env.TAG != ''
-        run: test "v$(node -p "require('./package.json').version")" = "$TAG"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/check-deleted-tests.ts "origin/$BASE_REF" HEAD
 
       - name: Build debug APK
         run: npm run apk

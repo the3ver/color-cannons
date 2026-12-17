@@ -146,3 +146,27 @@ describe('gitignore', () => {
     expect(status('some/worktree/node_modules')).toBe('ignored');
   });
 });
+
+describe('release workflow', () => {
+  const yml = readFileSync('.github/workflows/apk.yml', 'utf8');
+  const stepIndex = (name: string) => yml.indexOf(`- name: ${name}`);
+
+  it('checks tag version against package.json before install and build', () => {
+    const check = stepIndex('Version matches tag');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(yml.indexOf('- uses: actions/setup-node'));
+    expect(check).toBeLessThan(stepIndex('Install'));
+    expect(check).toBeLessThan(stepIndex('Build debug APK'));
+    const step = yml.slice(check, yml.indexOf('\n\n', check));
+    expect(step).toContain("if: env.TAG != ''");
+    expect(step).toContain('"v$version" = "$TAG"');
+    expect(step).toContain("require('./package.json').version");
+    expect(step).toContain('exit 1');
+  });
+
+  it('uses github.base_ref only via env and does not refetch the base branch', () => {
+    expect(yml).not.toMatch(/run:[^\n]*\$\{\{\s*github\.base_ref/);
+    expect(yml).not.toMatch(/git fetch/);
+    expect(yml).toMatch(/BASE_REF:\s*\$\{\{\s*github\.base_ref\s*\}\}/);
+  });
+});

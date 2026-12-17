@@ -91,7 +91,7 @@ import {
 } from './pvp-ui';
 import { MECHANICS, isHighlighted, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
 import { tileMechanics, type TileMechanics } from './tile-mechanics';
-import { PULSE_RING_PX, PULSE_TICKS, planPulse, pulseAt, pulseIntensity, visiblePulseCells, type PulseStep } from './mechanic-pulse';
+import { PULSE_RING_PX, PULSE_TICKS, planPulse, pulseAt, pulseIntensity, thinRings, visiblePulseCells, type PulseStep } from './mechanic-pulse';
 import { TOAST_SHOW_TICKS, ToastThrottle, toastForEvent } from './mechanic-toast';
 import { loadSeen, markSeen, SEEN_ALL } from './seen';
 import { loadSettings, saveSettings, type Settings } from './settings';
@@ -375,6 +375,8 @@ export class App {
     (window as unknown as { __markerSizes?: () => { mark: CellMarkId; px: number }[] }).__markerSizes = () =>
       this.view.markerScreenSizes();
     // Proof helper: screen position of each cannon shot as last drawn (start must sit on its cannon).
+    // Proof helper: cube instances shown and drill tunnel cubes still held back.
+    (window as unknown as { __cubeStats?: () => { shown: number; held: number } }).__cubeStats = () => this.view.cubeStats();
     // Proof helper: on-screen position and size (CSS px) of each lock stone body, padlock symbol and cube edge.
     (window as unknown as { __lockStoneScreens?: () => unknown }).__lockStoneScreens = () => this.view.lockStoneScreens();
     (window as unknown as { __shotScreens?: () => { slot: number; k: number; x: number; y: number }[] }).__shotScreens = () =>
@@ -3235,13 +3237,14 @@ export class App {
     }
     this.view.setPulseGlow(cells, power);
     this.pulseLayer.hidden = false;
-    while (this.pulseRings.length < pts.length) {
+    const ringPts = thinRings(pts);
+    while (this.pulseRings.length < ringPts.length) {
       const ring = el('div', 'pulse-ring');
       this.pulseLayer.insertBefore(ring, this.pulseBubble);
       this.pulseRings.push(ring);
     }
     this.pulseRings.forEach((ring, k) => {
-      const pt = pts[k];
+      const pt = ringPts[k];
       ring.hidden = !pt;
       if (!pt) return;
       ring.style.left = `${pt.x.toFixed(1)}px`;
@@ -3251,6 +3254,7 @@ export class App {
     });
     this.root.dataset.pulse = step.mechanic.id;
     this.root.dataset.pulseCells = String(pts.length);
+    this.root.dataset.pulseRings = String(ringPts.length);
     this.root.dataset.pulseProgress = at.progress.toFixed(2);
 
     if (!step.bubble || pts.length === 0) {

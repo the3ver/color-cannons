@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { DRILL_DIAMETER, DRILL_TRAVEL_SECONDS, DrillEffects, drillCubeDelay } from '../src/render/fun-fx';
+import { DRILL_DIAMETER, DRILL_TIP_AHEAD, DRILL_TRAVEL_SECONDS, DrillEffects, drillCubeDelay } from '../src/render/fun-fx';
 
 vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => null }) });
 
@@ -42,6 +42,36 @@ describe('drill schedule', () => {
     expect(firstBatch).toBeLessThan(cells.length); // not all at once
     expect(t).toBeGreaterThanOrEqual(0.5);
     expect(t).toBeLessThanOrEqual(0.8);
+    fx.dispose();
+  });
+
+  it('removes a cube when the cone apex reaches its centre (not 1.3 to 1.8 cells later)', () => {
+    const size = { x: 10, y: 10, z: 10 };
+    const target = cell(5);
+    const fx = new DrillEffects();
+    fx.spawn(start, end, size, [target]);
+    const root = fx.object.children[0] as THREE.Group;
+    let tipX = NaN;
+    for (let t = 0; t < 2; t += 1 / 1200) {
+      const due = fx.update(1 / 1200);
+      if (due.length > 0) {
+        tipX = root.position.x + DRILL_TIP_AHEAD; // tunnel runs along +x, no aim tilt without viewDir
+        break;
+      }
+    }
+    // cell centre in pivot space: x + 0.5 - size.x / 2
+    expect(Math.abs(tipX - (target.x + 0.5 - size.x / 2))).toBeLessThan(0.1);
+    fx.dispose();
+  });
+
+  it('is one mesh (one draw call) with vertex colors', () => {
+    const fx = new DrillEffects();
+    fx.spawn(start, end, { x: 10, y: 10, z: 10 });
+    let meshes = 0;
+    fx.object.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes++;
+    });
+    expect(meshes).toBe(1);
     fx.dispose();
   });
 });

@@ -90,6 +90,7 @@ import {
   pvpEntryIconSvg,
 } from './pvp-ui';
 import { MECHANICS, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
+import { PULSE_TICKS, planPulse, pulseAt, pulseIntensity, visiblePulseCells, type PulseStep } from './mechanic-pulse';
 import { TOAST_SHOW_TICKS, ToastThrottle, toastForEvent } from './mechanic-toast';
 import { loadSeen, markSeen, SEEN_ALL } from './seen';
 import { loadSettings, saveSettings, type Settings } from './settings';
@@ -272,11 +273,19 @@ export class App {
   private infoOverlay: HTMLElement | null = null;
   /** Intro cards still to show for the running level, current one first. */
   private introQueue: MechanicDef[] = [];
+  /** Cards of this intro already confirmed; they pulse together once the last one is closed. */
+  private introShown: MechanicDef[] = [];
+  private pulsesStarted = 0;
   private readonly infoBtn = el('button', 'info-btn', 'i');
   private readonly mechToast = el('div', 'mech-toast');
   private readonly toastThrottle = new ToastThrottle();
   private mechToastUntilTick = 0;
   private mechToasts = 0;
+  /** Pulse + bubble after the intro cards: steps, start tick, rings and bubble DOM (see syncPulse). */
+  private pulse: { plan: PulseStep[]; startTick: number } | null = null;
+  private readonly pulseLayer = el('div', 'pulse-layer');
+  private readonly pulseBubble = el('div', 'pulse-bubble');
+  private readonly pulseRings: HTMLElement[] = [];
   private bot: { opts: BotOptions; mem: BotMemory } | null = null;
   private readonly speed: number;
   private slotOrigins: Vec3[] = [];
@@ -301,7 +310,13 @@ export class App {
     this.settings = loadSettings(localStorage);
     this.tutorialLayer.hidden = true;
     this.tutorialLayer.append(this.tutorialRing, this.tutorialBubble);
-    root.append(this.canvas, this.listScreen, this.shopScreen, this.pvpScreen, this.gameScreen, this.tutorialLayer);
+    this.pulseLayer.hidden = true;
+    this.pulseBubble.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      this.skipPulseStep();
+    });
+    this.pulseLayer.append(this.pulseBubble);
+    root.append(this.canvas, this.listScreen, this.shopScreen, this.pvpScreen, this.gameScreen, this.tutorialLayer, this.pulseLayer);
     this.view = new GameView(this.canvas);
     this.applySettings();
     this.buildGameScreen();
@@ -2221,6 +2236,7 @@ export class App {
       }
     }
     this.renderDom(state);
+    if (this.pulse) this.syncPulse(state);
     if (!this.skipRender) {
       // Resize before render: setSize clears the WebGL buffer, so a resize after render would show an empty frame.
       this.view.adaptPixelRatio(frameMs, this.lastCpuMs);
@@ -2619,7 +2635,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.40';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.41';
   }
 
   private cleanupPvpSession(): void {
@@ -3093,6 +3109,7 @@ export class App {
   private closeModals(): void {
     this.closeSettings();
     this.closeInfo();
+    this.stopPulse();
   }
 
   private closeSettings(): boolean {
@@ -3125,14 +3142,142 @@ export class App {
     this.toastThrottle.reset();
     this.mechToastUntilTick = 0;
     this.infoBtn.hidden = true;
+    this.stopPulse();
+    this.introShown = [];
+  }
+
+  // ---------- pulse after intro cards ----------
+
+  private stopPulse(): void {
+    this.pulse = null;
+    this.pulseLayer.hidden = true;
+    this.root.dataset.pulse = '';
+    this.root.dataset.pulseBubble = '';
+    for (const r of this.pulseRings) r.hidden = true;
+  }
+
+  /** Starts the pulse for the cards just confirmed ("Verstanden"): one 2 s step per mechanic with cells. */
+  private startPulse(shown: readonly MechanicDef[]): void {
+    const state = this.state;
+    if (!state || this.tutorial || this.pvpActive || this.opts.autoplay) return;
+    const plan = planPulse(shown, state);
+    if (plan.length === 0) return;
+    this.pulse = { plan, startTick: state.tick };
+    this.pulsesStarted++;
+    this.root.dataset.pulses = String(this.pulsesStarted);
+    this.syncPulse(state);
+  }
+
+  /** Tap on the bubble: jump to the next step (or end). */
+  private skipPulseStep(): void {
+    const state = this.state;
+    const run = this.pulse;
+    if (!state || !run) return;
+    const at = pulseAt(run.plan, run.startTick, state.tick);
+    if (!at) return;
+    run.startTick -= (1 - at.progress) * PULSE_TICKS;
+    this.syncPulse(state);
+  }
+
+  /** Free rectangle for the bubble: between HUD, item bar and lanes (phone) or the tablet stage. */
+  private pulseFreeRect(vw: number, vh: number): { x: number; y: number; w: number; h: number } {
+    if (this.stage) return { x: this.stage.x, y: this.stage.y, w: this.stage.width, h: this.stage.height };
+    const hud = this.gameScreen.querySelector('.hud')?.getBoundingClientRect();
+    const top = (hud && hud.height > 0 ? hud.bottom : 64) + 6;
+    const bar = this.itemBar.getBoundingClientRect();
+    const left = bar.width > 0 ? bar.right + 6 : 8;
+    const bottom = this.lanesTop(vh - 260) - 6;
+    return { x: left, y: top, w: vw - 8 - left, h: Math.max(40, bottom - top) };
+  }
+
+  /** Rings on the visible cells of the running step and, for the first steps, the bubble pointing at one of them. */
+  private syncPulse(state: GameState): void {
+    const run = this.pulse;
+    const at = run ? pulseAt(run.plan, run.startTick, state.tick) : null;
+    if (!run || !at || this.root.dataset.screen !== 'game') {
+      if (this.pulse) this.stopPulse();
+      return;
+    }
+    const step = run.plan[at.index]!;
+    const vw = window.innerWidth || 412;
+    const vh = window.innerHeight || 915;
+    const free = this.pulseFreeRect(vw, vh);
+    const power = pulseIntensity(at.progress);
+    const cells = visiblePulseCells(state, step.cells, 24);
+    const { x: sx, z: sz } = state.grid.size;
+    const pts = cells.map((i) => ({
+      i,
+      ...this.view.cubeScreen({ x: i % sx, y: Math.floor(i / (sx * sz)), z: Math.floor(i / sx) % sz }, state.angle, state.tilt),
+    }));
+    this.pulseLayer.hidden = false;
+    while (this.pulseRings.length < pts.length) {
+      const ring = el('div', 'pulse-ring');
+      this.pulseLayer.insertBefore(ring, this.pulseBubble);
+      this.pulseRings.push(ring);
+    }
+    this.pulseRings.forEach((ring, k) => {
+      const pt = pts[k];
+      ring.hidden = !pt;
+      if (!pt) return;
+      ring.style.left = `${pt.x.toFixed(1)}px`;
+      ring.style.top = `${pt.y.toFixed(1)}px`;
+      ring.style.opacity = String(power.toFixed(2));
+      ring.style.transform = `scale(${(0.7 + 0.8 * power).toFixed(2)})`;
+    });
+    this.root.dataset.pulse = step.mechanic.id;
+    this.root.dataset.pulseCells = String(pts.length);
+    this.root.dataset.pulseProgress = at.progress.toFixed(2);
+
+    const cx = free.x + free.w / 2;
+    const cy = free.y + free.h / 2;
+    let target: { x: number; y: number } | undefined;
+    let best = Infinity;
+    for (const pt of pts) {
+      const d = Math.hypot(pt.x - cx, pt.y - cy);
+      if (d < best) {
+        best = d;
+        target = pt;
+      }
+    }
+    if (!step.bubble || !target) {
+      this.pulseBubble.hidden = true;
+      this.root.dataset.pulseBubble = '';
+      return;
+    }
+    const b = this.pulseBubble;
+    if (b.dataset.id !== step.mechanic.id) {
+      b.dataset.id = step.mechanic.id;
+      b.textContent = step.mechanic.name;
+    }
+    b.hidden = false;
+    this.root.dataset.pulseBubble = step.mechanic.name;
+    const bw = b.offsetWidth;
+    const bh = b.offsetHeight;
+    const left = Math.min(free.x + free.w - bw, Math.max(free.x, target.x - bw / 2));
+    const above = target.y - 26 - bh >= free.y;
+    const rawTop = above ? target.y - 26 - bh : target.y + 26;
+    const top = Math.min(free.y + free.h - bh, Math.max(free.y, rawTop));
+    b.dataset.dir = above ? 'up' : 'down';
+    b.style.left = `${Math.round(left)}px`;
+    b.style.top = `${Math.round(top)}px`;
+    b.style.setProperty('--arrow-x', `${Math.round(Math.min(bw - 14, Math.max(14, target.x - left)))}px`);
   }
 
   /** Marks the shown intro card as seen and moves on to the next one, or starts the level. */
   private dismissIntroCard(): void {
     const card = this.introQueue.shift();
-    if (card) markSeen(localStorage, [card.id]);
-    if (this.introQueue.length > 0) this.renderIntroCard();
-    else this.closeInfo();
+    if (card) {
+      markSeen(localStorage, [card.id]);
+      this.introShown.push(card);
+    }
+    if (this.introQueue.length > 0) {
+      this.renderIntroCard();
+      return;
+    }
+    const shown = this.introShown;
+    this.introShown = [];
+    this.closeInfo();
+    this.startPulse(shown);
   }
 
   /** 'intro' shows one card after another with "Verstanden"; 'info' and 'lexicon' list all cards. */

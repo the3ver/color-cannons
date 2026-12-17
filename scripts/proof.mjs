@@ -4452,6 +4452,83 @@ try {
     }
   });
 
+  section('52', 'mechanic-pulse', 'page', async () => {
+    // 52: after the intro cards the cells of each new mechanic pulse for 2 s with a speech bubble; once per mechanic. Fresh storage.
+    const must = (cond, msg) => {
+      if (!cond) throw new Error(`mechanic-pulse 52: ${msg}`);
+    };
+    const data = (p, key) => p.evaluate((k) => document.getElementById('app')?.dataset[k] ?? '', key);
+    const pulseLevel = 10; // Schloss-Steine + Raketen-Würfel
+    const avoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.board'];
+    const run = async (width, height, tag) => {
+      const ctx = await browser.newContext({ ...phone, viewport: { width, height } });
+      const p = watch(await ctx.newPage());
+      try {
+        await p.goto(BASE);
+        await p.evaluate(() => {
+          localStorage.clear();
+          localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
+        });
+        await p.goto(`${BASE}?level=${pulseLevel}&speed=0.5`);
+        await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+        must((await data(p, 'pulse')) === '', 'pulse before the card is confirmed');
+        await p.click('.mech-ok');
+        await p.waitForSelector('.info-dialog .mech-card[data-mechanic="rocket-cube"]');
+        await p.click('.mech-ok');
+        await p.waitForSelector('.info-dialog', { state: 'detached' });
+        const startTick = Number(await data(p, 'tick'));
+        await p.waitForFunction(
+          () => {
+            const d = document.getElementById('app')?.dataset;
+            return d?.pulse === 'lock-stone' && Number(d.pulseProgress) >= 0.45 && Number(d.pulseProgress) <= 0.6;
+          },
+          undefined,
+          { timeout: 15000, polling: 30 },
+        );
+        const cells = Number(await data(p, 'pulseCells'));
+        const bubble = await data(p, 'pulseBubble');
+        must(cells > 0, `no pulsing cells (${cells})`);
+        must(bubble === 'Schloss-Stein', `bubble text "${bubble}"`);
+        const box = await p.evaluate(
+          ([avoidSels]) => {
+            const b = document.querySelector('.pulse-bubble');
+            if (!b || b.hidden) return { missing: true };
+            const r = b.getBoundingClientRect();
+            const hits = [];
+            for (const a of avoidSels) {
+              for (const o of document.querySelectorAll(a)) {
+                const q = o.getBoundingClientRect();
+                if (q.width > 0 && q.height > 0 && r.right > q.left + 1 && r.left < q.right - 1 && r.bottom > q.top + 1 && r.top < q.bottom - 1) hits.push(a);
+              }
+            }
+            const rings = [...document.querySelectorAll('.pulse-ring')].filter((e) => !e.hidden && Number(e.style.opacity) > 0.3).length;
+            return { missing: false, hits, rings, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+          },
+          [avoid],
+        );
+        must(!box.missing && box.inside && box.hits.length === 0, `bubble ${JSON.stringify(box)}`);
+        await capture(p, { path: `${OUT}/52-${tag}-pulse-lock-stone.png` });
+        console.log(`mechanic-pulse 52 ${tag}: pulse ${cells} cells, bubble "${bubble}" at ${box.x},${box.y} ${box.w}x${box.h}, ${box.rings} bright rings, clear of HUD/item bar/lanes/board`);
+        await p.waitForFunction(() => document.getElementById('app')?.dataset.pulse === 'rocket-cube', undefined, { timeout: 15000, polling: 30 });
+        await p.waitForFunction(() => document.getElementById('app')?.dataset.pulse === '', undefined, { timeout: 15000, polling: 30 });
+        const endTick = Number(await data(p, 'tick'));
+        const span = endTick - startTick;
+        must(span >= 230 && span <= 270, `2 steps of 2 s = 240 ticks, saw ${span}`);
+        must((await p.locator('.pulse-bubble:visible').count()) === 0, 'bubble still visible after the pulse');
+        console.log(`mechanic-pulse 52 ${tag}: both steps done after ${span} ticks, bubble gone`);
+        await p.reload();
+        await p.waitForSelector(`#app[data-screen="game"][data-level="${pulseLevel}"]`);
+        await p.waitForTimeout(1200);
+        must((await data(p, 'pulse')) === '' && (await p.locator('.pulse-bubble:visible, .pulse-ring:visible').count()) === 0, 'pulse after reload');
+        console.log(`mechanic-pulse 52 ${tag}: no pulse after reload`);
+      } finally {
+        await ctx.close();
+      }
+    };
+    await run(phone.viewport.width, phone.viewport.height, '412');
+    await run(360, 780, '360');
+  });
+
   section('45', 'mechanic-intro', 'page', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {

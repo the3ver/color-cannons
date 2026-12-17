@@ -65,6 +65,8 @@ export interface LockStoneLook {
   y: number;
   z: number;
   hex: number;
+  /** Key color: picks the glyph on the padlock. */
+  key: ColorId;
 }
 
 /** Surface lock stones in state order. Unlocked stones are gone from `state.lockStones`, so their look disappears with them. */
@@ -78,7 +80,7 @@ export function lockStoneLooks(state: GameState, palette: readonly number[]): Lo
     const y = Math.floor(i / sxz);
     const rest = i - y * sxz;
     const z = Math.floor(rest / sx);
-    out.push({ cell: i, x: rest - z * sx, y, z, hex: state.sandstormActive ? SANDSTORM_CUBE_HEX : palette[keyColor]! });
+    out.push({ cell: i, x: rest - z * sx, y, z, hex: state.sandstormActive ? SANDSTORM_CUBE_HEX : palette[keyColor]!, key: keyColor });
   }
   return out;
 }
@@ -336,6 +338,7 @@ export class CubeInstances {
   private writeLockStones(body: THREE.InstancedMesh | null, symbol: THREE.InstancedMesh | null): void {
     if (!body && !symbol) return;
     const cap = Math.min(body?.instanceMatrix.count ?? Infinity, symbol?.instanceMatrix.count ?? Infinity);
+    const cells = symbol?.geometry.getAttribute('aCell') as THREE.InstancedBufferAttribute | undefined;
     let m = 0;
     for (const s of lockStoneLooks(this.state, this.palette)) {
       if (m >= cap) break;
@@ -343,6 +346,7 @@ export class CubeInstances {
       body?.setMatrixAt(m, this.tmpMatrix);
       symbol?.setMatrixAt(m, this.tmpMatrix);
       symbol?.setColorAt(m, this.tmpColor.setHex(s.hex));
+      cells?.setX(m, s.key);
       m++;
     }
     for (const mesh of [body, symbol]) {
@@ -351,6 +355,7 @@ export class CubeInstances {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    if (cells) cells.needsUpdate = true;
   }
 
   private writeTwoStage(mesh: THREE.InstancedMesh | null): void {

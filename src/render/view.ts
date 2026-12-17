@@ -16,7 +16,7 @@ import { DrillEffects } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
-import { IceOverlay, LockStoneOverlay, LockSymbolMarkers, TwoStageOverlay } from './stage-fx';
+import { IceOverlay, LOCK_STONE_LOOK, LockStoneOverlay, LockSymbolMarkers, TwoStageOverlay } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
 export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
@@ -416,6 +416,33 @@ export class GameView {
       }
     }
     return out;
+  }
+
+  /** Proof: screen centre and edge (CSS px) of every lock stone body (`body`), padlock quad (`symbol`) and plain cube (`cube`), nearest to the camera first. */
+  lockStoneScreens(): { x: number; y: number; body: number; symbol: number; cube: number; depth: number }[] {
+    const out: { x: number; y: number; body: number; symbol: number; cube: number; depth: number }[] = [];
+    const mesh = this.stageOverlays.lockStone;
+    if (!this.state || !mesh) return out;
+    this.pivot.rotation.set(this.state.tilt, this.state.angle, 0);
+    this.pivot.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld();
+    const projY = this.camera.projectionMatrix.elements[5]!;
+    const k = (projY * (this.height / 2));
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, this.tmpMatrix);
+      this.tmpVec.setFromMatrixPosition(this.tmpMatrix).applyMatrix4(mesh.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
+      const depth = -this.tmpVec.z;
+      const ndc = this.tmpVec.clone().applyMatrix4(this.camera.projectionMatrix);
+      out.push({
+        x: ((ndc.x + 1) / 2) * this.width,
+        y: ((1 - ndc.y) / 2) * this.height,
+        body: (LOCK_STONE_LOOK.size * k) / depth,
+        symbol: (markerWorldSize(depth, projY) * k) / depth,
+        cube: k / depth,
+        depth,
+      });
+    }
+    return out.sort((a, b) => a.depth - b.depth);
   }
 
   /** Highlight the aimed cube (grid cell) or hide the highlight (null). */

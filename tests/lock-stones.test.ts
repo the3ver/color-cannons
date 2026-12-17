@@ -431,3 +431,34 @@ describe('lockStoneLooks', () => {
     expect(lockStoneLooks(state, pal).map((l) => l.x)).toEqual([2]);
   });
 });
+
+describe('lock stone look: recognisability', () => {
+  it('gives every key colour its own glyph (shape, not hue)', async () => {
+    const { LOCK_GLYPHS, lockGlyph, lockGlyphSvg } = await import('../src/render/lock-glyphs');
+    expect(LOCK_GLYPHS.length).toBe(6);
+    expect(new Set(LOCK_GLYPHS.map((g) => g.path)).size).toBe(6);
+    expect(new Set(LOCK_GLYPHS.map((g) => g.name)).size).toBe(6);
+    expect(new Set([0, 1, 2, 3, 4, 5].map((k) => lockGlyphSvg(k))).size).toBe(6);
+    expect(lockGlyph(6)).toBe(lockGlyph(0));
+  });
+
+  it('lockStoneLooks carries the key color for the glyph, even in a sandstorm', () => {
+    const level = makeTinyLevel(
+      [
+        { x: 0, y: 0, z: 0, color: 0 },
+        { x: 3, y: 0, z: 0, color: 4 },
+      ],
+      { x: 4, y: 1, z: 1 },
+    );
+    const state = createGame(level, { presetDeck: [{ color: 0, shots: 1 }, { color: 4, shots: 1 }] });
+    addLockStone(state, 1, 0, 0, 0);
+    addLockStone(state, 2, 0, 0, 4);
+    state.sandstormActive = true;
+    expect(lockStoneLooks(state, paletteHex(1)).map((l) => l.key)).toEqual([0, 4]);
+  });
+
+  it('stone body overhangs the cube clearly', async () => {
+    const { LOCK_STONE_LOOK } = await import('../src/render/stage-fx');
+    expect(LOCK_STONE_LOOK.size).toBeGreaterThanOrEqual(1.1);
+  });
+});

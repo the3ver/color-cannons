@@ -1,3 +1,4 @@
+import { LOCK_GLYPHS } from './lock-glyphs';
 import * as THREE from 'three';
 import type { SpecialIconId } from '../levels/special';
 import { MarkerBase } from './marker-base';
@@ -268,16 +269,16 @@ export class IceOverlay {
 
 /** Look of the R2 lock stone body (shared by the texture and the tests). */
 export const LOCK_STONE_LOOK = {
-  /** Box edge: a hair above the rounded cube, so its corners stand out as sharp edges and nothing z-fights. */
-  size: 1.01,
-  base: '#3b3e45',
-  light: '#7d828c',
-  dark: '#15171b',
+  /** Box edge: clearly larger than the rounded cube (1), so the stone overhangs its neighbours and its dark mass shows around the padlock. */
+  size: 1.16,
+  base: '#34373e',
+  light: '#a9aeb8',
+  dark: '#0d0e11',
 } as const;
 
 /**
- * Face texture of an R2 lock stone: dark, flat-shaded block with a hard bevel and cracks. Reads as
- * "stone" by form and contrast, without any hue; the key color lives on the floating lock symbol.
+ * Face texture of an R2 lock stone: dark block with a black outline, a bright bevel and cracks with a
+ * light rim. Reads as "stone" by form and contrast, without any hue; the key color lives on the padlock.
  */
 export function lockStoneBodyTexture(): THREE.Texture {
   const size = 128;
@@ -292,11 +293,11 @@ export function lockStoneBodyTexture(): THREE.Texture {
     for (let i = 0; i < 70; i++) {
       const x = (i * 53) % size;
       const y = (i * 97 + i * i * 7) % size;
-      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.18)';
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.22)';
       g.fillRect(x, y, 3 + (i % 3), 2 + (i % 2));
     }
     // Hard bevel: light top/left, dark bottom/right.
-    const b = size * 0.09;
+    const b = size * 0.12;
     g.fillStyle = light;
     g.beginPath();
     g.moveTo(0, 0); g.lineTo(size, 0); g.lineTo(size - b, b); g.lineTo(b, b); g.lineTo(b, size - b); g.lineTo(0, size);
@@ -305,24 +306,28 @@ export function lockStoneBodyTexture(): THREE.Texture {
     g.beginPath();
     g.moveTo(size, size); g.lineTo(0, size); g.lineTo(b, size - b); g.lineTo(size - b, size - b); g.lineTo(size - b, b); g.lineTo(size, 0);
     g.closePath(); g.fill();
-    // Cracks: dark zig-zag lines with a thin light edge.
+    // Cracks: dark zig-zag lines with a bright rim on both sides.
     const cracks: number[][][] = [
-      [[22, 14], [40, 40], [34, 62], [58, 84], [52, 112]],
-      [[104, 20], [86, 44], [92, 66], [72, 78]],
-      [[36, 62], [14, 76], [10, 96]],
-      [[92, 66], [112, 88], [106, 110]],
+      [[22, 20], [40, 44], [34, 64], [58, 84], [52, 108]],
+      [[104, 24], [86, 46], [92, 66], [72, 78]],
+      [[36, 64], [18, 76], [16, 96]],
+      [[92, 66], [108, 88], [102, 106]],
     ];
     g.lineCap = 'round';
     g.lineJoin = 'round';
-    for (const [w, col, dx] of [[6, 'rgba(255,255,255,0.25)', 1.5], [4.5, dark, 0]] as const) {
+    for (const [w, col] of [[9, 'rgba(235,238,245,0.75)'], [4.5, dark]] as const) {
       g.lineWidth = w;
       g.strokeStyle = col;
       for (const c of cracks) {
         g.beginPath();
-        c.forEach(([x, y], i) => (i ? g.lineTo(x! + dx, y! + dx) : g.moveTo(x! + dx, y! + dx)));
+        c.forEach(([x, y], i) => (i ? g.lineTo(x!, y!) : g.moveTo(x!, y!)));
         g.stroke();
       }
     }
+    // Black outline around every face.
+    g.strokeStyle = '#000';
+    g.lineWidth = size * 0.07;
+    g.strokeRect(0, 0, size, size);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -338,6 +343,7 @@ export class LockStoneOverlay {
   create(capacity: number): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
     mesh.count = 0;
+    mesh.raycast = () => {}; // pickCube only targets the cube mesh
     return mesh;
   }
 
@@ -348,32 +354,53 @@ export class LockStoneOverlay {
   }
 }
 
+/** Atlas grid of the padlock symbols: one cell per key colour (ColorId = cell index). */
+export const LOCK_ATLAS = { cols: 3, rows: 2 } as const;
+
 /**
- * Padlock glyph for the floating lock symbol: dark body, shackle and keyhole. The disc behind it
- * (MarkerBase halo) is white and gets multiplied by the per-instance key color.
+ * Padlock atlas: per key colour a padlock with a dark shackle, a white body (tinted by the
+ * per-instance key color) with a dark outline, and that key colour's glyph on the body.
  */
 export function lockSymbolTexture(): THREE.Texture {
-  const size = 128;
+  const cell = 128;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+  canvas.width = cell * LOCK_ATLAS.cols;
+  canvas.height = cell * LOCK_ATLAS.rows;
   const g = canvas.getContext('2d');
   if (g) {
-    const cx = size / 2;
-    g.strokeStyle = '#1b1d22';
-    g.lineWidth = size * 0.085;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.arc(cx, size * 0.44, size * 0.15, Math.PI, 0, false);
-    g.stroke();
-    g.fillStyle = '#1b1d22';
-    g.beginPath();
-    g.roundRect(size * 0.26, size * 0.44, size * 0.48, size * 0.34, size * 0.06);
-    g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.arc(cx, size * 0.56, size * 0.05, 0, Math.PI * 2);
-    g.fill();
-    g.fillRect(cx - size * 0.022, size * 0.56, size * 0.044, size * 0.13);
+    for (let k = 0; k < LOCK_GLYPHS.length; k++) {
+      g.save();
+      g.translate((k % LOCK_ATLAS.cols) * cell, Math.floor(k / LOCK_ATLAS.cols) * cell);
+      const cx = cell / 2;
+      // Shackle: dark outer stroke with a white core.
+      g.lineCap = 'round';
+      g.beginPath();
+      g.arc(cx, cell * 0.4, cell * 0.17, Math.PI, 0, false);
+      g.lineTo(cx + cell * 0.17, cell * 0.5);
+      g.moveTo(cx - cell * 0.17, cell * 0.4);
+      g.lineTo(cx - cell * 0.17, cell * 0.5);
+      g.strokeStyle = '#1b1d22';
+      g.lineWidth = cell * 0.13;
+      g.stroke();
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = cell * 0.05;
+      g.stroke();
+      // Body: dark outline, white fill.
+      g.beginPath();
+      g.roundRect(cell * 0.14, cell * 0.44, cell * 0.72, cell * 0.5, cell * 0.1);
+      g.fillStyle = '#1b1d22';
+      g.fill();
+      g.beginPath();
+      g.roundRect(cell * 0.2, cell * 0.5, cell * 0.6, cell * 0.38, cell * 0.06);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      // Glyph of this key colour.
+      g.translate(cx - cell * 0.15, cell * 0.69 - cell * 0.15);
+      g.scale((cell * 0.3) / 24, (cell * 0.3) / 24);
+      g.fillStyle = '#1b1d22';
+      g.fill(new Path2D(LOCK_GLYPHS[k]!.path));
+      g.restore();
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -381,10 +408,10 @@ export function lockSymbolTexture(): THREE.Texture {
   return tex;
 }
 
-/** Floating billboard padlock in the key color over each R2 lock stone (a MarkerBase kind, one draw call). */
+/** Floating billboard padlock in the key color over each R2 lock stone (a MarkerBase kind, one draw call; glyph per key colour via atlas). */
 export class LockSymbolMarkers extends MarkerBase {
   constructor() {
-    super(lockSymbolTexture(), { glow: 0xffffff, speed: 1, mix: 0 });
+    super(lockSymbolTexture(), { glow: 0xffffff, speed: 1, mix: 0 }, { atlas: LOCK_ATLAS, halo: false });
   }
 }
 

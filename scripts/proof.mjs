@@ -4294,7 +4294,11 @@ try {
     // (game paused, no render after setState: a stale camera matrix put the starts far above the cannons).
     // Own context with real time and fresh storage, so the intro card shows; dpr 1 captures, because a DPR
     // switch resizes the view and recomputes the starts, which would hide the bug.
-    const ctx = await browser.newContext(phone);
+    for (const [viewport, tag] of [
+      [phone.viewport, '412'],
+      [{ width: 360, height: 780 }, '360'],
+    ]) {
+    const ctx = await browser.newContext({ ...phone, viewport });
     const p = watch(await ctx.newPage());
     try {
       await p.goto(BASE);
@@ -4302,7 +4306,8 @@ try {
         localStorage.clear();
         localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
       });
-      await p.goto(`${BASE}?level=4&speed=0.05`);
+      const cardLevel = 4; // first level with an intro card (a puzzle level; the card is the point)
+      await p.goto(`${BASE}?level=${cardLevel}&speed=0.05`);
       await p.waitForSelector('.mech-ok');
       while (await p.locator('.mech-ok').count()) await p.click('.mech-ok');
       const lanes = await p.locator('.row-front .cell').count();
@@ -4316,7 +4321,7 @@ try {
         throw new Error('projectile-muzzle 48: no shot in flight');
       };
       const shots = await firstShots(0.08);
-      await capture(p, { path: `${OUT}/48a-shot-at-muzzle.png`, dpr: 1 });
+      await capture(p, { path: `${OUT}/48a-shot-at-muzzle-${tag}.png`, dpr: 1 });
       const slots = await p.evaluate(() =>
         [...document.querySelectorAll('.slot')].map((s) => {
           const r = s.getBoundingClientRect();
@@ -4332,10 +4337,11 @@ try {
         });
       if (off.length) throw new Error(`projectile-muzzle 48: fresh shots off their cannon: ${JSON.stringify({ off, slots })}`);
       await p.waitForFunction(() => (window.__shotScreens?.() ?? []).some((x) => x.k >= 0.4 && x.k <= 0.7), null, { timeout: 30000 });
-      await capture(p, { path: `${OUT}/48b-shot-on-the-way.png`, dpr: 1 });
-      console.log(`projectile-muzzle: ${shots.length} fresh shots start on their cannon after the intro card`);
+      await capture(p, { path: `${OUT}/48b-shot-on-the-way-${tag}.png`, dpr: 1 });
+      console.log(`projectile-muzzle ${tag}: ${shots.length} fresh shots start on their cannon after the intro card`);
     } finally {
       await ctx.close();
+    }
     }
   });
 

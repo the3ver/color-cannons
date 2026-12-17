@@ -2613,7 +2613,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.37';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.38';
   }
 
   private cleanupPvpSession(): void {

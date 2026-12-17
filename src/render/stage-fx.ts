@@ -2,54 +2,112 @@ import * as THREE from 'three';
 import type { SpecialIconId } from '../levels/special';
 import { rocketSvg } from './rocket-icon';
 
-/**
- * Face texture for R1 two-stage cubes: a centered white core dot with a darker rim,
- * transparent outside so the cube's outer color A remains dominant. Multiplied by
- * `instanceColor` (inner color B) on the InstancedMesh.
- */
-export function twoStageOverlayTexture(): THREE.Texture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d');
-  if (g) {
-    const c = size / 2;
-    // Darker rim (multiplied by inner color B) for separation against outer color A
-    g.beginPath();
-    g.arc(c, c, size * 0.29, 0, Math.PI * 2);
-    g.fillStyle = '#484848';
-    g.fill();
+/** Look of the R1 two-stage cube: glass shell in color A around a visibly smaller core in color B. */
+export const TWO_STAGE_LOOK = {
+  /** Core half-width as a share of the face (0.5 = core covers 50 % of each face edge). */
+  coreHalf: 0.27,
+  /** Dark outline ring width around the core; makes the core readable by contrast, not only by hue. */
+  outline: 0.06,
+  /** Opacity of the glass over the cube face (cube color A shines through). */
+  glassAlpha: 0.14,
+  /** Extra opacity and brightness at grazing angles. */
+  rimAlpha: 0.4,
+  rimPower: 2.0,
+  /** Strength of the sliding glint on the glass. */
+  glint: 0.35,
+  /** Shell edge length; a hair above the cube so it never z-fights. */
+  size: 1.02,
+} as const;
 
-    // Bright inner core dot (multiplied by inner color B -> pure B)
-    g.beginPath();
-    g.arc(c, c, size * 0.22, 0, Math.PI * 2);
-    g.fillStyle = '#ffffff';
-    g.fill();
+const TWO_STAGE_VERT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+varying vec3 vObj;
+varying vec3 vCore;
+void main() {
+  vUv = uv;
+  vCore = instanceColor;
+  mat4 mv = modelViewMatrix * instanceMatrix;
+  vec4 vp = mv * vec4(position, 1.0);
+  vN = normalize(mat3(mv) * normal);
+  vV = -vp.xyz;
+  vObj = (instanceMatrix * vec4(position, 1.0)).xyz;
+  gl_Position = projectionMatrix * vp;
+}`;
+
+const TWO_STAGE_FRAG = /* glsl */ `
+uniform float coreHalf;
+uniform float outline;
+uniform float glassAlpha;
+uniform float rimAlpha;
+uniform float rimPower;
+uniform float glint;
+uniform float time;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+varying vec3 vObj;
+varying vec3 vCore;
+void main() {
+  vec2 q = abs(vUv - 0.5);
+  float d = max(q.x, q.y);
+  float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), rimPower);
+  float band = fract((vObj.x + vObj.y * 0.7 + vObj.z * 0.4) * 0.22 - time * 0.35);
+  float g = smoothstep(0.0, 0.04, band) * (1.0 - smoothstep(0.04, 0.12, band)) * glint;
+  vec3 col;
+  float a;
+  if (d < coreHalf) {
+    // Core B: brighter in the middle, shaded to the edge so it reads as a solid block.
+    float k = 1.0 - smoothstep(0.0, coreHalf, d) * 0.35;
+    col = vCore * k;
+    a = 1.0;
+  } else if (d < coreHalf + outline) {
+    col = vec3(0.07, 0.08, 0.1);
+    a = 0.95;
+  } else {
+    // Glass in front of color A: faint white veil, bright bevel at the face edge, Fresnel rim.
+    float edge = smoothstep(0.42, 0.5, d);
+    col = vec3(0.92, 0.97, 1.0) + vec3(g);
+    a = clamp(glassAlpha + edge * 0.45 + rimAlpha * fres + g * 0.5, 0.0, 0.9);
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
+  gl_FragColor = vec4(col, a);
+  #include <colorspace_fragment>
+}`;
 
-/** Instanced core-dot boxes over R1 two-stage surface cubes, tinted to each cube's inner color. */
+/** Instanced glass shells with a smaller colored core over R1 two-stage surface cubes. One draw call. */
 export class TwoStageOverlay {
-  readonly geometry = new THREE.BoxGeometry(0.96, 0.96, 0.96);
-  readonly material = new THREE.MeshBasicMaterial({
-    map: twoStageOverlayTexture(),
+  readonly geometry = new THREE.BoxGeometry(TWO_STAGE_LOOK.size, TWO_STAGE_LOOK.size, TWO_STAGE_LOOK.size);
+  readonly material = new THREE.ShaderMaterial({
+    uniforms: {
+      coreHalf: { value: TWO_STAGE_LOOK.coreHalf },
+      outline: { value: TWO_STAGE_LOOK.outline },
+      glassAlpha: { value: TWO_STAGE_LOOK.glassAlpha },
+      rimAlpha: { value: TWO_STAGE_LOOK.rimAlpha },
+      rimPower: { value: TWO_STAGE_LOOK.rimPower },
+      glint: { value: TWO_STAGE_LOOK.glint },
+      time: { value: 0 },
+    },
+    vertexShader: TWO_STAGE_VERT,
+    fragmentShader: TWO_STAGE_FRAG,
     transparent: true,
-    alphaTest: 0.4,
+    depthWrite: false,
   });
 
   create(capacity: number): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
     mesh.count = 0;
+    mesh.renderOrder = 2;
     return mesh;
+  }
+
+  /** Glint clock in simulation seconds: stands still while the game is paused. */
+  setTime(seconds: number): void {
+    this.material.uniforms.time!.value = seconds;
   }
 
   dispose(): void {
     this.geometry.dispose();
-    this.material.map?.dispose();
     this.material.dispose();
   }
 }

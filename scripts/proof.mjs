@@ -26,7 +26,9 @@ async function loadProofLevels() {
     if (!funResonance || !funDrill) {
       throw new Error('proof requires fun levels covering resonance and drill');
     }
-    return { ...pickProofLevels(LEVEL_SPECS), bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
+    const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
+    if (!twoStage) throw new Error('proof requires a twoStage level');
+    return { ...pickProofLevels(LEVEL_SPECS), twoStage, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
   } finally {
     await vite.close();
   }
@@ -4362,6 +4364,26 @@ try {
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
       await capture(page, { path: `${OUT}/49-ice-shell-${tag}.png` });
       console.log(`ice-shell-look ${tag}: ${ice} ice cells, ${perf.calls} draw calls, ${perf.triangles} triangles`);
+    }
+  });
+
+  section('50', 'two-stage-look', 'page', async () => {
+    // 50: two-stage cubes (R1) show a glass shell in color A around a smaller dark-outlined core in color B, one instanced draw.
+    // Text line: two-stage cells, draw calls, triangles at 412 and 360 px.
+    for (const [viewport, tag] of [
+      [phone.viewport, '412'],
+      [{ width: 360, height: 780 }, '360'],
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${BASE}?level=${PROOF_LEVELS.twoStage}&perf=1`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.twoStage}"]`);
+      const cells = Number(await page.evaluate(() => document.getElementById('app')?.dataset.twoStageLeft ?? 0));
+      if (cells <= 0) throw new Error(`two-stage-look 50: no two-stage cells at ${tag}`);
+      await page.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf && JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0), null, { timeout: 15000 });
+      await page.waitForTimeout(600);
+      const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
+      await capture(page, { path: `${OUT}/50-two-stage-${tag}.png` });
+      console.log(`two-stage-look ${tag}: ${cells} two-stage cells, ${perf.calls} draw calls, ${perf.triangles} triangles`);
     }
   });
 

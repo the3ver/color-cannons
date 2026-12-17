@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
-import { shapeAngle } from '../core/game';
+import { shapeAngle, TICK_HZ } from '../core/game';
 import type { ItemId } from '../core/items';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
@@ -546,6 +546,7 @@ export class GameView {
     this.lastShapeMs = this.instances?.update() ? performance.now() - t0 : 0;
     const playing = state.status === 'playing';
     const t = state.tick + (playing ? alpha : 0);
+    this.twoStageFx.setTime(t / TICK_HZ);
     const angle = shapeAngle(state, playing ? alpha : 0);
     const tilt = state.tilt;
     this.pivot.rotation.set(tilt, angle, 0);

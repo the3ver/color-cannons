@@ -17,6 +17,7 @@ import type { ColorId, Level } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 import { worldForLevel, WORLDS } from '../src/levels/worlds';
 import { CubeInstances, icedHex } from '../src/render/cube-instances';
+import { TWO_STAGE_LOOK, TwoStageOverlay } from '../src/render/stage-fx';
 
 function stepUntil(state: GameState, maxTicks: number, pred: (e: GameEvent) => boolean): GameEvent[] {
   const all: GameEvent[] = [];
@@ -254,3 +255,89 @@ describe('CubeInstances stage overlays (R1 & Frost-Panzer)', () => {
     mat.dispose();
   });
 });
+
+describe('two-stage glass look', () => {
+  it('draws core B per surface two-stage cell, follows swap-remove, rebuild and the first hit', () => {
+    const level = makeTinyLevel([
+      { x: 0, y: 0, z: 0, color: 0 },
+      { x: 1, y: 0, z: 0, color: 0 },
+      { x: 2, y: 0, z: 0, color: 1 },
+    ]);
+    const state = createGame(level, { presetDeck: [{ color: 0, shots: 3 }, { color: 1, shots: 3 }] });
+    const a = state.grid.index(0, 0, 0);
+    const c = state.grid.index(2, 0, 0);
+    state.innerColors.set(a, 2);
+    state.innerColors.set(c, 3);
+    const geom = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshBasicMaterial();
+    const cubes = new THREE.InstancedMesh(geom, mat, 4);
+    const core = new THREE.InstancedMesh(geom, mat, 4);
+    const inst = new CubeInstances(state, cubes, null, {}, { twoStage: core });
+    const pal = paletteHex(worldForLevel(level.id).id);
+    const cores = () => {
+      const out = new Map<string, number>();
+      const m = new THREE.Matrix4();
+      const p = new THREE.Vector3();
+      const col = new THREE.Color();
+      for (let i = 0; i < core.count; i++) {
+        core.getMatrixAt(i, m);
+        core.getColorAt(i, col);
+        p.setFromMatrixPosition(m);
+        out.set(`${p.x - 0.5},${p.y - 0.5},${p.z - 0.5}`, col.getHex());
+      }
+      return out;
+    };
+    inst.update();
+    expect(cores()).toEqual(new Map([['0,0,0', pal[2]], ['2,0,0', pal[3]]]));
+
+    // Rebuild (context restore) gives the same cores.
+    inst.invalidate();
+    inst.update();
+    expect(cores()).toEqual(new Map([['0,0,0', pal[2]], ['2,0,0', pal[3]]]));
+
+    // Cube (2,0,0) is destroyed: its core goes, the other stays.
+    state.grid.remove(2, 0, 0);
+    state.innerColors.delete(c);
+    inst.removed([{ x: 2, y: 0, z: 0 }]);
+    inst.update();
+    expect(cores()).toEqual(new Map([['0,0,0', pal[2]]]));
+
+    // First hit on (0,0,0): the core vanishes, the cube shows color B.
+    state.innerColors.delete(a);
+    state.grid.set(0, 0, 0, 2);
+    inst.recolor([{ x: 0, y: 0, z: 0 }]);
+    inst.update();
+    expect(core.count).toBe(0);
+    const col = new THREE.Color();
+    cubes.getColorAt(instanceOfCell(cubes, 0), col);
+    expect(col.getHex()).toBe(pal[2]);
+  });
+
+  it('is one translucent shader draw whose core is large enough and outlined (not a tint)', () => {
+    const o = new TwoStageOverlay();
+    expect(o.material).toBeInstanceOf(THREE.ShaderMaterial);
+    expect(o.material.transparent).toBe(true);
+    expect(o.material.depthWrite).toBe(false);
+    expect(o.create(3)).toBeInstanceOf(THREE.InstancedMesh);
+    // Core covers >= 40 % of the face edge (readable at 360 px), a dark ring separates it from the glass.
+    expect(TWO_STAGE_LOOK.coreHalf * 2).toBeGreaterThanOrEqual(0.4);
+    expect(TWO_STAGE_LOOK.coreHalf * 2).toBeLessThan(0.8);
+    expect(TWO_STAGE_LOOK.outline).toBeGreaterThanOrEqual(0.04);
+    // Glass keeps color A readable for target picking.
+    expect(TWO_STAGE_LOOK.glassAlpha + TWO_STAGE_LOOK.rimAlpha).toBeLessThanOrEqual(0.6);
+    // The glint runs on a settable simulation clock, not wall time.
+    o.setTime(2.5);
+    expect(o.material.uniforms.time!.value).toBe(2.5);
+  });
+});
+
+function instanceOfCell(cubes: THREE.InstancedMesh, x: number): number {
+  const m = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  for (let i = 0; i < cubes.count; i++) {
+    cubes.getMatrixAt(i, m);
+    p.setFromMatrixPosition(m);
+    if (p.x - 0.5 === x) return i;
+  }
+  return -1;
+}

@@ -3,7 +3,7 @@ import type { GameMode } from '../src/core/game';
 import { LEVEL_SPECS, getLevel } from '../src/levels/index';
 import { previewLevel } from '../src/levels/generator';
 import { SPECIAL_LEVEL_SPECS, getSpecialLevel } from '../src/levels/special';
-import { mechanicsOf } from '../src/ui/mechanics';
+import { MECHANICS, isHighlighted, mechanicsOf } from '../src/ui/mechanics';
 import { TILE_MAX_ICONS, tileMechanics } from '../src/ui/tile-mechanics';
 
 const ids = (r: ReturnType<typeof tileMechanics>) => r.shown.map((t) => t.def.id);
@@ -35,8 +35,34 @@ describe('tileMechanics', () => {
   it('keeps registry order and marks unseen ones as new, seen ones as known', () => {
     const r = tileMechanics(spec(10), 'normal', new Set(['lock-stone']));
     expect(ids(r)).toEqual(['lock-stone', 'rocket-cube']);
-    expect(r.shown.map((t) => t.isNew)).toEqual([false, true]);
+    expect(r.shown.map((t) => t.isNew)).toEqual([false, false]);
     expect(r.more).toBe(0);
+  });
+
+  it('unseen mechanics come first, known ones last, so new symbols never hide behind "+N"', () => {
+    const r = tileMechanics(spec(85), 'bonus', new Set(['bonus-coins', 'coin-chain']));
+    expect(r.shown.map((t) => t.isNew)).toEqual([...r.shown.map((t) => t.isNew)].sort((a, b) => Number(b) - Number(a)));
+    expect(r.shown[0]!.isNew).toBe(true);
+    const all = mechanicsOf(previewLevel(spec(85)), 'bonus');
+    const newOnes = all.filter((m) => isHighlighted(m, new Set(['bonus-coins', 'coin-chain'])));
+    expect(r.shown.filter((t) => t.isNew).map((t) => t.def.id)).toEqual(newOnes.slice(0, TILE_MAX_ICONS).map((m) => m.id));
+  });
+
+  it('rocket-cube is never highlighted (registry flag), the other mechanics are', () => {
+    expect(MECHANICS.filter((m) => !isHighlighted(m, new Set())).map((m) => m.id)).toEqual(['rocket-cube']);
+  });
+
+  it('empty seen, tiles 1..30: tiles with only rocket-cube carry no highlight, level 10 does, count bounded by the registry', () => {
+    const expected = LEVEL_SPECS.filter((s) => s.id <= 30)
+      .filter((s) => mechanicsOf(getLevel(s.id)!, modeOf(s.kind)).some((m) => isHighlighted(m, new Set())))
+      .map((s) => s.id);
+    const lit = LEVEL_SPECS.filter((s) => s.id <= 30)
+      .filter((s) => tileMechanics(s, modeOf(s.kind), new Set()).shown.some((t) => t.isNew))
+      .map((s) => s.id);
+    expect(lit).toEqual(expected);
+    expect(lit).toContain(10);
+    expect(lit).not.toContain(3);
+    expect(lit.length).toBeLessThan(30);
   });
 
   it('shows at most 3 and counts the rest as +N', () => {

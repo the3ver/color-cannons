@@ -89,7 +89,7 @@ import {
   createPvpHud,
   pvpEntryIconSvg,
 } from './pvp-ui';
-import { MECHANICS, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
+import { MECHANICS, isHighlighted, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
 import { tileMechanics, type TileMechanics } from './tile-mechanics';
 import { PULSE_RING_PX, PULSE_TICKS, planPulse, pulseAt, pulseIntensity, visiblePulseCells, type PulseStep } from './mechanic-pulse';
 import { TOAST_SHOW_TICKS, ToastThrottle, toastForEvent } from './mechanic-toast';
@@ -2651,7 +2651,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.43';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.44';
   }
 
   private cleanupPvpSession(): void {
@@ -3367,7 +3367,8 @@ export class App {
   private freshMechanicsRow(levelId: number): HTMLElement | null {
     const level = getLevel(levelId);
     if (!level) return null;
-    const fresh = newMechanics(level, 'normal', loadSeen(localStorage));
+    const seen = loadSeen(localStorage);
+    const fresh = newMechanics(level, 'normal', seen).filter((m) => isHighlighted(m, seen));
     if (fresh.length === 0) return null;
     const row = el('div', 'shop-fresh');
     row.append(el('span', 'shop-fresh-label', 'Neu in diesem Level:'));

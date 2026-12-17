@@ -399,7 +399,9 @@ describe('App (jsdom)', () => {
         expect(tile(1).querySelector('.level-mechs')).toBeNull();
         expect(tileIds(10)).toEqual(['lock-stone', 'rocket-cube']);
         expect(tile(10).classList.contains('locked')).toBe(true);
-        expect(tile(10).querySelectorAll('.level-mech[data-new]')).toHaveLength(2);
+        expect(tile(10).querySelectorAll('.level-mech[data-new]')).toHaveLength(1);
+        expect(tile(3).querySelectorAll('.level-mech[data-mechanic="rocket-cube"]')).toHaveLength(1);
+        expect(tile(3).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
         expect(tileIds(85)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
         expect(tile(85).querySelector('.level-mech-more')?.textContent).toBe('+2');
         const first = tile(10).querySelector<HTMLElement>('.level-mech')!;
@@ -412,7 +414,7 @@ describe('App (jsdom)', () => {
         localStorage.setItem(SEEN_KEY, JSON.stringify(['lock-stone']));
         new App(root);
         expect(tile(10).querySelector('.level-mech[data-mechanic="lock-stone"]')?.hasAttribute('data-new')).toBe(false);
-        expect(tile(10).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(true);
+        expect(tile(10).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(false);
         localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
         root.replaceChildren();
         new App(root);
@@ -429,7 +431,7 @@ describe('App (jsdom)', () => {
       it('shop lists unseen mechanics of the level; a tap opens the card read-only, back closes the card first', () => {
         openShopFor(10);
         const items = [...root.querySelectorAll<HTMLElement>('.shop-fresh-item')];
-        expect(items.map((i) => i.dataset.mechanic)).toEqual(['lock-stone', 'rocket-cube']);
+        expect(items.map((i) => i.dataset.mechanic)).toEqual(['lock-stone']);
         expect(root.querySelector('.shop-fresh-label')?.textContent).toBe('Neu in diesem Level:');
         items[0]!.click();
         expect(root.querySelector('.info-dialog .mech-card')?.getAttribute('data-mechanic')).toBe('lock-stone');
@@ -438,6 +440,12 @@ describe('App (jsdom)', () => {
         expect(root.querySelector('.info-dialog')).toBeNull();
         expect(root.dataset.screen).toBe('shop');
         expect(localStorage.getItem(SEEN_KEY)).toBeNull();
+      });
+
+      it('shop row before level 3 does not list rocket-cube and is absent when only it is unseen', () => {
+        openShopFor(3);
+        expect(root.querySelector('.shop-fresh')).toBeNull();
+        expect(root.querySelector('.shop-fresh-item[data-mechanic="rocket-cube"]')).toBeNull();
       });
 
       it('no row when everything is seen or the level has no mechanics', () => {

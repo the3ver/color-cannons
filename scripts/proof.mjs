@@ -4653,7 +4653,19 @@ try {
         const p = c.p;
         const t10 = await tileReport(p, '.level-btn[data-level="10"]');
         must(t10.ids.join() === 'lock-stone,rocket-cube', `${tag} level 10 symbols: ${t10.ids}`);
-        must(t10.newIds.length === 2, `${tag} level 10 expected 2 new, got ${t10.newIds}`);
+        must(t10.newIds.join() === 'lock-stone', `${tag} level 10 expected only lock-stone new, got ${t10.newIds}`);
+        // Noise check with empty seen: highlighted tiles 1..30 = tiles with any symbol besides rocket-cube (derived from the rendered ids).
+        const noise = await p.evaluate(() => {
+          const tiles = [...document.querySelectorAll('.level-btn')].filter((b) => Number(b.dataset.level) <= 30);
+          const ids = (b) => [...b.querySelectorAll('.level-mech')].map((e) => e.dataset.mechanic);
+          const lit = tiles.filter((b) => b.querySelector('.level-mech[data-new]')).map((b) => Number(b.dataset.level));
+          const expected = tiles.filter((b) => ids(b).some((i) => i !== 'rocket-cube')).map((b) => Number(b.dataset.level));
+          const rocketLit = tiles.filter((b) => b.querySelector('.level-mech[data-mechanic="rocket-cube"][data-new]')).length;
+          return { total: tiles.length, lit, expected, rocketLit };
+        });
+        must(noise.rocketLit === 0, `${tag} rocket-cube highlighted on ${noise.rocketLit} tiles`);
+        must(noise.lit.join() === noise.expected.join() && noise.lit.includes(10) && noise.lit.length < noise.total, `${tag} highlighted tiles ${noise.lit} vs expected ${noise.expected}`);
+        console.log(`mechanic-tile-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), level 10 among them, rocket-cube highlighted on ${noise.rocketLit}`);
         // First tile with "+N" (>= 4 mechanics).
         const bigLevel = await p.evaluate(() => document.querySelector('.level-btn .level-mech-more')?.closest('.level-btn')?.dataset.level);
         must(bigLevel, `${tag} no tile with +N`);
@@ -4690,7 +4702,7 @@ try {
             iconPx: Math.min(...[...document.querySelectorAll('.shop-fresh-icon')].map((e) => e.getBoundingClientRect().width)),
           };
         });
-        must(shop.label === 'Neu in diesem Level:' && shop.items.length === 2, `${tag} shop row: ${JSON.stringify(shop)}`);
+        must(shop.label === 'Neu in diesem Level:' && shop.items.length === 1 && shop.items[0].startsWith('lock-stone:'), `${tag} shop row: ${JSON.stringify(shop)}`);
         must(shop.inside && shop.below && shop.above, `${tag} shop row misplaced: ${JSON.stringify(shop)}`);
         console.log(`mechanic-tile-icons 53 ${tag} px shop: "${shop.label}" ${shop.items.join(' | ')}, icon ${shop.iconPx.toFixed(0)} px`);
         await capture(p, { path: `${OUT}/53c-shop-${tag}.png` });

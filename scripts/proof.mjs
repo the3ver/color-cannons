@@ -4387,6 +4387,27 @@ try {
     }
   });
 
+  section('51', 'lock-stone-look', 'page', async () => {
+    // 51: R2 lock stones (level 10) show a dark cracked angular block plus a floating padlock in the key color. Two instanced draws.
+    // Text line: stones, draw calls, triangles at 412 and 360 px.
+    const lockLevel = 10;
+    for (const [viewport, tag] of [
+      [phone.viewport, '412'],
+      [{ width: 360, height: 780 }, '360'],
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${BASE}?level=${lockLevel}&perf=1`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
+      const stones = Number(await page.evaluate(() => document.getElementById('app')?.dataset.lockStonesLeft ?? 0));
+      if (stones <= 0) throw new Error(`lock-stone-look 51: no lock stones at ${tag}`);
+      await page.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf && JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0), null, { timeout: 15000 });
+      await page.waitForTimeout(600);
+      const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
+      await capture(page, { path: `${OUT}/51-lock-stone-${tag}.png` });
+      console.log(`lock-stone-look ${tag}: ${stones} lock stones, ${perf.calls} draw calls, ${perf.triangles} triangles`);
+    }
+  });
+
   section('45', 'mechanic-intro', 'page', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {

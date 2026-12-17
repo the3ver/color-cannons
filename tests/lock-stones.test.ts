@@ -20,7 +20,7 @@ import type { ColorId, Level } from '../src/core/types';
 import { isVisible } from '../src/core/visibility';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 import { worldForLevel, WORLDS } from '../src/levels/worlds';
-import { CubeInstances, LOCK_STONE_HEX } from '../src/render/cube-instances';
+import { CubeInstances, LOCK_STONE_HEX, lockStoneLooks, SANDSTORM_CUBE_HEX } from '../src/render/cube-instances';
 
 function stepUntil(state: GameState, maxTicks: number, pred: (e: GameEvent) => boolean): GameEvent[] {
   const all: GameEvent[] = [];
@@ -350,12 +350,21 @@ describe('CubeInstances lock stone rendering & unlock cleanup', () => {
     const mat = new THREE.MeshBasicMaterial();
     const cubes = new THREE.InstancedMesh(geom, mat, 4);
     const lockMesh = new THREE.InstancedMesh(geom, mat, 4);
+    const symbolMesh = new THREE.InstancedMesh(geom, mat, 4);
 
-    const inst = new CubeInstances(state, cubes, null, {}, { lockStone: lockMesh });
+    const inst = new CubeInstances(state, cubes, null, {}, { lockStone: lockMesh, lockSymbol: symbolMesh });
     inst.update();
 
     expect(cubes.count).toBe(3);
     expect(lockMesh.count).toBe(1);
+    expect(symbolMesh.count).toBe(1);
+    // The stone body sits exactly on the stone cell (cell 1,0,0), the symbol on the same cell.
+    const pos = new THREE.Vector3();
+    const m4 = new THREE.Matrix4();
+    for (const mesh of [lockMesh, symbolMesh]) {
+      mesh.getMatrixAt(0, m4);
+      expect(pos.setFromMatrixPosition(m4).toArray()).toEqual([1.5, 0.5, 0.5]);
+    }
 
     const pal = paletteHex(worldForLevel(level.id).id);
     const color = new THREE.Color();
@@ -363,7 +372,7 @@ describe('CubeInstances lock stone rendering & unlock cleanup', () => {
     cubes.getColorAt(2, color);
     expect(color.getHex()).toBe(LOCK_STONE_HEX);
     // Padlock overlay is tinted in keyColor 0
-    lockMesh.getColorAt(0, color);
+    symbolMesh.getColorAt(0, color);
     expect(color.getHex()).toBe(pal[0]!);
 
     // Clear keyColor 0 -> stone unlocks; update CubeInstances
@@ -376,8 +385,49 @@ describe('CubeInstances lock stone rendering & unlock cleanup', () => {
 
     expect(cubes.count).toBe(1);
     expect(lockMesh.count).toBe(0);
+    expect(symbolMesh.count).toBe(0);
 
     geom.dispose();
     mat.dispose();
+  });
+});
+
+describe('lockStoneLooks', () => {
+  function twoStones(): GameState {
+    const level = makeTinyLevel(
+      [
+        { x: 0, y: 0, z: 0, color: 0 },
+        { x: 3, y: 0, z: 0, color: 2 },
+      ],
+      { x: 4, y: 1, z: 1 },
+    );
+    const state = createGame(level, {
+      presetDeck: [
+        { color: 0, shots: 1 },
+        { color: 2, shots: 1 },
+      ],
+    });
+    addLockStone(state, 1, 0, 0, 0);
+    addLockStone(state, 2, 0, 0, 2);
+    return state;
+  }
+
+  it('lists each surface stone once with its key color; sandstorm greys the symbol', () => {
+    const state = twoStones();
+    const pal = paletteHex(worldForLevel(1).id);
+    const looks = lockStoneLooks(state, pal);
+    expect(looks.map((l) => [l.x, l.y, l.z, l.hex])).toEqual([
+      [1, 0, 0, pal[0]!],
+      [2, 0, 0, pal[2]!],
+    ]);
+    state.sandstormActive = true;
+    expect(lockStoneLooks(state, pal).every((l) => l.hex === SANDSTORM_CUBE_HEX)).toBe(true);
+  });
+
+  it('drops a stone from the list as soon as it unlocks', () => {
+    const state = twoStones();
+    const pal = paletteHex(worldForLevel(1).id);
+    destroyCubes(state, [{ x: 0, y: 0, z: 0, color: 0 }], 'shot');
+    expect(lockStoneLooks(state, pal).map((l) => l.x)).toEqual([2]);
   });
 });

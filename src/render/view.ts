@@ -123,6 +123,8 @@ export class GameView {
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   private readonly drills = new DrillEffects();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpView = new THREE.Vector3();
   /** Highlight around the cube under the aiming crosshair. */
   private readonly aimBox = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1.12, 1.12, 1.12)),
@@ -569,10 +571,10 @@ export class GameView {
 
   /** F2 drill bore: short tunnel streak + spinning drill cone through the shape, plus debris along the tunnel. */
   drill(start: Vec3, end: Vec3, removed: readonly Voxel[], angle: number, tilt = 0): void {
-    if (this.state) this.drills.spawn(start, end, this.state.level.size);
+    if (this.state) this.drills.spawn(start, end, this.state.level.size, removed);
     for (const v of burstSample(removed)) this.burst(v, angle, tilt);
     this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.65);
-    this.cubesRemoved(removed);
+    // Display removal follows the drill tip (DrillEffects.update); game state is already updated.
   }
 
   /** Decay item: these cubes got infected and turn dark green. */
@@ -657,7 +659,9 @@ export class GameView {
     for (const id of MARK_IDS) if (this.markerMeshes[id]) this.markerFx[id].update(dt);
     if (this.stageOverlays.lockSymbol) this.lockSymbolFx.update(dt);
     this.flashes.update(dt);
-    this.drills.update(dt);
+    this.pivot.getWorldQuaternion(this.tmpQuat).invert();
+    const drilled = this.drills.update(dt, this.tmpView.set(0, 0, -1).applyQuaternion(this.camera.quaternion).applyQuaternion(this.tmpQuat));
+    if (drilled.length > 0) this.cubesRemoved(drilled);
     if (this.aimFill.visible) {
       const m = this.aimFill.material as THREE.MeshBasicMaterial;
       m.opacity = 0.35 + 0.2 * Math.sin(performance.now() / 90);

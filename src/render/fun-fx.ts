@@ -118,98 +118,197 @@ export class DrillMarkers extends MarkerBase {
   }
 }
 
-interface ActiveDrill {
-  beam: THREE.Mesh;
-  beamMat: THREE.MeshBasicMaterial;
-  head: THREE.Mesh;
-  headMat: THREE.MeshBasicMaterial;
-  from: THREE.Vector3;
-  to: THREE.Vector3;
-  age: number;
+/** Seconds the drill needs from entry to exit; cubes vanish on the way. */
+export const DRILL_TRAVEL_SECONDS = 0.55;
+/** Seconds the drill needs to shrink away after it left the shape. */
+export const DRILL_EXIT_SECONDS = 0.15;
+/** Drill reaches full size after this many cells of run-up before the first tunnel cell. */
+export const DRILL_LEAD_CELLS = 2.5;
+/** Drill body diameter in cubes (>= 1.6 so it reads on a 412 px phone). */
+export const DRILL_DIAMETER = 2.6;
+
+/** Pure schedule: where the drill is along the path, 0 at run-up start, 1 at the end (eased constant speed). */
+export function drillPathLength(start: Vec3, end: Vec3): number {
+  return Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) + 1 + 2 * DRILL_LEAD_CELLS;
 }
 
-const DRILL_TRAVEL_SECONDS = 0.35;
-const DRILL_FADE_SECONDS = 0.5;
+/**
+ * Seconds after the drill spawned at which its tip reaches `cell` (cell centre, projected on the tunnel axis).
+ * Cells of the tunnel in order of travel get increasing delays from ~0 to `DRILL_TRAVEL_SECONDS`.
+ */
+export function drillCubeDelay(start: Vec3, end: Vec3, cell: Vec3): number {
+  const len = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
+  const total = drillPathLength(start, end);
+  let along = 0;
+  if (len > 0) {
+    const dx = (end.x - start.x) / len;
+    const dy = (end.y - start.y) / len;
+    const dz = (end.z - start.z) / len;
+    along = (cell.x - start.x) * dx + (cell.y - start.y) * dy + (cell.z - start.z) * dz;
+  }
+  // Tip sits half a cube beyond the drill origin: path starts DRILL_LEAD_CELLS before the first cell.
+  const k = (DRILL_LEAD_CELLS + along + 0.5) / total;
+  return Math.max(0, Math.min(1, k)) * DRILL_TRAVEL_SECONDS;
+}
+
+interface PendingCube {
+  cell: Vec3;
+  at: number;
+}
+
+interface ActiveDrill {
+  root: THREE.Group;
+  bit: THREE.Group;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  dir: THREE.Vector3;
+  age: number;
+  pending: PendingCube[];
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
+const OVERLAY_ORDER = 50;
 
 /**
- * Short 3D drill-tunnel animation in pivot local space: a spinning drill cone zips through the
- * carved 1x1 tunnel while a glowing amber streak traces the path and fades out.
+ * Stylised drill: steel cone tip, two helical flutes (orange), steel shaft and an amber collar.
+ * Axis +Y, tip at +Y, centred on the origin. Few triangles (~1.4k), shared by all drills.
+ */
+function buildDrillParts(): { geometries: THREE.BufferGeometry[]; materials: THREE.Material[]; make: () => THREE.Group } {
+  const r = 0.9; // geometry built for diameter 1.8, `make` scales it up to DRILL_DIAMETER
+  const mat = (color: number) =>
+    new THREE.MeshBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true });
+  const steel = mat(0xdfe6ee);
+  const dark = mat(0x7d8794);
+  const orange = mat(0xff8a00);
+  const amber = mat(0xffd23f);
+
+  const tip = new THREE.ConeGeometry(r * 0.98, 1.1, 20);
+  tip.translate(0, 1.6 + 0.55, 0);
+  const core = new THREE.CylinderGeometry(r * 0.5, r * 0.5, 2.2, 14);
+  core.translate(0, 0.5, 0);
+  const shaft = new THREE.CylinderGeometry(r * 0.36, r * 0.36, 2.2, 12);
+  shaft.translate(0, -1.7, 0);
+  const collar = new THREE.CylinderGeometry(r * 0.8, r * 0.8, 0.35, 16);
+  collar.translate(0, -0.5, 0);
+
+  class Helix extends THREE.Curve<THREE.Vector3> {
+    constructor(private readonly phase: number) {
+      super();
+    }
+    getPoint(t: number, target = new THREE.Vector3()): THREE.Vector3 {
+      const a = this.phase + t * Math.PI * 2 * 2.5;
+      return target.set(Math.cos(a) * r * 0.72, -0.45 + t * 2.2, Math.sin(a) * r * 0.72);
+    }
+  }
+  const flute1 = new THREE.TubeGeometry(new Helix(0), 40, r * 0.2, 6, false);
+  const flute2 = new THREE.TubeGeometry(new Helix(Math.PI), 40, r * 0.2, 6, false);
+
+  const make = (): THREE.Group => {
+    const g = new THREE.Group();
+    g.scale.setScalar(DRILL_DIAMETER / 1.8);
+    const meshes = [
+      new THREE.Mesh(core, dark),
+      new THREE.Mesh(flute1, orange),
+      new THREE.Mesh(flute2, orange),
+      new THREE.Mesh(tip, steel),
+      new THREE.Mesh(shaft, dark),
+      new THREE.Mesh(collar, amber),
+    ];
+    for (const m of meshes) {
+      m.renderOrder = OVERLAY_ORDER;
+      g.add(m);
+    }
+    return g;
+  };
+  return { geometries: [tip, core, shaft, collar, flute1, flute2], materials: [steel, dark, orange, amber], make };
+}
+
+/**
+ * F2 drill animation in pivot local space: a big spinning drill runs through the tunnel from start to end.
+ * Cubes of the tunnel are removed from the display when the tip reaches them (`update` returns them).
  */
 export class DrillEffects {
   readonly object = new THREE.Group();
-  private readonly beamGeometry = new THREE.BoxGeometry(0.42, 0.42, 1);
-  private readonly headGeometry = new THREE.ConeGeometry(0.46, 1.15, 8);
+  private readonly parts = buildDrillParts();
   private readonly active: ActiveDrill[] = [];
-  private readonly tmpDir = new THREE.Vector3();
 
-  /** Spawns a drill streak + cone in pivot local space (grid coords already centred on `size / 2`). */
-  spawn(start: Vec3, end: Vec3, size: Vec3): void {
-    const from = new THREE.Vector3(start.x + 0.5 - size.x / 2, start.y + 0.5 - size.y / 2, start.z + 0.5 - size.z / 2);
-    const to = new THREE.Vector3(end.x + 0.5 - size.x / 2, end.y + 0.5 - size.y / 2, end.z + 0.5 - size.z / 2);
-    const dist = from.distanceTo(to);
+  /** Spawns a drill through the tunnel; `removed` cells get their display removal scheduled along the path. */
+  spawn(start: Vec3, end: Vec3, size: Vec3, removed: readonly Vec3[] = []): void {
+    const off = (v: Vec3) => new THREE.Vector3(v.x + 0.5 - size.x / 2, v.y + 0.5 - size.y / 2, v.z + 0.5 - size.z / 2);
+    const a = off(start);
+    const b = off(end);
+    const dir = b.clone().sub(a);
+    if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+    dir.normalize();
+    const from = a.clone().addScaledVector(dir, -DRILL_LEAD_CELLS - 2.3);
+    const to = b.clone().addScaledVector(dir, DRILL_LEAD_CELLS - 2.3);
 
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xffb703,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    });
-    const beam = new THREE.Mesh(this.beamGeometry, beamMat);
-    beam.position.copy(from).add(to).multiplyScalar(0.5);
-    beam.scale.set(1, 1, Math.max(1, dist + 1));
-    if (dist > 0.001) {
-      beam.lookAt(to);
-    }
-
-    const headMat = new THREE.MeshBasicMaterial({
-      color: 0xfff3b0,
-      transparent: true,
-      opacity: 1,
-    });
-    const head = new THREE.Mesh(this.headGeometry, headMat);
-    head.position.copy(from);
-    if (dist > 0.001) {
-      this.tmpDir.copy(to).sub(from).normalize();
-      head.quaternion.setFromUnitVectors(UP, this.tmpDir);
-    }
-
-    this.object.add(beam, head);
-    this.active.push({ beam, beamMat, head, headMat, from, to, age: 0 });
+    const root = new THREE.Group();
+    root.quaternion.setFromUnitVectors(UP, dir);
+    root.position.copy(from);
+    const bit = this.parts.make();
+    root.add(bit);
+    this.object.add(root);
+    const pending = removed.map((cell) => ({ cell, at: drillCubeDelay(start, end, cell) }));
+    this.active.push({ root, bit, from, to, dir, age: 0, pending });
   }
 
-  update(dt: number): void {
+  /** Advances the animation; returns cells whose removal time has come. */
+  update(dt: number, viewDir?: THREE.Vector3): Vec3[] {
+    const due: Vec3[] = [];
     for (let i = this.active.length - 1; i >= 0; i--) {
       const d = this.active[i]!;
       d.age += dt;
-      if (d.age >= DRILL_FADE_SECONDS) {
-        this.object.remove(d.beam, d.head);
-        d.beamMat.dispose();
-        d.headMat.dispose();
-        this.active.splice(i, 1);
-        continue;
-      }
       const k = Math.min(1, d.age / DRILL_TRAVEL_SECONDS);
-      d.head.position.lerpVectors(d.from, d.to, k);
-      d.head.rotateY(dt * 24);
-      const fade = 1 - d.age / DRILL_FADE_SECONDS;
-      d.beamMat.opacity = 0.85 * fade;
-      d.headMat.opacity = Math.min(1, fade * 1.6);
+      d.root.position.lerpVectors(d.from, d.to, k);
+      if (viewDir) this.aim(d, viewDir);
+      d.bit.rotation.y += dt * 40;
+      d.pending = d.pending.filter((p) => {
+        if (p.at <= d.age) {
+          due.push(p.cell);
+          return false;
+        }
+        return true;
+      });
+      if (d.age >= DRILL_TRAVEL_SECONDS) {
+        const s = Math.max(0, 1 - (d.age - DRILL_TRAVEL_SECONDS) / DRILL_EXIT_SECONDS);
+        d.root.scale.setScalar(s);
+        if (s <= 0) {
+          for (const p of d.pending) due.push(p.cell);
+          this.object.remove(d.root);
+          this.active.splice(i, 1);
+        }
+      } else {
+        d.root.scale.setScalar(Math.min(1, 0.4 + d.age / 0.08));
+      }
     }
+    return due;
   }
 
+  private readonly tmpA = new THREE.Vector3();
+  private readonly tmpB = new THREE.Vector3();
+
+  /** Tilts the drill away from the camera axis so a tunnel along the view line still shows its side (up to 60 deg). */
+  private aim(d: ActiveDrill, viewDir: THREE.Vector3): void {
+    const along = Math.abs(d.dir.dot(viewDir));
+    const side = this.tmpA.crossVectors(d.dir, viewDir);
+    if (side.lengthSq() < 1e-4) side.set(0, 1, 0).cross(d.dir);
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    side.normalize();
+    const phi = (Math.PI / 3) * along * along;
+    const axis = this.tmpB.copy(d.dir).multiplyScalar(Math.cos(phi)).addScaledVector(side, Math.sin(phi));
+    d.root.quaternion.setFromUnitVectors(UP, axis.normalize());
+  }
+
+  /** Drops running drills; their pending cubes are not removed here (callers rebuild from state). */
   clear(): void {
-    for (const d of this.active) {
-      this.object.remove(d.beam, d.head);
-      d.beamMat.dispose();
-      d.headMat.dispose();
-    }
+    for (const d of this.active) this.object.remove(d.root);
     this.active.length = 0;
   }
 
   dispose(): void {
     this.clear();
-    this.beamGeometry.dispose();
-    this.headGeometry.dispose();
+    for (const g of this.parts.geometries) g.dispose();
+    for (const m of this.parts.materials) m.dispose();
   }
 }

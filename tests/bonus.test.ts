@@ -39,6 +39,7 @@ vi.mock('../src/render/view', () => ({
     renderer = { info: { render: { calls: 0, triangles: 0 } }, getPixelRatio: () => 1 };
     resize() {}
     setState() {}
+    setPulseGlow() {}
     render() {}
     adaptPixelRatio() {}
     screenToWorld() {

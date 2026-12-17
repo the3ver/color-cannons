@@ -4459,6 +4459,7 @@ try {
     };
     const data = (p, key) => p.evaluate((k) => document.getElementById('app')?.dataset[k] ?? '', key);
     const pulseLevel = 10; // Schloss-Steine + Raketen-Würfel
+    const PULSE_MIN_LUMA_DIFF = 60; // 0..255, mean over the pulsing cells
     const avoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.board'];
     const run = async (width, height, tag) => {
       const ctx = await browser.newContext({ ...phone, viewport: { width, height } });
@@ -4476,15 +4477,16 @@ try {
         await p.waitForSelector('.info-dialog .mech-card[data-mechanic="rocket-cube"]');
         await p.click('.mech-ok');
         await p.waitForSelector('.info-dialog', { state: 'detached' });
-        const startTick = Number(await data(p, 'tick'));
-        await p.waitForFunction(
+                await p.waitForFunction(
           () => {
             const d = document.getElementById('app')?.dataset;
-            return d?.pulse === 'lock-stone' && Number(d.pulseProgress) >= 0.45 && Number(d.pulseProgress) <= 0.6;
+            return d?.pulse === 'lock-stone' && Number(d.pulseProgress) >= 0.48 && Number(d.pulseProgress) <= 0.53;
           },
           undefined,
           { timeout: 15000, polling: 30 },
         );
+        await p.evaluate(() => window.__pulseForce(1));
+        await p.waitForTimeout(80);
         const cells = Number(await data(p, 'pulseCells'));
         const bubble = await data(p, 'pulseBubble');
         must(cells > 0, `no pulsing cells (${cells})`);
@@ -4507,15 +4509,66 @@ try {
           [avoid],
         );
         must(!box.missing && box.inside && box.hits.length === 0, `bubble ${JSON.stringify(box)}`);
+        // Contrast: mean luminance of the cell regions with the glow at its peak vs switched off; rings hidden, canvas only.
+        await p.evaluate(() => {
+          document.querySelector('.pulse-layer').style.visibility = 'hidden';
+        });
+        const centers = await p.evaluate(() => [...document.querySelectorAll('.pulse-ring')].filter((e) => !e.hidden).map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }));
+        const lumaOf = async (buf) =>
+          p.evaluate(async ([b64, pts]) => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${b64}`;
+            await img.decode();
+            const c = document.createElement('canvas');
+            c.width = img.width;
+            c.height = img.height;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const k = img.width / innerWidth;
+            let sum = 0;
+            let n = 0;
+            for (const [x, y] of pts) {
+              const d = g.getImageData(Math.round((x - 8) * k), Math.round((y - 8) * k), Math.round(16 * k), Math.round(16 * k)).data;
+              for (let i = 0; i < d.length; i += 4) {
+                sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+                n++;
+              }
+            }
+            return sum / n;
+          }, [buf.toString('base64'), centers]);
+        const onPng = await p.screenshot();
+        await p.evaluate(() => window.__pulseForce(0));
+        await p.waitForTimeout(80);
+        const offPng = await p.screenshot();
+        await p.evaluate(() => {
+          document.querySelector('.pulse-layer').style.visibility = '';
+        });
+        const lumaOn = await lumaOf(onPng);
+        const lumaOff = await lumaOf(offPng);
+        console.log(`mechanic-pulse 52 ${tag}: cell luminance glow on ${lumaOn.toFixed(1)}, off ${lumaOff.toFixed(1)}, diff ${(lumaOn - lumaOff).toFixed(1)} (${centers.length} cells)`);
+        must(lumaOn - lumaOff >= PULSE_MIN_LUMA_DIFF, `glow contrast too low: ${(lumaOn - lumaOff).toFixed(1)} < ${PULSE_MIN_LUMA_DIFF}`);
+        await p.evaluate(() => window.__pulseForce(1));
+        await p.waitForTimeout(80);
         await capture(p, { path: `${OUT}/52-${tag}-pulse-lock-stone.png` });
+        await p.evaluate(() => window.__pulseForce(null));
+        const releaseTick = Number(await data(p, 'tick'));
         console.log(`mechanic-pulse 52 ${tag}: pulse ${cells} cells, bubble "${bubble}" at ${box.x},${box.y} ${box.w}x${box.h}, ${box.rings} bright rings, clear of HUD/item bar/lanes/board`);
-        await p.waitForFunction(() => document.getElementById('app')?.dataset.pulse === 'rocket-cube', undefined, { timeout: 15000, polling: 30 });
-        await p.waitForFunction(() => document.getElementById('app')?.dataset.pulse === '', undefined, { timeout: 15000, polling: 30 });
+        await p.waitForFunction(
+          () => {
+            const d = document.getElementById('app')?.dataset;
+            if (d?.pulse === 'rocket-cube' && !window.__sawRocket) window.__sawRocket = d.pulseCells + ' cells';
+            return d?.pulse === '';
+          },
+          undefined,
+          { timeout: 15000, polling: 20 },
+        );
         const endTick = Number(await data(p, 'tick'));
-        const span = endTick - startTick;
-        must(span >= 230 && span <= 270, `2 steps of 2 s = 240 ticks, saw ${span}`);
+        const left = endTick - releaseTick;
+        const sawRocket = await p.evaluate(() => window.__sawRocket);
+        must(!sawRocket || !sawRocket.startsWith('0 '), `rocket-cube step started without a visible cell (dead 2 s), saw ${sawRocket}`);
+        must(left <= 190, `after the peak at most 1 s + one 2 s step remain, saw ${left} ticks`);
         must((await p.locator('.pulse-bubble:visible').count()) === 0, 'bubble still visible after the pulse');
-        console.log(`mechanic-pulse 52 ${tag}: both steps done after ${span} ticks, bubble gone`);
+        console.log(`mechanic-pulse 52 ${tag}: pulse ended ${left} ticks after the peak, no dead step (rocket-cube: ${sawRocket ?? 'skipped'}), bubble gone`);
         await p.reload();
         await p.waitForSelector(`#app[data-screen="game"][data-level="${pulseLevel}"]`);
         await p.waitForTimeout(1200);
@@ -4527,6 +4580,8 @@ try {
     };
     await run(phone.viewport.width, phone.viewport.height, '412');
     await run(360, 780, '360');
+    await run(768, 1024, '768x1024');
+    await run(1024, 768, '1024x768');
   });
 
   section('45', 'mechanic-intro', 'page', async () => {

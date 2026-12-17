@@ -90,7 +90,7 @@ import {
   pvpEntryIconSvg,
 } from './pvp-ui';
 import { MECHANICS, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
-import { PULSE_TICKS, planPulse, pulseAt, pulseIntensity, visiblePulseCells, type PulseStep } from './mechanic-pulse';
+import { PULSE_RING_PX, PULSE_TICKS, planPulse, pulseAt, pulseIntensity, visiblePulseCells, type PulseStep } from './mechanic-pulse';
 import { TOAST_SHOW_TICKS, ToastThrottle, toastForEvent } from './mechanic-toast';
 import { loadSeen, markSeen, SEEN_ALL } from './seen';
 import { loadSettings, saveSettings, type Settings } from './settings';
@@ -276,6 +276,9 @@ export class App {
   /** Cards of this intro already confirmed; they pulse together once the last one is closed. */
   private introShown: MechanicDef[] = [];
   private pulsesStarted = 0;
+  /** Proof hook `__pulseForce(0..1 | null)`: fixes the pulse strength so the proof can measure peak vs off independent of timing. */
+  private pulseForce: number | null = null;
+  private pulseHold: number | null = null;
   private readonly infoBtn = el('button', 'info-btn', 'i');
   private readonly mechToast = el('div', 'mech-toast');
   private readonly toastThrottle = new ToastThrottle();
@@ -375,6 +378,11 @@ export class App {
     (window as unknown as { __lockStoneScreens?: () => unknown }).__lockStoneScreens = () => this.view.lockStoneScreens();
     (window as unknown as { __shotScreens?: () => { slot: number; k: number; x: number; y: number }[] }).__shotScreens = () =>
       this.view.shotScreens();
+    (window as unknown as { __pulseForce?: (p: number | null) => void }).__pulseForce = (p: number | null) => {
+      this.pulseForce = p;
+      // A forced strength also freezes the running step, so a proof can measure and capture without racing the 2 s timer.
+      this.pulseHold = p === null || !this.pulse || !this.state ? null : this.state.tick - this.pulse.startTick;
+    };
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
     // Proof helper: skip WebGL draw calls while fast-forwarding on the fake clock; simulation, DOM and effects still advance.
@@ -2635,7 +2643,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.41';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.42';
   }
 
   private cleanupPvpSession(): void {
@@ -3154,6 +3162,7 @@ export class App {
     this.root.dataset.pulse = '';
     this.root.dataset.pulseBubble = '';
     for (const r of this.pulseRings) r.hidden = true;
+    this.view.setPulseGlow([], 0);
   }
 
   /** Starts the pulse for the cards just confirmed ("Verstanden"): one 2 s step per mechanic with cells. */
@@ -3193,6 +3202,7 @@ export class App {
   /** Rings on the visible cells of the running step and, for the first steps, the bubble pointing at one of them. */
   private syncPulse(state: GameState): void {
     const run = this.pulse;
+    if (run && this.pulseHold !== null) run.startTick = state.tick - this.pulseHold;
     const at = run ? pulseAt(run.plan, run.startTick, state.tick) : null;
     if (!run || !at || this.root.dataset.screen !== 'game') {
       if (this.pulse) this.stopPulse();
@@ -3202,13 +3212,20 @@ export class App {
     const vw = window.innerWidth || 412;
     const vh = window.innerHeight || 915;
     const free = this.pulseFreeRect(vw, vh);
-    const power = pulseIntensity(at.progress);
+    const power = this.pulseForce ?? pulseIntensity(at.progress);
     const cells = visiblePulseCells(state, step.cells, 24);
     const { x: sx, z: sz } = state.grid.size;
     const pts = cells.map((i) => ({
       i,
       ...this.view.cubeScreen({ x: i % sx, y: Math.floor(i / (sx * sz)), z: Math.floor(i / sx) % sz }, state.angle, state.tilt),
     }));
+    if (cells.length === 0 && at.progress < 0.1 && this.pulseForce === null) {
+      // Nothing of this step is on screen as it starts: skip it instead of 2 s of nothing.
+      run.startTick -= (1 - at.progress) * PULSE_TICKS;
+      this.syncPulse(state);
+      return;
+    }
+    this.view.setPulseGlow(cells, power);
     this.pulseLayer.hidden = false;
     while (this.pulseRings.length < pts.length) {
       const ring = el('div', 'pulse-ring');
@@ -3222,24 +3239,13 @@ export class App {
       ring.style.left = `${pt.x.toFixed(1)}px`;
       ring.style.top = `${pt.y.toFixed(1)}px`;
       ring.style.opacity = String(power.toFixed(2));
-      ring.style.transform = `scale(${(0.7 + 0.8 * power).toFixed(2)})`;
+      ring.style.transform = `scale(${(0.8 + 0.5 * power).toFixed(2)})`;
     });
     this.root.dataset.pulse = step.mechanic.id;
     this.root.dataset.pulseCells = String(pts.length);
     this.root.dataset.pulseProgress = at.progress.toFixed(2);
 
-    const cx = free.x + free.w / 2;
-    const cy = free.y + free.h / 2;
-    let target: { x: number; y: number } | undefined;
-    let best = Infinity;
-    for (const pt of pts) {
-      const d = Math.hypot(pt.x - cx, pt.y - cy);
-      if (d < best) {
-        best = d;
-        target = pt;
-      }
-    }
-    if (!step.bubble || !target) {
+    if (!step.bubble || pts.length === 0) {
       this.pulseBubble.hidden = true;
       this.root.dataset.pulseBubble = '';
       return;
@@ -3253,10 +3259,20 @@ export class App {
     this.root.dataset.pulseBubble = step.mechanic.name;
     const bw = b.offsetWidth;
     const bh = b.offsetHeight;
-    const left = Math.min(free.x + free.w - bw, Math.max(free.x, target.x - bw / 2));
-    const above = target.y - 26 - bh >= free.y;
-    const rawTop = above ? target.y - 26 - bh : target.y + 26;
+    // Bubble sits above or below the whole pulsing group (ring radius + gap), never over the cells.
+    const reach = PULSE_RING_PX / 2 + 14;
+    const minY = Math.min(...pts.map((p) => p.y));
+    const maxY = Math.max(...pts.map((p) => p.y));
+    const cxs = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+    const aboveTop = minY - reach - bh;
+    const belowTop = maxY + reach;
+    const fitsAbove = aboveTop >= free.y;
+    const fitsBelow = belowTop + bh <= free.y + free.h;
+    const above = fitsAbove || !fitsBelow;
+    const rawTop = above ? aboveTop : belowTop;
     const top = Math.min(free.y + free.h - bh, Math.max(free.y, rawTop));
+    const left = Math.min(free.x + free.w - bw, Math.max(free.x, cxs - bw / 2));
+    const target = pts.find((p) => p.y === (above ? minY : maxY))!;
     b.dataset.dir = above ? 'up' : 'down';
     b.style.left = `${Math.round(left)}px`;
     b.style.top = `${Math.round(top)}px`;

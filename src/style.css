@@ -3347,13 +3347,18 @@ button {
 
 .pulse-ring {
   position: absolute;
-  width: 56px;
-  height: 56px;
-  margin: -28px 0 0 -28px;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
   border-radius: 50%;
-  border: 3px solid #fff;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(255, 214, 10, 0.35) 55%, transparent 100%);
-  box-shadow: 0 0 18px 6px rgba(255, 214, 10, 0.75);
+  border: 6px solid #ffe14d;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12) 0%, rgba(255, 225, 77, 0.1) 60%, transparent 100%);
+  /* inner dark line, white ring, dark outer ring and halo: readable on pale and on magenta/purple cubes */
+  box-shadow:
+    inset 0 0 0 3px #1b1030,
+    0 0 0 3px #fff,
+    0 0 0 7px #1b1030,
+    0 0 26px 10px rgba(255, 225, 77, 0.85);
 }
 
 .pulse-bubble {
@@ -3368,8 +3373,8 @@ button {
   font-size: 15px;
   line-height: 1.25;
   text-align: center;
-  border: 2px solid #ffd60a;
-  box-shadow: 0 8px 22px rgba(40, 28, 80, 0.3);
+  border: 3px solid #1b1030;
+  box-shadow: 0 0 0 3px #ffe14d, 0 8px 22px rgba(40, 28, 80, 0.4);
   pointer-events: auto;
 }
 
@@ -3381,7 +3386,7 @@ button {
   height: 14px;
   margin-left: -7px;
   background: #fff;
-  border: 2px solid #ffd60a;
+  border: 3px solid #1b1030;
   transform: rotate(45deg);
 }
 

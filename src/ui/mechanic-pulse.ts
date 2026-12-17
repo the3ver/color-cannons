@@ -5,6 +5,8 @@ import type { MechanicDef } from './mechanics';
 
 /** Pulse of one new mechanic lasts 2 s of simulation time (ticks, so a pause freezes it). */
 export const PULSE_TICKS = 2 * TICK_HZ;
+/** Diameter of a pulse ring in CSS px at full size (style.css `.pulse-ring`). */
+export const PULSE_RING_PX = 96;
 /** Speech bubbles for at most this many mechanics of one level start; further ones only pulse. */
 export const MAX_BUBBLES = 3;
 
@@ -15,12 +17,27 @@ export interface PulseStep {
   readonly bubble: boolean;
 }
 
-/** One step per new mechanic that has cells, in the order given (registry order). */
+const ANGLES = 32;
+
+/** True if any of the cells is visible at some rotation (32 angles, current tilt); steps without such a cell are dead. */
+export function everVisible(state: GameState, cells: readonly number[]): boolean {
+  const { grid } = state;
+  const { x: sx, z: sz } = grid.size;
+  const eyes = Array.from({ length: ANGLES }, (_, k) => cameraInGrid(grid.size, (k * 2 * Math.PI) / ANGLES, state.tilt));
+  return cells.some((i) => {
+    const x = i % sx;
+    const z = Math.floor(i / sx) % sz;
+    const y = Math.floor(i / (sx * sz));
+    return grid.has(x, y, z) && eyes.some((eye) => isVisible(grid, x, y, z, eye));
+  });
+}
+
+/** One step per new mechanic that has cells the player can ever see, in the order given (registry order). */
 export function planPulse(fresh: readonly MechanicDef[], state: GameState): PulseStep[] {
   const steps: { mechanic: MechanicDef; cells: number[] }[] = [];
   for (const mechanic of fresh) {
     const cells = mechanic.cellsOf(state);
-    if (cells.length > 0) steps.push({ mechanic, cells });
+    if (cells.length > 0 && everVisible(state, cells)) steps.push({ mechanic, cells });
   }
   return steps.map((s, i) => ({ ...s, bubble: i < MAX_BUBBLES }));
 }

@@ -9,6 +9,7 @@ import {
   pulseAt,
   pulseIntensity,
   visiblePulseCells,
+  everVisible,
 } from '../src/ui/mechanic-pulse';
 
 const state10 = () => createGame(getLevel(10)!);
@@ -44,6 +45,25 @@ describe('mechanic pulse', () => {
     const p5 = planPulse(many, s);
     expect(p5.map((p) => p.bubble)).toEqual([true, true, true, false, false]);
     expect(MAX_BUBBLES).toBe(3);
+  });
+
+  it('plan skips steps whose cells are never visible (0 ticks)', () => {
+    const s = state10();
+    const { grid } = s;
+    const { x: sx, y: sy, z: sz } = grid.size;
+    let hidden = -1;
+    for (let i = 0; i < sx * sy * sz && hidden < 0; i++) {
+      const x = i % sx;
+      const z = Math.floor(i / sx) % sz;
+      const y = Math.floor(i / (sx * sz));
+      if (grid.has(x, y, z) && !everVisible(s, [i])) hidden = i;
+    }
+    expect(hidden).toBeGreaterThanOrEqual(0);
+    const dead = { ...lock, cellsOf: () => [hidden] };
+    const plan = planPulse([dead, lock], s);
+    expect(plan.map((p) => p.mechanic.id)).toEqual(['lock-stone']);
+    expect(planPulse([dead], s)).toEqual([]);
+    expect(pulseAt(planPulse([dead], s), 0, 0)).toBeNull();
   });
 
   it('empty plan without fresh mechanics', () => {

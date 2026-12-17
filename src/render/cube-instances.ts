@@ -118,6 +118,11 @@ export class CubeInstances {
   /** Grid cell per instance slot. */
   private readonly cellOf: Int32Array;
   private count = 0;
+  /**
+   * Cells already gone from the grid whose cube is still shown (drill tunnel until the tip arrives),
+   * with their color. `removed` releases them.
+   */
+  private readonly held = new Map<number, ColorId>();
   private readonly tmpMatrix = new THREE.Matrix4();
   private readonly tmpColor = new THREE.Color();
   /** Hex per ColorId in the level's world theme. */
@@ -139,10 +144,22 @@ export class CubeInstances {
     this.palette = paletteHex(this.worldId);
   }
 
+  /** Keeps showing these cubes (already removed from the grid) through rebuilds and neighbour updates until `removed` gets them. */
+  hold(cells: readonly { x: number; y: number; z: number; color: ColorId }[]): void {
+    const { grid } = this.state;
+    for (const c of cells) this.held.set(grid.index(c.x, c.y, c.z), c.color);
+  }
+
+  /** Cells currently held (see `hold`). */
+  heldCount(): number {
+    return this.held.size;
+  }
+
   /** Cubes at these cells were removed from the grid. */
   removed(cells: readonly Vec3[]): void {
     const { grid } = this.state;
     for (const c of cells) {
+      this.held.delete(grid.index(c.x, c.y, c.z));
       for (const [dx, dy, dz] of NEIGHBOURS) {
         const x = c.x + dx;
         const y = c.y + dy;
@@ -205,6 +222,13 @@ export class CubeInstances {
     this.count = 0;
     this.state.grid.forEachSurfaceCell(null, (i, x, y, z, c) => this.write(this.count++, i, x, y, z, c));
     const { grid } = this.state;
+    for (const [i, color] of this.held) {
+      if (this.instanceOf[i]! >= 0) continue;
+      const y = Math.floor(i / (grid.size.x * grid.size.z));
+      const rest = i - y * grid.size.x * grid.size.z;
+      const z = Math.floor(rest / grid.size.x);
+      this.write(this.count++, i, rest - z * grid.size.x, y, z, color);
+    }
     const sx = grid.size.x;
     const sxz = sx * grid.size.z;
     for (const i of grid.stoneSurfaceIndices()) {
@@ -227,7 +251,7 @@ export class CubeInstances {
     const pending = this.pending;
     // Removals first, so swap-ins never touch cells that are about to be added.
     for (const i of pending) {
-      if (this.instanceOf[i]! >= 0 && !grid.isSurfaceIndex(i)) this.drop(i);
+      if (this.instanceOf[i]! >= 0 && !grid.isSurfaceIndex(i) && !this.held.has(i)) this.drop(i);
     }
     const sx = grid.size.x;
     const sxz = sx * grid.size.z;

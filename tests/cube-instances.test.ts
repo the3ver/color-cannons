@@ -177,4 +177,49 @@ describe('CubeInstances', () => {
       expect(infectedHex(color, 1)).not.toBe(legacyHex);
     }
   });
+
+  describe('held drill tunnel cubes', () => {
+    /** Removes a surface cube and its surface neighbour from the grid (tunnel) and one far cube (other removal). */
+    function setup() {
+      const state = createGame(LEVELS[5]!);
+      const { cubes, shadow, markers } = meshes(state);
+      const inst = new CubeInstances(state, cubes, shadow, { rocket: markers });
+      inst.update();
+      const a = state.grid.voxels().find((v) => state.grid.isSurface(v.x, v.y, v.z))!;
+      const b = state.grid
+        .voxels()
+        .find((v) => state.grid.isSurface(v.x, v.y, v.z) && Math.abs(v.x - a.x) + Math.abs(v.y - a.y) + Math.abs(v.z - a.z) === 1);
+      return { state, cubes, inst, a, b: b! };
+    }
+    const shown = (cubes: THREE.InstancedMesh, v: { x: number; y: number; z: number }) =>
+      instanceSet(cubes, false).includes(`${v.x},${v.y},${v.z}`);
+
+    it('stay shown when a neighbour is removed, until released', () => {
+      const { state, cubes, inst, a, b } = setup();
+      state.grid.remove(a.x, a.y, a.z);
+      inst.hold([a]);
+      state.grid.remove(b.x, b.y, b.z);
+      inst.removed([b]); // an ordinary removal next to the still planned tunnel cube
+      inst.update();
+      expect(shown(cubes, a)).toBe(true);
+      expect(shown(cubes, b)).toBe(false);
+      inst.removed([a]);
+      inst.update();
+      expect(shown(cubes, a)).toBe(false);
+      expect(inst.heldCount()).toBe(0);
+      expect(instanceSet(cubes, true)).toEqual(expectedCubes(state));
+    });
+
+    it('survive a full rebuild (context restore, sandstorm change)', () => {
+      const { state, cubes, inst, a } = setup();
+      state.grid.remove(a.x, a.y, a.z);
+      inst.hold([a]);
+      inst.invalidate();
+      inst.update();
+      expect(shown(cubes, a)).toBe(true);
+      inst.removed([a]);
+      inst.update();
+      expect(instanceSet(cubes, true)).toEqual(expectedCubes(state));
+    });
+  });
 });

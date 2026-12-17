@@ -7,6 +7,10 @@ import type { MechanicDef } from './mechanics';
 export const PULSE_TICKS = 2 * TICK_HZ;
 /** Diameter of a pulse ring in CSS px at full size (style.css `.pulse-ring`). */
 export const PULSE_RING_PX = 96;
+/** Ring centres stay at least this far apart (CSS px): 0.75 ring diameters, so neighbouring rings overlap by a quarter at most. */
+export const PULSE_RING_MIN_DIST = PULSE_RING_PX * 0.75;
+/** At most this many rings per step; the glow on the cubes still shows every cell. */
+export const MAX_RINGS = 8;
 /** Speech bubbles for at most this many mechanics of one level start; further ones only pulse. */
 export const MAX_BUBBLES = 3;
 
@@ -77,4 +81,18 @@ export function visiblePulseCells(state: GameState, cells: readonly number[], ca
   if (out.length <= cap) return out;
   const stride = out.length / cap;
   return Array.from({ length: cap }, (_, k) => out[Math.floor(k * stride)]!);
+}
+
+/** Thins ring centres greedily in list order: each kept one is >= `minDist` from all kept ones, at most `max`. */
+export function thinRings<T extends { x: number; y: number }>(
+  pts: readonly T[],
+  minDist = PULSE_RING_MIN_DIST,
+  max = MAX_RINGS,
+): T[] {
+  const out: T[] = [];
+  for (const p of pts) {
+    if (out.length >= max) break;
+    if (out.every((q) => Math.hypot(q.x - p.x, q.y - p.y) >= minDist)) out.push(p);
+  }
+  return out;
 }

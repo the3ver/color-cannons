@@ -4289,6 +4289,62 @@ try {
     );
   });
 
+  section('48', 'projectile-muzzle', 'page', async () => {
+    // 48: shots start at the muzzle of their cannon even when the level opens behind an intro card
+    // (game paused, no render after setState: a stale camera matrix put the starts far above the cannons).
+    // Own context with real time and fresh storage, so the intro card shows; dpr 1 captures, because a DPR
+    // switch resizes the view and recomputes the starts, which would hide the bug.
+    for (const [viewport, tag] of [
+      [phone.viewport, '412'],
+      [{ width: 360, height: 780 }, '360'],
+    ]) {
+    const ctx = await browser.newContext({ ...phone, viewport });
+    const p = watch(await ctx.newPage());
+    try {
+      await p.goto(BASE);
+      await p.evaluate(() => {
+        localStorage.clear();
+        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
+      });
+      const cardLevel = 4; // first level with an intro card (a puzzle level; the card is the point)
+      await p.goto(`${BASE}?level=${cardLevel}&speed=0.05`);
+      await p.waitForSelector('.mech-ok');
+      while (await p.locator('.mech-ok').count()) await p.click('.mech-ok');
+      const lanes = await p.locator('.row-front .cell').count();
+      for (let c = 0; c < lanes; c++) await p.tap(`.row-front .cell[data-col="${c}"]`);
+      const firstShots = async (maxK) => {
+        for (let t = 0; t < 400; t++) {
+          const s = await p.evaluate(() => window.__shotScreens?.() ?? []);
+          if (s.length > 0 && s.some((x) => x.k <= maxK)) return s;
+          await p.waitForTimeout(25);
+        }
+        throw new Error('projectile-muzzle 48: no shot in flight');
+      };
+      const shots = await firstShots(0.08);
+      await capture(p, { path: `${OUT}/48a-shot-at-muzzle-${tag}.png`, dpr: 1 });
+      const slots = await p.evaluate(() =>
+        [...document.querySelectorAll('.slot')].map((s) => {
+          const r = s.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        }),
+      );
+      // A fresh shot (flight share <= 8 %) must still sit on its cannon: inside the slot box, 24 px margin for the arc.
+      const off = shots
+        .filter((x) => x.k <= 0.08)
+        .filter((x) => {
+          const r = slots[x.slot];
+          return !r || x.x < r.left - 24 || x.x > r.right + 24 || x.y < r.top - 24 || x.y > r.bottom + 24;
+        });
+      if (off.length) throw new Error(`projectile-muzzle 48: fresh shots off their cannon: ${JSON.stringify({ off, slots })}`);
+      await p.waitForFunction(() => (window.__shotScreens?.() ?? []).some((x) => x.k >= 0.4 && x.k <= 0.7), null, { timeout: 30000 });
+      await capture(p, { path: `${OUT}/48b-shot-on-the-way-${tag}.png`, dpr: 1 });
+      console.log(`projectile-muzzle ${tag}: ${shots.length} fresh shots start on their cannon after the intro card`);
+    } finally {
+      await ctx.close();
+    }
+    }
+  });
+
   section('45', 'mechanic-intro', 'page', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {

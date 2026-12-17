@@ -354,6 +354,9 @@ export class App {
     // Proof helper: on-screen size (CSS px) of each marker symbol.
     (window as unknown as { __markerSizes?: () => { mark: CellMarkId; px: number }[] }).__markerSizes = () =>
       this.view.markerScreenSizes();
+    // Proof helper: screen position of each cannon shot as last drawn (start must sit on its cannon).
+    (window as unknown as { __shotScreens?: () => { slot: number; k: number; x: number; y: number }[] }).__shotScreens = () =>
+      this.view.shotScreens();
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
     // Proof helper: skip WebGL draw calls while fast-forwarding on the fake clock; simulation, DOM and effects still advance.
@@ -2610,7 +2613,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.35';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.36';
   }
 
   private cleanupPvpSession(): void {

@@ -11,6 +11,7 @@ import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
+import { screenToWorld, worldToScreen } from './screen-space';
 import { DrillEffects } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
@@ -335,18 +336,12 @@ export class GameView {
 
   /** World point for a screen position (CSS px), on the plane between camera and shape. */
   screenToWorld(px: number, py: number): Vec3 {
-    const ndc = new THREE.Vector3((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1, 0.5);
-    ndc.unproject(this.camera);
-    const dir = ndc.sub(this.camera.position).normalize();
-    const dist = this.camera.position.length() * 0.62;
-    const p = this.camera.position.clone().addScaledVector(dir, dist);
-    return { x: p.x, y: p.y, z: p.z };
+    return screenToWorld(this.camera, this.width, this.height, px, py);
   }
 
   /** Screen position (CSS px) of a world point; inverse of screenToWorld. */
   worldToScreen(v: Vec3): { x: number; y: number } {
-    const p = new THREE.Vector3(v.x, v.y, v.z).project(this.camera);
-    return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height };
+    return worldToScreen(this.camera, this.width, this.height, v);
   }
 
   /** World position of a cube centre at the given shape rotation and tilt. */
@@ -374,6 +369,23 @@ export class GameView {
     cubes.getMatrixAt(hit.instanceId, this.tmpMatrix);
     this.tmpVec.setFromMatrixPosition(this.tmpMatrix);
     return { x: Math.floor(this.tmpVec.x), y: Math.floor(this.tmpVec.y), z: Math.floor(this.tmpVec.z) };
+  }
+
+  /** Screen position (CSS px) of each cannon shot as last drawn, with its slot and flight share; proof hook. */
+  shotScreens(): { slot: number; k: number; x: number; y: number }[] {
+    const state = this.state;
+    if (!state) return [];
+    const out: { slot: number; k: number; x: number; y: number }[] = [];
+    let i = 0;
+    for (const p of state.projectiles) {
+      if (p.kind === 'rocket') continue;
+      if (i >= this.projectiles.count) break;
+      this.projectiles.getMatrixAt(i++, this.tmpMatrix);
+      if (p.kind === 'decay') continue;
+      const s = this.worldToScreen(this.tmpVec.setFromMatrixPosition(this.tmpMatrix));
+      out.push({ slot: p.slot, k: flightProgress(p, state.tick), x: Math.round(s.x), y: Math.round(s.y) });
+    }
+    return out;
   }
 
   /**

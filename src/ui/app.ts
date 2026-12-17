@@ -5,6 +5,7 @@ import { cameraInGrid } from '../core/camera';
 import { bonusReward, levelReward } from '../core/coins';
 import {
   activeColorCombo,
+  activeColorCounts,
   coinChainMultiplier,
   colorComboCountFor,
   createGame,
@@ -2573,7 +2574,7 @@ export class App {
           frontCell.append(badge);
         }
         const left = badge.querySelector<HTMLElement>('.key-left');
-        const text = `noch ${state.remaining[locked.keyColor] ?? 0}`;
+        const text = `noch ${activeColorCounts(state)[locked.keyColor] ?? 0}`;
         if (left && left.textContent !== text) left.textContent = text;
       } else if (badge) {
         badge.remove();
@@ -2588,8 +2589,9 @@ export class App {
     for (const k of state.lockStones.values()) if (!keys.includes(k)) keys.push(k);
     const storm = Boolean(state.sandstormActive && state.status === 'playing');
     const palette = paletteHex(themeWorldId(state.level.id));
+    const counts = activeColorCounts(state);
     this.root.dataset.colorCounts = state.remaining.join(',');
-    const sig = keys.map((k) => `${k}:${state.remaining[k] ?? 0}:${storm ? 1 : 0}`).join('|');
+    const sig = keys.map((k) => `${k}:${counts[k] ?? 0}:${storm ? 1 : 0}`).join('|');
     if (this.keyHud.dataset.sig === sig) return;
     this.keyHud.dataset.sig = sig;
     this.keyHud.hidden = keys.length === 0;
@@ -2598,8 +2600,8 @@ export class App {
         const chip = el('span', 'key-chip');
         chip.style.setProperty('--key-color', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[k]!));
         chip.dataset.keyColor = String(k);
-        chip.dataset.keyLeft = String(state.remaining[k] ?? 0);
-        chip.append(el('span', 'key-dot'), document.createTextNode(`noch ${state.remaining[k] ?? 0}`));
+        chip.dataset.keyLeft = String(counts[k] ?? 0);
+        chip.append(el('span', 'key-dot'), document.createTextNode(`noch ${counts[k] ?? 0}`));
         return chip;
       }),
     );
@@ -2608,7 +2610,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.34';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.35';
   }
 
   private cleanupPvpSession(): void {

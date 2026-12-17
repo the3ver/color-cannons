@@ -54,9 +54,24 @@ export class TwoStageOverlay {
   }
 }
 
+/** Look of the Frost-Panzer ice shell (shared by the shader and the tests). */
+export const ICE_SHELL = {
+  /** Base opacity over the cube face; the cube color shines through (target pick stays readable). */
+  baseAlpha: 0.3,
+  /** Extra opacity and brightness at grazing view angles (Fresnel rim). */
+  rimAlpha: 0.45,
+  rimPower: 2.2,
+  /** Strength of the moving glint stripe. */
+  glint: 0.55,
+  /** Frost color (bluish white). */
+  color: 0xcdeeff,
+  /** Shell edge length; a hair above the cube so it never z-fights. */
+  size: 1.02,
+} as const;
+
 /**
- * Translucent crystalline ice shell texture for Frost-Panzer: frosty cyan edges and diagonal
- * sheen with a clear centre so the cube's own color stays readable underneath.
+ * Ice shell face texture: milky frost with a bright bevelled border, facet lines and sparkles. The
+ * border and facets are light shapes, so ice differs from plain cubes by form and gloss, not only hue.
  */
 export function iceOverlayTexture(): THREE.Texture {
   const size = 128;
@@ -64,35 +79,51 @@ export function iceOverlayTexture(): THREE.Texture {
   canvas.width = canvas.height = size;
   const g = canvas.getContext('2d');
   if (g) {
-    // Translucent icy tint across the face
-    g.fillStyle = 'rgba(195, 240, 255, 0.26)';
+    // Frost: lighter towards the edges, nearly clear in the middle.
+    const grad = g.createRadialGradient(size / 2, size / 2, size * 0.18, size / 2, size / 2, size * 0.75);
+    grad.addColorStop(0, 'rgba(210, 240, 255, 0.10)');
+    grad.addColorStop(1, 'rgba(235, 250, 255, 0.55)');
+    g.fillStyle = grad;
     g.fillRect(0, 0, size, size);
 
-    // Diagonal crystalline sheen streaks
-    g.strokeStyle = 'rgba(255, 255, 255, 0.52)';
-    g.lineWidth = size * 0.06;
+    // Crystal facets: two corner triangles and a diagonal.
+    g.fillStyle = 'rgba(255, 255, 255, 0.30)';
     g.beginPath();
-    g.moveTo(size * 0.16, size * 0.56);
-    g.lineTo(size * 0.56, size * 0.16);
+    g.moveTo(0, 0);
+    g.lineTo(size * 0.5, 0);
+    g.lineTo(0, size * 0.5);
+    g.closePath();
+    g.fill();
+    g.fillStyle = 'rgba(120, 200, 255, 0.22)';
+    g.beginPath();
+    g.moveTo(size, size);
+    g.lineTo(size * 0.45, size);
+    g.lineTo(size, size * 0.45);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    g.lineWidth = size * 0.05;
+    g.beginPath();
+    g.moveTo(size * 0.2, size * 0.62);
+    g.lineTo(size * 0.62, size * 0.2);
     g.stroke();
 
-    g.lineWidth = size * 0.032;
-    g.strokeStyle = 'rgba(255, 255, 255, 0.38)';
-    g.beginPath();
-    g.moveTo(size * 0.34, size * 0.78);
-    g.lineTo(size * 0.78, size * 0.34);
-    g.stroke();
-
-    // Crisp frosted border around the cube face
-    const bw = size * 0.1;
-    g.strokeStyle = 'rgba(232, 251, 255, 0.92)';
+    // Thick bright border with a cyan inner line (bevel).
+    const bw = size * 0.14;
+    g.strokeStyle = 'rgba(245, 253, 255, 0.97)';
     g.lineWidth = bw;
     g.strokeRect(bw / 2, bw / 2, size - bw, size - bw);
-
-    // Inner cyan rim line
-    g.strokeStyle = 'rgba(110, 212, 255, 0.75)';
-    g.lineWidth = size * 0.03;
+    g.strokeStyle = 'rgba(80, 190, 255, 0.9)';
+    g.lineWidth = size * 0.04;
     g.strokeRect(bw, bw, size - bw * 2, size - bw * 2);
+
+    // Sparkles.
+    g.fillStyle = '#ffffff';
+    for (const [x, y, r] of [[0.7, 0.3, 0.05], [0.3, 0.72, 0.035], [0.55, 0.55, 0.03]] as const) {
+      g.beginPath();
+      g.arc(size * x, size * y, size * r, 0, Math.PI * 2);
+      g.fill();
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -100,11 +131,60 @@ export function iceOverlayTexture(): THREE.Texture {
   return tex;
 }
 
-/** Instanced translucent ice shells wrapping iced surface cubes (Frost-Panzer). */
+const ICE_VERT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+varying vec3 vObj;
+void main() {
+  vUv = uv;
+  mat4 mv = modelViewMatrix * instanceMatrix;
+  vec4 vp = mv * vec4(position, 1.0);
+  vN = normalize(mat3(mv) * normal);
+  vV = -vp.xyz;
+  vObj = (instanceMatrix * vec4(position, 1.0)).xyz;
+  gl_Position = projectionMatrix * vp;
+}`;
+
+const ICE_FRAG = /* glsl */ `
+uniform sampler2D map;
+uniform vec3 frost;
+uniform float baseAlpha;
+uniform float rimAlpha;
+uniform float rimPower;
+uniform float glint;
+uniform float time;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+varying vec3 vObj;
+void main() {
+  vec4 t = texture2D(map, vUv);
+  float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), rimPower);
+  // Glint stripe that slides diagonally over the whole shape.
+  float band = fract((vObj.x + vObj.y * 0.7 + vObj.z * 0.4) * 0.22 - time * 0.35);
+  float g = smoothstep(0.0, 0.04, band) * (1.0 - smoothstep(0.04, 0.12, band)) * glint;
+  vec3 col = mix(frost, t.rgb, t.a) + vec3(g) + fres * 0.35;
+  float a = clamp(max(baseAlpha, t.a) + rimAlpha * fres + g * 0.6, 0.0, 0.95);
+  gl_FragColor = vec4(col, a);
+  #include <colorspace_fragment>
+}`;
+
+/** Instanced glossy ice shells wrapping iced surface cubes (Frost-Panzer). One draw call. */
 export class IceOverlay {
-  readonly geometry = new THREE.BoxGeometry(1.01, 1.01, 1.01);
-  readonly material = new THREE.MeshBasicMaterial({
-    map: iceOverlayTexture(),
+  readonly geometry = new THREE.BoxGeometry(ICE_SHELL.size, ICE_SHELL.size, ICE_SHELL.size);
+  readonly material = new THREE.ShaderMaterial({
+    uniforms: {
+      map: { value: iceOverlayTexture() },
+      frost: { value: new THREE.Color(ICE_SHELL.color) },
+      baseAlpha: { value: ICE_SHELL.baseAlpha },
+      rimAlpha: { value: ICE_SHELL.rimAlpha },
+      rimPower: { value: ICE_SHELL.rimPower },
+      glint: { value: ICE_SHELL.glint },
+      time: { value: 0 },
+    },
+    vertexShader: ICE_VERT,
+    fragmentShader: ICE_FRAG,
     transparent: true,
     depthWrite: false,
   });
@@ -113,12 +193,16 @@ export class IceOverlay {
     const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, capacity));
     mesh.count = 0;
     mesh.renderOrder = 2;
+    // Drive the glint from the clock right before each draw.
+    mesh.onBeforeRender = () => {
+      this.material.uniforms.time!.value = performance.now() / 1000;
+    };
     return mesh;
   }
 
   dispose(): void {
     this.geometry.dispose();
-    this.material.map?.dispose();
+    (this.material.uniforms.map!.value as THREE.Texture).dispose();
     this.material.dispose();
   }
 }

@@ -4345,6 +4345,26 @@ try {
     }
   });
 
+  section('49', 'ice-shell-look', 'page', async () => {
+    // 49: Frost-Panzer ice cubes get a glossy translucent shell (bright bevel border, facets, Fresnel rim, glint),
+    // one instanced draw. Text line: ice cells, draw calls, triangles at 412 and 360 px.
+    for (const [viewport, tag] of [
+      [phone.viewport, '412'],
+      [{ width: 360, height: 780 }, '360'],
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${BASE}?special=frost-armor&perf=1`);
+      await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
+      const ice = Number(await page.evaluate(() => document.getElementById('app')?.dataset.iceLeft ?? 0));
+      if (ice <= 0) throw new Error(`ice-shell-look 49: no ice cells at ${tag}`);
+      await page.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf && JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0), null, { timeout: 15000 });
+      await page.waitForTimeout(600);
+      const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
+      await capture(page, { path: `${OUT}/49-ice-shell-${tag}.png` });
+      console.log(`ice-shell-look ${tag}: ${ice} ice cells, ${perf.calls} draw calls, ${perf.triangles} triangles`);
+    }
+  });
+
   section('45', 'mechanic-intro', 'page', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {

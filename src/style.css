@@ -3330,3 +3330,74 @@ button {
     animation: none;
   }
 }
+
+/* ---------- pulse + bubble after a new-mechanic card ---------- */
+.pulse-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.pulse-layer[hidden],
+.pulse-ring[hidden],
+.pulse-bubble[hidden] {
+  display: none;
+}
+
+.pulse-ring {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  border-radius: 50%;
+  border: 6px solid #ffe14d;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12) 0%, rgba(255, 225, 77, 0.1) 60%, transparent 100%);
+  /* inner dark line, white ring, dark outer ring and halo: readable on pale and on magenta/purple cubes */
+  box-shadow:
+    inset 0 0 0 3px #1b1030,
+    0 0 0 3px #fff,
+    0 0 0 7px #1b1030,
+    0 0 26px 10px rgba(255, 225, 77, 0.85);
+}
+
+.pulse-bubble {
+  position: absolute;
+  width: max-content;
+  max-width: min(60vw, 220px);
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.25;
+  text-align: center;
+  border: 3px solid #1b1030;
+  box-shadow: 0 0 0 3px #ffe14d, 0 8px 22px rgba(40, 28, 80, 0.4);
+  pointer-events: auto;
+}
+
+.pulse-bubble::after {
+  content: '';
+  position: absolute;
+  left: var(--arrow-x, 50%);
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  background: #fff;
+  border: 3px solid #1b1030;
+  transform: rotate(45deg);
+}
+
+.pulse-bubble[data-dir='up']::after {
+  bottom: -9px;
+  border-top: 0;
+  border-left: 0;
+}
+
+.pulse-bubble[data-dir='down']::after {
+  top: -9px;
+  border-bottom: 0;
+  border-right: 0;
+}

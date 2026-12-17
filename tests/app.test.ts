@@ -47,6 +47,7 @@ vi.mock('../src/render/view', () => ({
       viewCalls.push('resize');
     }
     setState() {}
+    setPulseGlow() {}
     render(_alpha: number, dt: number, _slots?: unknown, _items?: unknown, draw = true) {
       viewCalls.push(draw ? (dt === 0 ? 'render dt=0' : 'render') : 'render skip');
     }

@@ -52,6 +52,9 @@ export function applyShapeRotation(v: THREE.Vector3, angle: number, tilt = 0): T
 }
 /** From this many cubes on, rounded edges use one segment (108 triangles per cube instead of 300). */
 export const LOW_DETAIL_CUBES = 1000;
+/** Most cells the mechanic pulse brightens at once (matches the ring cap in the app). */
+const PULSE_GLOW_CAP = 24;
+
 /** Layer seen only by the sun's shadow camera: holds the cheap shadow stand-in for the cubes. */
 export const SHADOW_LAYER = 1;
 
@@ -105,6 +108,7 @@ export class GameView {
   private readonly cubeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.02 });
   private cubes: THREE.InstancedMesh | null = null;
   /** Plain boxes (12 triangles) with the cubes' instance matrices, drawn only into the shadow map. */
+  private readonly pulseGlowGeometry = new THREE.BoxGeometry(1.04, 1.04, 1.04);
   private readonly shadowGeometry = new THREE.BoxGeometry(0.94, 0.94, 0.94);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
@@ -147,6 +151,16 @@ export class GameView {
   private worldId: number | undefined;
   private palette: readonly number[] = paletteHex();
   private instances: CubeInstances | null = null;
+  /** Bright overlay boxes over the cells of the running mechanic pulse (one draw call, `setPulseGlow`). */
+  private pulseGlow: THREE.InstancedMesh | null = null;
+  private readonly pulseGlowMaterial = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: false,
+  });
   /** Milliseconds the last render() spent updating the cube instances, 0 if unchanged (`?perf=1`). */
   lastShapeMs = 0;
   private width = 1;
@@ -253,6 +267,18 @@ export class GameView {
     this.shadowCubes.layers.set(SHADOW_LAYER);
     this.shadowCubes.position.copy(this.cubes.position);
     this.pivot.add(this.shadowCubes);
+    if (this.pulseGlow) {
+      this.pivot.remove(this.pulseGlow);
+      this.pulseGlow.dispose();
+    }
+    this.pulseGlow = new THREE.InstancedMesh(this.pulseGlowGeometry, this.pulseGlowMaterial, PULSE_GLOW_CAP);
+    this.pulseGlow.count = 0;
+    this.pulseGlow.frustumCulled = false;
+    this.pulseGlow.renderOrder = 10;
+    this.pulseGlow.raycast = () => {};
+    this.pulseGlow.layers.set(0);
+    this.pulseGlow.position.copy(this.cubes.position);
+    this.pivot.add(this.pulseGlow);
     for (const id of MARK_IDS) {
       const old = this.markerMeshes[id];
       if (old) {
@@ -499,6 +525,23 @@ export class GameView {
   /** Number of distinct cube display colors currently written into the cube InstancedMesh. */
   distinctCubeColors(): number {
     return this.instances?.distinctColorCount() ?? 0;
+  }
+
+  /** White additive glow over these cells (grid indices) at strength 0..1; empty list or 0 switches it off. */
+  setPulseGlow(cells: readonly number[], power: number): void {
+    const mesh = this.pulseGlow;
+    const state = this.state;
+    if (!mesh || !state) return;
+    const n = power > 0 ? Math.min(cells.length, PULSE_GLOW_CAP) : 0;
+    const { x: sx, z: sz } = state.grid.size;
+    for (let k = 0; k < n; k++) {
+      const i = cells[k]!;
+      this.tmpMatrix.makeTranslation((i % sx) + 0.5, Math.floor(i / (sx * sz)) + 0.5, (Math.floor(i / sx) % sz) + 0.5);
+      mesh.setMatrixAt(k, this.tmpMatrix);
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    this.pulseGlowMaterial.opacity = 0.75 * power;
   }
 
   /** Screen position (CSS px) of a cube centre at the given shape rotation and tilt. */

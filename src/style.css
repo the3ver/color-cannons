@@ -401,6 +401,7 @@ button {
   display: grid;
   grid-template-columns: auto 1fr;
   grid-template-rows: auto auto auto;
+  grid-auto-rows: auto;
   align-items: center;
   column-gap: 12px;
   row-gap: 3px;
@@ -482,6 +483,96 @@ button {
 
 .level-btn {
   min-width: 0;
+}
+
+/* Mechanic symbols of a tile: own full-width row under the text, so 3 symbols + "+N" fit at 360 px. */
+.level-mechs {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+.level-mech {
+  position: relative;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(80, 60, 140, 0.1);
+  opacity: 0.8;
+}
+
+.level-mech svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.level-mech.is-new {
+  opacity: 1;
+  background: #fff6d6;
+  box-shadow: inset 0 0 0 2px #ff9f1c;
+}
+
+.level-mech.is-new::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff4d6d;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.level-mech-more {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6b5e8a;
+  white-space: nowrap;
+}
+
+.shop-fresh {
+  width: min(92vw, 420px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.shop-fresh-label {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.shop-fresh-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 12px 4px 6px;
+  border-radius: 999px;
+  background: #fff6d6;
+  box-shadow: inset 0 0 0 2px #ff9f1c;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.shop-fresh-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.shop-fresh-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .level-name {
@@ -3009,6 +3100,12 @@ button {
 
   .world-theme {
     font-size: 22px;
+  }
+}
+
+@media (min-width: 600px) {
+  .shop-fresh {
+    width: min(92vw, 760px);
   }
 }
 

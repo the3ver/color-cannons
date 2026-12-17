@@ -4584,6 +4584,159 @@ try {
     await run(1024, 768, '1024x768');
   });
 
+  section('53', 'mechanic-tile-icons', 'page', async () => {
+    // 53: mechanic symbols on level tiles (max 3 + "+N", new = highlighted) and the shop row "Neu in diesem Level:".
+    // Own contexts: empty seen list, wallet with coins (shop opens), unlock-all (tiles open).
+    const must = (cond, msg) => {
+      if (!cond) throw new Error(`mechanic-tile-icons 53: ${msg}`);
+    };
+    const open = async (viewport, seen) => {
+      const ctx = await browser.newContext({ ...phone, viewport });
+      const p = watch(await ctx.newPage());
+      await p.goto(BASE);
+      await p.evaluate((seenValue) => {
+        localStorage.clear();
+        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
+        localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 500, items: {} }));
+        localStorage.setItem('color-cannons.unlock-all.v1', '1');
+        if (seenValue) localStorage.setItem('color-cannons.seen.v1', seenValue);
+      }, seen);
+      await p.goto(BASE);
+      await p.waitForSelector('.level-btn[data-level="10"]');
+      return { ctx, p };
+    };
+    // Tile checks in the page: symbols >= 24 px, inside the tile, clear of stars/time/number/name/label, no horizontal overflow.
+    const tileReport = (p, selector) =>
+      p.evaluate((sel) => {
+        const tile = document.querySelector(sel);
+        const t = tile.getBoundingClientRect();
+        const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+        const icons = [...tile.querySelectorAll('.level-mech')].map((e) => ({
+          id: e.dataset.mechanic,
+          isNew: e.hasAttribute('data-new'),
+          label: e.getAttribute('aria-label'),
+          rect: e.getBoundingClientRect(),
+        }));
+        const more = tile.querySelector('.level-mech-more');
+        const parts = [...icons.map((i) => i.rect), ...(more ? [more.getBoundingClientRect()] : [])];
+        const others = [...tile.querySelectorAll('.level-num, .level-name, .level-label, .level-stars, .level-time, .level-meta > *')]
+          .filter((e) => !e.hidden)
+          .map((e) => e.getBoundingClientRect())
+          .filter((r) => r.width > 0 && r.height > 0);
+        return {
+          tile: { w: t.width, h: t.height },
+          ids: icons.map((i) => i.id),
+          newIds: icons.filter((i) => i.isNew).map((i) => i.id),
+          labels: icons.map((i) => i.label),
+          minSize: Math.min(...icons.map((i) => Math.min(i.rect.width, i.rect.height))),
+          more: more ? more.textContent : '',
+          inside: parts.every((r) => r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5 && r.bottom <= t.bottom + 0.5),
+          hits: parts.flatMap((r) => others.filter((o) => overlaps(r, o))).length,
+          overflowX: tile.scrollWidth > tile.clientWidth + 1,
+        };
+      }, selector);
+    const clipTile = async (p, selector, path) => {
+      await p.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'center' }), selector);
+      await p.waitForTimeout(150);
+      const b = await p.locator(selector).boundingBox();
+      const vw = p.viewportSize().width;
+      await capture(p, { path, clip: { x: 0, y: Math.max(0, b.y - 60), width: vw, height: b.height + 120 } });
+    };
+
+    for (const [tag, viewport] of [
+      ['412', phone.viewport],
+      ['360', { width: 360, height: 800 }],
+      ['768', { width: 768, height: 1024 }],
+    ]) {
+      const c = await open(viewport, null);
+      try {
+        const p = c.p;
+        const t10 = await tileReport(p, '.level-btn[data-level="10"]');
+        must(t10.ids.join() === 'lock-stone,rocket-cube', `${tag} level 10 symbols: ${t10.ids}`);
+        must(t10.newIds.join() === 'lock-stone', `${tag} level 10 expected only lock-stone new, got ${t10.newIds}`);
+        // Noise check with empty seen: highlighted tiles 1..30 = tiles with any symbol besides rocket-cube (derived from the rendered ids).
+        const noise = await p.evaluate(() => {
+          const tiles = [...document.querySelectorAll('.level-btn')].filter((b) => Number(b.dataset.level) <= 30);
+          const ids = (b) => [...b.querySelectorAll('.level-mech')].map((e) => e.dataset.mechanic);
+          const lit = tiles.filter((b) => b.querySelector('.level-mech[data-new]')).map((b) => Number(b.dataset.level));
+          const expected = tiles.filter((b) => ids(b).some((i) => i !== 'rocket-cube')).map((b) => Number(b.dataset.level));
+          const rocketLit = tiles.filter((b) => b.querySelector('.level-mech[data-mechanic="rocket-cube"][data-new]')).length;
+          return { total: tiles.length, lit, expected, rocketLit };
+        });
+        must(noise.rocketLit === 0, `${tag} rocket-cube highlighted on ${noise.rocketLit} tiles`);
+        must(noise.lit.join() === noise.expected.join() && noise.lit.includes(10) && noise.lit.length < noise.total, `${tag} highlighted tiles ${noise.lit} vs expected ${noise.expected}`);
+        console.log(`mechanic-tile-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), level 10 among them, rocket-cube highlighted on ${noise.rocketLit}`);
+        // First tile with "+N" (>= 4 mechanics).
+        const bigLevel = await p.evaluate(() => document.querySelector('.level-btn .level-mech-more')?.closest('.level-btn')?.dataset.level);
+        must(bigLevel, `${tag} no tile with +N`);
+        const big = await tileReport(p, `.level-btn[data-level="${bigLevel}"]`);
+        must(big.ids.length === 3 && /^\+\d+$/.test(big.more), `${tag} big tile ${bigLevel}: ${big.ids} ${big.more}`);
+        for (const [name, r] of [['10', t10], [bigLevel, big]]) {
+          must(r.minSize >= 24, `${tag} tile ${name}: symbol ${r.minSize.toFixed(1)} px < 24`);
+          must(r.inside && r.hits === 0 && !r.overflowX, `${tag} tile ${name} overflows/overlaps: ${JSON.stringify(r)}`);
+        }
+        console.log(
+          `mechanic-tile-icons 53 ${tag} px: tile 10 [${t10.ids}] new=${t10.newIds.length}, tile ${bigLevel} [${big.ids}] ${big.more}, symbol >= ${Math.min(t10.minSize, big.minSize).toFixed(0)} px, tile ${t10.tile.w.toFixed(0)}x${t10.tile.h.toFixed(0)}, inside and clear of number/name/stars/time`,
+        );
+        await clipTile(p, '.level-btn[data-level="10"]', `${OUT}/53a-tile-10-${tag}.png`);
+        await clipTile(p, `.level-btn[data-level="${bigLevel}"]`, `${OUT}/53b-tile-${bigLevel}-${tag}.png`);
+
+        // Special tile.
+        const sp = await p.evaluate(() => document.querySelectorAll('.special-btn .level-mech').length);
+        must(sp > 0, `${tag} special tile without symbols`);
+
+        // Shop before level 10.
+        await p.evaluate(() => document.querySelector('.level-btn[data-level="10"]').scrollIntoView({ block: 'center' }));
+        await p.click('.level-btn[data-level="10"]');
+        await p.waitForSelector('#app[data-screen="shop"] .shop-fresh');
+        const shop = await p.evaluate(() => {
+          const row = document.querySelector('.shop-fresh').getBoundingClientRect();
+          const title = document.querySelector('.shop-title').getBoundingClientRect();
+          const first = document.querySelector('.shop-item, .shop-items > *').getBoundingClientRect();
+          return {
+            label: document.querySelector('.shop-fresh-label').textContent,
+            items: [...document.querySelectorAll('.shop-fresh-item')].map((e) => `${e.dataset.mechanic}:${e.textContent}`),
+            inside: row.left >= 0 && row.right <= window.innerWidth,
+            below: row.top >= title.bottom - 1,
+            above: row.bottom <= first.top + 1,
+            iconPx: Math.min(...[...document.querySelectorAll('.shop-fresh-icon')].map((e) => e.getBoundingClientRect().width)),
+          };
+        });
+        must(shop.label === 'Neu in diesem Level:' && shop.items.length === 1 && shop.items[0].startsWith('lock-stone:'), `${tag} shop row: ${JSON.stringify(shop)}`);
+        must(shop.inside && shop.below && shop.above, `${tag} shop row misplaced: ${JSON.stringify(shop)}`);
+        console.log(`mechanic-tile-icons 53 ${tag} px shop: "${shop.label}" ${shop.items.join(' | ')}, icon ${shop.iconPx.toFixed(0)} px`);
+        await capture(p, { path: `${OUT}/53c-shop-${tag}.png` });
+        if (tag === '412') {
+          await p.click('.shop-fresh-item[data-mechanic="lock-stone"]');
+          await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+          const seenAfter = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
+          must(seenAfter === null, `card in shop wrote seen.v1: ${seenAfter}`);
+          await capture(p, { path: `${OUT}/53d-shop-card-${tag}.png` });
+          await p.click('.mech-close');
+          await p.waitForSelector('.info-dialog', { state: 'detached' });
+        }
+      } finally {
+        await c.ctx.close();
+      }
+    }
+
+    // Everything seen: tiles known (no highlight), no shop row.
+    const k = await open(phone.viewport, '["*"]');
+    try {
+      const p = k.p;
+      const r = await tileReport(p, '.level-btn[data-level="10"]');
+      must(r.ids.length === 2 && r.newIds.length === 0, `seen: expected known symbols, got new=${r.newIds}`);
+      await clipTile(p, '.level-btn[data-level="10"]', `${OUT}/53e-tile-10-known-412.png`);
+      await p.click('.level-btn[data-level="10"]');
+      await p.waitForSelector('#app[data-screen="shop"]');
+      must((await p.locator('.shop-fresh').count()) === 0, 'shop row still shown after "seen"');
+      await capture(p, { path: `${OUT}/53f-shop-known-412.png` });
+      console.log('mechanic-tile-icons 53 seen=*: symbols known (no highlight), shop row gone');
+    } finally {
+      await k.ctx.close();
+    }
+  });
+
   section('45', 'mechanic-intro', 'page', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {

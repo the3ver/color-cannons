@@ -11,6 +11,8 @@ export interface MechanicDef {
   readonly text: string;
   /** Inline SVG (48x48 viewBox) shown large on the card. */
   readonly icon: string;
+  /** False = never shown as "new" on tiles and in the shop row (too common to stand out). The intro card still appears. Default true. */
+  readonly highlightable?: boolean;
   /** True when a level with this `level`/`mode` uses the mechanic. */
   appliesTo(level: Level, mode: GameMode): boolean;
   /** Grid indices of the cells that carry this mechanic right now (they pulse after the intro card). Empty for rules without cells. */
@@ -192,6 +194,7 @@ export const MECHANICS: readonly MechanicDef[] = [
   {
     id: 'rocket-cube',
     name: 'Raketen-Würfel',
+    highlightable: false,
     text: 'Zerstörst du einen Würfel mit Raketen-Symbol, bekommst du eine Rakete. Zieh sie aus der Leiste auf die Form: sie sprengt alles im Umkreis von 2 Würfeln.',
     icon: svg(`${cube('#ff6b6b')}<path d="M24 12l5 9v10l-5 5-5-5V21z" fill="#fff"/><circle cx="24" cy="23" r="3" fill="#ff6b6b"/>`),
     appliesTo: (level, mode) => hasRocketCubes(level, mode),
@@ -213,4 +216,9 @@ export function mechanicsOf(level: Level, mode: GameMode): MechanicDef[] {
 /** Mechanics of the level the player has not seen yet (`seen` = stored ids, `'*'` = everything seen). */
 export function newMechanics(level: Level, mode: GameMode, seen: ReadonlySet<string>): MechanicDef[] {
   return mechanicsOf(level, mode).filter((m) => !seen.has(m.id) && !seen.has('*'));
+}
+
+/** Unseen and worth a highlight on tiles and in the shop row (single source; `newMechanics` stays the intro-card rule). */
+export function isHighlighted(m: MechanicDef, seen: ReadonlySet<string>): boolean {
+  return m.highlightable !== false && !seen.has(m.id) && !seen.has('*');
 }

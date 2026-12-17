@@ -89,7 +89,8 @@ import {
   createPvpHud,
   pvpEntryIconSvg,
 } from './pvp-ui';
-import { MECHANICS, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
+import { MECHANICS, isHighlighted, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
+import { tileMechanics, type TileMechanics } from './tile-mechanics';
 import { PULSE_RING_PX, PULSE_TICKS, planPulse, pulseAt, pulseIntensity, visiblePulseCells, type PulseStep } from './mechanic-pulse';
 import { TOAST_SHOW_TICKS, ToastThrottle, toastForEvent } from './mechanic-toast';
 import { loadSeen, markSeen, SEEN_ALL } from './seen';
@@ -749,6 +750,7 @@ export class App {
     });
     pvpSection.append(pvpBtn);
     this.listScreen.append(pvpSection);
+    const seenIds = loadSeen(localStorage);
     const makeSpecialButton = (spec: SpecialLevelSpec): HTMLButtonElement => {
       const open = this.allOpen || isSpecialUnlocked(progress, spec.unlockAfterLevel, localStorage);
       const b = el('button', `special-btn${open ? '' : ' locked'}`);
@@ -775,6 +777,8 @@ export class App {
         ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []),
         specialMeta,
       );
+      const specialMechs = this.mechStripEl(tileMechanics(spec.levelSpec, spec.mode, seenIds));
+      if (specialMechs) b.append(specialMechs);
       if (!open) b.setAttribute('aria-disabled', 'true');
       b.addEventListener('click', () => {
         if (!open) return;
@@ -891,6 +895,9 @@ export class App {
           meta.append(timeEl);
         }
         b.append(meta);
+        // Locked tiles show their symbols too (preview of what is coming), dimmed with the whole tile.
+        const mechs = this.mechStripEl(tileMechanics(spec, spec.kind === 'bonus' ? 'bonus' : 'normal', seenIds));
+        if (mechs) b.append(mechs);
         if (!open) b.setAttribute('aria-disabled', 'true');
         b.addEventListener('click', () => {
           if (open) {
@@ -1243,7 +1250,8 @@ export class App {
     });
     footer.append(startBtn);
 
-    this.shopScreen.append(bar, header, list, footer);
+    const fresh = !tutorialMode && !this.pvpActive && !this.opts.autoplay ? this.freshMechanicsRow(levelId) : null;
+    this.shopScreen.append(bar, header, ...(fresh ? [fresh] : []), list, footer);
     if (tutorialMode) {
       requestAnimationFrame(() => this.syncTutorialUi());
     }
@@ -2643,7 +2651,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.42';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.44';
   }
 
   private cleanupPvpSession(): void {
@@ -3297,7 +3305,7 @@ export class App {
   }
 
   /** 'intro' shows one card after another with "Verstanden"; 'info' and 'lexicon' list all cards. */
-  private openMechanicCards(cards: readonly MechanicDef[], kind: 'intro' | 'info' | 'lexicon'): void {
+  private openMechanicCards(cards: readonly MechanicDef[], kind: 'intro' | 'info' | 'lexicon' | 'peek'): void {
     this.closeInfo();
     const overlay = el('div', `overlay info-dialog mech-${kind}`);
     overlay.setAttribute('role', 'dialog');
@@ -3313,7 +3321,7 @@ export class App {
         if (ev.target === overlay) this.closeInfo();
       });
       const card = el('div', 'mech-dialog');
-      card.append(el('h2', '', kind === 'lexicon' ? 'Blöcke & Regeln' : 'Regeln in diesem Level'));
+      card.append(el('h2', '', kind === 'lexicon' ? 'Blöcke & Regeln' : kind === 'peek' ? 'Neue Regel' : 'Regeln in diesem Level'));
       const list = el('div', 'mech-list');
       for (const m of cards) list.append(this.mechanicCardEl(m));
       if (cards.length === 0) list.append(el('p', 'mech-empty', 'Noch keine Blöcke entdeckt. Sie erscheinen hier, sobald du sie im Spiel siehst.'));
@@ -3331,6 +3339,53 @@ export class App {
     }
     this.root.append(overlay);
     this.syncPaused();
+  }
+
+  /** Symbol strip of a level tile (max 3 + "+N"); null without mechanics. New ones carry a dot and `data-new`. */
+  private mechStripEl(tm: TileMechanics): HTMLElement | null {
+    if (tm.shown.length === 0) return null;
+    const strip = el('span', 'level-mechs');
+    for (const { def, isNew } of tm.shown) {
+      const icon = el('span', `level-mech${isNew ? ' is-new' : ''}`);
+      icon.dataset.mechanic = def.id;
+      if (isNew) icon.dataset.new = '1';
+      icon.setAttribute('role', 'img');
+      icon.setAttribute('aria-label', isNew ? `${def.name} (neu)` : def.name);
+      icon.title = def.name;
+      icon.innerHTML = def.icon;
+      strip.append(icon);
+    }
+    if (tm.more > 0) {
+      const more = el('span', 'level-mech-more', `+${tm.more}`);
+      more.setAttribute('aria-label', `${tm.more} weitere Regeln`);
+      strip.append(more);
+    }
+    return strip;
+  }
+
+  /** Shop row "Neu in diesem Level:" with the not yet seen mechanics; a tap opens the rule card (read only, nothing is marked seen). Null when nothing is new. */
+  private freshMechanicsRow(levelId: number): HTMLElement | null {
+    const level = getLevel(levelId);
+    if (!level) return null;
+    const seen = loadSeen(localStorage);
+    const fresh = newMechanics(level, 'normal', seen).filter((m) => isHighlighted(m, seen));
+    if (fresh.length === 0) return null;
+    const row = el('div', 'shop-fresh');
+    row.append(el('span', 'shop-fresh-label', 'Neu in diesem Level:'));
+    for (const m of fresh) {
+      const b = el('button', 'shop-fresh-item');
+      b.type = 'button';
+      b.dataset.mechanic = m.id;
+      const icon = el('span', 'shop-fresh-icon');
+      icon.innerHTML = m.icon;
+      b.append(icon, el('span', 'shop-fresh-name', m.name));
+      b.addEventListener('click', () => {
+        this.audio.play('tap');
+        this.openMechanicCards([m], 'peek');
+      });
+      row.append(b);
+    }
+    return row;
   }
 
   private mechanicCardEl(m: MechanicDef, large = false): HTMLElement {

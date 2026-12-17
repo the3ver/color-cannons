@@ -1,3 +1,4 @@
+import { lockGlyphSvg } from '../render/lock-glyphs';
 import { createAudio, type GameAudio } from '../audio';
 import { BALANCE } from '../core/balance';
 import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
@@ -355,6 +356,8 @@ export class App {
     (window as unknown as { __markerSizes?: () => { mark: CellMarkId; px: number }[] }).__markerSizes = () =>
       this.view.markerScreenSizes();
     // Proof helper: screen position of each cannon shot as last drawn (start must sit on its cannon).
+    // Proof helper: on-screen position and size (CSS px) of each lock stone body, padlock symbol and cube edge.
+    (window as unknown as { __lockStoneScreens?: () => unknown }).__lockStoneScreens = () => this.view.lockStoneScreens();
     (window as unknown as { __shotScreens?: () => { slot: number; k: number; x: number; y: number }[] }).__shotScreens = () =>
       this.view.shotScreens();
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
@@ -2561,6 +2564,7 @@ export class App {
         if (isColLocked && !grid) {
           const g = el('div', 'col-lock-grid');
           g.setAttribute('aria-hidden', 'true');
+          g.innerHTML = lockGlyphSvg(locked!.keyColor, 'col-grid-glyph');
           cell.append(g);
         } else if (!isColLocked && grid) {
           grid.remove();
@@ -2573,7 +2577,7 @@ export class App {
         if (!badge) {
           badge = el('div', 'col-lock-badge');
           badge.setAttribute('aria-hidden', 'true');
-          badge.innerHTML = `${lockBadgeSvg()}<span class="key-left"></span>`;
+          badge.innerHTML = `${lockBadgeSvg()}${lockGlyphSvg(locked.keyColor)}<span class="key-left"></span>`;
           frontCell.append(badge);
         }
         const left = badge.querySelector<HTMLElement>('.key-left');
@@ -2604,7 +2608,9 @@ export class App {
         chip.style.setProperty('--key-color', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[k]!));
         chip.dataset.keyColor = String(k);
         chip.dataset.keyLeft = String(counts[k] ?? 0);
-        chip.append(el('span', 'key-dot'), document.createTextNode(`noch ${counts[k] ?? 0}`));
+        const glyph = el('span', 'key-glyph-wrap');
+        glyph.innerHTML = lockGlyphSvg(k);
+        chip.append(el('span', 'key-dot'), glyph, document.createTextNode(`noch ${counts[k] ?? 0}`));
         return chip;
       }),
     );
@@ -2613,7 +2619,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.38';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.40';
   }
 
   private cleanupPvpSession(): void {

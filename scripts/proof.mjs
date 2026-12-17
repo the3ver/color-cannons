@@ -3,7 +3,7 @@
 // and writes screenshots to proof/.
 import { spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { acquireLock, parseOnly, pickProofLevels, planSections } from './proof-lib.ts';
@@ -4384,6 +4384,71 @@ try {
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
       await capture(page, { path: `${OUT}/50-two-stage-${tag}.png` });
       console.log(`two-stage-look ${tag}: ${cells} two-stage cells, ${perf.calls} draw calls, ${perf.triangles} triangles`);
+    }
+  });
+
+  section('51', 'lock-stone-look', 'page', async () => {
+    // 51: R2 lock stones (level 10): dark cracked stone body that overhangs its cube, padlock in the key color with a glyph per key colour.
+    // Measured: (a) padlock quad >= 26 CSS px (like proof 46), (b) body edge >= 1.1 cube edges, (c) share of dark neutral stone pixels
+    // around the front stones >= STONE_MIN (the body must show next to the padlock), (d) glyph per key colour is distinct in HUD chips.
+    const STONE_MIN = 0.22;
+    const lockLevel = 10;
+    for (const [viewport, tag] of [
+      [phone.viewport, '412'],
+      [{ width: 360, height: 780 }, '360'],
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`${BASE}?level=${lockLevel}&perf=1`);
+      await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
+      const stones = Number(await page.evaluate(() => document.getElementById('app')?.dataset.lockStonesLeft ?? 0));
+      if (stones <= 0) throw new Error(`lock-stone-look 51: no lock stones at ${tag}`);
+      await page.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf && JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0), null, { timeout: 15000 });
+      await page.waitForTimeout(600);
+      const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
+      const file = `${OUT}/51-lock-stone-${tag}.png`;
+      await capture(page, { path: file });
+      const screens = await page.evaluate(() => window.__lockStoneScreens());
+      const front = screens.slice(0, 12);
+      const minSymbol = Math.min(...front.map((s) => s.symbol));
+      if (minSymbol < 25.9) throw new Error(`lock-stone-look 51 ${tag}: padlock only ${minSymbol.toFixed(1)} px (< 26)`);
+      const overhang = Math.min(...front.map((s) => s.body / s.cube));
+      if (overhang < 1.1) throw new Error(`lock-stone-look 51 ${tag}: stone body ${overhang.toFixed(2)} cube edges (< 1.1)`);
+      const png = readFileSync(file).toString('base64');
+      const shares = await page.evaluate(
+        async ([b64, pts, scale]) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = document.createElement('canvas');
+          c.width = img.width;
+          c.height = img.height;
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0);
+          return pts.map((s) => {
+            const half = Math.round((s.cube * scale) / 2);
+            const x0 = Math.max(0, Math.round(s.x * scale) - half);
+            const y0 = Math.max(0, Math.round(s.y * scale) - half);
+            const d = g.getImageData(x0, y0, half * 2, half * 2).data;
+            let dark = 0;
+            for (let i = 0; i < d.length; i += 4) {
+              const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+              const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+              if (mx < 110 && mx - mn < 40) dark++;
+            }
+            return dark / (d.length / 4);
+          });
+        },
+        [png, front, 2],
+      );
+      shares.sort((a, b) => a - b);
+      const median = shares[Math.floor(shares.length / 2)];
+      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: dark stone share median ${median.toFixed(2)} (< ${STONE_MIN})`);
+      console.log(`lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share median ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`);
+    }
+    // Key chips: one glyph per key colour, all different.
+    const chips = await page.evaluate(() => [...document.querySelectorAll('.key-chip')].map((c) => c.querySelector('.key-glyph path')?.getAttribute('d') ?? ''));
+    if (chips.length === 0 || chips.some((d) => !d) || new Set(chips).size !== chips.length) {
+      throw new Error(`lock-stone-look 51: key chips without distinct glyphs ${JSON.stringify(chips)}`);
     }
   });
 

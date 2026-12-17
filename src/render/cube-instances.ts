@@ -54,6 +54,35 @@ export interface StageOverlays {
   twoStage?: THREE.InstancedMesh | null;
   ice?: THREE.InstancedMesh | null;
   lockStone?: THREE.InstancedMesh | null;
+  /** Floating key-colored padlock billboard per lock stone. */
+  lockSymbol?: THREE.InstancedMesh | null;
+}
+
+/** One lock stone that shows the stone look and a padlock symbol: cell and display color of the symbol (key color, gray in a sandstorm). */
+export interface LockStoneLook {
+  cell: number;
+  x: number;
+  y: number;
+  z: number;
+  hex: number;
+  /** Key color: picks the glyph on the padlock. */
+  key: ColorId;
+}
+
+/** Surface lock stones in state order. Unlocked stones are gone from `state.lockStones`, so their look disappears with them. */
+export function lockStoneLooks(state: GameState, palette: readonly number[]): LockStoneLook[] {
+  const { grid, lockStones } = state;
+  const sx = grid.size.x;
+  const sxz = sx * grid.size.z;
+  const out: LockStoneLook[] = [];
+  for (const [i, keyColor] of lockStones) {
+    if (!grid.isSurfaceIndex(i)) continue;
+    const y = Math.floor(i / sxz);
+    const rest = i - y * sxz;
+    const z = Math.floor(rest / sx);
+    out.push({ cell: i, x: rest - z * sx, y, z, hex: state.sandstormActive ? SANDSTORM_CUBE_HEX : palette[keyColor]!, key: keyColor });
+  }
+  return out;
 }
 
 /** Face neighbours: a removed cube can only expose these. */
@@ -302,30 +331,31 @@ export class CubeInstances {
     for (const id of MARK_IDS) this.writeMarkers(this.markers[id] ?? null, this.state.marks[id]);
     this.writeTwoStage(this.overlays.twoStage ?? null);
     this.writeMarkers(this.overlays.ice ?? null, this.state.iceCells);
-    this.writeLockStones(this.overlays.lockStone ?? null);
+    this.writeLockStones(this.overlays.lockStone ?? null, this.overlays.lockSymbol ?? null);
   }
 
-  private writeLockStones(mesh: THREE.InstancedMesh | null): void {
-    if (!mesh) return;
-    const { grid, lockStones } = this.state;
-    const sx = grid.size.x;
-    const sxz = sx * grid.size.z;
+  /** Stone bodies (cracked block) and key-colored padlock symbols over the surface lock stones; both vanish with the stone. */
+  private writeLockStones(body: THREE.InstancedMesh | null, symbol: THREE.InstancedMesh | null): void {
+    if (!body && !symbol) return;
+    const cap = Math.min(body?.instanceMatrix.count ?? Infinity, symbol?.instanceMatrix.count ?? Infinity);
+    const cells = symbol?.geometry.getAttribute('aCell') as THREE.InstancedBufferAttribute | undefined;
     let m = 0;
-    for (const [i, keyColor] of lockStones) {
-      if (m >= mesh.instanceMatrix.count) break;
-      if (!grid.isSurfaceIndex(i)) continue;
-      const y = Math.floor(i / sxz);
-      const rest = i - y * sxz;
-      const z = Math.floor(rest / sx);
-      this.tmpMatrix.makeTranslation(rest - z * sx + 0.5, y + 0.5, z + 0.5);
-      mesh.setMatrixAt(m, this.tmpMatrix);
-      const hex = this.state.sandstormActive ? SANDSTORM_CUBE_HEX : this.palette[keyColor]!;
-      mesh.setColorAt(m, this.tmpColor.setHex(hex));
+    for (const s of lockStoneLooks(this.state, this.palette)) {
+      if (m >= cap) break;
+      this.tmpMatrix.makeTranslation(s.x + 0.5, s.y + 0.5, s.z + 0.5);
+      body?.setMatrixAt(m, this.tmpMatrix);
+      symbol?.setMatrixAt(m, this.tmpMatrix);
+      symbol?.setColorAt(m, this.tmpColor.setHex(s.hex));
+      cells?.setX(m, s.key);
       m++;
     }
-    mesh.count = m;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    for (const mesh of [body, symbol]) {
+      if (!mesh) continue;
+      mesh.count = m;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    if (cells) cells.needsUpdate = true;
   }
 
   private writeTwoStage(mesh: THREE.InstancedMesh | null): void {

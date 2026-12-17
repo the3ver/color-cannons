@@ -58,8 +58,10 @@ export const MECHANICS: readonly MechanicDef[] = [
   {
     id: 'lock-stone',
     name: 'Schloss-Stein',
-    text: 'Graue Steine mit Schloss kannst du nicht abschießen. Sie verschwinden, sobald alle Würfel in der Farbe des Schlosses weg sind.',
-    icon: svg(`${cube('#adb5bd')}<rect x="16" y="23" width="16" height="12" rx="3" fill="#ff922b"/><path d="M19 23v-4a5 5 0 0110 0v4" fill="none" stroke="#ff922b" stroke-width="3"/>`),
+    text: 'Dunkle Steine mit Rissen und Schloss kannst du nicht abschießen. Das Zeichen auf dem Schloss (Kreis, Dreieck, Quadrat, Raute, Stern oder Plus) und seine Farbe nennen die Schlüsselfarbe: Sind alle Würfel dieser Farbe weg, verschwindet der Stein.',
+    icon: svg(
+      `<rect x="5" y="5" width="38" height="38" rx="3" fill="#34373e" stroke="#0d0e11" stroke-width="3"/><path d="M8 8l5 5M40 8l-5 5M8 40l5-5" stroke="#a9aeb8" stroke-width="2"/><path d="M12 12l8 9-4 7 9 9" fill="none" stroke="#0d0e11" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 12l8 9-4 7 9 9" fill="none" stroke="#eceef5" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/><path d="M19 22v-4a5 5 0 0110 0v4" fill="none" stroke="#1b1d22" stroke-width="3.5" stroke-linecap="round"/><rect x="15" y="22" width="18" height="15" rx="3" fill="#8b7cf6" stroke="#1b1d22" stroke-width="2.5"/><path d="M24 25.5l1.7 3.4 3.7.5-2.7 2.6.6 3.7-3.3-1.8-3.3 1.8.6-3.7-2.7-2.6 3.7-.5z" fill="#1b1d22"/>`,
+    ),
     appliesTo: (level) => level.mechanics?.lockStones === true,
   },
   {

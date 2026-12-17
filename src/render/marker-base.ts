@@ -28,23 +28,29 @@ export function markerWorldSize(depth: number, projY: number, halfH: number = vi
  * Puts a white rim and a dark shadow ring around a 128 px disc texture so the symbol reads on any
  * cube colour and world background.
  */
-function haloTexture(src: THREE.Texture): THREE.Texture {
+function haloTexture(src: THREE.Texture, cols = 1, rows = 1): THREE.Texture {
   const img = src.image as HTMLCanvasElement | undefined;
   if (!img || typeof img.getContext !== 'function') return src;
-  const size = img.width;
   const out = document.createElement('canvas');
-  out.width = out.height = size;
+  out.width = img.width;
+  out.height = img.height;
   const g = out.getContext('2d');
   if (!g) return src;
-  const c = size / 2;
-  g.beginPath();
-  g.arc(c, c, size * 0.495, 0, Math.PI * 2);
-  g.fillStyle = 'rgba(20, 14, 40, 0.7)';
-  g.fill();
-  g.beginPath();
-  g.arc(c, c, size * 0.455, 0, Math.PI * 2);
-  g.fillStyle = '#ffffff';
-  g.fill();
+  const size = img.width / cols;
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < cols; k++) {
+      const cx = (k + 0.5) * size;
+      const cy = (r + 0.5) * size;
+      g.beginPath();
+      g.arc(cx, cy, size * 0.495, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(20, 14, 40, 0.7)';
+      g.fill();
+      g.beginPath();
+      g.arc(cx, cy, size * 0.455, 0, Math.PI * 2);
+      g.fillStyle = '#ffffff';
+      g.fill();
+    }
+  }
   g.drawImage(img, 0, 0);
   src.dispose();
   const tex = new THREE.CanvasTexture(out);
@@ -60,6 +66,12 @@ export interface MarkerPulse {
   mix: number;
 }
 
+/** Optional extras: `atlas` = texture is a cols x rows grid and each instance picks a cell via the `aCell` attribute; `halo: false` = texture brings its own outline. */
+export interface MarkerOptions {
+  atlas?: { cols: number; rows: number };
+  halo?: boolean;
+}
+
 /**
  * Shared base of all cell-mark looks: one instanced mesh (one draw call per kind) with a texture
  * and a gentle colour pulse. Subclasses only choose texture and pulse.
@@ -68,20 +80,37 @@ export class MarkerBase {
   readonly geometry: THREE.BufferGeometry = new THREE.PlaneGeometry(1, 1);
   readonly material: THREE.MeshBasicMaterial;
   private readonly glow: THREE.Color;
+  private readonly atlas?: { cols: number; rows: number };
   private time = 0;
   private readonly uTime = { value: 0 };
 
   constructor(
     map: THREE.Texture,
     private readonly pulse: MarkerPulse,
+    options: MarkerOptions = {},
   ) {
-    this.material = new THREE.MeshBasicMaterial({ map: haloTexture(map), transparent: true, alphaTest: 0.3 });
+    const { atlas, halo = true } = options;
+    this.atlas = atlas;
+    const tex = halo ? haloTexture(map, atlas?.cols, atlas?.rows) : map;
+    if (atlas) {
+      tex.repeat.set(1 / atlas.cols, 1 / atlas.rows);
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+    }
+    this.material = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.3 });
     this.material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.uTime;
       shader.uniforms.uHalfH = viewportHalfH;
       shader.uniforms.uMarkerSize = sizeUniform;
       shader.vertexShader = shader.vertexShader
-        .replace('void main() {', 'uniform float uTime;\nuniform float uHalfH;\nuniform vec3 uMarkerSize;\nvoid main() {')
+        .replace('void main() {', `${atlas ? 'attribute float aCell;\n' : ''}uniform float uTime;\nuniform float uHalfH;\nuniform vec3 uMarkerSize;\nvoid main() {`)
+        .replace(
+          '#include <uv_vertex>',
+          atlas
+            ? `#include <uv_vertex>
+vMapUv += vec2( mod( aCell, ${atlas.cols.toFixed(1)} ), ${(atlas.rows - 1).toFixed(1)} - floor( aCell / ${atlas.cols.toFixed(1)} ) ) / vec2( ${atlas.cols.toFixed(1)}, ${atlas.rows.toFixed(1)} );`
+            : '#include <uv_vertex>',
+        )
         .replace(
           '#include <project_vertex>',
           `vec4 mvPosition = vec4( 0.0, 0.0, 0.0, 1.0 );
@@ -106,7 +135,16 @@ gl_Position = projectionMatrix * mvPosition;`,
     mesh.count = 0;
     mesh.frustumCulled = false;
     mesh.raycast = () => {}; // never picked: GameView.pickCube only wants cubes
+    if (this.atlas) {
+      // Atlas cell per instance (written by the caller through `cellAttribute`).
+      this.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity)), 1));
+    }
     return mesh;
+  }
+
+  /** Per-instance atlas cell attribute of a mesh made by `create` (undefined without atlas). */
+  cellAttribute(): THREE.InstancedBufferAttribute | undefined {
+    return this.geometry.getAttribute('aCell') as THREE.InstancedBufferAttribute | undefined;
   }
 
   update(dt: number): void {

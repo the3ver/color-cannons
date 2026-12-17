@@ -1278,11 +1278,14 @@ export function shotsNeeded(
   return need;
 }
 
-/** Fast path for color-presence checks: when no two-stage inner colors exist, `remaining` already has all non-zero colors. */
-function activeColorCounts(
+/**
+ * Per-color count behind unlocking, finished colors, Endspurt and the "noch N" lock counters.
+ * Fast path: without inner colors and ice, `remaining` is already the answer (shared array, do not mutate).
+ */
+export function activeColorCounts(
   state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>,
 ): number[] {
-  return state.innerColors.size === 0 ? state.remaining : shotsNeeded(state);
+  return state.innerColors.size === 0 && state.iceCells.size === 0 ? state.remaining : shotsNeeded(state);
 }
 
 /** Updates bonus-mode stars from the fraction of cubes cleared so far. */

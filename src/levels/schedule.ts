@@ -1,0 +1,53 @@
+import type { LevelMechanics } from '../core/types';
+
+/** Mechaniken je Level (Zeitplan als Daten). Fehlt ein Level, hat es keine Level-Mechanik. */
+export const LEVEL_MECHANICS: Readonly<Record<number, LevelMechanics>> = {
+  // Welt 1: Blumenwiese (1–25)
+  5: { colorCombo: true },
+  10: { lockStones: true },
+  14: { twoStage: true },
+  15: { marks: ['rocket', 'coin', 'time'], coinChain: true },
+  16: { slots: 3, lockedColumn: { column: 2, keyColor: 5 } },
+  22: { lockedColumn: { column: 3, keyColor: 1 } },
+  23: { marks: ['rocket', 'resonance', 'drill'] },
+  24: { twoStage: true },
+  // Welt 2: Wüste (26–50)
+  26: { twoStage: true },
+  27: { marks: ['rocket', 'coin', 'treasure'], coinChain: true },
+  29: { marks: ['rocket', 'resonance'] },
+  31: { colorCombo: true },
+  32: { lockStones: true },
+  35: { slots: 3, lockedColumn: { column: 2, keyColor: 1 } },
+  38: { marks: ['rocket', 'coin', 'time'], chainRockets: true },
+  41: { lockedColumn: { column: 3, keyColor: 3 } },
+  43: { twoStage: true },
+  45: { lockStones: true },
+  47: { marks: ['rocket', 'drill'] },
+  49: { marks: ['rocket', 'coin', 'treasure'], chainRockets: true },
+  // Welt 3: Eiswelt (51–75)
+  51: { lockStones: true },
+  52: { marks: ['rocket', 'resonance'] },
+  53: { twoStage: true },
+  56: { slots: 3, lockedColumn: { column: 2, keyColor: 3 } },
+  59: { lockStones: true },
+  61: { marks: ['rocket', 'coin', 'treasure'], coinChain: true },
+  63: { colorCombo: true },
+  67: { slots: 3 },
+  68: { marks: ['rocket', 'drill'] },
+  70: { twoStage: true },
+  72: { colorCombo: true },
+  73: { marks: ['rocket', 'coin', 'time'], chainRockets: true },
+  // Welt 4: Vulkanwelt (76–100)
+  76: { marks: ['rocket', 'resonance'] },
+  80: { slots: 3, lockedColumn: { column: 2, keyColor: 1 } },
+  81: { twoStage: true },
+  83: { lockStones: true },
+  84: { slots: 3, lockedColumn: { column: 2, keyColor: 5 } },
+  85: { marks: ['rocket', 'coin', 'time', 'treasure'], coinChain: true },
+  87: { colorCombo: true },
+  90: { marks: ['rocket', 'resonance', 'drill'] },
+  94: { twoStage: true },
+  95: { lockStones: true },
+  96: { marks: ['rocket', 'coin', 'time'], coinChain: true, chainRockets: true },
+  97: { colorCombo: true },
+};

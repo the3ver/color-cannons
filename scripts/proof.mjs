@@ -193,6 +193,7 @@ try {
   // (`*`, see src/ui/seen.ts). The script also re-seeds after a section's `localStorage.clear()` + reload.
   const seedSeenAll = (ctx) =>
     ctx.addInitScript(() => {
+      localStorage.setItem('color-cannons.storage', '2');
       if (localStorage.getItem('color-cannons.seen.v1') === null) {
         localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
       }

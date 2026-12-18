@@ -15,7 +15,7 @@ Android-Spiel für Handy (Hochformat) und Tablet (Hoch- und Querformat). Eine Vo
 ## Aufbau
 ```
 src/core/    reine Logik ohne Three.js/DOM: Typen, Palette, Grid, Kamera-Geometrie, Sichtbarkeit (3D-DDA), Rng
-src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS (30 Level)
+src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS; `schedule.ts`: Mechaniken je Level als Daten (Einführungstakt)
 src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
 src/core/balance.ts Zentrale Balancing-Konfiguration (`BALANCE`: Timings, Feuerrate, Dreh-/Ziehgeschwindigkeit, Lanes, Deck, Shop-Preise, Items, Münzformel, Spezial-Level)
@@ -47,6 +47,11 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.
+
+## Einführungstakt (Mechaniken nach Welten)
+- `src/levels/schedule.ts` (`LEVEL_MECHANICS`) ist die einzige Stelle für Level-Mechaniken; `index.ts` hält nur Form, Muster, Größe, Seed. Einführung: L3 Raketen-Würfel, L4 Rätsel, L8 Farb-Combo, L13 Piñata, L15 Bonus mit Münz-Kette, L18 6. Farbe (L1-17 höchstens 5 Farben), L26 Zeit-Würfel (2. Bonus), L27 Schloss-Stein, L31 Gesperrte Spalte, L35 3 Plätze, L39 Schatzkern (Bonus), L52 Zweistufig, L56 Nischen & Kippen (Muster `niche-shells` erst ab L56), L60 Resonanz, L77 Bohrer, L81 Ketten-Raketen (Bonus). Dazwischen und in den letzten Leveln jeder Welt Kombinationen bekannter Mechaniken.
+- `tests/mechanic-schedule.test.ts`: höchstens 1 neue Mechanik je Level, nie mit Größensprung (> 50 % Würfel) und die Einführungen liegen exakt auf diesem Plan. Neue Mechanik = Plan und Test gemeinsam ändern.
+- Speicherformat: `src/ui/storage-version.ts` (`STORAGE_VERSION`, Schlüssel `color-cannons.storage`); weicht der Wert ab, löscht `main.ts` beim Start alle `color-cannons.*`-Einträge. Bei inkompatiblen Spielstand-Änderungen Version erhöhen. Der Proof setzt den Schlüssel im Init-Skript.
 
 ## Welt-Themen
 - Welt 1 Blumenwiese (1–25), 2 Wüste (26–50), 3 Eiswelt (51–75), 4 Vulkanwelt (76–100), `WORLDS` in `src/levels/worlds.ts`. `themeWorldId(levelId)` liefert die Welt für 1..100 sowie Spezial-Level (`SpecialLevelSpec.worldId`; Tutorial: keine).

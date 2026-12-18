@@ -262,10 +262,10 @@ describe('B4: treasure core', () => {
   });
 });
 
-describe('shipped bonus levels (L15, 27, 38, 49, 61, 73, 85, 96)', () => {
-  const BONUS_IDS = [15, 27, 38, 49, 61, 73, 85, 96];
+describe('shipped bonus levels (L15, 26, 39, 49, 61, 73, 81, 96)', () => {
+  const BONUS_IDS = [15, 26, 39, 49, 61, 73, 81, 96];
 
-  it('distributes B1-B4 across the 8 bonus levels with >= 2 new mechanics per world and never all 4 at once', () => {
+  it('distributes B1-B4 across the 8 bonus levels (L15 only the coin chain, then >= 2 per world from world 2) and never all 4 at once', () => {
     const specs = LEVEL_SPECS.filter((s) => s.kind === 'bonus');
     expect(specs.map((s) => s.id)).toEqual(BONUS_IDS);
 
@@ -282,7 +282,9 @@ describe('shipped bonus levels (L15, 27, 38, 49, 61, 73, 85, 96)', () => {
       if (m?.chainRockets) active.add('B3');
       if (m?.marks?.includes('treasure')) active.add('B4');
 
-      expect(active.size, `L${id} active mechanics`).toBeGreaterThanOrEqual(2);
+      // Frank 2026-12-18: first bonus level teaches only the coin chain; time cubes follow in the next one.
+      if (id === 15) expect([...active], 'L15 only B1').toEqual(['B1']);
+      else expect(active.size, `L${id} active mechanics`).toBeGreaterThanOrEqual(2);
       expect(active.size, `L${id} not all 4 at once`).toBeLessThan(4);
 
       const w = worldForLevel(id).id;
@@ -304,7 +306,8 @@ describe('shipped bonus levels (L15, 27, 38, 49, 61, 73, 85, 96)', () => {
     }
 
     expect(allSeen).toEqual(new Set(['B1', 'B2', 'B3', 'B4']));
-    for (const w of [1, 2, 3, 4]) {
+    expect(byWorld.get(1)).toEqual(new Set(['B1']));
+    for (const w of [2, 3, 4]) {
       expect(byWorld.get(w)?.size, `World ${w} has >= 2 bonus mechanics`).toBeGreaterThanOrEqual(2);
     }
   });

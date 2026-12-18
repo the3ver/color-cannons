@@ -15,7 +15,7 @@ import {
   PULSE_RING_MIN_DIST,
 } from '../src/ui/mechanic-pulse';
 
-const state10 = () => createGame(getLevel(10)!);
+const state27 = () => createGame(getLevel(27)!);
 const lock = mechanicById('lock-stone')!;
 
 describe('mechanic pulse', () => {
@@ -24,7 +24,7 @@ describe('mechanic pulse', () => {
   });
 
   it('every registry mechanic has a cell function returning grid indices', () => {
-    const s = state10();
+    const s = state27();
     for (const m of MECHANICS) {
       const cells = m.cellsOf(s);
       expect(Array.isArray(cells), m.id).toBe(true);
@@ -32,14 +32,14 @@ describe('mechanic pulse', () => {
     }
   });
 
-  it('level 10: lock stone cells are exactly the stones of the state', () => {
-    const s = state10();
+  it('level 27: lock stone cells are exactly the stones of the state', () => {
+    const s = state27();
     expect(lock.cellsOf(s).sort()).toEqual([...s.lockStones.keys()].sort());
     expect(lock.cellsOf(s).length).toBeGreaterThan(0);
   });
 
   it('plan keeps registry order, drops mechanics without cells, bubbles for the first three only', () => {
-    const s = state10();
+    const s = state27();
     const rule = mechanicById('three-slots')!; // no cells
     const plan = planPulse([rule, lock], s);
     expect(plan.map((p) => p.mechanic.id)).toEqual(['lock-stone']);
@@ -51,7 +51,7 @@ describe('mechanic pulse', () => {
   });
 
   it('plan skips steps whose cells are never visible (0 ticks)', () => {
-    const s = state10();
+    const s = state27();
     const { grid } = s;
     const { x: sx, y: sy, z: sz } = grid.size;
     let hidden = -1;
@@ -70,11 +70,11 @@ describe('mechanic pulse', () => {
   });
 
   it('empty plan without fresh mechanics', () => {
-    expect(planPulse([], state10())).toEqual([]);
+    expect(planPulse([], state27())).toEqual([]);
   });
 
   it('pulseAt walks the steps in ticks and ends after the last one', () => {
-    const s = state10();
+    const s = state27();
     const plan = planPulse([lock, lock], s);
     expect(pulseAt(plan, 100, 99)).toBeNull();
     expect(pulseAt(plan, 100, 100)).toMatchObject({ index: 0, progress: 0 });
@@ -84,7 +84,7 @@ describe('mechanic pulse', () => {
   });
 
   it('time stands still when the tick does not advance (pause)', () => {
-    const plan = planPulse([lock], state10());
+    const plan = planPulse([lock], state27());
     expect(pulseAt(plan, 0, 30)).toEqual(pulseAt(plan, 0, 30));
   });
 
@@ -100,7 +100,7 @@ describe('mechanic pulse', () => {
   });
 
   it('visiblePulseCells only keeps cells the camera can see, capped', () => {
-    const s = state10();
+    const s = state27();
     const all = lock.cellsOf(s);
     const vis = visiblePulseCells(s, all, 40);
     expect(vis.length).toBeGreaterThan(0);

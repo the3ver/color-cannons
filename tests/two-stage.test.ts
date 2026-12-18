@@ -192,8 +192,9 @@ describe('R1 level distribution across worlds', () => {
 
     for (const w of WORLDS) {
       const count = perWorld.get(w.id) ?? 0;
-      expect(count, `Welt ${w.id} (${w.name}) twoStage count`).toBeGreaterThanOrEqual(1);
-      expect(count, `Welt ${w.id} (${w.name}) twoStage count`).toBeLessThanOrEqual(2);
+      // Einführungstakt: Zweistufig kommt ab Welt 3 (L52), frühere Welten haben ihn nicht.
+      expect(count, `Welt ${w.id} (${w.name}) twoStage count`).toBeGreaterThanOrEqual(w.id >= 3 ? 1 : 0);
+      expect(count, `Welt ${w.id} (${w.name}) twoStage count`).toBeLessThanOrEqual(w.id >= 3 ? 3 : 0);
     }
   });
 });

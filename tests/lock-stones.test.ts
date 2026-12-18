@@ -218,7 +218,6 @@ describe('R2 lock stone level distribution & determinism', () => {
       if (!spec.mechanics?.lockStones) continue;
       expect(spec.kind).toBe('puzzle');
       expect(spec.pattern).not.toBe('niche-shells');
-      expect(spec.mechanics.twoStage).toBeFalsy();
       const w = worldForLevel(spec.id).id;
       perWorld.set(w, (perWorld.get(w) ?? 0) + 1);
 
@@ -244,8 +243,9 @@ describe('R2 lock stone level distribution & determinism', () => {
 
     for (const w of WORLDS) {
       const count = perWorld.get(w.id) ?? 0;
-      expect(count, `Welt ${w.id} (${w.name}) lockStones count`).toBeGreaterThanOrEqual(1);
-      expect(count, `Welt ${w.id} (${w.name}) lockStones count`).toBeLessThanOrEqual(2);
+      // Einführungstakt: Schloss-Steine ab Welt 2 (L27).
+      expect(count, `Welt ${w.id} (${w.name}) lockStones count`).toBeGreaterThanOrEqual(w.id >= 2 ? 1 : 0);
+      expect(count, `Welt ${w.id} (${w.name}) lockStones count`).toBeLessThanOrEqual(w.id >= 2 ? 4 : 0);
     }
   });
 

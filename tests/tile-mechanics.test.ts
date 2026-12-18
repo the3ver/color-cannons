@@ -33,17 +33,17 @@ describe('tileMechanics', () => {
   });
 
   it('keeps registry order and marks unseen ones as new, seen ones as known', () => {
-    const r = tileMechanics(spec(10), 'normal', new Set(['lock-stone']));
+    const r = tileMechanics(spec(27), 'normal', new Set(['lock-stone']));
     expect(ids(r)).toEqual(['lock-stone', 'rocket-cube']);
     expect(r.shown.map((t) => t.isNew)).toEqual([false, false]);
     expect(r.more).toBe(0);
   });
 
   it('unseen mechanics come first, known ones last, so new symbols never hide behind "+N"', () => {
-    const r = tileMechanics(spec(85), 'bonus', new Set(['bonus-coins', 'coin-chain']));
+    const r = tileMechanics(spec(81), 'bonus', new Set(['bonus-coins', 'coin-chain']));
     expect(r.shown.map((t) => t.isNew)).toEqual([...r.shown.map((t) => t.isNew)].sort((a, b) => Number(b) - Number(a)));
     expect(r.shown[0]!.isNew).toBe(true);
-    const all = mechanicsOf(previewLevel(spec(85)), 'bonus');
+    const all = mechanicsOf(previewLevel(spec(81)), 'bonus');
     const newOnes = all.filter((m) => isHighlighted(m, new Set(['bonus-coins', 'coin-chain'])));
     expect(r.shown.filter((t) => t.isNew).map((t) => t.def.id)).toEqual(newOnes.slice(0, TILE_MAX_ICONS).map((m) => m.id));
   });
@@ -52,7 +52,7 @@ describe('tileMechanics', () => {
     expect(MECHANICS.filter((m) => !isHighlighted(m, new Set())).map((m) => m.id)).toEqual(['rocket-cube']);
   });
 
-  it('empty seen, tiles 1..30: tiles with only rocket-cube carry no highlight, level 10 does, count bounded by the registry', () => {
+  it('empty seen, tiles 1..30: tiles with only rocket-cube carry no highlight, level 27 does, count bounded by the registry', () => {
     const expected = LEVEL_SPECS.filter((s) => s.id <= 30)
       .filter((s) => mechanicsOf(getLevel(s.id)!, modeOf(s.kind)).some((m) => isHighlighted(m, new Set())))
       .map((s) => s.id);
@@ -60,20 +60,20 @@ describe('tileMechanics', () => {
       .filter((s) => tileMechanics(s, modeOf(s.kind), new Set()).shown.some((t) => t.isNew))
       .map((s) => s.id);
     expect(lit).toEqual(expected);
-    expect(lit).toContain(10);
+    expect(lit).toContain(27);
     expect(lit).not.toContain(3);
     expect(lit.length).toBeLessThan(30);
   });
 
   it('shows at most 3 and counts the rest as +N', () => {
-    const r = tileMechanics(spec(85), 'bonus', new Set());
+    const r = tileMechanics(spec(81), 'bonus', new Set());
     expect(r.shown).toHaveLength(TILE_MAX_ICONS);
     expect(ids(r)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
     expect(r.more).toBe(2);
   });
 
   it('"*" means everything is known', () => {
-    const r = tileMechanics(spec(85), 'bonus', new Set(['*']));
+    const r = tileMechanics(spec(81), 'bonus', new Set(['*']));
     expect(r.shown.every((t) => !t.isNew)).toBe(true);
   });
 

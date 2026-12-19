@@ -99,7 +99,7 @@ const BASE_SPECS: readonly BaseSpec[] = [
   { id: 87, name: 'Große Arena', kind: 'fun', shape: 'colosseum', pattern: 'spiral', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 8787 },
   { id: 88, name: 'Weltenleuchtturm', kind: 'puzzle', shape: 'lighthouse', pattern: 'shells', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 8888 },
   { id: 89, name: 'Mampferkern', kind: 'puzzle', shape: 'cube', pattern: 'chomper-core', size: { x: 17, y: 17, z: 17 }, colors: 6, seed: 8989 },
-  { id: 90, name: 'Cheopspyramide', kind: 'fun', shape: 'pyramid', pattern: 'sectors', size: { x: 23, y: 23, z: 23 }, colors: 6, seed: 9090 },
+  { id: 90, name: 'Cheopspyramide', kind: 'fun', shape: 'pyramid', pattern: 'sectors', size: { x: 23, y: 23, z: 23 }, colors: 6, seed: 9092 },
   { id: 91, name: 'Kaiser-Matroschka', kind: 'puzzle', shape: 'matryoshka', pattern: 'cap-shells', size: { x: 22, y: 22, z: 22 }, colors: 6, seed: 9191 },
   { id: 92, name: 'Wächter-Sphinx', kind: 'puzzle', shape: 'sphinx', pattern: 'band-shells', size: { x: 23, y: 23, z: 23 }, colors: 6, seed: 9292 },
   { id: 93, name: 'Magmakrater', kind: 'fun', shape: 'volcano', pattern: 'motif', size: { x: 24, y: 22, z: 24 }, colors: 6, seed: 9393 },

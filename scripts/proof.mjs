@@ -3327,8 +3327,8 @@ try {
     await run(120);
     await shot({ path: `${OUT}/38a-resonance-mark.png` });
 
-    // 38b: resonance cascade (speed 1.5 reaches the first resonance cube quickly while capturing the burst)
-    await load(`?level=${PROOF_LEVELS.funResonance}&autoplay=1&speed=1.5`);
+    // 38b: resonance cascade (speed 3 reaches the first resonance cube quickly while capturing the burst)
+    await load(`?level=${PROOF_LEVELS.funResonance}&autoplay=1&speed=3`);
     await until(
       () =>
         Number(document.getElementById('app')?.dataset.resonances ?? 0) >= 1 &&

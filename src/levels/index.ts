@@ -33,7 +33,7 @@ const BASE_SPECS: readonly BaseSpec[] = [
   { id: 24, name: 'D20-Kristall', kind: 'puzzle', shape: 'd20', pattern: 'shells', size: { x: 18, y: 18, z: 18 }, colors: 6, seed: 2424 },
   { id: 25, name: 'Königskrone', kind: 'puzzle', shape: 'crown', pattern: 'band-shells', size: { x: 19, y: 16, z: 19 }, colors: 6, seed: 2525 },
   // Welt 2: Wüste (26–50)
-  { id: 26, name: 'Goldkammer', kind: 'bonus', shape: 'octagon', pattern: 'rings', size: { x: 15, y: 12, z: 15 }, colors: 6, seed: 2727 },
+  { id: 26, name: 'Goldkammer', kind: 'bonus', shape: 'octagon', pattern: 'rings', size: { x: 15, y: 12, z: 15 }, colors: 6, seed: 2732 },
   { id: 27, name: 'Festung', kind: 'puzzle', shape: 'castle', pattern: 'band-shells', size: { x: 20, y: 13, z: 20 }, colors: 6, seed: 2626 },
   { id: 28, name: 'Sphinx', kind: 'puzzle', shape: 'sphinx', pattern: 'wave-shells', size: { x: 20, y: 18, z: 22 }, colors: 6, seed: 2828 },
   { id: 29, name: 'Kolosseum', kind: 'fun', shape: 'colosseum', pattern: 'sectors', size: { x: 21, y: 14, z: 21 }, colors: 6, seed: 2929 },

@@ -329,3 +329,84 @@ export class DrillEffects {
     for (const m of this.parts.materials) m.dispose();
   }
 }
+
+/** Farb-Beben ring: sweeps inwards with the shattering (outside to inside), then flashes outwards. */
+const SHOCK_IN_SHARE = 0.8;
+const SHOCK_OUT_SECONDS = 0.35;
+
+/**
+ * Shockwave of the Farb-Beben: one camera-facing additive ring mesh (one draw call). Contracts from
+ * `radius` to the centre while the cubes shatter, then a short outward flash.
+ */
+export class Shockwave {
+  readonly object: THREE.Mesh;
+  private readonly material = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: false,
+    side: THREE.DoubleSide,
+  });
+  private age = Infinity;
+  private seconds = 1;
+  private radius = 1;
+
+  constructor() {
+    this.object = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), this.material);
+    this.object.renderOrder = 11;
+    this.object.visible = false;
+  }
+
+  /** Starts the ring at `radius` (world units) in `hex`; it contracts for `seconds` of shattering. */
+  spawn(hex: number, radius: number, seconds: number): void {
+    this.material.color.setHex(hex);
+    this.radius = radius;
+    this.seconds = Math.max(0.1, seconds);
+    this.age = 0;
+    this.object.visible = true;
+  }
+
+  /** Whether the ring is showing (proof hook). */
+  get active(): boolean {
+    return this.age < this.seconds + SHOCK_OUT_SECONDS;
+  }
+
+  /** Advances the ring and turns it to the camera. */
+  update(dt: number, camera: THREE.Camera): void {
+    if (!this.object.visible) return;
+    this.age += dt;
+    const total = this.seconds + SHOCK_OUT_SECONDS;
+    if (this.age >= total) {
+      this.object.visible = false;
+      this.material.opacity = 0;
+      return;
+    }
+    const inEnd = this.seconds * SHOCK_IN_SHARE;
+    let scale: number;
+    let opacity: number;
+    if (this.age < inEnd) {
+      const k = this.age / inEnd;
+      scale = this.radius * (1 - 0.92 * k * k);
+      opacity = 0.55 + 0.35 * k;
+    } else {
+      const k = Math.min(1, (this.age - inEnd) / (total - inEnd));
+      scale = this.radius * 0.08 + this.radius * 1.1 * (1 - (1 - k) ** 3);
+      opacity = 0.9 * (1 - k);
+    }
+    this.object.scale.setScalar(Math.max(0.01, scale));
+    this.material.opacity = opacity;
+    this.object.quaternion.copy(camera.quaternion);
+  }
+
+  clear(): void {
+    this.age = Infinity;
+    this.object.visible = false;
+  }
+
+  dispose(): void {
+    this.object.geometry.dispose();
+    this.material.dispose();
+  }
+}

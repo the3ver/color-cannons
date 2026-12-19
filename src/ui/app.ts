@@ -27,11 +27,17 @@ import {
   dragShape,
   setAiming,
   useItem,
+  recolorCannon,
+  colorQuake,
+  colorsInPlay,
+  type WaitingCannonRef,
   releaseShape,
   laneArc,
   laneTiltDeg,
 } from '../core/game';
-import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
+import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId, type SporeItemId } from '../core/items';
+import { itemCard, itemSeenId } from './item-cards';
+import { itemUnlocked, unlockedItemIds } from './shop-unlock';
 import { paletteHex, PALETTE } from '../core/palette';
 import type { CellMarkId, ColorId, Level, SlotCount, Vec3 } from '../core/types';
 import { isVisible } from '../core/visibility';
@@ -59,6 +65,7 @@ import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRa
 import { screenLayout, stageRect } from './layout';
 import type { StageRect } from '../render/framing';
 import { rocketSvg } from '../render/rocket-icon';
+import { itemSvg, turboSvg } from './item-icons';
 import { specialIconSvg } from '../render/stage-fx';
 import { rocketDemoCells } from './rocket-demo';
 import {
@@ -143,6 +150,8 @@ export interface AppOptions {
 const FOUND_ICON_MS = 800;
 /** The crosshair sits this far above the finger, so the finger does not cover the aimed cube. */
 export const AIM_OFFSET_PX = 48;
+/** The Blüten-Sporen special level throws spores from its own bar slot; never a shop item. */
+const SPORE_ITEM_DEF = { name: 'Blüten-Sporen', targeting: 'cube' as const };
 /** Duration of a cannon's shot recoil animation in ms (real-time at 1x speed). */
 export const RECOIL_ANIM_MS = 120;
 
@@ -238,10 +247,14 @@ export class App {
   private readonly fxLayer = el('div', 'fx-layer');
   /** Item bar at the left edge: one slot per item with its count. */
   private readonly itemBar = el('div', 'item-bar');
-  private readonly itemEls = new Map<ItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
+  private readonly itemEls = new Map<ItemId | SporeItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
   private readonly crosshair = el('div', 'crosshair');
   /** Item being aimed: the cell under the crosshair, or null beside the shape. */
-  private aim: { item: ItemId; pointerId: number; cell: Vec3 | null } | null = null;
+  /** Umfärber / Farb-Beben in the making: the item, and for the Umfärber the chosen waiting cannon. Pauses the game. */
+  private pick: { item: ItemId; cannon: WaitingCannonRef | null } | null = null;
+  private pickOverlay: HTMLElement | null = null;
+  private readonly pickHint = el('div', 'pick-hint');
+  private aim: { item: ItemId | SporeItemId; pointerId: number; cell: Vec3 | null } | null = null;
   /** Item projectiles start from their item slot (world point on the screen plane). */
   private itemOrigins: ItemOrigins = {};
   /** Event counters for the proof (root dataset). */
@@ -255,6 +268,10 @@ export class App {
   /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
   private infected = 0;
   private decayed = 0;
+  /** Proof hooks: Umfärber uses, Farb-Beben starts and cubes shattered by quakes in this level. */
+  private recolors = 0;
+  private quakes = 0;
+  private quakeCubes = 0;
   private lastShotTickBySlot: (number | null)[] = Array<number | null>(SLOT_COUNT).fill(null);
   private normalShotGaps = 0;
   private normalShotGapSum = 0;
@@ -943,12 +960,21 @@ export class App {
   private openLevel(levelId: number): void {
     const spec = LEVEL_SPECS.find((s) => s.id === levelId);
     const wallet = loadWallet(localStorage);
-    if (spec?.kind !== 'bonus' && canAffordAnyItem(wallet.coins)) {
+    if (spec?.kind !== 'bonus' && canAffordAnyItem(wallet.coins, this.unlockedShopItems())) {
       this.showShop(levelId);
       return;
     }
     const level = getLevel(levelId);
     if (level) this.startLevel(level);
+  }
+
+  /** Level is open for the player (progress, unlock-all or the proof's all-open mode). */
+  private isLevelOpen = (levelId: number): boolean =>
+    this.allOpen || isUnlocked(loadProgress(localStorage), levelId, localStorage);
+
+  /** Items the shop sells: those whose world has its first level open (`unlockWorld`). */
+  private unlockedShopItems(): ItemId[] {
+    return unlockedItemIds(this.isLevelOpen);
   }
 
   private showShop(levelId: number, tutorialMode = false): void {
@@ -1009,6 +1035,7 @@ export class App {
     );
 
     const list = el('div', 'shop-items');
+    const shopItems: readonly ItemId[] = this.unlockedShopItems();
     const rows = new Map<ItemId, { owned: HTMLElement; buy: HTMLButtonElement }>();
     let currentCoins = wallet.coins;
     let displayedCoins = wallet.coins;
@@ -1162,7 +1189,7 @@ export class App {
         balanceAmount.textContent = String(w.coins);
         balanceEl.setAttribute('aria-label', `${w.coins} Münzen`);
       }
-      for (const id of ITEM_IDS) {
+      for (const id of shopItems) {
         const entry = rows.get(id);
         if (!entry) continue;
         const count = w.items[id] ?? 0;
@@ -1174,7 +1201,7 @@ export class App {
       }
     };
 
-    for (const id of ITEM_IDS) {
+    for (const id of shopItems) {
       const def = ITEMS[id];
       const card = el('div', 'shop-item');
       card.dataset.item = id;
@@ -1256,7 +1283,17 @@ export class App {
     this.shopScreen.append(bar, header, ...(fresh ? [fresh] : []), list, footer);
     if (tutorialMode) {
       requestAnimationFrame(() => this.syncTutorialUi());
+    } else if (!this.pvpActive && !this.opts.autoplay) {
+      this.introduceShopItems(shopItems);
     }
+  }
+
+  /** First shop visit after an unlock: one card per item not seen yet (`item:<id>` in seen.v1, `*` = all seen). */
+  private introduceShopItems(unlocked: readonly ItemId[]): void {
+    const seen = loadSeen(localStorage);
+    if (seen.has(SEEN_ALL)) return;
+    const fresh = unlocked.filter((id) => !seen.has(itemSeenId(id)));
+    if (fresh.length > 0) this.openMechanicCards(fresh.map(itemCard), 'intro');
   }
 
   // ---------- game screen ----------
@@ -1340,15 +1377,17 @@ export class App {
     this.mechToast.hidden = true;
     this.mechToast.setAttribute('role', 'status');
     this.mechToast.setAttribute('aria-live', 'polite');
-    board.append(this.mechToast, this.endspurtBanner, this.comboBanner);
+    this.pickHint.hidden = true;
+    this.pickHint.setAttribute('role', 'status');
+    board.append(this.mechToast, this.endspurtBanner, this.comboBanner, this.pickHint);
     board.append(this.slotsEl, this.rowContainers[0], this.rowContainers[1]);
     this.buildLanes(LANES);
-    for (const id of ITEM_IDS) {
-      const def = ITEMS[id];
+    for (const id of [...ITEM_IDS, 'decay'] as const) {
+      const def = id === 'decay' ? SPORE_ITEM_DEF : ITEMS[id];
       const slot = el('div', 'item-slot empty');
       slot.dataset.item = id;
       slot.setAttribute('aria-label', def.name);
-      slot.innerHTML = itemSvg(id);
+      slot.innerHTML = id === 'decay' ? specialIconSvg('spores') : itemSvg(id);
       const count = el('span', 'item-count', '0');
       slot.append(count);
       let timer: HTMLElement | undefined;
@@ -1359,13 +1398,15 @@ export class App {
       }
       if (def.targeting === 'cube') {
         this.bindItemGesture(slot, id);
+      } else if (def.targeting === 'cannon' || def.targeting === 'color') {
+        slot.addEventListener('click', () => this.beginPick(id as ItemId));
       } else {
         slot.addEventListener('click', () => {
-          if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: id })) {
+          if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: id as ItemId })) {
             this.onTutorialBlocked();
             return;
           }
-          this.input((s) => useItem(s, id));
+          this.input((s) => useItem(s, id as ItemId));
         });
       }
       this.itemBar.append(slot);
@@ -1466,18 +1507,18 @@ export class App {
    * it lights up and the shape stops spinning. Release over a cube uses the item on it; release beside
    * the shape, cancel or lost capture use nothing.
    */
-  private bindItemGesture(slotEl: HTMLElement, item: ItemId): void {
+  private bindItemGesture(slotEl: HTMLElement, item: ItemId | SporeItemId): void {
     slotEl.addEventListener('pointerdown', (e) => {
       const state = this.state;
       if (this.aim || !state || this.bot || this.paused || this.isPvpInputBlocked() || state.status !== 'playing') return;
-      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'aimItem', item })) {
+      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'aimItem', item: item as ItemId })) {
         this.onTutorialBlocked();
         return;
       }
       const hasStock =
         (state.mode === 'rockets-only' && item === 'rocket') || (state.mode === 'spores-only' && item === 'decay')
           ? true
-          : state.inventory[item] > 0;
+          : item !== 'decay' && state.inventory[item] > 0;
       if (!hasStock) {
         this.audio.play('blocked');
         return;
@@ -1525,13 +1566,13 @@ export class App {
     if (this.state) setAiming(this.state, false);
     const cell = aim.cell;
     if (fire && cell) {
-      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: aim.item })) {
+      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: aim.item as ItemId })) {
         this.onTutorialBlocked();
         return;
       }
       let ok = false;
       this.input((s) => ((ok = useItem(s, aim.item, cell)), ok));
-      if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: aim.item });
+      if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: aim.item as ItemId });
     }
   }
 
@@ -1588,6 +1629,7 @@ export class App {
       if (!start || e.pointerId !== start.id) return;
       const g = classifyRowGesture(e.clientX - start.x, e.clientY - start.y);
       start = null;
+      if (this.pick && this.pickCannon(front ? 0 : 1, column)) return;
       if (g === 'up' || (g === 'tap' && front)) {
         if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'tapFront', column })) {
           this.onTutorialBlocked();
@@ -1616,26 +1658,165 @@ export class App {
     const bonus = mode === 'bonus';
     this.boardEl.hidden = rocketsOnly || sporesOnly;
     for (const [id, { slot, count }] of this.itemEls) {
+      const stock = id === 'decay' ? 0 : (this.state?.inventory[id] ?? 0);
       if (rocketsOnly) {
         slot.hidden = id !== 'rocket';
       } else if (sporesOnly) {
         slot.hidden = id !== 'decay';
+      } else if (id === 'decay') {
+        slot.hidden = true;
       } else if (bonus && !this.opts.items) {
         slot.hidden = id !== 'rocket';
       } else {
-        slot.hidden = false;
+        // Locked items stay out of the bar unless the player holds some (proof inventory, old stock).
+        slot.hidden = stock <= 0 && !itemUnlocked(id, this.isLevelOpen);
       }
       if (id === 'rocket') {
         slot.setAttribute('aria-label', rocketsOnly ? 'Rakete (unendlich)' : ITEMS.rocket.name);
         count.classList.toggle('infinite', rocketsOnly);
       }
       if (id === 'decay') {
-        slot.setAttribute('aria-label', sporesOnly ? 'Blüten-Sporen (unendlich)' : ITEMS.decay.name);
+        slot.setAttribute('aria-label', SPORE_ITEM_DEF.name + (sporesOnly ? ' (unendlich)' : ''));
         count.classList.toggle('infinite', sporesOnly);
-        const svg = slot.querySelector('svg');
-        if (svg) svg.outerHTML = sporesOnly ? specialIconSvg('spores') : itemSvg('decay');
       }
     }
+  }
+
+  // ---------- Umfärber and Farb-Beben (choice items) ----------
+
+  /** Tap on the Umfärber or Farb-Beben slot: starts the choice (game paused), a second tap cancels. */
+  private beginPick(item: ItemId): void {
+    const state = this.state;
+    if (this.pick) {
+      this.cancelPick();
+      return;
+    }
+    if (!state || this.bot || this.paused || this.isPvpInputBlocked() || state.status !== 'playing') return;
+    if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item })) {
+      this.onTutorialBlocked();
+      return;
+    }
+    if (state.inventory[item] <= 0 || state.mode !== 'normal' || colorsInPlay(state).length === 0) {
+      this.audio.play('blocked');
+      return;
+    }
+    this.audio.play('tap');
+    this.pick = { item, cannon: null };
+    this.itemEls.get(item)?.slot.classList.add('picking');
+    if (item === 'recolor') {
+      this.pickHint.textContent = 'Kanone wählen';
+      this.pickHint.hidden = false;
+      this.boardEl.classList.add('pick-cannon');
+      this.syncPick();
+    } else {
+      this.openColorChoice();
+    }
+  }
+
+  /** Waiting cell tapped while the Umfärber waits for its cannon. True when the tap was used. */
+  private pickCannon(row: 0 | 1, column: number): boolean {
+    const state = this.state;
+    if (this.pick?.item !== 'recolor' || this.pick.cannon || !state) return false;
+    const cannon = state.rows[row][column];
+    if (!cannon || cannon.color === null) {
+      this.audio.play('blocked');
+      return true;
+    }
+    this.pick.cannon = { row, column };
+    this.boardEl.classList.remove('pick-cannon');
+    this.openColorChoice();
+    return true;
+  }
+
+  /** Color dialog: swatches for the colors that still have cubes (Umfärber: not the cannon's own). */
+  private openColorChoice(): void {
+    const state = this.state;
+    const pick = this.pick;
+    if (!state || !pick) return;
+    const own = pick.cannon ? state.rows[pick.cannon.row][pick.cannon.column]?.color : null;
+    const colors = colorsInPlay(state).filter((c) => c !== own);
+    if (colors.length === 0) {
+      this.audio.play('blocked');
+      this.cancelPick();
+      return;
+    }
+    const palette = paletteHex(themeWorldId(state.level.id));
+    const overlay = el('div', 'overlay pick-dialog');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.dataset.item = pick.item;
+    overlay.addEventListener('click', (ev) => {
+      if (ev.target === overlay) this.cancelPick();
+    });
+    const card = el('div', 'pick-card');
+    card.append(
+      el('h2', 'pick-title', pick.item === 'recolor' ? 'Neue Farbe für die Kanone' : 'Farb-Beben: Farbe wählen'),
+      el('p', 'pick-text', ITEMS[pick.item].effect),
+    );
+    const grid = el('div', 'pick-colors');
+    for (const c of colors) {
+      const b = el('button', 'pick-color');
+      b.type = 'button';
+      b.dataset.color = String(c);
+      b.style.setProperty('--c', hexCss(palette[c]!));
+      b.setAttribute('aria-label', `Farbe ${c + 1}, ${state.remaining[c]} Würfel`);
+      b.append(el('span', 'pick-swatch'), el('span', 'pick-left', String(state.remaining[c])));
+      b.addEventListener('click', () => this.confirmPick(c));
+      grid.append(b);
+    }
+    const cancel = el('button', 'btn pick-cancel', 'Abbrechen');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => {
+      this.audio.play('tap');
+      this.cancelPick();
+    });
+    card.append(grid, cancel);
+    overlay.append(card);
+    this.pickOverlay = overlay;
+    this.root.append(overlay);
+    this.syncPick();
+  }
+
+  /** Applies the chosen color: the dialog closes first so the input runs unpaused, then the core call consumes the item. */
+  private confirmPick(color: ColorId): void {
+    const pick = this.pick;
+    const state = this.state;
+    if (!pick || !state) return;
+    this.endPick();
+    this.audio.play('tap');
+    if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: pick.item })) {
+      this.onTutorialBlocked();
+      return;
+    }
+    let ok = false;
+    this.input((s) => {
+      ok = pick.item === 'recolor' && pick.cannon ? recolorCannon(s, pick.cannon, color) : colorQuake(s, color);
+      return ok;
+    });
+    if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: pick.item });
+  }
+
+  /** Cancels without using the item. */
+  private cancelPick(): void {
+    if (!this.pick) return;
+    this.endPick();
+  }
+
+  private endPick(): void {
+    const pick = this.pick;
+    this.pick = null;
+    this.pickOverlay?.remove();
+    this.pickOverlay = null;
+    this.pickHint.hidden = true;
+    this.boardEl.classList.remove('pick-cannon');
+    if (pick) this.itemEls.get(pick.item)?.slot.classList.remove('picking');
+    this.syncPick();
+  }
+
+  /** Proof attributes and the pause under the choice. */
+  private syncPick(): void {
+    this.root.dataset.pick = this.pick ? `${this.pick.item}:${this.pick.cannon ? 'color' : this.pickOverlay ? 'color' : 'cannon'}` : '';
+    this.syncPaused();
   }
 
   private startLevel(level: Level, tutorialStage?: TutorialStage): void {
@@ -1743,6 +1924,10 @@ export class App {
     this.colorCombos = 0;
     this.infected = 0;
     this.decayed = 0;
+    this.recolors = 0;
+    this.quakes = 0;
+    this.quakeCubes = 0;
+    this.endPick();
     this.lastShotTickBySlot.fill(null);
     this.normalShotGaps = 0;
     this.normalShotGapSum = 0;
@@ -1958,7 +2143,6 @@ export class App {
         vibrate(HAPTICS.rocketLaunch);
         break;
       case 'decayLaunch':
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'decay', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
@@ -1970,6 +2154,24 @@ export class App {
         this.decayed += e.removed.length;
         this.audio.play('hit', e.removed[0]!.color);
         this.view.decay(e.removed, state.angle, state.tilt);
+        break;
+      case 'recolor':
+        this.recolors++;
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'recolor', -1);
+        this.audio.play('place');
+        vibrate(HAPTICS.place);
+        break;
+      case 'quakeStart':
+        this.quakes++;
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'quake', -1);
+        this.audio.play('explosion');
+        vibrate(HAPTICS.explosion);
+        this.view.quakeStart(e.color, e.ticks / TICK_HZ);
+        break;
+      case 'quake':
+        this.quakeCubes += e.removed.length;
+        this.audio.play('hit', e.color);
+        this.view.quake(e.removed, state.angle, state.tilt);
         break;
       case 'turboStart':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
@@ -2335,9 +2537,13 @@ export class App {
     this.root.dataset.drillCubes = String(this.drillCubes);
     this.root.dataset.infected = String(this.infected);
     this.root.dataset.decayed = String(this.decayed);
+    this.root.dataset.recolors = String(this.recolors);
+    this.root.dataset.quakes = String(this.quakes);
+    this.root.dataset.quakeCubes = String(this.quakeCubes);
+    this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {
-      const inf = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'spores-only' && id === 'decay');
+      const inf = state.mode === 'rockets-only' && id === 'rocket';
       return `${id}:${inf ? 'inf' : state.inventory[id]}`;
     }).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
@@ -2462,7 +2668,7 @@ export class App {
     }
     for (const [id, { slot, count, timer }] of this.itemEls) {
       const infinite = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'spores-only' && id === 'decay');
-      const n = state.inventory[id];
+      const n = id === 'decay' ? 0 : state.inventory[id];
       const label = infinite ? '∞' : String(n);
       if (count.textContent !== label) count.textContent = label;
       count.classList.toggle('infinite', infinite);
@@ -2545,7 +2751,7 @@ export class App {
     existingCard: HTMLElement | null,
   ): HTMLElement | null {
     const storm = Boolean(this.state?.sandstormActive && this.state.status === 'playing');
-    const key = item ? `${item.id}:${item.shots}:${mode}:${storm ? 1 : 0}` : '';
+    const key = item ? `${item.id}:${item.shots}:${item.color}:${mode}:${storm ? 1 : 0}` : '';
     if (this.renderCache.get(cell) === key) return existingCard;
     this.renderCache.set(cell, key);
     cell.dataset.mode = mode;
@@ -2554,6 +2760,7 @@ export class App {
     if (item) {
       const palette = paletteHex(this.state && themeWorldId(this.state.level.id));
       card = existingCard ?? cannonEl(item, palette);
+      card.dataset.color = item.color === null ? '' : String(item.color);
       if (item.color !== null) {
         card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
       }
@@ -2653,7 +2860,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.50';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.51';
   }
 
   private cleanupPvpSession(): void {
@@ -3110,11 +3317,15 @@ export class App {
 
   /** True while a dialog (settings, later also mechanic cards) covers the screen; the game pauses under it. */
   private isModalOpen(): boolean {
-    return this.settingsOverlay !== null || this.infoOverlay !== null;
+    return this.settingsOverlay !== null || this.infoOverlay !== null || this.pick !== null;
   }
 
   /** Android back: closes the topmost dialog; false when none is open. */
   private closeTopModal(): boolean {
+    if (this.pick) {
+      this.cancelPick();
+      return true;
+    }
     if (this.infoOverlay) {
       if (this.introQueue.length > 0) this.dismissIntroCard();
       else this.closeInfo();
@@ -3128,6 +3339,7 @@ export class App {
     this.closeSettings();
     this.closeInfo();
     this.stopPulse();
+    this.endPick();
   }
 
   private closeSettings(): boolean {
@@ -3771,57 +3983,6 @@ function crosshairSvg(): string {
     '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true">' +
     '<circle cx="24" cy="24" r="14"/><circle cx="24" cy="24" r="2.5" fill="currentColor"/>' +
     '<path d="M24 2v10M24 36v10M2 24h10M36 24h10"/></svg>'
-  );
-}
-
-function itemSvg(id: ItemId): string {
-  switch (id) {
-    case 'rocket':
-      return rocketSvg();
-    case 'turbo':
-      return turboSvg();
-    case 'joker':
-      return jokerSvg();
-    case 'decay':
-      return decaySvg();
-  }
-}
-
-/** Decay item: a crumbling cube with green spots. */
-function decaySvg(): string {
-  return (
-    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
-    '<path d="M8 14l16-8 16 8v18l-16 10-16-10z" fill="#4f7a24" stroke="#c9f07a" stroke-width="2.5" stroke-linejoin="round"/>' +
-    '<path d="M8 14l16 8 16-8M24 22v20" stroke="#c9f07a" stroke-width="2" fill="none"/>' +
-    '<path d="M24 22l-5 7 4 4-3 6" stroke="#1d2b10" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
-    '<circle cx="31" cy="27" r="3" fill="#a3e635"/><circle cx="14" cy="25" r="2.3" fill="#a3e635"/>' +
-    '<rect x="36" y="36" width="4" height="4" rx="1" fill="#4f7a24"/><rect x="41" y="31" width="3" height="3" rx="1" fill="#4f7a24"/>' +
-    '</svg>'
-  );
-}
-
-function turboSvg(): string {
-  return (
-    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
-    '<path d="M27 4L10 27h12l-3 17 19-24H26l1-16z" fill="#ffd60a" stroke="#ff9f1c" stroke-width="2.5" stroke-linejoin="round"/>' +
-    '</svg>'
-  );
-}
-
-function jokerSvg(): string {
-  return (
-    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
-    '<defs><linearGradient id="jokerGrad" x1="0" y1="0" x2="1" y2="1">' +
-    '<stop offset="0%" stop-color="#ff4d6d"/><stop offset="25%" stop-color="#ff9f1c"/>' +
-    '<stop offset="50%" stop-color="#ffd60a"/><stop offset="75%" stop-color="#52d273"/>' +
-    '<stop offset="100%" stop-color="#3a86ff"/></linearGradient></defs>' +
-    '<rect x="17" y="4" width="14" height="5" rx="2.5" fill="#ffd60a"/>' +
-    '<rect x="19" y="8" width="10" height="11" rx="2.5" fill="#9b5de5"/>' +
-    '<rect x="6" y="21" width="6" height="18" rx="3" fill="#2b2347"/>' +
-    '<rect x="36" y="21" width="6" height="18" rx="3" fill="#2b2347"/>' +
-    '<rect x="11" y="16" width="26" height="26" rx="11" fill="url(#jokerGrad)" stroke="#fff" stroke-width="2"/>' +
-    '<path d="M24 22l2.3 4.8 5.2.7-3.8 3.6.9 5.2-4.6-2.5-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z" fill="#fff"/>' +
-    '</svg>'
   );
 }
 

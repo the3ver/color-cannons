@@ -14,7 +14,7 @@ import { Rng } from './rng';
 import type { CellMarkId, Level, Vec3, Voxel } from './types';
 
 /** What destroyed a cube (lets marks react specifically to explosions, e.g. B3 chain rockets). */
-export type DestroyCause = 'shot' | 'explosion' | 'decay' | 'resonance' | 'drill' | 'unlock';
+export type DestroyCause = 'shot' | 'explosion' | 'decay' | 'resonance' | 'drill' | 'unlock' | 'quake';
 
 /** Per-`destroyCubes` batch state shared across marks removed in the same call. */
 export interface DestroyBatch {

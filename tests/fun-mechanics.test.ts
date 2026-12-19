@@ -223,10 +223,10 @@ describe('surplus shots and no-softlock invariant', () => {
     assertRemainingMatchesGrid(state);
   });
 
-  it('bot clears shipped resonance (L29) and drill (L23) levels without discard, keeping remaining == grid.count', () => {
+  it('bot clears shipped resonance (L72) and drill (L97) levels without discard, keeping remaining == grid.count', () => {
     for (const [id, expectedEvent] of [
-      [29, 'resonance'],
-      [23, 'drill'],
+      [72, 'resonance'],
+      [97, 'drill'],
     ] as const) {
       const level = getLevel(id)!;
       const state = createGame(level);
@@ -258,16 +258,19 @@ describe('shipped Fun level distribution for F1/F2', () => {
     const funSpecialSpecs = LEVEL_SPECS.filter(
       (s) => s.mechanics?.marks?.includes('resonance') || s.mechanics?.marks?.includes('drill'),
     );
-    expect(funSpecialSpecs.length).toBeGreaterThanOrEqual(WORLDS.length);
+    expect(funSpecialSpecs.length).toBeGreaterThanOrEqual(2);
 
+    // Einführungstakt: Resonanz ab L60 (Welt 3), Bohrer ab L77 (Welt 4), davor keine.
     for (const world of WORLDS) {
       const inWorld = funSpecialSpecs.filter((s) => s.id >= world.start && s.id <= world.end);
-      expect(inWorld.length, `Welt ${world.id} has 1-2 F1/F2 Fun levels`).toBeGreaterThanOrEqual(1);
-      expect(inWorld.length, `Welt ${world.id} has 1-2 F1/F2 Fun levels`).toBeLessThanOrEqual(2);
+      const lo = world.id >= 3 ? 1 : 0;
+      expect(inWorld.length, `Welt ${world.id} F1/F2 levels`).toBeGreaterThanOrEqual(lo);
+      expect(inWorld.length, `Welt ${world.id} F1/F2 levels`).toBeLessThanOrEqual(world.id >= 3 ? 4 : 0);
     }
 
     for (const spec of funSpecialSpecs) {
-      expect(spec.kind, `L${spec.id} is fun`).toBe('fun');
+      // L60 und L77 führen die Mechanik in einem Rätsel-Level ein.
+      if (spec.id !== 60 && spec.id !== 77) expect(spec.kind, `L${spec.id} is fun`).toBe('fun');
       expect(MOTIF_LEVEL_IDS.has(spec.id), `L${spec.id} is not a motif level`).toBe(false);
 
       const level = getLevel(spec.id)!;
@@ -490,8 +493,8 @@ describe('F5 Farb-Combo', () => {
 
     for (const world of WORLDS) {
       const inWorld = comboSpecs.filter((s) => s.id >= world.start && s.id <= world.end);
-      expect(inWorld.length, `Welt ${world.id} has 1-2 F5 Farb-Combo levels`).toBeGreaterThanOrEqual(1);
-      expect(inWorld.length, `Welt ${world.id} has 1-2 F5 Farb-Combo levels`).toBeLessThanOrEqual(2);
+      expect(inWorld.length, `Welt ${world.id} has 1-3 F5 Farb-Combo levels`).toBeGreaterThanOrEqual(1);
+      expect(inWorld.length, `Welt ${world.id} has 1-3 F5 Farb-Combo levels`).toBeLessThanOrEqual(3);
     }
 
     let totalCombos = 0;

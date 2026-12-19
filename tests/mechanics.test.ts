@@ -88,15 +88,16 @@ describe('mechanic registry', () => {
 
   it('known levels show the expected cards', () => {
     const ids = (id: number) => mechanicsOf(getLevel(id)!, 'normal').map((m) => m.id);
-    expect(ids(10)).toContain('lock-stone');
-    expect(ids(5)).toContain('color-combo');
-    expect(ids(16)).toEqual(expect.arrayContaining(['three-slots', 'locked-column']));
-    expect(ids(17)).toContain('pinata');
+    expect(ids(27)).toContain('lock-stone');
+    expect(ids(8)).toContain('color-combo');
+    expect(ids(35)).toContain('three-slots');
+    expect(ids(31)).toContain('locked-column');
+    expect(ids(13)).toContain('pinata');
     expect(ids(1)).toEqual([]);
   });
 
   it('newMechanics skips seen ids and honours the all-seen marker', () => {
-    const level = getLevel(10)!;
+    const level = getLevel(27)!;
     expect(newMechanics(level, 'normal', new Set()).map((m) => m.id)).toContain('lock-stone');
     expect(newMechanics(level, 'normal', new Set(['lock-stone'])).map((m) => m.id)).not.toContain('lock-stone');
     expect(newMechanics(level, 'normal', new Set([SEEN_ALL]))).toEqual([]);

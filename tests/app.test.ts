@@ -321,7 +321,7 @@ describe('App (jsdom)', () => {
     const clickOk = () => root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
 
     it('first start of a level with lock stones pauses behind a card; "Verstanden" runs it and saves the ids', () => {
-      const app = new App(root, { level: 10 }) as unknown as Inner;
+      const app = new App(root, { level: 27 }) as unknown as Inner;
       flushFrames(16);
       expect(card()?.dataset.mechanic).toBe('lock-stone');
       expect(root.dataset.paused).toBe('true');
@@ -342,19 +342,19 @@ describe('App (jsdom)', () => {
     });
 
     it('does not show the card again after a reload', () => {
-      new App(root, { level: 10 });
+      new App(root, { level: 27 });
       flushFrames(16);
       clickOk();
       clickOk();
       document.body.replaceChildren((root = document.createElement('div')));
-      new App(root, { level: 10 });
+      new App(root, { level: 27 });
       flushFrames(16);
       expect(card()).toBeNull();
       expect(root.dataset.paused).not.toBe('true');
     });
 
-    it('shows one card per new mechanic, one after the other (level 16: gesperrte Spalte, 3 Plätze, Raketen-Würfel)', () => {
-      new App(root, { level: 16 });
+    it('shows one card per new mechanic, one after the other (level 48: Schloss-Steine, gesperrte Spalte, Raketen-Würfel)', () => {
+      new App(root, { level: 48 });
       flushFrames(16);
       const seen: (string | undefined)[] = [];
       while (card()) {
@@ -362,12 +362,12 @@ describe('App (jsdom)', () => {
         expect(root.dataset.paused).toBe('true');
         root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
       }
-      expect(seen).toEqual(['locked-column', 'three-slots', 'rocket-cube']);
+      expect(seen).toEqual(['lock-stone', 'locked-column', 'rocket-cube']);
       expect(root.dataset.paused).toBe('false');
     });
 
     it('Android back dismisses the current intro card like "Verstanden"', () => {
-      new App(root, { level: 10 });
+      new App(root, { level: 27 });
       flushFrames(16);
       for (const cb of appListeners.get('backButton') ?? []) cb({ canGoBack: false });
       expect(card()?.dataset.mechanic).toBe('rocket-cube');
@@ -376,7 +376,7 @@ describe('App (jsdom)', () => {
     });
 
     it('autoplay and special-level autoplay show no card', () => {
-      new App(root, { level: 10, autoplay: { allowDiscard: false } });
+      new App(root, { level: 27, autoplay: { allowDiscard: false } });
       flushFrames(16);
       expect(card()).toBeNull();
       expect(root.dataset.paused).not.toBe('true');
@@ -397,14 +397,14 @@ describe('App (jsdom)', () => {
         new App(root);
         expect(tileIds(1)).toEqual([]);
         expect(tile(1).querySelector('.level-mechs')).toBeNull();
-        expect(tileIds(10)).toEqual(['lock-stone', 'rocket-cube']);
-        expect(tile(10).classList.contains('locked')).toBe(true);
-        expect(tile(10).querySelectorAll('.level-mech[data-new]')).toHaveLength(1);
+        expect(tileIds(27)).toEqual(['lock-stone', 'rocket-cube']);
+        expect(tile(27).classList.contains('locked')).toBe(true);
+        expect(tile(27).querySelectorAll('.level-mech[data-new]')).toHaveLength(1);
         expect(tile(3).querySelectorAll('.level-mech[data-mechanic="rocket-cube"]')).toHaveLength(1);
         expect(tile(3).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
-        expect(tileIds(85)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
-        expect(tile(85).querySelector('.level-mech-more')?.textContent).toBe('+2');
-        const first = tile(10).querySelector<HTMLElement>('.level-mech')!;
+        expect(tileIds(81)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
+        expect(tile(81).querySelector('.level-mech-more')?.textContent).toBe('+2');
+        const first = tile(27).querySelector<HTMLElement>('.level-mech')!;
         expect(first.getAttribute('role')).toBe('img');
         expect(first.getAttribute('aria-label')).toContain('Schloss');
         expect(root.querySelector('.special-btn .level-mech')).not.toBeNull();
@@ -413,12 +413,12 @@ describe('App (jsdom)', () => {
       it('seen mechanics are known (no new marker); "*" marks everything known', () => {
         localStorage.setItem(SEEN_KEY, JSON.stringify(['lock-stone']));
         new App(root);
-        expect(tile(10).querySelector('.level-mech[data-mechanic="lock-stone"]')?.hasAttribute('data-new')).toBe(false);
-        expect(tile(10).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(false);
+        expect(tile(27).querySelector('.level-mech[data-mechanic="lock-stone"]')?.hasAttribute('data-new')).toBe(false);
+        expect(tile(27).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(false);
         localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
         root.replaceChildren();
         new App(root);
-        expect(tile(10).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
+        expect(tile(27).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
       });
 
       const openShopFor = (level: number) => {
@@ -429,7 +429,7 @@ describe('App (jsdom)', () => {
       };
 
       it('shop lists unseen mechanics of the level; a tap opens the card read-only, back closes the card first', () => {
-        openShopFor(10);
+        openShopFor(27);
         const items = [...root.querySelectorAll<HTMLElement>('.shop-fresh-item')];
         expect(items.map((i) => i.dataset.mechanic)).toEqual(['lock-stone']);
         expect(root.querySelector('.shop-fresh-label')?.textContent).toBe('Neu in diesem Level:');
@@ -453,14 +453,14 @@ describe('App (jsdom)', () => {
         expect(root.querySelector('.shop-fresh')).toBeNull();
         localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
         root.replaceChildren();
-        openShopFor(10);
+        openShopFor(27);
         expect(root.querySelector('.shop-fresh')).toBeNull();
       });
 
       it('no row in the tutorial shop and under autoplay', () => {
         localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 500, items: {} }));
         const app = new App(root, { autoplay: { allowDiscard: false } }) as unknown as { showShop(id: number): void };
-        app.showShop(10);
+        app.showShop(27);
         expect(root.dataset.screen).toBe('shop');
         expect(root.querySelector('.shop-fresh')).toBeNull();
         const app2 = new App(root) as unknown as { showShop(id: number, t?: boolean): void };
@@ -470,7 +470,7 @@ describe('App (jsdom)', () => {
     });
 
     it('lexicon in settings lists only seen cards; the HUD "i" lists the level cards', () => {
-      new App(root, { level: 10 });
+      new App(root, { level: 27 });
       flushFrames(16);
       root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
       root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
@@ -492,7 +492,7 @@ describe('App (jsdom)', () => {
     });
 
     it('PvP after a solo level with mechanics hides the "i" and any leftover toast', () => {
-      const app = new App(root, { level: 10 }) as unknown as Inner & {
+      const app = new App(root, { level: 27 }) as unknown as Inner & {
         startPvpMatch(snap: unknown): void;
         onEvent(s: unknown, e: unknown): void;
       };

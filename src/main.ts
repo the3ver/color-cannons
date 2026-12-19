@@ -1,7 +1,9 @@
 import './style.css';
 import { parseInventory } from './core/items';
 import { App, type AppOptions } from './ui/app';
+import { resetOldStorage } from './ui/storage-version';
 
+resetOldStorage(localStorage);
 const root = document.getElementById('app');
 if (!root) throw new Error('#app missing');
 

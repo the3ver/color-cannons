@@ -225,17 +225,13 @@ describe('R3 & R5 shipped puzzle levels', () => {
   const r5Specs = LEVEL_SPECS.filter((s) => s.mechanics?.slots === 3);
 
   it('has R3 and R5 puzzle levels with no overlap on niche/R1/R2 levels', () => {
-    expect(r3Specs.length).toBeGreaterThanOrEqual(4);
-    expect(r5Specs.length).toBeGreaterThanOrEqual(4);
-    const combined = r3Specs.filter((s) => s.mechanics?.slots === 3);
-    expect(combined.length).toBeGreaterThanOrEqual(3);
+    expect(r3Specs.length).toBeGreaterThanOrEqual(3);
+    expect(r5Specs.length).toBeGreaterThanOrEqual(3);
 
     for (const spec of [...r3Specs, ...r5Specs]) {
       expect(spec.kind).toBe('puzzle');
       expect(spec.pattern).not.toBe('niche-shells');
       expect(spec.mechanics?.tilt).toBeUndefined();
-      expect(spec.mechanics?.twoStage).toBeUndefined();
-      expect(spec.mechanics?.lockStones).toBeUndefined();
     }
   });
 

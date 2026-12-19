@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { acquireLock, extractLiteralProofLevelIds, parseOnly, pickProofLevels, planSections } from '../scripts/proof-lib';
+import { acquireLock, extractLiteralProofLevelIds, parseOnly, pickMechanicLevels, pickProofLevels, planSections } from '../scripts/proof-lib';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 import { DEMO_LEVEL } from '../src/ui/rocket-demo';
@@ -114,5 +114,20 @@ describe('pickProofLevels & proof.mjs level kinds', () => {
       }
       expect(hit, `L${fun} front lane ${col} must hit immediately`).toBe(true);
     }
+  });
+});
+
+describe('pickMechanicLevels', () => {
+  it('liest die Einführungslevel aus dem Zeitplan', () => {
+    expect(pickMechanicLevels(LEVEL_SPECS)).toEqual({ lockStones: 27, lockedColumn: 31, colorCombo: 8 });
+  });
+
+  it('wirft, wenn eine Mechanik in keinem Level vorkommt', () => {
+    expect(() => pickMechanicLevels([{ id: 1 }])).toThrow(/lockStones/);
+  });
+
+  it('proof.mjs hartkodiert keine Levelnummer für Mechanik-Abschnitte (45, 47)', () => {
+    const src = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    expect(src).not.toMatch(/const (colLevel|stoneLevel|lockLevel|comboLevel|lockLevelId) = \d/);
   });
 });

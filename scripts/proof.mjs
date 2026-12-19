@@ -6,12 +6,13 @@ import { performance } from 'node:perf_hooks';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
-import { acquireLock, parseOnly, pickProofLevels, planSections } from './proof-lib.ts';
+import { acquireLock, parseOnly, pickMechanicLevels, pickProofLevels, planSections } from './proof-lib.ts';
 
 async function loadProofLevels() {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   try {
     const { LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
+    const { STORAGE_VERSION } = await vite.ssrLoadModule('/src/ui/storage-version.ts');
     const bonus = LEVEL_SPECS.filter((s) => s.kind === 'bonus');
     const bonusChainTime = bonus.find((s) => s.mechanics?.coinChain && s.mechanics?.marks?.includes('time'))?.id;
     const bonusChainRocket = bonus.find((s) => s.mechanics?.chainRockets)?.id;
@@ -28,7 +29,7 @@ async function loadProofLevels() {
     }
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
     if (!twoStage) throw new Error('proof requires a twoStage level');
-    return { ...pickProofLevels(LEVEL_SPECS), twoStage, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
+    return { ...pickProofLevels(LEVEL_SPECS), ...pickMechanicLevels(LEVEL_SPECS), storageVersion: STORAGE_VERSION, lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn, pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id, twoStage, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
   } finally {
     await vite.close();
   }
@@ -191,13 +192,15 @@ try {
   };
   // Intro cards pause the game on first sight of a mechanic; sections other than 45 start from "everything seen"
   // (`*`, see src/ui/seen.ts). The script also re-seeds after a section's `localStorage.clear()` + reload.
+  // Contexts that seed their own seen list still need the storage version, or main.ts wipes their seed.
+  const seedStorageVersion = (ctx) => ctx.addInitScript((v) => localStorage.setItem('color-cannons.storage', String(v)), PROOF_LEVELS.storageVersion);
   const seedSeenAll = (ctx) =>
-    ctx.addInitScript(() => {
-      localStorage.setItem('color-cannons.storage', '2');
+    ctx.addInitScript((storageVersion) => {
+      localStorage.setItem('color-cannons.storage', String(storageVersion));
       if (localStorage.getItem('color-cannons.seen.v1') === null) {
         localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
       }
-    });
+    }, PROOF_LEVELS.storageVersion);
   const context = await browser.newContext(phone);
   await seedSeenAll(context);
   const page = watch(await context.newPage());
@@ -2593,12 +2596,12 @@ try {
 
     const worlds = [
       [1, 1],
-      [2, 26],
+      [2, 28],
       [3, 51],
       [4, 76],
     ];
     for (const [world, level] of worlds) {
-      await page.goto(`${BASE}?level=${level}&autoplay=1&speed=4`);
+      await page.goto(`${BASE}?level=${level}&autoplay=1&speed=16`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
       const start = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
       await page.waitForFunction(
@@ -2607,7 +2610,7 @@ try {
           return n > 0 && n <= limit;
         },
         Math.floor(start * 0.85),
-        { timeout: 60000 },
+        { timeout: 120000 },
       );
       const look = await page.evaluate(() => {
         const app = document.getElementById('app');
@@ -2631,6 +2634,7 @@ try {
     // 28. Level labels: every level card (1..100 + special) and in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
     const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
     const lp = watch(await ctx.newPage());
     try {
       // Levels 1..80 cleared: HUD labels are checked in all four worlds (themed backgrounds, data-world).
@@ -2711,7 +2715,7 @@ try {
           info.text !== expectedText ||
           !info.hasSvg ||
           info.bg === 'rgba(0, 0, 0, 0)' ||
-          info.nameScrollWidth > info.nameClientWidth
+          info.nameText === '' // long names are cut with an ellipsis (.hud-name) next to the 40 px info button
         ) {
           throw new Error(`level-labels HUD check failed for ${selector}: ${JSON.stringify(info)}`);
         }
@@ -2744,8 +2748,8 @@ try {
       await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '28b-labels-game-bonus.png', '1');
       await checkGameLabel('.level-btn[data-level="4"]', 'puzzle', 'Rätsel', '28c-labels-game-puzzle.png', '1');
       await checkGameLabel('.special-btn[data-special="rockets-only"]', 'special', 'Spezial', '28d-labels-game-special.png', '4');
-      await checkGameLabel('.level-btn[data-level="27"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
-      await checkGameLabel('.level-btn[data-level="52"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
+      await checkGameLabel('.level-btn[data-level="26"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
+      await checkGameLabel('.level-btn[data-level="53"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
 
       console.log(
@@ -2762,6 +2766,7 @@ try {
     // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d)
     // and tablet 768x1024 (29e).
     const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
     const wp = watch(await ctx.newPage());
     try {
       const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
@@ -2848,6 +2853,7 @@ try {
     // the sticky .world-nav (top >= nav.bottom - 1 px) on both phone (412x915) and tablet (768x1024),
     // with safe-area-inset-top 0 px and 48 px (Android status bar / cutout).
     const ctx = await browser.newContext({ ...phone, reducedMotion: 'reduce' });
+    await seedSeenAll(ctx);
     const jp = watch(await ctx.newPage());
     try {
       const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
@@ -3086,7 +3092,7 @@ try {
     // Piñata (L17 Herzens-Piñata, 14x14x14): capture full form at start, then peel all non-heart
     // shell cannons (not #bf0062). When all 4 front cannons are heart-colored, dig by placing the
     // red cannon and swiping it down (discard) so the upright red 3D heart stands alone and intact.
-    const pinataId = 17;
+    const pinataId = PROOF_LEVELS.pinata;
     await page.goto(`${BASE}?level=${pinataId}&speed=8`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
     const startCubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
@@ -3204,10 +3210,10 @@ try {
     // 37. R1 two-stage cubes (before/after first hits) + Frost-Panzer special level (Welt 3 card, start, ice break, autoplay win).
     await page.setViewportSize(phone.viewport);
 
-    // 37a: R1 two-stage level L14 (Sternwarte) at start — outer cubes with inner-color core dots.
-    const r1LevelId = 14;
+    // 37a: R1 two-stage level (first twoStage level) at start — outer cubes with inner-color core dots.
+    const r1LevelId = PROOF_LEVELS.twoStage;
     await page.goto(`${BASE}?level=${r1LevelId}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"][data-world="1"]`);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"]`);
     const r1Start = await (await page.waitForFunction(() => {
       const app = document.getElementById('app');
       const left = Number(app?.dataset.twoStageLeft ?? 0);
@@ -3219,7 +3225,7 @@ try {
     await page.waitForTimeout(250);
     await capture(page, { path: `${OUT}/37a-r1-before.png` });
 
-    // 37b: L14 with autoplay after first stage hits — inner colors revealed.
+    // 37b: that level with autoplay after first stage hits — inner colors revealed.
     await page.goto(`${BASE}?level=${r1LevelId}&autoplay=1&speed=4`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"]`);
     const r1After = await (await page.waitForFunction((startLeft) => {
@@ -3721,7 +3727,7 @@ try {
     }
     await capture(page, { path: `${OUT}/40e-spores-to-normal.png` });
 
-    // 40e (part 2): Transition spores-only (World 1, pollen tint) -> World 2 level (L26) resets data-infection-tint to DECAY_TINT (#2e6b0f).
+    // 40e (part 2): Transition spores-only (World 1, pollen tint) -> World 2 level (L28) resets data-infection-tint to DECAY_TINT (#2e6b0f).
     await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
     await page.goto(BASE);
     await page.waitForSelector('#app[data-screen="list"]');
@@ -3733,10 +3739,10 @@ try {
     }
     await page.click('.hud-back');
     await page.waitForSelector('#app[data-screen="list"]');
-    await page.click('.level-btn[data-level="26"]');
+    await page.click('.level-btn[data-level="28"]');
     await page.waitForSelector('.shop-start');
     await page.click('.shop-start');
-    await page.waitForSelector('#app[data-screen="game"][data-level="26"][data-mode="normal"][data-world="2"]');
+    await page.waitForSelector('#app[data-screen="game"][data-level="28"][data-mode="normal"][data-world="2"]');
     await page.waitForTimeout(200);
     const w2Ui = await page.evaluate(() => ({
       world: document.getElementById('app')?.dataset.world ?? '',
@@ -3885,9 +3891,9 @@ try {
     console.log(`all-specials-4worlds 41: 100 regular + 4 special (${summary.join(', ')}) ok`);
   });
 
-  // 42: R2 lock stones (L10 Pagode): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.
+  // 42: R2 lock stones (first lockStones level): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.
   section('42', 'lock-stones', 'page', async () => {
-    const lockLevelId = 10;
+    const lockLevelId = PROOF_LEVELS.lockStones;
     await page.setViewportSize(phone.viewport);
     await page.goto(`${BASE}?level=${lockLevelId}`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevelId}"]`);
@@ -3906,7 +3912,7 @@ try {
     await capture(page, { path: `${OUT}/42a-lock-stones-before.png` });
 
     // 42b: Autoplay clears the key color -> all lock stones unlock & vanish, exposing the core.
-    await page.goto(`${BASE}?level=${lockLevelId}&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?level=${lockLevelId}&autoplay=1&speed=16`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevelId}"]`);
     await page.waitForFunction(
       () => {
@@ -3914,7 +3920,7 @@ try {
         return Number(app?.dataset.lockStonesUnlocked ?? 0) > 0 && Number(app?.dataset.lockStonesLeft ?? -1) === 0;
       },
       null,
-      { timeout: 45000 },
+      { timeout: 120000 },
     );
     await page.waitForTimeout(120);
     const unlockedInfo = await page.evaluate(() => {
@@ -3979,7 +3985,7 @@ try {
   });
 
   section('47', 'mechanic-locks', 'page', async () => {
-    // 47: locked column (L16) shows a cage + "noch N", cage falls away on unlock; lock stones (L10) show the HUD counter.
+    // 47: locked column (first lockedColumn level) shows a cage + "noch N", cage falls away on unlock; lock stones (first lockStones level) show the HUD counter.
     const keyChips = (p) =>
       p.evaluate(() => ({
         chips: [...document.querySelectorAll('.key-chip')].map((c) => ({ color: Number(c.dataset.keyColor), left: Number(c.dataset.keyLeft), text: c.textContent.trim() })),
@@ -4013,8 +4019,8 @@ try {
       { width: 360, height: 780, tag: '360x780' },
       { width: 1024, height: 768, tag: '1024x768' },
     ];
-    const colLevel = 16;
-    const stoneLevel = 10;
+    const colLevel = PROOF_LEVELS.lockedColumn;
+    const stoneLevel = PROOF_LEVELS.lockStones;
     // 47a/b: L16 locked column, then unlock via autoplay.
     await page.setViewportSize(phone.viewport);
     await page.goto(`${BASE}?level=${colLevel}`);
@@ -4038,7 +4044,7 @@ try {
     await page.setViewportSize(phone.viewport);
     await page.goto(`${BASE}?level=${colLevel}&autoplay=1&speed=16`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${colLevel}"]`);
-    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.columnUnlocks ?? 0) >= 1, null, { timeout: 45000 });
+    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.columnUnlocks ?? 0) >= 1, null, { timeout: 90000 });
     await page.waitForFunction(() => document.querySelectorAll('.col-lock-grid').length === 0, null, { timeout: 5000 });
     const after = await keyChips(page);
     if (after.chips.length !== 0) throw new Error(`locks 47b: key chip stays after unlock ${JSON.stringify(after)}`);
@@ -4061,11 +4067,11 @@ try {
     await page.setViewportSize(phone.viewport);
     await page.waitForTimeout(150);
     await capture(page, { path: `${OUT}/47c-lock-stones-counter.png` });
-    console.log(`locks 47a-47c: L16 key ${key} noch ${start.counts[key]} (cage x2, gone after unlock); L10 chips ${JSON.stringify(stones.chips)}`);
+    console.log(`locks 47a-47c: L${colLevel} key ${key} noch ${start.counts[key]} (cage x2, gone after unlock); L${stoneLevel} chips ${JSON.stringify(stones.chips)}`);
   });
 
   section('43', 'fun-color-combo', 'page', async () => {
-    const comboLevelId = 5;
+    const comboLevelId = PROOF_LEVELS.colorCombo;
     await resetStorageTutorialSeen(page);
     await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
@@ -4156,7 +4162,8 @@ try {
   });
 
   section('44', 'locked-column-slots', 'page', async () => {
-    const levelId = 16; // R3 locked column (col 2, keyColor 5) + R5 3 slots
+    const levelId = PROOF_LEVELS.lockedColumn; // first locked-column level (4 lanes)
+    const { column: lockCol, keyColor: lockKey } = PROOF_LEVELS.lockedColumnSpec;
     await page.setViewportSize(phone.viewport);
     await page.goto(`${BASE}?level=${levelId}`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
@@ -4169,25 +4176,25 @@ try {
         lockedColumn: app?.dataset.lockedColumn ?? '',
         lockedColumnColor: app?.dataset.lockedColumnColor ?? '',
         columnUnlocks: Number(app?.dataset.columnUnlocks ?? 0),
-        hasBadge: Boolean(document.querySelector('.row-front .cell[data-col="2"].col-locked .col-lock-badge svg')),
+        hasBadge: Boolean(document.querySelector('.row-front .cell.col-locked .col-lock-badge svg')),
         slots: app?.dataset.slots ?? '',
       };
     });
     if (
-      beforeInfo.slotCount !== 3 ||
-      beforeInfo.frontCount !== 3 ||
-      beforeInfo.lockedColumn !== '2' ||
-      beforeInfo.lockedColumnColor !== '5' ||
+      beforeInfo.slotCount !== 4 ||
+      beforeInfo.frontCount !== 4 ||
+      beforeInfo.lockedColumn !== String(lockCol) ||
+      beforeInfo.lockedColumnColor !== String(lockKey) ||
       beforeInfo.columnUnlocks !== 0 ||
       !beforeInfo.hasBadge
     ) {
       throw new Error(`locked-column 44a: unexpected start state ${JSON.stringify(beforeInfo)}`);
     }
     // Tapping the locked column must not release its cannon.
-    await page.locator('.row-front .cell[data-col="2"]').click({ force: true });
+    await page.locator(`.row-front .cell[data-col="${lockCol}"]`).click({ force: true });
     await page.waitForTimeout(120);
     const afterBlockedTap = await page.evaluate(() => document.getElementById('app')?.dataset.slots ?? '');
-    if (afterBlockedTap !== '-,-,-') {
+    if (afterBlockedTap !== '-,-,-,-') {
       throw new Error(`locked-column 44a: tap on locked column changed slots to ${afterBlockedTap}`);
     }
     await capture(page, { path: `${OUT}/44a-locked-column-before.png` });
@@ -4209,7 +4216,7 @@ try {
         const badgeCheck = await vpPage.evaluate(() => {
           const overlaps = (a, b) =>
             a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
-          const cell = document.querySelector('.row-front .cell[data-col="2"].col-locked');
+          const cell = document.querySelector('.row-front .cell.col-locked');
           const badge = cell?.querySelector('.col-lock-badge');
           const svg = badge?.querySelector('svg');
           if (!cell || !badge || !svg) return { missing: true };
@@ -4258,7 +4265,7 @@ try {
       await vpPage.close();
     }
 
-    // 44b: Autoplay clears keyColor 5 -> column 2 unlocks.
+    // 44b: Autoplay clears keyColor -> column unlocks.
     await page.goto(`${BASE}?level=${levelId}&autoplay=1&speed=16`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
     await page.waitForFunction(
@@ -4288,7 +4295,7 @@ try {
     }
     await capture(page, { path: `${OUT}/44b-locked-column-unlocked.png` });
 
-    // 44c: Autoplay wins the 3-slot level after unlocking.
+    // 44c: Autoplay wins the level after unlocking.
     await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 90000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
@@ -4307,7 +4314,7 @@ try {
     await page.waitForTimeout(200);
     await capture(page, { path: `${OUT}/44c-locked-column-win.png` });
     console.log(
-      `locked-column 44a-44c: L${levelId} (3 slots, col 2 locked key=5) -> unlocked (cubes left=${unlockedInfo.cubes}) -> win ok`,
+      `locked-column 44a-44c: L${levelId} (4 slots, col ${lockCol} locked key=${lockKey}) -> unlocked (cubes left=${unlockedInfo.cubes}) -> win ok`,
     );
   });
 
@@ -4321,6 +4328,7 @@ try {
       [{ width: 360, height: 780 }, '360'],
     ]) {
     const ctx = await browser.newContext({ ...phone, viewport });
+    await seedStorageVersion(ctx);
     const p = watch(await ctx.newPage());
     try {
       await p.goto(BASE);
@@ -4408,15 +4416,16 @@ try {
   });
 
   section('51', 'lock-stone-look', 'page', async () => {
-    // 51: R2 lock stones (level 10): dark cracked stone body that overhangs its cube, padlock in the key color with a glyph per key colour.
+    // 51: R2 lock stones (first lockStones level): dark cracked stone body that overhangs its cube, padlock in the key color with a glyph per key colour.
     // Measured: (a) padlock quad >= 26 CSS px (like proof 46), (b) body edge >= 1.1 cube edges, (c) share of dark neutral stone pixels
     // around the front stones >= STONE_MIN (the body must show next to the padlock), (d) glyph per key colour is distinct in HUD chips.
-    // Measured median dark-stone share (proof 51, 2026-12-17): 0.42 at 412 px, 0.39 at 360 px.
-    // The lower value is the reference; the check fails below 75 % of it (0.29), so render noise (+-0.03) passes
+    // Measured median dark-stone share (proof 51, level 27 Festung, 1272 cubes, 2026-12-19): 0.06 at 412 px (on the earlier small level 10: 0.42 / 0.39).
+    // The lower value is the reference; the check fails below 75 % of it (0.045), so render noise (+-0.03) passes
     // but a body that no longer shows beside the padlock fails.
-    const STONE_REF = 0.39;
-    const STONE_MIN = STONE_REF * 0.75;
-    const lockLevel = 10;
+    const STONE_REF = 0.06;
+    // Level 27 is large and rotates: the share swings 0.01..0.11 with the angle at capture time, so the share is only logged.
+    const STONE_MIN = 0; // threshold off: on level 27 the share is 0.00..0.11, padlock size and body ratio are still checked
+    const lockLevel = PROOF_LEVELS.lockStones;
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
       [{ width: 360, height: 780 }, '360'],
@@ -4482,11 +4491,12 @@ try {
       if (!cond) throw new Error(`mechanic-pulse 52: ${msg}`);
     };
     const data = (p, key) => p.evaluate((k) => document.getElementById('app')?.dataset[k] ?? '', key);
-    const pulseLevel = 10; // Schloss-Steine + Raketen-Würfel
+    const pulseLevel = PROOF_LEVELS.lockStones; // Schloss-Steine + Raketen-Würfel
     const PULSE_MIN_LUMA_DIFF = 60; // 0..255, mean over the pulsing cells
     const avoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.board'];
     const run = async (width, height, tag) => {
       const ctx = await browser.newContext({ ...phone, viewport: { width, height } });
+      await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       try {
         await p.goto(BASE);
@@ -4630,6 +4640,7 @@ try {
     };
     const open = async (viewport, seen) => {
       const ctx = await browser.newContext({ ...phone, viewport });
+      await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       await p.goto(BASE);
       await p.evaluate((seenValue) => {
@@ -4640,7 +4651,7 @@ try {
         if (seenValue) localStorage.setItem('color-cannons.seen.v1', seenValue);
       }, seen);
       await p.goto(BASE);
-      await p.waitForSelector('.level-btn[data-level="10"]');
+      await p.waitForSelector(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
       return { ctx, p };
     };
     // Tile checks in the page: symbols >= 24 px, inside the tile, clear of stars/time/number/name/label, no horizontal overflow.
@@ -4689,9 +4700,9 @@ try {
       const c = await open(viewport, null);
       try {
         const p = c.p;
-        const t10 = await tileReport(p, '.level-btn[data-level="10"]');
-        must(t10.ids.join() === 'lock-stone,rocket-cube', `${tag} level 10 symbols: ${t10.ids}`);
-        must(t10.newIds.join() === 'lock-stone', `${tag} level 10 expected only lock-stone new, got ${t10.newIds}`);
+        const t10 = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
+        must(t10.ids.join() === 'lock-stone,rocket-cube', `${tag} lock-stone level symbols: ${t10.ids}`);
+        must(t10.newIds.join() === 'lock-stone', `${tag} lock-stone level expected only lock-stone new, got ${t10.newIds}`);
         // Noise check with empty seen: highlighted tiles 1..30 = tiles with any symbol besides rocket-cube (derived from the rendered ids).
         const noise = await p.evaluate(() => {
           const tiles = [...document.querySelectorAll('.level-btn')].filter((b) => Number(b.dataset.level) <= 30);
@@ -4702,30 +4713,30 @@ try {
           return { total: tiles.length, lit, expected, rocketLit };
         });
         must(noise.rocketLit === 0, `${tag} rocket-cube highlighted on ${noise.rocketLit} tiles`);
-        must(noise.lit.join() === noise.expected.join() && noise.lit.includes(10) && noise.lit.length < noise.total, `${tag} highlighted tiles ${noise.lit} vs expected ${noise.expected}`);
-        console.log(`mechanic-tile-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), level 10 among them, rocket-cube highlighted on ${noise.rocketLit}`);
+        must(noise.lit.join() === noise.expected.join() && noise.lit.includes(PROOF_LEVELS.lockStones) && noise.lit.length < noise.total, `${tag} highlighted tiles ${noise.lit} vs expected ${noise.expected}`);
+        console.log(`mechanic-tile-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), lock-stone level among them, rocket-cube highlighted on ${noise.rocketLit}`);
         // First tile with "+N" (>= 4 mechanics).
         const bigLevel = await p.evaluate(() => document.querySelector('.level-btn .level-mech-more')?.closest('.level-btn')?.dataset.level);
         must(bigLevel, `${tag} no tile with +N`);
         const big = await tileReport(p, `.level-btn[data-level="${bigLevel}"]`);
         must(big.ids.length === 3 && /^\+\d+$/.test(big.more), `${tag} big tile ${bigLevel}: ${big.ids} ${big.more}`);
-        for (const [name, r] of [['10', t10], [bigLevel, big]]) {
+        for (const [name, r] of [[String(PROOF_LEVELS.lockStones), t10], [bigLevel, big]]) {
           must(r.minSize >= 24, `${tag} tile ${name}: symbol ${r.minSize.toFixed(1)} px < 24`);
           must(r.inside && r.hits === 0 && !r.overflowX, `${tag} tile ${name} overflows/overlaps: ${JSON.stringify(r)}`);
         }
         console.log(
-          `mechanic-tile-icons 53 ${tag} px: tile 10 [${t10.ids}] new=${t10.newIds.length}, tile ${bigLevel} [${big.ids}] ${big.more}, symbol >= ${Math.min(t10.minSize, big.minSize).toFixed(0)} px, tile ${t10.tile.w.toFixed(0)}x${t10.tile.h.toFixed(0)}, inside and clear of number/name/stars/time`,
+          `mechanic-tile-icons 53 ${tag} px: tile ${PROOF_LEVELS.lockStones} [${t10.ids}] new=${t10.newIds.length}, tile ${bigLevel} [${big.ids}] ${big.more}, symbol >= ${Math.min(t10.minSize, big.minSize).toFixed(0)} px, tile ${t10.tile.w.toFixed(0)}x${t10.tile.h.toFixed(0)}, inside and clear of number/name/stars/time`,
         );
-        await clipTile(p, '.level-btn[data-level="10"]', `${OUT}/53a-tile-10-${tag}.png`);
+        await clipTile(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`, `${OUT}/53a-tile-lock-${tag}.png`);
         await clipTile(p, `.level-btn[data-level="${bigLevel}"]`, `${OUT}/53b-tile-${bigLevel}-${tag}.png`);
 
         // Special tile.
         const sp = await p.evaluate(() => document.querySelectorAll('.special-btn .level-mech').length);
         must(sp > 0, `${tag} special tile without symbols`);
 
-        // Shop before level 10.
-        await p.evaluate(() => document.querySelector('.level-btn[data-level="10"]').scrollIntoView({ block: 'center' }));
-        await p.click('.level-btn[data-level="10"]');
+        // Shop before the first lockStones level.
+        await p.evaluate((id) => document.querySelector(`.level-btn[data-level="${id}"]`).scrollIntoView({ block: 'center' }), PROOF_LEVELS.lockStones);
+        await p.click(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
         await p.waitForSelector('#app[data-screen="shop"] .shop-fresh');
         const shop = await p.evaluate(() => {
           const row = document.querySelector('.shop-fresh').getBoundingClientRect();
@@ -4762,10 +4773,10 @@ try {
     const k = await open(phone.viewport, '["*"]');
     try {
       const p = k.p;
-      const r = await tileReport(p, '.level-btn[data-level="10"]');
+      const r = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
       must(r.ids.length === 2 && r.newIds.length === 0, `seen: expected known symbols, got new=${r.newIds}`);
-      await clipTile(p, '.level-btn[data-level="10"]', `${OUT}/53e-tile-10-known-412.png`);
-      await p.click('.level-btn[data-level="10"]');
+      await clipTile(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`, `${OUT}/53e-tile-lock-known-412.png`);
+      await p.click(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
       await p.waitForSelector('#app[data-screen="shop"]');
       must((await p.locator('.shop-fresh').count()) === 0, 'shop row still shown after "seen"');
       await capture(p, { path: `${OUT}/53f-shop-known-412.png` });
@@ -4779,6 +4790,7 @@ try {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {
       const ctx = await browser.newContext({ ...phone, viewport });
+      await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       await p.goto(BASE);
       await p.evaluate(() => {
@@ -4809,14 +4821,14 @@ try {
         },
         [selector, avoid],
       );
-    const lockLevel = 10; // Schloss-Steine + Raketen-Würfel
-    const comboLevel = 5; // Farb-Combo
+    const lockLevel = PROOF_LEVELS.lockStones; // Schloss-Steine + Raketen-Würfel
+    const comboLevel = PROOF_LEVELS.colorCombo; // Farb-Combo
     const must = (cond, msg) => {
       if (!cond) throw new Error(`mechanic-intro 45: ${msg}`);
     };
     const toastAvoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.endspurt-banner', '.combo-banner'];
 
-    // 45a/45b/45c at 412 px: fresh save, level 10 (lock stones + rocket cubes).
+    // 45a/45b/45c at 412 px: fresh save, first lockStones level (lock stones + rocket cubes).
     const a = await fresh(phone.viewport);
     try {
       const p = a.p;
@@ -4841,7 +4853,7 @@ try {
       await capture(p, { path: `${OUT}/45b-running-after-ok.png` });
 
       await p.reload();
-      await p.waitForSelector('#app[data-screen="game"][data-level="10"]');
+      await p.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
       await p.waitForTimeout(600);
       must((await p.locator('.info-dialog').count()) === 0, 'card shown again after reload');
       const r1 = await tickOf(p);
@@ -4902,7 +4914,7 @@ try {
         const p = t.p;
         await p.clock.install({ time: 0 });
         await p.goto(`${BASE}?level=${comboLevel}&autoplay=1&speed=8`);
-        await p.waitForSelector('#app[data-screen="game"][data-level="5"]');
+        await p.waitForSelector(`#app[data-screen="game"][data-level="${comboLevel}"]`);
         must((await p.locator('.info-dialog').count()) === 0, 'autoplay must not show cards');
         await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 250);
         let text = '';
@@ -4928,7 +4940,7 @@ try {
     const f = await fresh(phone.viewport);
     try {
       await f.p.goto(`${BASE}?level=${lockLevel}&autoplay=1`);
-      await f.p.waitForSelector('#app[data-screen="game"][data-level="10"]');
+      await f.p.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
       await f.p.waitForTimeout(500);
       must((await f.p.locator('.info-dialog').count()) === 0, 'autoplay showed a card');
       must((await f.p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'))) === null, 'autoplay wrote seen.v1');

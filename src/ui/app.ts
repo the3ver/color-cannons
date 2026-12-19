@@ -2653,7 +2653,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.48';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.49';
   }
 
   private cleanupPvpSession(): void {

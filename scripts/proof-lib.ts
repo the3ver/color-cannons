@@ -47,6 +47,31 @@ export function pickProofLevels(specs: readonly { id: number; kind: string }[]):
   };
 }
 
+export interface MechanicLevels {
+  /** First level with Schloss-Steine. */
+  lockStones: number;
+  /** First level with a locked column (Gitter + Schlüssel-Zähler). */
+  lockedColumn: number;
+  /** First level with Farb-Combo. */
+  colorCombo: number;
+}
+
+/** Picks proof level ids by mechanic from the schedule, so moving an introduction does not break proof steps. */
+export function pickMechanicLevels(
+  specs: readonly { id: number; mechanics?: { lockStones?: boolean; lockedColumn?: unknown; colorCombo?: boolean } }[],
+): MechanicLevels {
+  const first = (name: string, f: (m: NonNullable<(typeof specs)[number]['mechanics']>) => unknown): number => {
+    const id = specs.find((s) => s.mechanics && f(s.mechanics))?.id;
+    if (id === undefined) throw new Error(`proof requires a level with ${name}`);
+    return id;
+  };
+  return {
+    lockStones: first('lockStones', (m) => m.lockStones),
+    lockedColumn: first('lockedColumn', (m) => m.lockedColumn),
+    colorCombo: first('colorCombo', (m) => m.colorCombo),
+  };
+}
+
 /** Extracts all numeric `?level=<N>` literals from `scripts/proof.mjs` source text. */
 export function extractLiteralProofLevelIds(source: string): number[] {
   const ids: number[] = [];

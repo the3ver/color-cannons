@@ -194,6 +194,8 @@ export interface StrategyResult {
   won: boolean;
   blocked: boolean;
   ticks: number;
+  /** Tick at which the Endspurt started, or -1 when it never did. */
+  endspurtTick: number;
 }
 
 function boardSignature(state: GameState): string {
@@ -212,10 +214,12 @@ export function playWithStrategy(
 ): StrategyResult {
   const state = createGame(level);
   let lastCheckedSig = '';
+  let endspurtTick = -1;
   while (state.status === 'playing' && state.tick < maxTicks) {
     act(state);
     step(state);
     state.events.length = 0;
+    if (state.endspurt && endspurtTick < 0) endspurtTick = state.tick;
 
     if (state.projectiles.length > 0) continue;
     let settled = true;
@@ -231,11 +235,11 @@ export function playWithStrategy(
     if (sig !== lastCheckedSig) {
       lastCheckedSig = sig;
       if (checkBlocked(state)) {
-        return { won: false, blocked: true, ticks: state.tick };
+        return { won: false, blocked: true, ticks: state.tick, endspurtTick };
       }
     }
   }
-  return { won: state.status === 'won', blocked: false, ticks: state.tick };
+  return { won: state.status === 'won', blocked: false, ticks: state.tick, endspurtTick };
 }
 
 export interface LevelEval {

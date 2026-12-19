@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   createGame,
   DECAY_TICKS,
+  endspurtFireFactor,
+  endspurtProgress,
+  fireShotsFor,
+  spinSpeed,
   PROJECTILE_TICKS,
   ROCKET_TICKS,
   step,
@@ -9,6 +13,7 @@ import {
   useItem,
   type GameState,
 } from '../src/core/game';
+import { BALANCE } from '../src/core/balance';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 
 function runTicks(state: GameState, ticks: number): number {
@@ -90,29 +95,34 @@ describe('endspurt (automatic turbo on last remaining color)', () => {
     expect(endspurtEvents).toBe(1);
   });
 
-  it('matches exact turbo fire rate (2x normal) and does not stack with active turbo item', () => {
+  it('starts at 2x fire rate, ramps up linearly with cleared cubes and does not stack with active turbo item', () => {
     const baseLevel = makeBigBox([{ x: 3, y: 3, z: 7, color: 1 }]);
+    const opts = { fireShots: 121 };
 
     // 1. Normal reference (2 colors remain throughout).
-    const normal = createGame(baseLevel);
+    const normal = createGame(baseLevel, opts);
     normal.slots[0] = { kind: 'cannon', id: 900, color: 0, shots: 200, active: true, landingTicks: 0, cooldown: 0 };
     const normalShots = runTicks(normal, TURBO_TICKS);
     expect(normal.endspurt).toBe(false);
+    expect(normalShots).toBe(49);
 
-    // 2. Endspurt (clear the single color-1 cube, then measure 600 ticks of color-0 firing).
-    const endspurtState = createGame(baseLevel);
+    // 2. Endspurt: clear the single color-1 cube. First second at ~2x (progress still ~0), later faster.
+    const endspurtState = createGame(baseLevel, opts);
     endspurtState.slots[0] = { kind: 'cannon', id: 901, color: 1, shots: 1, active: true, landingTicks: 0, cooldown: 0 };
     runTicks(endspurtState, PROJECTILE_TICKS + 2);
     expect(endspurtState.endspurt).toBe(true);
     expect(endspurtState.turboTicks).toBe(0);
+    expect(endspurtProgress(endspurtState)).toBe(0);
+    expect(endspurtFireFactor(endspurtState)).toBe(BALANCE.endspurt.fireFactorStart);
 
     endspurtState.slots[0] = { kind: 'cannon', id: 902, color: 0, shots: 200, active: true, landingTicks: 0, cooldown: 0 };
     const endspurtShots = runTicks(endspurtState, TURBO_TICKS);
-    expect(endspurtShots).toBe(97);
-    expect(endspurtShots - 1).toBe((normalShots - 1) * 2);
+    expect(endspurtShots).toBeGreaterThan(97);
+    expect(endspurtShots).toBeLessThanOrEqual(1 + 2 * (normalShots - 1) * (BALANCE.endspurt.fireFactorEnd / 2));
+    expect(endspurtProgress(endspurtState)).toBeGreaterThan(0.1);
 
-    // 3. Endspurt + active Turbo item: must NOT multiply (still exact 2x, 97 shots in 600 ticks).
-    const combined = createGame(baseLevel);
+    // 3. Endspurt + active Turbo item: must NOT multiply (same shots as without Turbo).
+    const combined = createGame(baseLevel, opts);
     combined.slots[0] = { kind: 'cannon', id: 901, color: 1, shots: 1, active: true, landingTicks: 0, cooldown: 0 };
     runTicks(combined, PROJECTILE_TICKS + 2);
     expect(combined.endspurt).toBe(true);
@@ -124,6 +134,48 @@ describe('endspurt (automatic turbo on last remaining color)', () => {
     expect(combinedShots).toBe(endspurtShots);
     expect(combined.turboTicks).toBe(0);
     expect(combined.endspurt).toBe(true);
+  });
+
+  it('ramp: fire factor 2..4 and spin factor 1..3 follow the cubes cleared since the Endspurt start', () => {
+    const state = createGame(makeBigBox([{ x: 3, y: 3, z: 7, color: 1 }]));
+    const total = state.grid.count;
+    expect(spinSpeed(state)).toBe(1);
+    state.endspurt = true;
+    state.endspurtCubes = total;
+    expect(endspurtFireFactor(state)).toBe(2);
+    expect(spinSpeed(state)).toBe(1);
+    for (let i = 0; i < total / 2; i++) state.grid.remove(i % 8, Math.floor(i / 64), Math.floor(i / 8) % 8);
+    expect(endspurtProgress(state)).toBeCloseTo(0.5, 2);
+    expect(endspurtFireFactor(state)).toBeCloseTo(3, 1);
+    expect(spinSpeed(state)).toBeCloseTo(2, 1);
+    for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) for (let z = 0; z < 8; z++) state.grid.remove(x, y, z);
+    expect(endspurtFireFactor(state)).toBe(BALANCE.endspurt.fireFactorEnd);
+    expect(spinSpeed(state)).toBe(BALANCE.camera.rotationPeriodSeconds / BALANCE.endspurt.rotationPeriodSecondsEnd);
+  });
+
+  it('spin: the accumulated phase is deterministic, equals spinTick without Endspurt and runs faster in it', () => {
+    const run = (): { phase: number; tick: number } => {
+      const s = createGame(makeBigBox([{ x: 3, y: 3, z: 7, color: 1 }]));
+      s.slots[0] = { kind: 'cannon', id: 901, color: 1, shots: 1, active: true, landingTicks: 0, cooldown: 0 };
+      s.slots[1] = { kind: 'cannon', id: 902, color: 0, shots: 300, active: true, landingTicks: 0, cooldown: 0 };
+      for (let t = 0; t < 300; t++) step(s);
+      return { phase: s.spinPhase, tick: s.spinTick };
+    };
+    const a = run();
+    expect(run()).toEqual(a);
+    expect(a.tick).toBe(300);
+    expect(a.phase).toBeGreaterThan(a.tick);
+    const idle = createGame(makeBigBox([]));
+    for (let t = 0; t < 100; t++) step(idle);
+    expect(idle.spinPhase).toBe(idle.spinTick);
+  });
+
+  it('fire rate grows with the cube count: base +5 %-ish for tiny levels, 3x at 6000 cubes', () => {
+    const at = (n: number) => fireShotsFor({ voxels: new Array(n) });
+    expect(at(0)).toBe(BALANCE.timing.fireShots);
+    expect(at(100)).toBeGreaterThan(121);
+    expect(at(3000)).toBe(2 * BALANCE.timing.fireShots);
+    expect(at(5000)).toBeGreaterThan(at(2500));
   });
 
   it('activates in bonus mode as well', () => {
@@ -155,7 +207,7 @@ describe('endspurt (automatic turbo on last remaining color)', () => {
 
   it('never activates when allowEndspurt is false (e.g. PvP matches)', () => {
     const level = makeBigBox([{ x: 3, y: 3, z: 7, color: 1 }]);
-    const state = createGame(level, { allowEndspurt: false });
+    const state = createGame(level, { allowEndspurt: false, fireShots: 121 });
     expect(state.allowEndspurt).toBe(false);
     state.slots[0] = { kind: 'cannon', id: 901, color: 1, shots: 1, active: true, landingTicks: 0, cooldown: 0 };
     let endspurtEvents = 0;

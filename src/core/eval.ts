@@ -194,6 +194,8 @@ export interface StrategyResult {
   won: boolean;
   blocked: boolean;
   ticks: number;
+  /** Tick at which the Endspurt started, or -1 when it never did. */
+  endspurtTick: number;
 }
 
 function boardSignature(state: GameState): string {
@@ -212,10 +214,12 @@ export function playWithStrategy(
 ): StrategyResult {
   const state = createGame(level);
   let lastCheckedSig = '';
+  let endspurtTick = -1;
   while (state.status === 'playing' && state.tick < maxTicks) {
     act(state);
     step(state);
     state.events.length = 0;
+    if (state.endspurt && endspurtTick < 0) endspurtTick = state.tick;
 
     if (state.projectiles.length > 0) continue;
     let settled = true;
@@ -231,11 +235,11 @@ export function playWithStrategy(
     if (sig !== lastCheckedSig) {
       lastCheckedSig = sig;
       if (checkBlocked(state)) {
-        return { won: false, blocked: true, ticks: state.tick };
+        return { won: false, blocked: true, ticks: state.tick, endspurtTick };
       }
     }
   }
-  return { won: state.status === 'won', blocked: false, ticks: state.tick };
+  return { won: state.status === 'won', blocked: false, ticks: state.tick, endspurtTick };
 }
 
 export interface LevelEval {
@@ -358,4 +362,42 @@ export function passesLevelThresholds(
     );
   }
   throw new Error(`Unsupported level kind: ${String(kind)}`);
+}
+
+/** Duration limit in seconds for a level id (`BALANCE.duration`). */
+export function durationLimitSeconds(levelId: number): number {
+  const d = BALANCE.duration;
+  return levelId <= d.firstGroupLastLevel ? d.limitSecondsFirst : d.limitSecondsLater;
+}
+
+export type DurationStatus = 'ok' | 'warn' | 'red';
+
+/** `ok` up to the limit, `warn` up to `warnFactor` times the limit, otherwise `red`. */
+export function durationStatus(levelId: number, seconds: number): DurationStatus {
+  const limit = durationLimitSeconds(levelId);
+  if (seconds <= limit) return 'ok';
+  return seconds <= limit * BALANCE.duration.warnFactor ? 'warn' : 'red';
+}
+
+export interface DurationResult {
+  won: boolean;
+  /** Simulation seconds of the attentive run. */
+  seconds: number;
+  /** Simulation seconds from the Endspurt start to the win (0 without Endspurt). */
+  endspurtSeconds: number;
+}
+
+/** Attentive run on the shipped seed; a blocked run retries the next deck seed (up to 4 runs). */
+export function measureDuration(level: Level): DurationResult {
+  let r: StrategyResult | undefined;
+  for (let k = 0; k < 4; k++) {
+    r = playWithStrategy({ ...level, seed: (level.seed + k) >>> 0 }, attentiveAct, undefined, isAttentiveBlocked);
+    if (r.won) break;
+  }
+  const res = r!;
+  return {
+    won: res.won,
+    seconds: res.ticks / TICK_HZ,
+    endspurtSeconds: res.endspurtTick < 0 ? 0 : (res.ticks - res.endspurtTick) / TICK_HZ,
+  };
 }

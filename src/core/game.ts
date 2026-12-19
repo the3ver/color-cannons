@@ -29,7 +29,7 @@ export const LANES_3: readonly Lane[] = BALANCE.lanes.positions3;
 export function lanesFor(level: Level): readonly Lane[] {
   return level.mechanics?.slots === 3 ? LANES_3 : LANES;
 }
-/** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
+/** Base fire rate: 5.2 shots/s = 130 shots per 1500 ticks (at 60 Hz); `fireShotsFor` scales it with level size. */
 export const FIRE_SHOTS = BALANCE.timing.fireShots;
 export const FIRE_PERIOD_TICKS = TICK_HZ * BALANCE.timing.firePeriodSeconds; // 1500 ticks (25 s)
 /** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
@@ -74,6 +74,29 @@ export const SANDSTORM_INTERVAL_TICKS = Math.round(BALANCE.special.sandstorm.int
 /** Sandsturm: duration of each storm in ticks (6 s = 360 ticks). */
 export const SANDSTORM_DURATION_TICKS = Math.round(BALANCE.special.sandstorm.durationSeconds * TICK_HZ);
 /** Full turn of the shape in ticks. */
+/** Base fire rate of a level in shots per `FIRE_PERIOD_TICKS`: grows linearly with the cube count. */
+export function fireShotsFor(level: Pick<Level, 'voxels'>): number {
+  return Math.round(FIRE_SHOTS * (1 + level.voxels.length / BALANCE.timing.fireCubesRef));
+}
+
+/** Progress of the Endspurt in 0..1: share of the cubes left at its start that are already gone. */
+export function endspurtProgress(state: Pick<GameState, 'endspurt' | 'endspurtCubes' | 'grid'>): number {
+  if (!state.endspurt || state.endspurtCubes <= 0) return 0;
+  return Math.min(1, Math.max(0, (state.endspurtCubes - state.grid.count) / state.endspurtCubes));
+}
+
+/** Carousel speed factor: 1, in the Endspurt rising linearly to `rotationPeriodSeconds / rotationPeriodSecondsEnd`. */
+export function spinSpeed(state: Pick<GameState, 'endspurt' | 'endspurtCubes' | 'grid'>): number {
+  const max = BALANCE.camera.rotationPeriodSeconds / BALANCE.endspurt.rotationPeriodSecondsEnd;
+  return 1 + (max - 1) * endspurtProgress(state);
+}
+
+/** Fire-rate factor of the Endspurt: linear from `fireFactorStart` to `fireFactorEnd` (Turbo is not multiplied on top). */
+export function endspurtFireFactor(state: Pick<GameState, 'endspurt' | 'endspurtCubes' | 'grid'>): number {
+  const { fireFactorStart: a, fireFactorEnd: b } = BALANCE.endspurt;
+  return a + (b - a) * endspurtProgress(state);
+}
+
 export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
 
 /** Shape rotation in radians at a (possibly fractional) tick. */
@@ -281,6 +304,12 @@ export interface GameState {
   tilt: number;
   /** Rotation clock in ticks; drives the automatic spin. Paused while held, aiming, or during the post-drag pause. */
   spinTick: number;
+  /** Accumulated spin in tick units (advances by `spinSpeed` per spinning tick); the carousel angle derives from it. */
+  spinPhase: number;
+  /** Base fire rate of this level in shots per `FIRE_PERIOD_TICKS` (see `fireShotsFor`). */
+  readonly fireShots: number;
+  /** Remaining cube count when the Endspurt started (0 before it). */
+  endspurtCubes: number;
   /** Horizontal rotation offset from player drags in radians; persists after release. */
   dragAngle: number;
   dragging: boolean;
@@ -655,6 +684,8 @@ export interface PresetCannonSpec {
 }
 
 export interface CreateGameOptions {
+  /** Base fire rate in shots per `FIRE_PERIOD_TICKS`; default `fireShotsFor(level)`. */
+  fireShots?: number;
   /** Fixed deck of cannons dealt in exact order (no shuffle/reordering), e.g. for tutorial levels. */
   presetDeck?: readonly PresetCannonSpec[];
   /** Game mode: 'normal' (default), 'rockets-only', 'spores-only', or 'bonus'. */
@@ -951,6 +982,9 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     angle: 0,
     tilt: 0,
     spinTick: 0,
+    spinPhase: 0,
+    fireShots: opts?.fireShots ?? fireShotsFor(level),
+    endspurtCubes: 0,
     dragAngle: 0,
     dragging: false,
     dragPauseTicks: 0,
@@ -1616,7 +1650,7 @@ function updateInfection(state: GameState): void {
 /** Shape angle for rendering, `alpha` = fraction of the next tick (0..1). */
 export function shapeAngle(state: GameState, alpha: number): number {
   const spinning = !state.dragging && !state.aiming && state.dragPauseTicks === 0;
-  return angleAtTick(state.spinTick + (spinning ? alpha : 0)) + state.dragAngle;
+  return angleAtTick(state.spinPhase + (spinning ? alpha * spinSpeed(state) : 0)) + state.dragAngle;
 }
 
 /** Ticks the shape stays still after the player releases a drag before automatic carousel spin resumes (2 s). */
@@ -1663,7 +1697,10 @@ export function step(state: GameState): void {
   state.tick++;
   if (!state.dragging && !state.aiming) {
     if (state.dragPauseTicks > 0) state.dragPauseTicks--;
-    else state.spinTick++;
+    else {
+      state.spinTick++;
+      state.spinPhase += spinSpeed(state);
+    }
   }
   state.angle = shapeAngle(state, 0);
   const colorsBefore = remainingColorCount(activeColorCounts(state));
@@ -1726,12 +1763,16 @@ export function step(state: GameState): void {
     remainingColorCount(activeColorCounts(state)) === 1
   ) {
     state.endspurt = true;
+    state.endspurtCubes = state.grid.count;
     state.events.push({ type: 'endspurt' });
   }
 
   // 2. Landing cannons activate automatically, then active cannons fire.
-  const baseFireRate =
-    state.turboTicks > 0 || state.endspurt ? FIRE_SHOTS * BALANCE.timing.turboFireMultiplier : FIRE_SHOTS;
+  const baseFireRate = state.endspurt
+    ? state.fireShots * endspurtFireFactor(state)
+    : state.turboTicks > 0
+      ? state.fireShots * BALANCE.timing.turboFireMultiplier
+      : state.fireShots;
   for (let i = 0; i < state.slots.length; i++) {
     const cannon = state.slots[i];
     if (!cannon) continue;
@@ -1761,7 +1802,7 @@ export function step(state: GameState): void {
         state.level.mechanics?.colorCombo && cannon.color !== null
           ? colorComboMultiplier(colorComboCountFor(state, cannon.color))
           : 1;
-      const fireRate = Math.max(baseFireRate, FIRE_SHOTS * comboMult);
+      const fireRate = Math.max(baseFireRate, state.fireShots * comboMult);
       cannon.cooldown -= fireRate;
       if (cannon.cooldown > 0) continue;
     }

@@ -21,12 +21,12 @@ const NEW_SHAPES: readonly ShapeKind[] = [
   'volcano',
 ];
 
-// seed 7200 by default; chomper-core uses 7202 since exact shots (issue #42) deadlock the no-discard bot on 7200.
+// seed 7200 by default (chomper-core too since v0.4.50: the new fire rate changes bot timing, 7202 deadlocked).
 const NEW_PATTERNS: readonly { pattern: PatternKind; kind: 'fun' | 'puzzle'; shape: ShapeKind; seed?: number }[] = [
   { pattern: 'spiral', kind: 'fun', shape: 'prism' },
   { pattern: 'magic-cube', kind: 'fun', shape: 'cube' },
   { pattern: 'wave-shells', kind: 'puzzle', shape: 'matryoshka' },
-  { pattern: 'chomper-core', kind: 'puzzle', shape: 'cube', seed: 7202 },
+  { pattern: 'chomper-core', kind: 'puzzle', shape: 'cube' },
 ];
 
 describe('new shapes', () => {

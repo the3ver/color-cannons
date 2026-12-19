@@ -9,21 +9,22 @@ const filterIds = process.env.BENCH_LEVELS
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
   const { playLevel } = await vite.ssrLoadModule('/src/core/bot.ts');
-  const { BONUS_EVAL_SEEDS, EVAL_SEEDS, evaluateBonusLevel, evaluateLevel, passesLevelThresholds } =
+  const { BONUS_EVAL_SEEDS, EVAL_SEEDS, durationLimitSeconds, durationStatus, evaluateBonusLevel, evaluateLevel, measureDuration, passesLevelThresholds } =
     await vite.ssrLoadModule('/src/core/eval.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
 
   const tStart = performance.now();
   console.log(
-    '| # | Name | Art | Muster | Würfel | Farben | Verdeckt | Gierig (Win/Block) | Zufall (Win/Block) | Aufmerksam (Win/Block) | Bot (0 Verw.) | Check |',
+    '| # | Name | Art | Muster | Würfel | Farben | Verdeckt | Gierig (Win/Block) | Zufall (Win/Block) | Aufmerksam (Win/Block) | Bot (0 Verw.) | Dauer aufmerksam (Grenze) | Check |',
   );
-  console.log('|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|---|');
+  console.log('|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|');
 
   let failures = 0;
   let puzzleCount = 0;
   let funCount = 0;
   let bonusCount = 0;
+  let durationRed = 0;
 
   for (const spec of LEVEL_SPECS) {
     if (filterIds && !filterIds.has(spec.id)) continue;
@@ -33,13 +34,18 @@ try {
     const bot = playLevel(level, { allowDiscard: false });
     const botStr = bot.won ? `ok (${bot.ticks}t, ${bot.stars}★)` : `FAIL (${bot.ticks}t)`;
 
+    const dur = measureDuration(level);
+    const durStatus = durationStatus(spec.id, dur.seconds);
+    const durStr = `${dur.seconds.toFixed(0)} s / ${durationLimitSeconds(spec.id)} s ${durStatus}${dur.won ? '' : ' (nicht gewonnen)'}`;
+    if (durStatus === 'red' || !dur.won) durationRed++;
+
     if (spec.kind === 'bonus') {
       bonusCount++;
       const bonusEv = evaluateBonusLevel(level, BONUS_EVAL_SEEDS);
       const ok = passesLevelThresholds(spec.kind, bot, null, bonusEv);
       if (!ok) failures++;
       console.log(
-        `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | - | - | ${bonusEv.wins}/${bonusEv.runs} (${bonusEv.avgStars.toFixed(2)}★) | ${botStr} | ${ok ? 'OK' : 'FAIL'} |`,
+        `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | - | - | ${bonusEv.wins}/${bonusEv.runs} (${bonusEv.avgStars.toFixed(2)}★) | ${botStr} | ${durStr} | ${ok ? 'OK' : 'FAIL'} |`,
       );
       continue;
     }
@@ -60,13 +66,13 @@ try {
     if (!ok) failures++;
 
     console.log(
-      `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | ${gWinPct}% / ${gBlkPct}% | ${rWinPct}% / ${rBlkPct}% | ${aWinPct}% / ${aBlkPct}% | ${botStr} | ${ok ? 'OK' : 'FAIL'} |`,
+      `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | ${gWinPct}% / ${gBlkPct}% | ${rWinPct}% / ${rBlkPct}% | ${aWinPct}% / ${aBlkPct}% | ${botStr} | ${durStr} | ${ok ? 'OK' : 'FAIL'} |`,
     );
   }
 
   const elapsed = ((performance.now() - tStart) / 1000).toFixed(1);
-  console.log(`\nSumme: ${puzzleCount} puzzle, ${funCount} fun, ${bonusCount} bonus, ${failures} Fehler (${elapsed}s)`);
-  if (failures > 0) process.exitCode = 1;
+  console.log(`\nSumme: ${puzzleCount} puzzle, ${funCount} fun, ${bonusCount} bonus, ${failures} Fehler, ${durationRed} Dauer rot (${elapsed}s)`);
+  if (failures > 0 || durationRed > 0) process.exitCode = 1;
 } finally {
   await vite.close();
 }

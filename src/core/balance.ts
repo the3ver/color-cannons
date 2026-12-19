@@ -9,10 +9,12 @@ export const BALANCE = {
   timing: {
     /** Fixed simulation frequency (ticks per second). */
     tickHz: 60,
-    /** Fire rate numerator: 121 shots per firePeriodSeconds (25 s) = 4.84 shots/s. */
-    fireShots: 121,
+    /** Base fire rate numerator: 130 shots per firePeriodSeconds (25 s) = 5.2 shots/s for a tiny level. */
+    fireShots: 130,
     /** Fire rate period in seconds (1500 ticks at 60 Hz). */
     firePeriodSeconds: 25,
+    /** Fire rate grows linearly with level size: x(1 + cubes / fireCubesRef). */
+    fireCubesRef: 3000,
     /** Fire rate multiplier while the Turbo item is active. */
     turboFireMultiplier: 2,
     /** Landing time of a placed cannon in seconds (matches flight animation). */
@@ -27,6 +29,28 @@ export const BALANCE = {
     sporeCooldownSeconds: 0.25,
     /** Pause after releasing a shape drag before auto-rotation resumes, in seconds. */
     dragPauseSeconds: 2,
+  },
+
+  /** Endspurt (one cube color left): fire rate and carousel ramp up linearly with cubes cleared since its start. */
+  endspurt: {
+    /** Fire-rate factor (on the level's base rate) at the start of the Endspurt. */
+    fireFactorStart: 2,
+    /** Fire-rate factor at the last cube. */
+    fireFactorEnd: 4,
+    /** Carousel period in seconds at the last cube (starts at `camera.rotationPeriodSeconds`). */
+    rotationPeriodSecondsEnd: 8,
+  },
+
+  /** Level duration limits for the attentive strategy (simulation time), checked by `tests/duration-*.test.ts` and `bench:puzzles`. */
+  duration: {
+    /** Last level of the first limit group. */
+    firstGroupLastLevel: 50,
+    /** Limit in seconds for levels 1..firstGroupLastLevel. */
+    limitSecondsFirst: 180,
+    /** Limit in seconds for the levels after that. */
+    limitSecondsLater: 300,
+    /** Up to this factor over the limit only warns, beyond it the test fails. */
+    warnFactor: 1.2,
   },
 
   /** Camera geometry, carousel rotation speed, and drag sensitivity. */

@@ -88,8 +88,8 @@ describe('turbo item', () => {
       }
     }
     const level: Level = { format: 1, id: 1, name: 'Big', size: { x: 8, y: 8, z: 8 }, voxels, seed: 1 };
-    const normal = createGame(level);
-    const boosted = createGame(level);
+    const normal = createGame(level, { fireShots: 121 });
+    const boosted = createGame(level, { fireShots: 121 });
 
     // Give both a single cannon of color 0 with plenty of shots in slot 0.
     for (const s of [normal, boosted]) {

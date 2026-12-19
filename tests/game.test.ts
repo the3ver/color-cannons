@@ -34,6 +34,9 @@ import type { ColorId, Level, Voxel } from '../src/core/types';
 import { isVisible } from '../src/core/visibility';
 import { LEVELS } from '../src/levels';
 
+/** Pre-v0.4.50 base fire rate (4.84 shots/s), pinned by tests that assert exact shot timing. */
+const LEGACY_FIRE_SHOTS = 121;
+
 function level(voxels: Voxel[], size = { x: 4, y: 4, z: 4 }): Level {
   return { format: 1, id: 1, name: 't', size, voxels, seed: 7 };
 }
@@ -122,7 +125,7 @@ describe('deck', () => {
       '5:b49eb48236be95f8',
       '6:75440bb4410709c7',
       '7:eea97620c79ef848',
-      '8:28c128ca3ac82940',
+      '8:47e8b062873781bf',
       '9:216b3816f278e1d7',
     ]);
   });
@@ -352,7 +355,7 @@ describe('firing', () => {
     for (let x = 0; x < 8; x++)
       for (let y = 0; y < 8; y++)
         for (let z = 0; z < 8; z++) v.push({ x, y, z, color: 0 });
-    const s = createGame(level(v, { x: 8, y: 8, z: 8 }));
+    const s = createGame(level(v, { x: 8, y: 8, z: 8 }), { fireShots: LEGACY_FIRE_SHOTS });
     s.slots = [
       { kind: 'cannon', id: 999, color: 0, shots: 300, active: true, landingTicks: 0, cooldown: 0 },
       null,
@@ -368,8 +371,8 @@ describe('firing', () => {
       }
       s.events.length = 0;
     }
-    expect(window1).toHaveLength(FIRE_SHOTS);
-    expect(window2).toHaveLength(FIRE_SHOTS);
+    expect(window1).toHaveLength(LEGACY_FIRE_SHOTS);
+    expect(window2).toHaveLength(LEGACY_FIRE_SHOTS);
     expect(window1.slice(0, 10)).toEqual([1, 14, 26, 39, 51, 63, 76, 88, 101, 113]);
     expect(window2).toEqual(window1.map((t) => t + FIRE_PERIOD_TICKS));
   });
@@ -379,7 +382,7 @@ describe('firing', () => {
     for (let x = 0; x < 12; x++)
       for (let y = 0; y < 12; y++)
         for (let z = 0; z < 12; z++) v.push({ x, y, z, color: 0 });
-    const s = createGame(level(v, { x: 12, y: 12, z: 12 }));
+    const s = createGame(level(v, { x: 12, y: 12, z: 12 }), { fireShots: LEGACY_FIRE_SHOTS });
     s.slots = [
       { kind: 'cannon', id: 999, color: 0, shots: 1600, active: true, landingTicks: 0, cooldown: 0 },
       null,

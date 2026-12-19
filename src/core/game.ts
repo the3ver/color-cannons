@@ -29,7 +29,7 @@ export const LANES_3: readonly Lane[] = BALANCE.lanes.positions3;
 export function lanesFor(level: Level): readonly Lane[] {
   return level.mechanics?.slots === 3 ? LANES_3 : LANES;
 }
-/** Fire rate: 4.84 shots/s = 121 shots per 1500 ticks (at 60 Hz), exact integer ratio (+10 % over 4.4/s). */
+/** Base fire rate: 5.2 shots/s = 130 shots per 1500 ticks (at 60 Hz); `fireShotsFor` scales it with level size. */
 export const FIRE_SHOTS = BALANCE.timing.fireShots;
 export const FIRE_PERIOD_TICKS = TICK_HZ * BALANCE.timing.firePeriodSeconds; // 1500 ticks (25 s)
 /** Landing time of a placed cannon in ticks (0.35 s), matching the flight animation. */
@@ -74,19 +74,27 @@ export const SANDSTORM_INTERVAL_TICKS = Math.round(BALANCE.special.sandstorm.int
 /** Sandsturm: duration of each storm in ticks (6 s = 360 ticks). */
 export const SANDSTORM_DURATION_TICKS = Math.round(BALANCE.special.sandstorm.durationSeconds * TICK_HZ);
 /** Full turn of the shape in ticks. */
-/** Base fire rate of a level in shots per `FIRE_PERIOD_TICKS`. */
-export function fireShotsFor(_level: Level): number {
-  return FIRE_SHOTS;
+/** Base fire rate of a level in shots per `FIRE_PERIOD_TICKS`: grows linearly with the cube count. */
+export function fireShotsFor(level: Pick<Level, 'voxels'>): number {
+  return Math.round(FIRE_SHOTS * (1 + level.voxels.length / BALANCE.timing.fireCubesRef));
 }
 
-/** Spin speed factor (1 = normal carousel). */
-export function spinSpeed(_state: GameState): number {
-  return 1;
+/** Progress of the Endspurt in 0..1: share of the cubes left at its start that are already gone. */
+export function endspurtProgress(state: Pick<GameState, 'endspurt' | 'endspurtCubes' | 'grid'>): number {
+  if (!state.endspurt || state.endspurtCubes <= 0) return 0;
+  return Math.min(1, Math.max(0, (state.endspurtCubes - state.grid.count) / state.endspurtCubes));
 }
 
-/** Fire-rate factor of the Endspurt (1 outside it). */
-export function endspurtFireFactor(_state: GameState): number {
-  return BALANCE.timing.turboFireMultiplier;
+/** Carousel speed factor: 1, in the Endspurt rising linearly to `rotationPeriodSeconds / rotationPeriodSecondsEnd`. */
+export function spinSpeed(state: Pick<GameState, 'endspurt' | 'endspurtCubes' | 'grid'>): number {
+  const max = BALANCE.camera.rotationPeriodSeconds / BALANCE.endspurt.rotationPeriodSecondsEnd;
+  return 1 + (max - 1) * endspurtProgress(state);
+}
+
+/** Fire-rate factor of the Endspurt: linear from `fireFactorStart` to `fireFactorEnd` (Turbo is not multiplied on top). */
+export function endspurtFireFactor(state: Pick<GameState, 'endspurt' | 'endspurtCubes' | 'grid'>): number {
+  const { fireFactorStart: a, fireFactorEnd: b } = BALANCE.endspurt;
+  return a + (b - a) * endspurtProgress(state);
 }
 
 export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
@@ -676,6 +684,8 @@ export interface PresetCannonSpec {
 }
 
 export interface CreateGameOptions {
+  /** Base fire rate in shots per `FIRE_PERIOD_TICKS`; default `fireShotsFor(level)`. */
+  fireShots?: number;
   /** Fixed deck of cannons dealt in exact order (no shuffle/reordering), e.g. for tutorial levels. */
   presetDeck?: readonly PresetCannonSpec[];
   /** Game mode: 'normal' (default), 'rockets-only', 'spores-only', or 'bonus'. */
@@ -973,7 +983,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     tilt: 0,
     spinTick: 0,
     spinPhase: 0,
-    fireShots: fireShotsFor(level),
+    fireShots: opts?.fireShots ?? fireShotsFor(level),
     endspurtCubes: 0,
     dragAngle: 0,
     dragging: false,

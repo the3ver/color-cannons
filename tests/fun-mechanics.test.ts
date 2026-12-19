@@ -403,7 +403,7 @@ describe('F5 Farb-Combo', () => {
 
   it('increases firing rate compared to disabled colorCombo and never stacks above turboFireMultiplier', () => {
     function runTwoSameColorCannons(colorCombo: boolean, turboTicks: number): number {
-      const state = createGame(makeComboTestLevel(colorCombo, 8));
+      const state = createGame(makeComboTestLevel(colorCombo, 8), { fireShots: 121 });
       state.slots[0] = { kind: 'cannon', id: 2001, color: 0, shots: 40, active: true, landingTicks: 0, cooldown: 0 };
       state.slots[1] = { kind: 'cannon', id: 2002, color: 0, shots: 40, active: true, landingTicks: 0, cooldown: 0 };
       state.turboTicks = turboTicks;

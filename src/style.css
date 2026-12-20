@@ -725,11 +725,11 @@ button {
 }
 
 .shop-item.is-purchased {
-  animation: shop-card-purchase 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: shop-card-purchase var(--shop-purchase-ms) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .shop-item.is-rejected {
-  animation: shop-card-reject 0.42s ease-in-out;
+  animation: shop-card-reject var(--shop-reject-ms) ease-in-out;
 }
 
 .shop-item-owned.is-pop {
@@ -755,7 +755,7 @@ button {
   box-shadow: 0 4px 14px rgba(217, 138, 0, 0.55);
   pointer-events: none;
   transform: translate(-50%, -50%);
-  animation: shop-plus-fly 0.52s cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
+  animation: shop-plus-fly var(--shop-purchase-ms) cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
 }
 
 .shop .coin-balance {
@@ -764,7 +764,7 @@ button {
 }
 
 .shop .coin-balance.is-spending {
-  animation: shop-coin-spend 0.42s ease-out;
+  animation: shop-coin-spend var(--shop-reject-ms) ease-out;
 }
 
 .shop-coin-delta {
@@ -782,7 +782,7 @@ button {
   background: linear-gradient(135deg, #ff7a45, #e63946);
   box-shadow: 0 3px 10px rgba(230, 57, 70, 0.4);
   pointer-events: none;
-  animation: shop-coin-delta-fly 0.52s ease-out forwards;
+  animation: shop-coin-delta-fly var(--shop-purchase-ms) ease-out forwards;
 }
 
 @keyframes shop-card-purchase {

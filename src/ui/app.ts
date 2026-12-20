@@ -119,8 +119,9 @@ import { PerfOverlay } from './perf';
 
 const DT = 1 / TICK_HZ;
 const MAX_STEPS_PER_FRAME = 8;
-const SHOP_PURCHASE_ANIM_MS = 520;
-const SHOP_REJECT_ANIM_MS = 420;
+/** Shop animation durations: single source, handed to `style.css` as `--shop-purchase-ms` / `--shop-reject-ms`. */
+export const SHOP_PURCHASE_ANIM_MS = 520;
+export const SHOP_REJECT_ANIM_MS = 420;
 const SHOP_COIN_COUNTDOWN_MS = 360;
 
 export interface AppOptions {
@@ -328,6 +329,8 @@ export class App {
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
     this.speed = opts.speed ?? 1;
+    root.style.setProperty('--shop-purchase-ms', `${SHOP_PURCHASE_ANIM_MS}ms`);
+    root.style.setProperty('--shop-reject-ms', `${SHOP_REJECT_ANIM_MS}ms`);
     this.settings = loadSettings(localStorage);
     this.tutorialLayer.hidden = true;
     this.tutorialLayer.append(this.tutorialRing, this.tutorialBubble);

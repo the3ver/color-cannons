@@ -186,7 +186,7 @@ describe('release workflow', () => {
   });
 
   it('keeps manual runs with different tags in separate concurrency groups', () => {
-    const group = /group: (.*)/.exec(yml.slice(yml.indexOf('concurrency:')))![1];
+    const group = /group: (.*)/.exec(yml.slice(yml.indexOf('concurrency:')))?.[1] ?? '';
     expect(group).toContain('github.event.inputs.tag');
     expect(group.indexOf('inputs.tag')).toBeLessThan(group.indexOf('github.ref'));
   });

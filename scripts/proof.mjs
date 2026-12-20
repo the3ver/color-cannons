@@ -1603,6 +1603,29 @@ try {
     console.log(`shop 18a: world 2 shop (level ${lvl}) with unlock cards turbo+recolor, prices ${prices}, cards gone after reload`);
   });
 
+  section('56', 'shop-world3', 'page', async () => {
+    // 56. Shop world 3: the Farb-Beben unlock card and shop card show up, price PRICES.quake (2000).
+    const lvl = PROOF_LEVELS.shopLevels[2];
+    if (PROOF_LEVELS.worldStarts[2] > lvl) throw new Error('shop level outside world 3');
+    await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
+    await page.evaluate(() => localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['item:rocket', 'item:joker', 'item:turbo', 'item:recolor'])));
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    await page.click(`.level-btn[data-level="${lvl}"]`);
+    await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
+    await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:quake"]');
+    if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.quake))) throw new Error('unlock card shows no quake price');
+    await page.click('.mech-ok');
+    await page.waitForSelector('.mech-intro', { state: 'detached' });
+    const quake = page.locator('.shop-item[data-item="quake"]');
+    if ((await quake.count()) !== 1) throw new Error('shop world 3: no Farb-Beben card');
+    await quake.scrollIntoViewIfNeeded();
+    const price = await quake.locator('.shop-buy-price').textContent();
+    if (price !== '2000' || PRICES.quake !== 2000) throw new Error(`shop world 3: quake price ${price} (PRICES ${PRICES.quake}), expected 2000`);
+    await capture(page, { path: `${OUT}/56-shop-w3-quake.png` });
+    console.log(`shop 56: world 3 shop (level ${lvl}) shows Farb-Beben card, price ${price}`);
+  });
+
   section('54', 'recolor', 'game', async () => {
     // 54. Umfärber: tap item, tap a waiting cannon, pick a new color: the cannon keeps its shots and changes color.
     await load(`?level=${PROOF_LEVELS.fun}&items=recolor:1`);

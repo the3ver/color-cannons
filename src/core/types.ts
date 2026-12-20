@@ -76,6 +76,8 @@ export interface LevelMechanics {
   colorCombo?: boolean;
   /** R3: one waiting column starts locked until all cubes of `keyColor` are cleared. */
   lockedColumn?: LockedColumnSpec;
+  /** Verdeckte Kanonen: back waiting row (row 1) shows "?" instead of color and shots until advancing to row 0. */
+  hiddenBackRow?: boolean;
 }
 
 /** R3: locks one waiting column until all cubes of `keyColor` are cleared. */

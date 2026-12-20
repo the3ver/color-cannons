@@ -59,6 +59,7 @@ describe('mechanic registry', () => {
       coinChain: 'coin-chain',
       chainRockets: 'chain-rockets',
       tilt: 'niche-tilt',
+      hiddenBackRow: 'hidden-back-row',
     };
     const markCards: Record<string, string> = {
       resonance: 'resonance',
@@ -93,6 +94,7 @@ describe('mechanic registry', () => {
     expect(ids(35)).toContain('three-slots');
     expect(ids(31)).toContain('locked-column');
     expect(ids(13)).toContain('pinata');
+    expect(ids(64)).toContain('hidden-back-row');
     expect(ids(1)).toEqual([]);
   });
 

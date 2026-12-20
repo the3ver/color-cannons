@@ -119,7 +119,12 @@ describe('pickProofLevels & proof.mjs level kinds', () => {
 
 describe('pickMechanicLevels', () => {
   it('liest die Einführungslevel aus dem Zeitplan', () => {
-    expect(pickMechanicLevels(LEVEL_SPECS)).toEqual({ lockStones: 27, lockedColumn: 31, colorCombo: 8 });
+    expect(pickMechanicLevels(LEVEL_SPECS)).toEqual({
+      lockStones: 27,
+      lockedColumn: 31,
+      colorCombo: 8,
+      hiddenBackRow: 64,
+    });
   });
 
   it('wirft, wenn eine Mechanik in keinem Level vorkommt', () => {

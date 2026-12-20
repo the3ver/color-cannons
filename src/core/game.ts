@@ -1120,6 +1120,20 @@ export function isColumnLocked(state: Pick<GameState, 'lockedColumn'>, column: n
   return state.lockedColumn !== null && state.lockedColumn.column === column;
 }
 
+/** True when waiting cannons in the back row (row 1) are hidden ("?") in this level. */
+export function isBackRowHidden(state: Pick<GameState, 'level'>): boolean {
+  return state.level.mechanics?.hiddenBackRow === true;
+}
+
+/** True when the waiting cannon at `(row, column)` is currently hidden ("?"). Front row (row 0) is never hidden. */
+export function isWaitingCannonHidden(
+  state: Pick<GameState, 'level' | 'rows'>,
+  row: 0 | 1,
+  column: number,
+): boolean {
+  return row === 1 && isBackRowHidden(state) && state.rows[1][column] !== null;
+}
+
 /**
  * Draws the next cannon from `state.deck` whose color has at least one visible cube.
  * Hidden-color cannons are rotated to the back of the deck (preserving deterministic FIFO order
@@ -1496,7 +1510,8 @@ export function colorsInPlay(state: Pick<GameState, 'remaining' | 'grid' | 'inne
  * Umfärber: the waiting cannon at `ref` (front or back row, not a slot) changes to `color` and keeps its
  * shots. `color` must differ from the cannon's color and still have cubes. Shots missing for the old color
  * come back through the normal refill; surplus cannons of a color that is finished vanish with it.
- * Rejected (`blocked`) without stock, outside play, in item-only modes or for an invalid cannon or color.
+ * Rejected (`blocked`) without stock, outside play, in item-only modes, on a hidden back-row cannon, or
+ * for an invalid cannon or color.
  */
 export function recolorCannon(state: GameState, ref: WaitingCannonRef, color: ColorId): boolean {
   const cannon = state.status === 'playing' && !isItemOnlyMode(state.mode) ? state.rows[ref.row]?.[ref.column] : null;
@@ -1504,6 +1519,7 @@ export function recolorCannon(state: GameState, ref: WaitingCannonRef, color: Co
     !cannon ||
     cannon.color === null ||
     cannon.color === color ||
+    isWaitingCannonHidden(state, ref.row, ref.column) ||
     state.inventory.recolor <= 0 ||
     !colorsInPlay(state).includes(color)
   ) {

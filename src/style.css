@@ -1270,9 +1270,13 @@ button {
   transform: translateY(var(--lift, 0px)) scale(var(--depth, 1)) rotate(var(--tilt, 0deg));
 }
 
-/* Back row faded. */
+/* Back row faded; hidden "?" cannons keep higher contrast so "?" stays crisp. */
 .row-back .cell > * {
   opacity: 0.55;
+}
+
+.row-back .cell > .cannon.cannon-hidden {
+  opacity: 0.82;
 }
 
 .row-back {
@@ -3557,9 +3561,13 @@ button {
   display: none;
 }
 
-/* Waiting cannons pulse while the Umfärber waits for its target. */
-.board.pick-cannon .row .cell .cannon {
+/* Waiting cannons pulse while the Umfärber waits for its target (hidden "?" cannons cannot be recolored). */
+.board.pick-cannon .row .cell .cannon:not(.cannon-hidden) {
   animation: pick-pulse 0.9s ease-in-out infinite;
+}
+
+.board.pick-cannon .row .cell .cannon.cannon-hidden {
+  cursor: not-allowed;
 }
 
 @keyframes pick-pulse {

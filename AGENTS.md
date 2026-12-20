@@ -47,7 +47,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.
 ## Versionen
-Version steht synchron in `package.json`, `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName`), dazu `versionCode` = Major·10000 + Minor·100 + Patch (0.3.5 -> 305); `tests/contracts.test.ts` prüft beides. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
+Version steht synchron in `package.json`, `package-lock.json` (`version` und `packages[""].version`), `index.html` (`meta app-version`), dem `appVersion()`-Fallback in `src/ui/app.ts` und `android/app/build.gradle` (`versionName`), dazu `versionCode` = Major·10000 + Minor·100 + Patch (0.3.5 -> 305); `tests/contracts.test.ts` prüft alles. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
 
 ## Wann welche Doku lesen
 

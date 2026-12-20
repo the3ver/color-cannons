@@ -3828,11 +3828,10 @@ try {
       normalUi.rocketHidden ||
       normalUi.turboHidden ||
       normalUi.jokerHidden ||
-      normalUi.decayHidden ||
+      !normalUi.decayHidden ||
       normalUi.decayInfinite ||
-      normalUi.decayCount !== '2' ||
-      normalUi.decayLabel !== 'Verfall' ||
-      normalUi.decayIconHasPollen ||
+      normalUi.decayCount !== '0' ||
+      normalUi.decayLabel !== 'Blüten-Sporen' ||
       normalUi.sporesUsed !== 0 ||
       normalUi.wallet !== sporeWallet
     ) {
@@ -3868,7 +3867,7 @@ try {
       w2Ui.world !== '2' ||
       w2Ui.infectionTint !== '#2e6b0f' ||
       w2Ui.boardHidden ||
-      w2Ui.decayCount !== '2' ||
+      w2Ui.decayCount !== '0' ||
       w2Ui.wallet !== sporeWallet
     ) {
       throw new Error(`special-spores 40e: World 2 level did not reset infection tint after spores ${JSON.stringify(w2Ui)}`);
@@ -3906,7 +3905,7 @@ try {
       winInfo.decayed !== startUi.cubes ||
       !winInfo.stars204 ||
       winInfo.stars204 < 1 ||
-      winInfo.walletItems?.decay !== 2 ||
+      winInfo.walletItems?.decay !== undefined ||
       winInfo.walletItems?.rocket !== 2 ||
       !winInfo.hasWinSpores ||
       winInfo.hasWinRockets
@@ -4810,7 +4809,9 @@ try {
       ['360', { width: 360, height: 800 }],
       ['768', { width: 768, height: 1024 }],
     ]) {
-      const c = await open(viewport, null);
+      // Item unlock cards are seen already, so only the level rules are new in the shop.
+      const itemsSeen = JSON.stringify(['turbo', 'rocket', 'joker', 'recolor', 'quake'].map((id) => `item:${id}`));
+      const c = await open(viewport, itemsSeen);
       try {
         const p = c.p;
         const t10 = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
@@ -4872,7 +4873,7 @@ try {
           await p.click('.shop-fresh-item[data-mechanic="lock-stone"]');
           await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
           const seenAfter = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
-          must(seenAfter === null, `card in shop wrote seen.v1: ${seenAfter}`);
+          must(seenAfter === itemsSeen, `card in shop wrote seen.v1: ${seenAfter}`);
           await capture(p, { path: `${OUT}/53d-shop-card-${tag}.png` });
           await p.click('.mech-close');
           await p.waitForSelector('.info-dialog', { state: 'detached' });

@@ -181,3 +181,88 @@ export async function acquireLock(
     await new Promise((r) => setTimeout(r, pollMs));
   }
 }
+
+export interface ProofExitGuard {
+  setCurrentSection(label: string): void;
+  markCompleted(): void;
+  isCompleted(): boolean;
+  lastSection(): string | null;
+  onBeforeExit(): void;
+  onBrowserDisconnected(): void;
+  onFatalError(kind: string, err: unknown): void;
+}
+
+export interface ProofGuardHooks {
+  logError: (msg: string) => void;
+  setExitCode: (code: number) => void;
+  exit?: (code: number) => void;
+}
+
+/**
+ * Ensures the proof runner never exits silently with code 0 when a section aborts,
+ * the browser disconnects, or an unhandled error drains the event loop before completion.
+ */
+export function createProofExitGuard(hooks: ProofGuardHooks): ProofExitGuard {
+  let completed = false;
+  let currentSection: string | null = null;
+  let failed = false;
+
+  const fail = (message: string, forceExit: boolean) => {
+    if (completed) return;
+    if (!failed) {
+      failed = true;
+      hooks.logError(message);
+    }
+    hooks.setExitCode(1);
+    if (forceExit && hooks.exit) hooks.exit(1);
+  };
+
+  return {
+    setCurrentSection(label: string) {
+      currentSection = label;
+    },
+    markCompleted() {
+      completed = true;
+    },
+    isCompleted() {
+      return completed;
+    },
+    lastSection() {
+      return currentSection;
+    },
+    onBeforeExit() {
+      if (!completed) {
+        fail(`[proof] FATAL: process exiting before completion (last section: ${currentSection ?? 'startup'})`, false);
+      }
+    },
+    onBrowserDisconnected() {
+      if (!completed) {
+        fail(`[proof] FATAL: browser disconnected unexpectedly (last section: ${currentSection ?? 'startup'})`, false);
+      }
+    },
+    onFatalError(kind: string, err: unknown) {
+      const detail = err instanceof Error ? err.stack ?? err.message : String(err);
+      fail(`[proof] FATAL: ${kind} (last section: ${currentSection ?? 'startup'}): ${detail}`, true);
+    },
+  };
+}
+
+/** Wires `createProofExitGuard` to the current Node `process` events and returns the guard. */
+export function installProofExitGuard(
+  proc: Pick<NodeJS.Process, 'on'> & { exitCode?: number | string | null; exit: (code?: number) => never } = process,
+  logError: (msg: string) => void = (msg) => console.error(msg),
+): ProofExitGuard {
+  const guard = createProofExitGuard({
+    logError,
+    setExitCode: (code) => {
+      proc.exitCode = code;
+    },
+    exit: (code) => {
+      proc.exit(code);
+    },
+  });
+  proc.on('beforeExit', () => guard.onBeforeExit());
+  proc.on('unhandledRejection', (err) => guard.onFatalError('unhandledRejection', err));
+  proc.on('uncaughtException', (err) => guard.onFatalError('uncaughtException', err));
+  return guard;
+}

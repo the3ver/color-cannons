@@ -80,10 +80,9 @@ describe('version', () => {
     const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version as string;
     const html = readFileSync('index.html', 'utf8').match(/name="app-version" content="([^"]+)"/)?.[1];
     expect(html).toBe(pkg);
-    const appFallback = readFileSync('src/ui/app.ts', 'utf8').match(
-      /meta\[name="app-version"\][^;\n]*\|\|\s*'([^']+)'/,
-    )?.[1];
-    expect(appFallback).toBe(pkg);
+    const appSrc = readFileSync('src/ui/app.ts', 'utf8');
+    expect(appSrc).toMatch(/meta\[name="app-version"\][^;\n]*\|\|\s*__APP_VERSION__/);
+    expect(__APP_VERSION__).toBe(pkg);
     if (!existsSync('android/app/build.gradle')) return; // android project not generated yet
     const gradle = readFileSync('android/app/build.gradle', 'utf8');
     expect(gradle.match(/versionName "([^"]+)"/)?.[1]).toBe(pkg);

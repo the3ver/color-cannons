@@ -1,8 +1,18 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { acquireLock, extractLiteralProofLevelIds, parseOnly, pickMechanicLevels, pickProofLevels, planSections } from '../scripts/proof-lib';
+import {
+  acquireLock,
+  createProofExitGuard,
+  extractLiteralProofLevelIds,
+  parseOnly,
+  pickMechanicLevels,
+  pickProofLevels,
+  planSections,
+} from '../scripts/proof-lib';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 import { DEMO_LEVEL } from '../src/ui/rocket-demo';
@@ -134,5 +144,73 @@ describe('pickMechanicLevels', () => {
   it('proof.mjs hartkodiert keine Levelnummer für Mechanik-Abschnitte (45, 47)', () => {
     const src = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
     expect(src).not.toMatch(/const (colLevel|stoneLevel|lockLevel|comboLevel|lockLevelId) = \d/);
+  });
+});
+
+describe('createProofExitGuard & installProofExitGuard', () => {
+  it('forces exit code 1 with last section on premature beforeExit, browser disconnect, or fatal error', () => {
+    const logs: string[] = [];
+    let code = 0;
+    let exited: number | null = null;
+    const guard = createProofExitGuard({
+      logError: (m) => logs.push(m),
+      setExitCode: (c) => {
+        code = c;
+      },
+      exit: (c) => {
+        exited = c;
+      },
+    });
+    guard.setCurrentSection('21 shop-items');
+    guard.onBeforeExit();
+    expect(code).toBe(1);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain('21 shop-items');
+    expect(logs[0]).toContain('before completion');
+
+    // Subsequent fatal error still exits non-zero without duplicating log noise
+    guard.onFatalError('unhandledRejection', new Error('boom'));
+    expect(exited).toBe(1);
+  });
+
+  it('ignores beforeExit and browser disconnect once markCompleted() was called', () => {
+    const logs: string[] = [];
+    let code = 0;
+    const guard = createProofExitGuard({
+      logError: (m) => logs.push(m),
+      setExitCode: (c) => {
+        code = c;
+      },
+    });
+    guard.setCurrentSection('58 hidden-back-row');
+    guard.markCompleted();
+    guard.onBrowserDisconnected();
+    guard.onBeforeExit();
+    expect(code).toBe(0);
+    expect(logs).toEqual([]);
+  });
+
+  it('exits non-zero with message when a child proof process terminates before completion', () => {
+    const libUrl = pathToFileURL(resolve(process.cwd(), 'scripts/proof-lib.ts')).href;
+    const script = `
+      import { installProofExitGuard } from ${JSON.stringify(libUrl)};
+      const guard = installProofExitGuard();
+      guard.setCurrentSection('21 simulated-crash');
+      // Event loop drains without markCompleted() -> simulates silent early exit
+    `;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('FATAL');
+    expect(r.stderr).toContain('21 simulated-crash');
+  });
+
+  it('proof.mjs has no throw inside finally (noUnsafeFinally)', () => {
+    const src = readFileSync(resolve(process.cwd(), 'scripts/proof.mjs'), 'utf8');
+    // The DPR restore check in captureNow must happen outside the finally block.
+    const idx = src.indexOf('Emulation.clearDeviceMetricsOverride');
+    expect(idx).toBeGreaterThan(-1);
+    const snippet = src.slice(idx, idx + 400);
+    const closeFinally = snippet.indexOf('if (!captureFailed && overrideDpr && restoredDpr !== 1)');
+    expect(closeFinally).toBeGreaterThan(-1);
   });
 });

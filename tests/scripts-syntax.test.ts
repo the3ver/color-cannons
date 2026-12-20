@@ -4,7 +4,16 @@ import { describe, expect, it } from 'vitest';
 
 // The proof takes over 10 minutes; a syntax error (e.g. from a merge) must fail `npm test` right away.
 describe('script syntax', () => {
-  it.each(['scripts/proof.mjs', 'scripts/proof-sheet.mjs', 'scripts/bench.mjs', 'scripts/bench-puzzles.mjs'])('%s parses', (file) => {
+  it.each([
+    'scripts/proof.mjs',
+    'scripts/proof-sheet.mjs',
+    'scripts/bench.mjs',
+    'scripts/bench-puzzles.mjs',
+    'scripts/check.mjs',
+    'scripts/bump-version.mjs',
+    'scripts/hooks/pre-tool-guard.mjs',
+    'scripts/hooks/stop-check.mjs',
+  ])('%s parses', (file) => {
     const r = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);

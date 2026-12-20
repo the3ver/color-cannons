@@ -1,12 +1,15 @@
 {
   "name": "color-cannons",
-  "version": "0.4.54",
+  "version": "0.4.55",
   "description": "Android-Handyspiel mit Voxel-Formen und Farbkanonen",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:fast": "vitest run --exclude 'tests/levels.test.ts' --exclude 'tests/bot-levels-*.test.ts' --exclude 'tests/puzzles-*.test.ts' --exclude 'tests/duration-*.test.ts' --exclude 'tests/contracts.test.ts'",
+    "check": "node scripts/check.mjs",
+    "check:full": "node scripts/check.mjs --full",
     "test:e2e": "playwright test",
     "proof": "vite build && node scripts/proof.mjs",
     "bench": "vite build && node scripts/bench.mjs",

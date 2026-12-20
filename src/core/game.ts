@@ -1379,13 +1379,27 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
   if (
     (state.mode === 'rockets-only' && item !== 'rocket') ||
     (state.mode === 'spores-only' && item !== 'decay') ||
-    // Spores exist only in their special level; Umfärber and Farb-Beben take a choice (`recolorCannon`, `colorQuake`).
-    (item === 'decay' && !infiniteSpore) ||
-    item === 'recolor' ||
-    item === 'quake'
+    // Spores exist only in their special level.
+    (item === 'decay' && !infiniteSpore)
   ) {
     state.events.push({ type: 'blocked' });
     return false;
+  }
+  switch (item) {
+    case 'recolor':
+    case 'quake':
+      // Own input path (`recolorCannon`, `colorQuake`), never via useItem.
+      state.events.push({ type: 'blocked' });
+      return false;
+    case 'rocket':
+    case 'turbo':
+    case 'joker':
+    case 'decay':
+      break;
+    default: {
+      const unknown: never = item;
+      throw new Error(`useItem: unknown item ${String(unknown)}`);
+    }
   }
   if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && item !== 'decay' && state.inventory[item] <= 0)) {
     state.events.push({ type: 'blocked' });
@@ -1461,8 +1475,7 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     state.events.push({ type: 'jokerPlace', slot, cannon });
     return true;
   }
-  const unhandled: never = item;
-  return unhandled;
+  throw new Error(`useItem: unhandled item ${item}`);
 }
 
 /** Position of a waiting cannon: `row` 0 = front (tappable), 1 = back. */

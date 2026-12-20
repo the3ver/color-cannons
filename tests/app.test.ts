@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameAudio } from '../src/audio';
+import { readFileSync } from 'node:fs';
 import { LEVEL_COUNT } from '../src/core/types';
 import { dragRadians, dragRefPx } from '../src/ui/gesture';
 import { SEEN_ALL, SEEN_KEY } from '../src/ui/seen';
@@ -891,6 +892,15 @@ describe('App (jsdom)', () => {
   });
 
   describe('pause lifecycle and settings dialog', () => {
+    it('settings dialog ends with the package.json version', () => {
+      const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+      document.head.insertAdjacentHTML('beforeend', `<meta name="app-version" content="${version}" />`);
+      new App(root, { level: 1 });
+      root.querySelector<HTMLButtonElement>('.game .settings-btn')!.click();
+      const line = root.querySelector('.settings-card')!.lastElementChild!;
+      expect(line.textContent).toBe(`Version ${version}`);
+    });
+
     it('syncPaused keeps game paused on lifecycle resume while settings dialog is open, then unpauses on close', () => {
       new App(root, { level: 1 });
       const appStateCb = appListeners.get('appStateChange')?.[0];

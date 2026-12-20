@@ -228,6 +228,23 @@ try {
       );
     }
     if (await page.$('.perf-overlay')) throw new Error('perf overlay should be off by default');
+    const pkgVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
+    const checkVersionLine = async (tag) => {
+      const info = await page.evaluate(() => {
+        const v = document.querySelector('.settings-dialog .settings-version');
+        if (!v) return null;
+        const r = v.getBoundingClientRect();
+        const card = document.querySelector('.settings-card').getBoundingClientRect();
+        const others = [...document.querySelectorAll('.settings-dialog .settings-card button, .settings-dialog .settings-card h2')].map((e) => e.getBoundingClientRect());
+        const overlap = others.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
+        const lineH = parseFloat(getComputedStyle(v).lineHeight) || r.height;
+        return { text: v.textContent, overlap, oneLine: r.height <= lineH * 1.5, inCard: r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom, inViewport: r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight };
+      });
+      if (!info || info.text !== `Version ${pkgVersion}` || info.overlap || !info.oneLine || !info.inCard || !info.inViewport) {
+        throw new Error(`version line check failed (${tag}): ${JSON.stringify(info)} expected Version ${pkgVersion}`);
+      }
+    };
+    await checkVersionLine('412');
     await capture(page, { path: `${OUT}/11-settings.png` });
     await page.tap('.settings-toggle[data-setting="vibration"]');
     if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
@@ -316,6 +333,8 @@ try {
     await page.tap('.hud .settings-btn');
     await page.waitForSelector('.settings-dialog');
     if ((await page.getAttribute('#app', 'data-paused')) !== 'true') throw new Error('opening settings in-game did not pause');
+    await checkVersionLine('360');
+    await capture(page, { path: `${OUT}/11-settings-360.png` });
     await page.tap('.settings-close');
     if ((await page.getAttribute('#app', 'data-paused')) !== 'false') throw new Error('closing settings in-game did not resume');
     await page.setViewportSize(phone.viewport);

@@ -2653,7 +2653,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.50';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.52';
   }
 
   private cleanupPvpSession(): void {
@@ -3101,7 +3101,8 @@ export class App {
       );
     });
 
-    card.append(rows, lexiconBtn, tutorialBtn, close);
+    const version = el('p', 'settings-version', `Version ${this.appVersion()}`);
+    card.append(rows, lexiconBtn, tutorialBtn, close, version);
     overlay.append(card);
     this.settingsOverlay = overlay;
     this.root.append(overlay);

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { validateLevelFormat } from '../src/core/level';
 import { Rng } from '../src/core/rng';
@@ -189,5 +189,24 @@ describe('release workflow', () => {
     expect(yml).not.toMatch(/run:[^\n]*\$\{\{\s*github\.base_ref/);
     expect(yml).not.toMatch(/git fetch/);
     expect(yml).toMatch(/BASE_REF:\s*\$\{\{\s*github\.base_ref\s*\}\}/);
+  });
+});
+
+describe('AGENTS.md', () => {
+  const agents = readFileSync('AGENTS.md', 'utf8');
+  const docs = readdirSync('docs').filter((f) => f.endsWith('.md'));
+
+  it('bleibt höchstens 10 KB (Details gehören nach docs/)', () => {
+    expect(Buffer.byteLength(agents, 'utf8')).toBeLessThanOrEqual(10 * 1024);
+  });
+
+  it('verlinkt jede Datei in docs/', () => {
+    const unlinked = docs.filter((f) => !agents.includes(`docs/${f}`));
+    expect(unlinked).toEqual([]);
+  });
+
+  it('verweist nur auf vorhandene docs/-Dateien', () => {
+    const refs = [...agents.matchAll(/docs\/[\w./-]+?\.md/g)].map((m) => m[0]);
+    expect(refs.filter((r) => !existsSync(r))).toEqual([]);
   });
 });

@@ -98,11 +98,7 @@ export function isAttentiveBlocked(state: GameState): boolean {
  * Tilts between 0 and MAX_TILT in niche levels when none of `colorMask` is visible at the
  * current tilt and at least one color in `targetMask` becomes visible at the alternate tilt.
  */
-export function tryTiltForVisibility(
-  state: GameState,
-  colorMask: number,
-  targetMask = colorMask,
-): boolean {
+export function tryTiltForVisibility(state: GameState, colorMask: number, targetMask = colorMask): boolean {
   if (!state.level.mechanics?.tilt || colorMask === 0 || targetMask === 0) return false;
   const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
   if (visibleColorMask(state.grid, colorMask, state.tilt) === 0 && visibleColorMask(state.grid, targetMask, altTilt) !== 0) {
@@ -353,13 +349,7 @@ export function passesLevelThresholds(
   }
   if (kind === 'bonus') {
     if (!bonusEv) throw new Error('evaluateBonusLevel result required for bonus');
-    return (
-      bot.won &&
-      bot.discards === 0 &&
-      bot.stars >= 1 &&
-      bonusEv.wins === bonusEv.runs &&
-      bonusEv.avgStars >= BONUS_MIN_AVG_STARS
-    );
+    return bot.won && bot.discards === 0 && bot.stars >= 1 && bonusEv.wins === bonusEv.runs && bonusEv.avgStars >= BONUS_MIN_AVG_STARS;
   }
   throw new Error(`Unsupported level kind: ${String(kind)}`);
 }

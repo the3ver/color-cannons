@@ -149,9 +149,8 @@ export class PvpSession {
     this.transport = opts.transport;
     this.now = opts.now ?? (() => Date.now());
     this.randomSeed = opts.randomSeed ?? defaultRandomSeed;
-    this.connectTimeoutMs = opts.connectTimeoutMs !== undefined
-      ? opts.connectTimeoutMs
-      : opts.role === 'guest' ? PVP_CONNECT_TIMEOUT_MS : null;
+    this.connectTimeoutMs =
+      opts.connectTimeoutMs !== undefined ? opts.connectTimeoutMs : opts.role === 'guest' ? PVP_CONNECT_TIMEOUT_MS : null;
     this.defaultCountdownMs = opts.countdownMs ?? PVP_COUNTDOWN_MS;
     this.progressThrottleMs = opts.progressThrottleMs ?? PVP_PROGRESS_THROTTLE_MS;
     this.createdAt = this.now();
@@ -601,8 +600,7 @@ export class PvpSession {
         this.opponentCleared = oppCleared;
       }
       const remoteWins =
-        msg.elapsedMs < this.outcome.localElapsedMs ||
-        (msg.elapsedMs === this.outcome.localElapsedMs && this.role === 'guest');
+        msg.elapsedMs < this.outcome.localElapsedMs || (msg.elapsedMs === this.outcome.localElapsedMs && this.role === 'guest');
       if (remoteWins) {
         this.outcome = {
           kind: 'loss',

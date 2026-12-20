@@ -45,7 +45,10 @@ describe('mechanic registry', () => {
   it('every mechanic is used by at least one level', () => {
     const levels = allLevels();
     for (const m of MECHANICS) {
-      expect(levels.some(({ level, mode }) => m.appliesTo(level, mode)), m.id).toBe(true);
+      expect(
+        levels.some(({ level, mode }) => m.appliesTo(level, mode)),
+        m.id,
+      ).toBe(true);
     }
   });
 

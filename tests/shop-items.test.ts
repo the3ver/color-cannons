@@ -138,8 +138,7 @@ describe('Umfärber (recolorCannon)', () => {
       s.events.length = 0;
       botAct(s, { allowDiscard: false }, mem);
       step(s);
-      for (const e of s.events)
-        if (e.type === 'refill') for (const c of e.cannons) if (c.color !== null) refilled[c.color]! += c.shots;
+      for (const e of s.events) if (e.type === 'refill') for (const c of e.cannons) if (c.color !== null) refilled[c.color]! += c.shots;
     }
     expect(s.status).toBe('won');
     expect(refilled[0]).toBeGreaterThan(0);

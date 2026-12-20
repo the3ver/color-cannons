@@ -29,7 +29,15 @@ describe('parseOnly', () => {
 });
 
 describe('planSections', () => {
-  const sections = [{ id: '1' }, { id: '3' }, { id: '12' }, { id: '13', after: '12' }, { id: '14', after: '13' }, { id: '15' }, { id: '15' }];
+  const sections = [
+    { id: '1' },
+    { id: '3' },
+    { id: '12' },
+    { id: '13', after: '12' },
+    { id: '14', after: '13' },
+    { id: '15' },
+    { id: '15' },
+  ];
   const ids = (plan: ReturnType<typeof planSections>) => plan.map((p) => `${p.section.id}${p.setup ? '+setup' : ''}`);
 
   it('runs everything in order without setups when nothing is selected', () => {

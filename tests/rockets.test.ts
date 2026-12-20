@@ -94,8 +94,8 @@ describe('rocket cubes', () => {
   it('do not change the deck: same cannons as before rockets existed (own Rng)', () => {
     // Snapshot of color * 100 + shots for level 5 (re-pinned in v0.3.6 for L1..50 curve, issue #37).
     const deck = [
-      510, 214, 115, 110, 525, 225, 305, 120, 320, 105, 135, 210, 510, 505, 115, 327, 205, 105, 310, 520,
-      225, 315, 210, 515, 230, 120, 111, 315, 505, 522, 515, 135, 130, 525, 310, 210, 220,
+      510, 214, 115, 110, 525, 225, 305, 120, 320, 105, 135, 210, 510, 505, 115, 327, 205, 105, 310, 520, 225, 315, 210, 515, 230, 120, 111,
+      315, 505, 522, 515, 135, 130, 525, 310, 210, 220,
     ];
     expect(createGame(LEVELS[4]!).deck.map((c) => c.color * 100 + c.shots)).toEqual(deck);
   });
@@ -268,11 +268,13 @@ describe('explosion', () => {
   });
 
   it('wins when the blast removes the last cubes', () => {
-    const s = game(level([
-      { x: 1, y: 0, z: 1, color: 0 },
-      { x: 2, y: 0, z: 1, color: 1 },
-      { x: 1, y: 0, z: 2, color: 2 },
-    ]));
+    const s = game(
+      level([
+        { x: 1, y: 0, z: 1, color: 0 },
+        { x: 2, y: 0, z: 1, color: 1 },
+        { x: 1, y: 0, z: 2, color: 2 },
+      ]),
+    );
     fly(s, 'rocket', cube(s, 1, 0, 1));
     const events = run(s, 1);
     expect(s.grid.count).toBe(0);

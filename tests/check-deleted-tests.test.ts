@@ -12,19 +12,12 @@ describe('check-deleted-tests', () => {
         helper.it('not a top-level test call', () => {});
       });
     `;
-    expect(extractTestTitles(src)).toEqual([
-      'keeps sub-tick accumulator',
-      'handles double quotes',
-      'handles template title',
-    ]);
+    expect(extractTestTitles(src)).toEqual(['keeps sub-tick accumulator', 'handles double quotes', 'handles template title']);
   });
 
   it('reports deleted or replaced test titles', () => {
     const base = new Map([
-      [
-        'tests/app.test.ts',
-        `it('keeps sub-tick accumulator intact at very slow speed (speed=0.05)', () => {});\nit('stays', () => {});`,
-      ],
+      ['tests/app.test.ts', `it('keeps sub-tick accumulator intact at very slow speed (speed=0.05)', () => {});\nit('stays', () => {});`],
     ]);
     const head = new Map([
       [
@@ -54,6 +47,8 @@ describe('check-deleted-tests', () => {
 
   it('skips the workflow step when PR label tests-removed is set', () => {
     const workflow = readFileSync('.github/workflows/apk.yml', 'utf8');
-    expect(workflow).toContain("if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'tests-removed')");
+    expect(workflow).toContain(
+      "if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'tests-removed')",
+    );
   });
 });

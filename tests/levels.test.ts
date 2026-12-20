@@ -5,15 +5,7 @@ import { greedyAct, playWithStrategy } from '../src/core/eval';
 import { exposedColorMask } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import { visibleColorMask } from '../src/core/visibility';
-import {
-  LEVEL_COUNT,
-  MAX_COLORS,
-  MAX_SIZE,
-  MIN_COLORS,
-  type ColorId,
-  type Level,
-  type Voxel,
-} from '../src/core/types';
+import { LEVEL_COUNT, MAX_COLORS, MAX_SIZE, MIN_COLORS, type ColorId, type Level, type Voxel } from '../src/core/types';
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
 import { getLevel, LEVEL_SPECS, LEVELS } from '../src/levels/index';
@@ -67,9 +59,7 @@ describe('shipped LEVELS', () => {
       const world = worldForLevel(curr.id);
       const cap = WORLD_MAX_CUBES[world.id];
       expect(cap, `Welt ${world.id} (${world.name}) corridor cap defined`).toBeDefined();
-      expect(curr.voxels.length, `Welt ${world.id} (${world.name}) L${curr.id} corridor <= ${cap}`).toBeLessThanOrEqual(
-        cap!,
-      );
+      expect(curr.voxels.length, `Welt ${world.id} (${world.name}) L${curr.id} corridor <= ${cap}`).toBeLessThanOrEqual(cap!);
       if (i > 0) {
         const prev = LEVELS[i - 1]!;
         const prevSpec = LEVEL_SPECS[i - 1]!;

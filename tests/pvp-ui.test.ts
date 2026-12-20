@@ -160,11 +160,7 @@ describe('pvp-ui helpers', () => {
     expect(lossCard.dataset.localCubes).toBe('95/120');
     expect(lossCard.dataset.opponentCubes).toBe('120/120');
 
-    const discCard = buildPvpMatchResultCard(
-      { kind: 'disconnected', hint: PVP_CONNECTION_FAILED_HINT },
-      120,
-      cb,
-    );
+    const discCard = buildPvpMatchResultCard({ kind: 'disconnected', hint: PVP_CONNECTION_FAILED_HINT }, 120, cb);
     expect(discCard.querySelector('.pvp-tips-expanded')).not.toBeNull();
   });
 

@@ -2,13 +2,7 @@
 // Erasable TypeScript only: Node loads this file directly, Vitest tests it.
 import { isAbsolute, relative, resolve } from 'node:path';
 
-const BLOCKED_DIRS = [
-  'node_modules',
-  'dist',
-  'proof',
-  '.claude/worktrees',
-  'android/app/build',
-];
+const BLOCKED_DIRS = ['node_modules', 'dist', 'proof', '.claude/worktrees', 'android/app/build'];
 
 const PROOF_IMAGE_RE = /\.(?:png|jpe?g|webp|gif)$/i;
 
@@ -86,9 +80,7 @@ function splitSegments(command: string): string[] {
 /** Strips leading env assignments (e.g. `FOO=1 git ...`) and `git` global flags (`-C dir`, `-c k=v`). */
 function parseGitSubcommand(segment: string): { subcmd: string; rest: string } | null {
   const trimmed = segment.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S*)\s+)*/, '');
-  const m = /^git(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-pager))*\s+([a-z-]+)(.*)$/s.exec(
-    trimmed,
-  );
+  const m = /^git(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-pager))*\s+([a-z-]+)(.*)$/s.exec(trimmed);
   if (!m) return null;
   return { subcmd: m[1]!, rest: m[2] ?? '' };
 }
@@ -129,13 +121,17 @@ export function checkShellCommand(command: string): ShellGuardDecision {
   return needsCommitCheck ? { action: 'check-commit' } : { action: 'allow' };
 }
 
-const CODE_CHANGE_RE = /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
+const CODE_CHANGE_RE =
+  /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
 
 /** Returns true if `git status --porcelain` contains changes to code/test/config files. */
 export function hasRelevantCodeChanges(porcelainOutput: string): boolean {
   for (const line of porcelainOutput.split('\n')) {
     if (line.length < 4) continue;
-    const rel = line.slice(3).replace(/^.* -> /, '').trim();
+    const rel = line
+      .slice(3)
+      .replace(/^.* -> /, '')
+      .trim();
     if (CODE_CHANGE_RE.test(rel)) return true;
   }
   return false;

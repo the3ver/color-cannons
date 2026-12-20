@@ -53,10 +53,12 @@ describe('groundY', () => {
       const y = groundY(size, tilt);
       expect(y).toBeLessThan(groundY(size, 0));
       for (const angle of [0, 0.7, 2.4]) {
-        for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
-          const c = applyShapeRotation(new THREE.Vector3((sx * size.x) / 2, (sy * size.y) / 2, (sz * size.z) / 2), angle, tilt);
-          expect(c.y).toBeGreaterThan(y);
-        }
+        for (const sx of [-1, 1])
+          for (const sy of [-1, 1])
+            for (const sz of [-1, 1]) {
+              const c = applyShapeRotation(new THREE.Vector3((sx * size.x) / 2, (sy * size.y) / 2, (sz * size.z) / 2), angle, tilt);
+              expect(c.y).toBeGreaterThan(y);
+            }
       }
     }
   });
@@ -73,12 +75,7 @@ describe('burstSample', () => {
   it('caps 33 removed cubes at 12 evenly spread bursts with every colour kept', () => {
     expect(MAX_EXPLOSION_BURSTS).toBe(12);
     // Clustered colours: 30 red, then 2 blue, then 1 green at the end.
-    const removed = [
-      ...Array.from({ length: 30 }, (_, i) => cube(i, 0)),
-      cube(30, 1),
-      cube(31, 1),
-      cube(32, 2),
-    ];
+    const removed = [...Array.from({ length: 30 }, (_, i) => cube(i, 0)), cube(30, 1), cube(31, 1), cube(32, 2)];
     const sample = burstSample(removed);
     expect(sample).toHaveLength(12);
     expect(new Set(sample).size).toBe(12);

@@ -18,7 +18,8 @@ export const FAST_EXCLUDES = [
   'tests/contracts.test.ts',
 ];
 
-const RELEVANT_RE = /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
+const RELEVANT_RE =
+  /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
 
 function stripAnsi(s) {
   return stripVTControlCharacters(s);
@@ -55,7 +56,10 @@ export function computeFingerprint(cwd) {
 
   for (const rawLine of status.stdout.split('\n')) {
     if (rawLine.length < 4) continue;
-    const rel = rawLine.slice(3).replace(/^.* -> /, '').trim();
+    const rel = rawLine
+      .slice(3)
+      .replace(/^.* -> /, '')
+      .trim();
     if (!RELEVANT_RE.test(rel)) continue;
     const full = join(cwd, rel);
     hash.update('\0');

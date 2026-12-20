@@ -240,7 +240,6 @@ describe('lanes', () => {
     expect(laneTiltDeg(2)).toBe(0);
     expect(laneTiltDeg(3)).toBeCloseTo(-12);
   });
-
 });
 
 describe('waiting rows and slots', () => {
@@ -341,7 +340,13 @@ describe('firing', () => {
   });
 
   it('removes a cannon with leftover shots once its color is finished', () => {
-    const s = createGame(bars(), { presetDeck: [{ color: 2, shots: 5 }, { color: 0, shots: 3 }, { color: 1, shots: 3 }] });
+    const s = createGame(bars(), {
+      presetDeck: [
+        { color: 2, shots: 5 },
+        { color: 0, shots: 3 },
+        { color: 1, shots: 3 },
+      ],
+    });
     tapFront(s, columnWith(s, 2));
     expect(cannonAt(s, 0).shots).toBe(5);
     for (let t = 0; t < 120; t++) step(s);
@@ -352,16 +357,9 @@ describe('firing', () => {
 
   it('fires exactly 121 shots per 1500 ticks (4.84 shots/s) without drift', () => {
     const v: Voxel[] = [];
-    for (let x = 0; x < 8; x++)
-      for (let y = 0; y < 8; y++)
-        for (let z = 0; z < 8; z++) v.push({ x, y, z, color: 0 });
+    for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) for (let z = 0; z < 8; z++) v.push({ x, y, z, color: 0 });
     const s = createGame(level(v, { x: 8, y: 8, z: 8 }), { fireShots: LEGACY_FIRE_SHOTS });
-    s.slots = [
-      { kind: 'cannon', id: 999, color: 0, shots: 300, active: true, landingTicks: 0, cooldown: 0 },
-      null,
-      null,
-      null,
-    ];
+    s.slots = [{ kind: 'cannon', id: 999, color: 0, shots: 300, active: true, landingTicks: 0, cooldown: 0 }, null, null, null];
     const window1: number[] = [];
     const window2: number[] = [];
     for (let t = 0; t < FIRE_PERIOD_TICKS * 2; t++) {
@@ -379,16 +377,9 @@ describe('firing', () => {
 
   it('fires ~290.4 shots over a simulated minute (4.84 shots/s, +10 % over 264/min)', () => {
     const v: Voxel[] = [];
-    for (let x = 0; x < 12; x++)
-      for (let y = 0; y < 12; y++)
-        for (let z = 0; z < 12; z++) v.push({ x, y, z, color: 0 });
+    for (let x = 0; x < 12; x++) for (let y = 0; y < 12; y++) for (let z = 0; z < 12; z++) v.push({ x, y, z, color: 0 });
     const s = createGame(level(v, { x: 12, y: 12, z: 12 }), { fireShots: LEGACY_FIRE_SHOTS });
-    s.slots = [
-      { kind: 'cannon', id: 999, color: 0, shots: 1600, active: true, landingTicks: 0, cooldown: 0 },
-      null,
-      null,
-      null,
-    ];
+    s.slots = [{ kind: 'cannon', id: 999, color: 0, shots: 1600, active: true, landingTicks: 0, cooldown: 0 }, null, null, null];
     const minuteTicks = 60 * TICK_HZ;
     const perMinute: number[] = [];
     for (let m = 0; m < 5; m++) {
@@ -499,7 +490,16 @@ describe('turning and tilting the shape with a finger', () => {
   const steps = (s: GameState, n: number) => {
     for (let i = 0; i < n; i++) step(s);
   };
-  const cube = () => createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 1, y: 0, z: 0, color: 0 }], { x: 4, y: 4, z: 4 }));
+  const cube = () =>
+    createGame(
+      level(
+        [
+          { x: 0, y: 0, z: 0, color: 0 },
+          { x: 1, y: 0, z: 0, color: 0 },
+        ],
+        { x: 4, y: 4, z: 4 },
+      ),
+    );
 
   it('rotates and tilts freely in 2D while held and pauses the automatic spin', () => {
     const s = cube();
@@ -584,7 +584,15 @@ describe('turning and tilting the shape with a finger', () => {
 
   it('cannons aim at what the player sees: horizontal turn swaps target and steep tilt exposes flat top center', () => {
     // Two cubes at opposite corners: the front lane targets the one facing the camera.
-    const s = createGame(level([{ x: 0, y: 0, z: 0, color: 0 }, { x: 3, y: 0, z: 3, color: 0 }], { x: 4, y: 4, z: 4 }));
+    const s = createGame(
+      level(
+        [
+          { x: 0, y: 0, z: 0, color: 0 },
+          { x: 3, y: 0, z: 3, color: 0 },
+        ],
+        { x: 4, y: 4, z: 4 },
+      ),
+    );
     const before = findTarget(s, 1, 0)!;
     dragShape(s, Math.PI, 0);
     const after = findTarget(s, 1, 0)!;

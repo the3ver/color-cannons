@@ -170,9 +170,12 @@ export class VoxelGrid {
   /** True if at least one of the 6 face neighbours is empty or outside the grid. */
   isSurface(x: number, y: number, z: number): boolean {
     return (
-      !this.has(x + 1, y, z) || !this.has(x - 1, y, z) ||
-      !this.has(x, y + 1, z) || !this.has(x, y - 1, z) ||
-      !this.has(x, y, z + 1) || !this.has(x, y, z - 1)
+      !this.has(x + 1, y, z) ||
+      !this.has(x - 1, y, z) ||
+      !this.has(x, y + 1, z) ||
+      !this.has(x, y - 1, z) ||
+      !this.has(x, y, z + 1) ||
+      !this.has(x, y, z - 1)
     );
   }
 
@@ -181,10 +184,7 @@ export class VoxelGrid {
    * Visit order is unspecified: callers that pick a single cell must break ties by `index`.
    * Stops early and returns true as soon as `fn` returns true.
    */
-  forEachSurfaceCell(
-    color: ColorId | null,
-    fn: (index: number, x: number, y: number, z: number, color: ColorId) => unknown,
-  ): boolean {
+  forEachSurfaceCell(color: ColorId | null, fn: (index: number, x: number, y: number, z: number, color: ColorId) => unknown): boolean {
     const sx = this.size.x;
     const sxz = sx * this.size.z;
     const from = color === null ? 0 : color;

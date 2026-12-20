@@ -1,13 +1,4 @@
-import {
-  BoxGeometry,
-  Color,
-  Euler,
-  InstancedMesh,
-  Matrix4,
-  MeshLambertMaterial,
-  Quaternion,
-  Vector3,
-} from 'three';
+import { BoxGeometry, Color, Euler, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { Rng } from '../core/rng';
 import type { HitParticles } from './types';
 

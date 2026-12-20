@@ -48,7 +48,12 @@ const rows = [];
 try {
   browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   for (const level of LEVELS) {
-    const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const context = await browser.newContext({
+      viewport: { width: 412, height: 915 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+    });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -78,7 +83,16 @@ try {
               px = p.pixelRatio;
             }
             if (now - start < ms) requestAnimationFrame(tick);
-            else resolve({ frames, cpu: window.__perf.cpuLog.slice(-(window.__perf.cpuCount - cpuStart)), shape: window.__perf.shapeCount > shapeStart ? window.__perf.shapeLog.slice(-(window.__perf.shapeCount - shapeStart)) : [], tris, calls, px, cubes: Number(document.getElementById('app').dataset.cubes) });
+            else
+              resolve({
+                frames,
+                cpu: window.__perf.cpuLog.slice(-(window.__perf.cpuCount - cpuStart)),
+                shape: window.__perf.shapeCount > shapeStart ? window.__perf.shapeLog.slice(-(window.__perf.shapeCount - shapeStart)) : [],
+                tris,
+                calls,
+                px,
+                cubes: Number(document.getElementById('app').dataset.cubes),
+              });
           };
           requestAnimationFrame(tick);
         }),
@@ -108,7 +122,9 @@ try {
   server.kill();
 }
 
-console.log('| Level | Frames | Ø ms | p50 ms | p95 ms | CPU p50 | CPU p95 | Shape-Updates | Shape ms Ø | Shape ms p95 | Dreiecke max | Draw calls max | Pixelratio | Würfel übrig |');
+console.log(
+  '| Level | Frames | Ø ms | p50 ms | p95 ms | CPU p50 | CPU p95 | Shape-Updates | Shape ms Ø | Shape ms p95 | Dreiecke max | Draw calls max | Pixelratio | Würfel übrig |',
+);
 console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 for (const r of rows) {
   console.log(

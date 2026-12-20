@@ -40,10 +40,7 @@ export function cubeScreenPx(camera: THREE.PerspectiveCamera, heightCssPx: numbe
 }
 
 /** Attaches the per-instance `aSymbol` buffer attribute (initialized to CUBE_SYMBOL_NONE) to a cube geometry. */
-export function attachCubeSymbolAttribute(
-  geometry: THREE.BufferGeometry,
-  capacity: number,
-): THREE.InstancedBufferAttribute {
+export function attachCubeSymbolAttribute(geometry: THREE.BufferGeometry, capacity: number): THREE.InstancedBufferAttribute {
   const arr = new Float32Array(Math.max(1, capacity)).fill(CUBE_SYMBOL_NONE);
   const attr = new THREE.InstancedBufferAttribute(arr, 1);
   geometry.setAttribute(CUBE_SYMBOL_ATTR, attr);

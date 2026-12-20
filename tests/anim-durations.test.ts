@@ -7,8 +7,7 @@ describe('Shop animation durations have one source (app.ts)', () => {
     const css = readFileSync('src/style.css', 'utf8');
     for (const name of ['shop-card-purchase', 'shop-plus-fly', 'shop-coin-delta-fly'])
       expect(css).toContain(`animation: ${name} var(--shop-purchase-ms)`);
-    for (const name of ['shop-card-reject', 'shop-coin-spend'])
-      expect(css).toContain(`animation: ${name} var(--shop-reject-ms)`);
+    for (const name of ['shop-card-reject', 'shop-coin-spend']) expect(css).toContain(`animation: ${name} var(--shop-reject-ms)`);
   });
 
   it('constants keep the values the CSS keyframes were tuned for', () => {

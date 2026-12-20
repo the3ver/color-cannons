@@ -5,13 +5,7 @@ import { createGame, launchDecay, step, useItem, type GameState } from '../src/c
 import { colorHex } from '../src/core/palette';
 import { themeWorldId } from '../src/levels/worlds';
 import { LEVELS } from '../src/levels';
-import {
-  CubeInstances,
-  DECAY_TINT,
-  POLLEN_TINT,
-  infectedHex,
-  infectionTintHex,
-} from '../src/render/cube-instances';
+import { CubeInstances, DECAY_TINT, POLLEN_TINT, infectedHex, infectionTintHex } from '../src/render/cube-instances';
 
 function meshes(state: GameState) {
   const geo = new THREE.BoxGeometry();

@@ -54,46 +54,62 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
 
   describe(title, () => {
     for (const level of levels) {
-      it(`wins level ${level.id} (${level.name}) without discarding`, () => {
-        const { result: r, buriedVisibleOnFirstRow } = cachedPlay(level, false);
-        if (level.kind === 'bonus') {
-          expect(r).toMatchObject({ won: true, discards: 0 });
-          expect(r.stars).toBeGreaterThanOrEqual(1);
-        } else {
-          expect(r).toMatchObject({ won: true, discards: 0, stars: 3 });
-        }
-        if (level.kind !== 'puzzle') {
-          for (const [color, visible] of buriedVisibleOnFirstRow) {
-            expect(visible, `L${level.id} buried color ${color} visible when first cannon enters a waiting row`).toBe(true);
+      it(
+        `wins level ${level.id} (${level.name}) without discarding`,
+        () => {
+          const { result: r, buriedVisibleOnFirstRow } = cachedPlay(level, false);
+          if (level.kind === 'bonus') {
+            expect(r).toMatchObject({ won: true, discards: 0 });
+            expect(r.stars).toBeGreaterThanOrEqual(1);
+          } else {
+            expect(r).toMatchObject({ won: true, discards: 0, stars: 3 });
           }
-        }
-      }, BOT_TIMEOUT_MS);
+          if (level.kind !== 'puzzle') {
+            for (const [color, visible] of buriedVisibleOnFirstRow) {
+              expect(visible, `L${level.id} buried color ${color} visible when first cannon enters a waiting row`).toBe(true);
+            }
+          }
+        },
+        BOT_TIMEOUT_MS,
+      );
 
-      it(`wins level ${level.id} (${level.name}) with discarding allowed`, () => {
-        const { result: r } = cachedPlay(level, true);
-        expect(r.won).toBe(true);
-        if (level.kind === 'bonus') {
-          expect(r.stars).toBeGreaterThanOrEqual(1);
-        } else {
-          expect(r.stars).toBe(Math.max(0, 3 - r.discards));
-        }
-      }, BOT_TIMEOUT_MS);
+      it(
+        `wins level ${level.id} (${level.name}) with discarding allowed`,
+        () => {
+          const { result: r } = cachedPlay(level, true);
+          expect(r.won).toBe(true);
+          if (level.kind === 'bonus') {
+            expect(r.stars).toBeGreaterThanOrEqual(1);
+          } else {
+            expect(r.stars).toBe(Math.max(0, 3 - r.discards));
+          }
+        },
+        BOT_TIMEOUT_MS,
+      );
     }
 
     if (opts.checkDiscard) {
-      it('actually discards somewhere when allowed (the discard path is exercised)', () => {
-        const total = levels.reduce((n, l) => n + cachedPlay(l, true).result.discards, 0);
-        expect(total).toBeGreaterThan(0);
-      }, BOT_TIMEOUT_MS);
+      it(
+        'actually discards somewhere when allowed (the discard path is exercised)',
+        () => {
+          const total = levels.reduce((n, l) => n + cachedPlay(l, true).result.discards, 0);
+          expect(total).toBeGreaterThan(0);
+        },
+        BOT_TIMEOUT_MS,
+      );
     }
 
     if (opts.determinism?.length) {
       const ids = opts.determinism.map((l) => `L${l.id}`).join(', ');
-      it(`is deterministic (${ids})`, () => {
-        for (const level of opts.determinism!) {
-          expect(playLevel(level, { allowDiscard: false })).toEqual(cachedPlay(level, false).result);
-        }
-      }, BOT_TIMEOUT_MS);
+      it(
+        `is deterministic (${ids})`,
+        () => {
+          for (const level of opts.determinism!) {
+            expect(playLevel(level, { allowDiscard: false })).toEqual(cachedPlay(level, false).result);
+          }
+        },
+        BOT_TIMEOUT_MS,
+      );
     }
   });
 }

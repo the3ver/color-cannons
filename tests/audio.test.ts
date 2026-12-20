@@ -53,7 +53,11 @@ class FakeNode implements AudioNodeLike {
 
 class FakeAudioBuffer implements AudioBufferLike {
   readonly channels: Float32Array[];
-  constructor(numberOfChannels: number, length: number, readonly sampleRate: number) {
+  constructor(
+    numberOfChannels: number,
+    length: number,
+    readonly sampleRate: number,
+  ) {
     this.channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
   }
   getChannelData(channel: number): Float32Array {

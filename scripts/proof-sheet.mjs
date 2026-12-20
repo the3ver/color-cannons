@@ -66,11 +66,7 @@ export function sheetViewportWidth(cols, tileWidth) {
 }
 
 function escapeHtml(s) {
-  return s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+  return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
 export function buildSheetHtml(items, { tileWidth, cols }) {

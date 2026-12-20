@@ -255,9 +255,7 @@ describe('surplus shots and no-softlock invariant', () => {
 
 describe('shipped Fun level distribution for F1/F2', () => {
   it('assigns 1-2 non-motif Fun levels per world and places marks deterministically with >= 1 exposed cell', () => {
-    const funSpecialSpecs = LEVEL_SPECS.filter(
-      (s) => s.mechanics?.marks?.includes('resonance') || s.mechanics?.marks?.includes('drill'),
-    );
+    const funSpecialSpecs = LEVEL_SPECS.filter((s) => s.mechanics?.marks?.includes('resonance') || s.mechanics?.marks?.includes('drill'));
     expect(funSpecialSpecs.length).toBeGreaterThanOrEqual(2);
 
     // Einführungstakt: Resonanz ab L60 (Welt 3), Bohrer ab L77 (Welt 4), davor keine.
@@ -375,9 +373,7 @@ describe('F5 Farb-Combo', () => {
     expect(tapFront(state, 1)).toBe(true);
     state.events.length = 0;
     const ev2 = land().filter((e) => e.type === 'colorCombo');
-    expect(ev2).toEqual([
-      { type: 'colorCombo', color: 0, count: 2, multiplier: BALANCE.fun.colorComboMultipliers[1] },
-    ]);
+    expect(ev2).toEqual([{ type: 'colorCombo', color: 0, count: 2, multiplier: BALANCE.fun.colorComboMultipliers[1] }]);
     expect(colorComboCountFor(state, 0)).toBe(2);
     expect(activeColorCombo(state)).toEqual({
       color: 0,
@@ -389,9 +385,7 @@ describe('F5 Farb-Combo', () => {
     expect(tapFront(state, 2)).toBe(true);
     state.events.length = 0;
     const ev3 = land().filter((e) => e.type === 'colorCombo');
-    expect(ev3).toEqual([
-      { type: 'colorCombo', color: 0, count: 3, multiplier: BALANCE.fun.colorComboMultipliers[2] },
-    ]);
+    expect(ev3).toEqual([{ type: 'colorCombo', color: 0, count: 3, multiplier: BALANCE.fun.colorComboMultipliers[2] }]);
     expect(colorComboMultiplier(3)).toBe(BALANCE.fun.colorComboMultipliers[2]);
 
     // Discarding 2 of them drops combo back to null (count 1)

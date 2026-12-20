@@ -143,9 +143,7 @@ describe('B2: time cubes', () => {
     state.events.length = 0;
     destroyCubes(state, [decode(state.grid, firstIdx!)]);
     expect(state.timeLeftTicks).toBe(1200 + TIME_CUBE_TICKS);
-    expect(state.events).toContainEqual(
-      expect.objectContaining({ type: 'timeBonus', addedTicks: TIME_CUBE_TICKS }),
-    );
+    expect(state.events).toContainEqual(expect.objectContaining({ type: 'timeBonus', addedTicks: TIME_CUBE_TICKS }));
 
     // Cap at MAX_BONUS_TICKS (90 s)
     state.timeLeftTicks = MAX_BONUS_TICKS - 60;

@@ -69,7 +69,10 @@ export function generateRoomCode(randomBytes: (length: number) => Uint8Array = d
 
 /** Trims, uppercases, and strips spaces and hyphens from user input. */
 export function normalizeRoomCode(input: string): string {
-  return input.trim().toUpperCase().replace(/[\s-]+/g, '');
+  return input
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '');
 }
 
 /** True iff `code` has exact length ROOM_CODE_LENGTH and only contains ROOM_CODE_ALPHABET chars. */

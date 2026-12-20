@@ -40,9 +40,7 @@ if (payload.stop_hook_active === true || payload.continuationActive === true) {
 }
 if (
   typeof payload.terminationReason === 'string' &&
-  ['USER_CANCELED', 'ERROR', 'MAX_INVOCATIONS', 'MAX_FORCED_INVOCATIONS', 'MAX_TOKEN_BUDGET_EXCEEDED'].includes(
-    payload.terminationReason,
-  )
+  ['USER_CANCELED', 'ERROR', 'MAX_INVOCATIONS', 'MAX_FORCED_INVOCATIONS', 'MAX_TOKEN_BUDGET_EXCEEDED'].includes(payload.terminationReason)
 ) {
   allowStop(isAgy);
 }

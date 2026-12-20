@@ -1,10 +1,5 @@
 import { isColorId } from './palette';
-import {
-  MAX_COLORS,
-  MAX_SIZE,
-  MIN_COLORS,
-  type Level,
-} from './types';
+import { MAX_COLORS, MAX_SIZE, MIN_COLORS, type Level } from './types';
 
 /**
  * Checks the structural invariants of the Level format.
@@ -28,9 +23,15 @@ export function validateLevelFormat(level: Level): string[] {
   const colors = new Set<number>();
   for (const v of level.voxels) {
     if (
-      !Number.isInteger(v.x) || !Number.isInteger(v.y) || !Number.isInteger(v.z) ||
-      v.x < 0 || v.y < 0 || v.z < 0 ||
-      v.x >= level.size.x || v.y >= level.size.y || v.z >= level.size.z
+      !Number.isInteger(v.x) ||
+      !Number.isInteger(v.y) ||
+      !Number.isInteger(v.z) ||
+      v.x < 0 ||
+      v.y < 0 ||
+      v.z < 0 ||
+      v.x >= level.size.x ||
+      v.y >= level.size.y ||
+      v.z >= level.size.z
     ) {
       errors.push(`voxel ${v.x},${v.y},${v.z} out of bounds`);
       continue;

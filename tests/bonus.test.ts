@@ -289,10 +289,7 @@ describe('bonus mode App & wallet integration', () => {
     const coinVoxel = { x: 0, y: 0, z: 0, color: 0 as const };
     state.bonusCoinsCollected = 15;
     state.inventory.rocket = 2;
-    state.events.push(
-      { type: 'coinFound', voxel: coinVoxel },
-      { type: 'itemFound', item: 'rocket', voxel: coinVoxel },
-    );
+    state.events.push({ type: 'coinFound', voxel: coinVoxel }, { type: 'itemFound', item: 'rocket', voxel: coinVoxel });
     consumeAppEvents(app);
 
     // Wallet must still be completely untouched during play

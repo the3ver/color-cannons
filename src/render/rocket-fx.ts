@@ -190,10 +190,7 @@ export class Flashes {
   constructor() {
     const geo = this.geo;
     for (let i = 0; i < FLASH_POOL; i++) {
-      const outer = new THREE.Mesh(
-        geo,
-        new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, depthWrite: false }),
-      );
+      const outer = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff8c1a, transparent: true, depthWrite: false }));
       const core = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, depthWrite: false }));
       outer.visible = core.visible = false;
       outer.renderOrder = core.renderOrder = 2;

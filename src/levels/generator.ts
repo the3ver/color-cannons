@@ -162,10 +162,7 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
     }
     case 'obelisk': {
       const shaftH = Math.floor(sy * 0.72);
-      const scale =
-        y < shaftH
-          ? 1 - 0.25 * (y / Math.max(1, shaftH))
-          : 0.75 * (1 - (y - shaftH + 0.5) / Math.max(1, sy - shaftH));
+      const scale = y < shaftH ? 1 - 0.25 * (y / Math.max(1, shaftH)) : 0.75 * (1 - (y - shaftH + 0.5) / Math.max(1, sy - shaftH));
       const dx = Math.abs(x + 0.5 - cx) / (cx * scale);
       const dz = Math.abs(z + 0.5 - cz) / (cz * scale);
       return dx <= 1 && dz <= 1;
@@ -175,12 +172,7 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const dx = Math.abs(x + 0.5 - cx) / cx;
       const dy = Math.abs((y + 0.5) / sy - 0.44) / 0.56;
       const dz = Math.abs(z + 0.5 - cz) / cz;
-      return (
-        dx + dy + dz <= PHI &&
-        dy * INV_PHI + dz * PHI <= PHI &&
-        dx * INV_PHI + dy * PHI <= PHI &&
-        dz * INV_PHI + dx * PHI <= PHI
-      );
+      return dx + dy + dz <= PHI && dy * INV_PHI + dz * PHI <= PHI && dx * INV_PHI + dy * PHI <= PHI && dz * INV_PHI + dx * PHI <= PHI;
     }
     case 'matryoshka': {
       const ny = (y + 0.5) / sy;
@@ -317,7 +309,7 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       if (ny < 0.86 && r <= 0.3) return true;
       if (ny >= 0.86 && ny <= 0.98) {
         const dy = (ny - 0.86) / 0.12;
-        if (r * r / (0.3 * 0.3) + dy * dy <= 1) return true;
+        if ((r * r) / (0.3 * 0.3) + dy * dy <= 1) return true;
       }
       // Left arm (lower elbow + vertical forearm).
       if (az <= 0.22) {
@@ -431,19 +423,13 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
   }
 }
 
-const ALL_NEIGHBORS: readonly (readonly [number, number, number])[] = [
-  ...TOP_SIDE_NEIGHBORS,
-  [0, -1, 0],
-];
+const ALL_NEIGHBORS: readonly (readonly [number, number, number])[] = [...TOP_SIDE_NEIGHBORS, [0, -1, 0]];
 
 /**
  * Computes BFS depth from the top/side surface of `shape` (bottom y=0 is not exposed air).
  * Depth 0 = exposed surface cube; depth >= 1 = completely covered from top and sides.
  */
-function computeSurfaceDepth(
-  shape: ShapeKind,
-  size: Size3,
-): { depth: Int16Array; maxDepth: number } {
+function computeSurfaceDepth(shape: ShapeKind, size: Size3): { depth: Int16Array; maxDepth: number } {
   const { x: sx, y: sy, z: sz } = size;
   const total = sx * sy * sz;
   const occupied = new Uint8Array(total);
@@ -514,11 +500,7 @@ function computeSurfaceDepth(
  * with roughly balanced cube counts per shell. Depth 0 is always in shell 0, so every cube in
  * shells >= 1 is completely covered at the start.
  */
-function partitionShells(
-  depth: Int16Array,
-  maxDepth: number,
-  desiredShells: number,
-): { depthToShell: number[]; shells: number } {
+function partitionShells(depth: Int16Array, maxDepth: number, desiredShells: number): { depthToShell: number[]; shells: number } {
   const counts = new Array<number>(maxDepth + 1).fill(0);
   let total = 0;
   for (let i = 0; i < depth.length; i++) {
@@ -638,7 +620,7 @@ function makePatternColor(
       return (x, y, z) => {
         const angle = (Math.atan2(z + 0.5 - cz, x + 0.5 - cx) + Math.PI) / twoPi;
         const u = angle + dir * y * invY * turns + phase;
-        const idx = (((Math.floor(u * n) % n) + n) % n);
+        const idx = ((Math.floor(u * n) % n) + n) % n;
         return palette[idx]!;
       };
     }
@@ -752,9 +734,8 @@ function makePatternColor(
             // crisp heart silhouette (two top lobes, cleft, V-point) with beveled Z thickness
             // reaching d=1 on front, back, sides, and top so every radial sector uncovers it.
             const au = Math.abs(u);
-            const dLobe = ((au - 0.48) ** 2 + (v - 0.42) ** 2) / (0.5 ** 2);
-            const dPoint =
-              v <= 0.42 && v >= -0.94 ? (au / Math.max(0.01, 0.98 * ((v + 0.94) / 1.36))) ** 2 : Infinity;
+            const dLobe = ((au - 0.48) ** 2 + (v - 0.42) ** 2) / 0.5 ** 2;
+            const dPoint = v <= 0.42 && v >= -0.94 ? (au / Math.max(0.01, 0.98 * ((v + 0.94) / 1.36))) ** 2 : Infinity;
             const d2 = Math.min(dLobe, dPoint);
             if (d2 <= 1 && Math.abs(w) <= 0.16 + 0.84 * (1 - d2) ** 2) {
               return coreColor;
@@ -845,9 +826,7 @@ function makePatternColor(
           }
         }
       }
-      const defaultEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
-        cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, 0),
-      );
+      const defaultEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) => cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, 0));
       const tiltedEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
         cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, MAX_TILT),
       );
@@ -929,10 +908,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     }
   }
 
-  const mechanics: LevelMechanics | undefined =
-    spec.pattern === 'niche-shells'
-      ? { ...spec.mechanics, tilt: true }
-      : spec.mechanics;
+  const mechanics: LevelMechanics | undefined = spec.pattern === 'niche-shells' ? { ...spec.mechanics, tilt: true } : spec.mechanics;
   return {
     format: 1,
     id: spec.id,
@@ -967,8 +943,7 @@ export function generateLevel(spec: LevelSpec): Level {
 export function previewLevel(spec: LevelSpec): Level {
   let n = 0;
   for (let y = 0; y < spec.size.y; y++)
-    for (let z = 0; z < spec.size.z; z++)
-      for (let x = 0; x < spec.size.x; x++) if (inShape(spec.shape, x, y, z, spec.size)) n++;
+    for (let z = 0; z < spec.size.z; z++) for (let x = 0; x < spec.size.x; x++) if (inShape(spec.shape, x, y, z, spec.size)) n++;
   const placeholder: Voxel = { x: 0, y: 0, z: 0, color: 0 };
   const mechanics = spec.pattern === 'niche-shells' ? { ...spec.mechanics, tilt: true } : spec.mechanics;
   return {

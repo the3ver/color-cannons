@@ -491,7 +491,10 @@ describe('App (jsdom)', () => {
       root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
       openSettings();
       root.querySelector<HTMLButtonElement>('.settings-lexicon')!.click();
-      expect([...root.querySelectorAll<HTMLElement>('.mech-lexicon .mech-card')].map((c) => c.dataset.mechanic)).toEqual(['lock-stone', 'rocket-cube']);
+      expect([...root.querySelectorAll<HTMLElement>('.mech-lexicon .mech-card')].map((c) => c.dataset.mechanic)).toEqual([
+        'lock-stone',
+        'rocket-cube',
+      ]);
       expect(root.querySelector('.mech-count')?.textContent).toMatch(/^2 von \d+ entdeckt$/);
       expect(root.dataset.paused).toBe('true');
       root.querySelector<HTMLButtonElement>('.mech-close')!.click();
@@ -517,7 +520,14 @@ describe('App (jsdom)', () => {
       app.onEvent(app.state, { type: 'columnUnlock', column: 1, keyColor: 0 });
       expect(root.querySelector<HTMLButtonElement>('.info-btn')!.hidden).toBe(false);
       expect(root.querySelector<HTMLElement>('.mech-toast')!.hidden).toBe(false);
-      app.startPvpMatch({ selectedLevelId: 10, matchSeed: 7, phase: 'playing', opponentCleared: 0, opponentTotal: 0, countdownRemainingMs: 0 });
+      app.startPvpMatch({
+        selectedLevelId: 10,
+        matchSeed: 7,
+        phase: 'playing',
+        opponentCleared: 0,
+        opponentTotal: 0,
+        countdownRemainingMs: 0,
+      });
       expect(root.querySelector<HTMLButtonElement>('.info-btn')!.hidden).toBe(true);
       expect(root.querySelector<HTMLElement>('.mech-toast')!.hidden).toBe(true);
     });
@@ -705,9 +715,7 @@ describe('App (jsdom)', () => {
     });
 
     it('does not call getBoundingClientRect on frames where no card changes cell', () => {
-      const rectSpy = vi
-        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-        .mockImplementation(() => makeRect(0, 0, 40, 40));
+      const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => makeRect(0, 0, 40, 40));
 
       new App(root, { level: 1 });
       flushFrames(1000);
@@ -811,7 +819,14 @@ describe('App (jsdom)', () => {
         return app;
       };
       const pvp = playDecay();
-      pvp.startPvpMatch({ selectedLevelId: 1, matchSeed: 7, phase: 'playing', opponentCleared: 0, opponentTotal: 0, countdownRemainingMs: 0 });
+      pvp.startPvpMatch({
+        selectedLevelId: 1,
+        matchSeed: 7,
+        phase: 'playing',
+        opponentCleared: 0,
+        opponentTotal: 0,
+        countdownRemainingMs: 0,
+      });
       flushFrames(7000);
       expect([root.querySelector<HTMLElement>('.pvp-hud')!.hidden, root.dataset.infected, root.dataset.decayed]).toEqual([false, '0', '0']);
 
@@ -1286,9 +1301,7 @@ describe('App (jsdom)', () => {
       expect(root.dataset.status).toBe('won');
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(25);
 
-      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find(
-        (b) => b.textContent === 'Weiter',
-      );
+      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find((b) => b.textContent === 'Weiter');
       expect(nextBtn).toBeDefined();
       nextBtn!.click();
 
@@ -1311,9 +1324,7 @@ describe('App (jsdom)', () => {
       expect(root.dataset.status).toBe('won');
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(BALANCE.items.prices.rocket);
 
-      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find(
-        (b) => b.textContent === 'Weiter',
-      );
+      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find((b) => b.textContent === 'Weiter');
       expect(nextBtn).toBeDefined();
       nextBtn!.click();
 
@@ -1333,9 +1344,7 @@ describe('App (jsdom)', () => {
       }
       expect(root.dataset.status).toBe('won');
 
-      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find(
-        (b) => b.textContent === 'Weiter',
-      );
+      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find((b) => b.textContent === 'Weiter');
       expect(nextBtn).toBeDefined();
       nextBtn!.click();
 
@@ -1431,7 +1440,13 @@ describe('App (jsdom)', () => {
       new App(root, { level: 1 });
       flushFrames(1000);
       const hidden = (id: string) => root.querySelector<HTMLElement>(`.item-slot[data-item="${id}"]`)!.hidden;
-      expect([hidden('rocket'), hidden('joker'), hidden('turbo'), hidden('recolor'), hidden('quake')]).toEqual([false, false, true, true, true]);
+      expect([hidden('rocket'), hidden('joker'), hidden('turbo'), hidden('recolor'), hidden('quake')]).toEqual([
+        false,
+        false,
+        true,
+        true,
+        true,
+      ]);
       root.replaceChildren();
       new App(root, { level: 1, items: { recolor: 1, quake: 1 } });
       flushFrames(1000);
@@ -1823,12 +1838,8 @@ describe('App (jsdom)', () => {
       for (const w of [1, 2, 3]) {
         expect(root.querySelector(`.world-section[data-world="${w}"] .special-btn[data-special="rockets-only"]`)).toBeNull();
       }
-      expect(
-        root.querySelector('.world-section[data-world="3"] .special-btn[data-special="frost-armor"].locked'),
-      ).not.toBeNull();
-      const lockedBtn = root.querySelector<HTMLButtonElement>(
-        '.world-section[data-world="4"] .special-btn[data-special="rockets-only"]',
-      )!;
+      expect(root.querySelector('.world-section[data-world="3"] .special-btn[data-special="frost-armor"].locked')).not.toBeNull();
+      const lockedBtn = root.querySelector<HTMLButtonElement>('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]')!;
       expect(lockedBtn).not.toBeNull();
       expect(lockedBtn.classList.contains('locked')).toBe(true);
       expect(lockedBtn.getAttribute('aria-disabled')).toBe('true');
@@ -1841,9 +1852,7 @@ describe('App (jsdom)', () => {
       const root2 = document.createElement('div');
       document.body.replaceChildren(root2);
       new App(root2);
-      const openBtn = root2.querySelector<HTMLButtonElement>(
-        '.world-section[data-world="4"] .special-btn[data-special="rockets-only"]',
-      )!;
+      const openBtn = root2.querySelector<HTMLButtonElement>('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]')!;
       expect(openBtn.classList.contains('locked')).toBe(false);
       expect(openBtn.textContent).toContain('∞ Raketen');
       openBtn.click();
@@ -1921,7 +1930,12 @@ describe('App (jsdom)', () => {
       localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 80: 3 } }));
       const app = new App(root, { special: 'rockets-only' }) as unknown as {
         state: {
-          grid: { count: number; size: { x: number; y: number; z: number }; has(x: number, y: number, z: number): boolean; remove(x: number, y: number, z: number): void };
+          grid: {
+            count: number;
+            size: { x: number; y: number; z: number };
+            has(x: number, y: number, z: number): boolean;
+            remove(x: number, y: number, z: number): void;
+          };
           stars: number;
           rocketsUsed: number;
         };
@@ -1931,9 +1945,7 @@ describe('App (jsdom)', () => {
       // Clear all cubes in state and step once to trigger win.
       const { x: sx, y: sy, z: sz } = app.state.grid.size;
       for (let y = 0; y < sy; y++)
-        for (let z = 0; z < sz; z++)
-          for (let x = 0; x < sx; x++)
-            if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
+        for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
       app.state.rocketsUsed = 18;
       app.state.stars = 3;
       flushFrames(1050);
@@ -1958,7 +1970,11 @@ describe('App (jsdom)', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 100, items: { rocket: 1, turbo: 0, joker: 0, decay: 2 } }));
       const app = new App(root) as unknown as {
         state: {
-          grid: { size: { x: number; y: number; z: number }; has: (x: number, y: number, z: number) => boolean; remove: (x: number, y: number, z: number) => void };
+          grid: {
+            size: { x: number; y: number; z: number };
+            has: (x: number, y: number, z: number) => boolean;
+            remove: (x: number, y: number, z: number) => void;
+          };
           sporesUsed: number;
           stars: number;
         };
@@ -1970,9 +1986,7 @@ describe('App (jsdom)', () => {
 
       const { x: sx, y: sy, z: sz } = app.state.grid.size;
       for (let z = 0; z < sz; z++)
-        for (let y = 0; y < sy; y++)
-          for (let x = 0; x < sx; x++)
-            if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
+        for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
       app.state.sporesUsed = 19;
       app.state.stars = 3;
       flushFrames(1050);
@@ -2079,9 +2093,7 @@ describe('App (jsdom)', () => {
       root.replaceChildren();
       rafQueue = [];
       new App(root);
-      expect(root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-time')?.dataset.bestTimeMs).toBe(
-        String(recordedMs),
-      );
+      expect(root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-time')?.dataset.bestTimeMs).toBe(String(recordedMs));
     });
 
     it('loads legacy progress.v1 without bestTimeMs and renders list cleanly without a time label', () => {
@@ -2125,7 +2137,11 @@ describe('App (jsdom)', () => {
       localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3 }, bestTimeMs: { 1: 18500 } }));
       const app = new App(root, { level: 1 }) as unknown as {
         state: {
-          grid: { size: { x: number; y: number; z: number }; has(x: number, y: number, z: number): boolean; remove(x: number, y: number, z: number): void };
+          grid: {
+            size: { x: number; y: number; z: number };
+            has(x: number, y: number, z: number): boolean;
+            remove(x: number, y: number, z: number): void;
+          };
           tick: number;
           stars: number;
         };
@@ -2133,9 +2149,7 @@ describe('App (jsdom)', () => {
       flushFrames(1000);
       const { x: sx, y: sy, z: sz } = app.state.grid.size;
       for (let y = 0; y < sy; y++)
-        for (let z = 0; z < sz; z++)
-          for (let x = 0; x < sx; x++)
-            if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
+        for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
       // 18.1 s at 60 Hz -> 1086 ticks (flushFrames(1050) advances 3 ticks to 1088 = 18133 ms, still 0:18).
       app.state.tick = 1085;
       app.state.stars = 3;
@@ -2510,9 +2524,17 @@ describe('App (jsdom)', () => {
         expect(navObs).toBeDefined();
 
         let mockHeight = 84.2;
-        vi.spyOn(nav, 'getBoundingClientRect').mockImplementation(
-          () => ({ top: 0, bottom: mockHeight, left: 0, right: 380, width: 380, height: mockHeight, x: 0, y: 0, toJSON: () => ({}) }),
-        );
+        vi.spyOn(nav, 'getBoundingClientRect').mockImplementation(() => ({
+          top: 0,
+          bottom: mockHeight,
+          left: 0,
+          right: 380,
+          width: 380,
+          height: mockHeight,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }));
         navObs!.cb([], navObs as unknown as ResizeObserver);
         expect(list.style.getPropertyValue('--world-nav-h')).toBe('85px');
 

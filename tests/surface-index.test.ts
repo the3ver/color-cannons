@@ -63,7 +63,13 @@ describe('VoxelGrid surface index', () => {
 });
 
 // Reference: findTarget as it was before the surface index (full grid scan in index order).
-function refPick(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: Vec3, color: ColorId | null, rank: (x: number, y: number, z: number) => [number, number]): Voxel | null {
+function refPick(
+  grid: VoxelGrid,
+  reserved: ReadonlySet<number>,
+  eye: Vec3,
+  color: ColorId | null,
+  rank: (x: number, y: number, z: number) => [number, number],
+): Voxel | null {
   let bp = Infinity;
   let bs = Infinity;
   let best: Voxel | null = null;

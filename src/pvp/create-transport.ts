@@ -32,10 +32,7 @@ export function parsePvpTransportKind(search: string | URLSearchParams): PvpTran
  * Creates a `PvpTransport` for the given room code using either Trystero (default)
  * or BroadcastChannel (when `kind: 'broadcast'` or `?pvpTransport=broadcast`).
  */
-export async function createPvpTransport(
-  roomCode: string,
-  options: CreatePvpTransportOptions = {},
-): Promise<PvpTransport> {
+export async function createPvpTransport(roomCode: string, options: CreatePvpTransportOptions = {}): Promise<PvpTransport> {
   const kind = options.kind ?? (options.search !== undefined ? parsePvpTransportKind(options.search) : 'trystero');
   if (kind === 'broadcast') {
     return createBroadcastTransport(roomCode, options.broadcast);

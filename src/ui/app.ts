@@ -1751,7 +1751,7 @@ export class App {
     const card = el('div', 'pick-card');
     card.append(
       el('h2', 'pick-title', pick.item === 'recolor' ? 'Neue Farbe für die Kanone' : 'Farb-Beben: Farbe wählen'),
-      el('p', 'pick-text', ITEMS[pick.item].effect),
+      el('p', 'pick-text', pick.item === 'recolor' ? 'Die Schüsse der Kanone bleiben.' : ITEMS[pick.item].effect),
     );
     const grid = el('div', 'pick-colors');
     for (const c of colors) {

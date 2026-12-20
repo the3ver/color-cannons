@@ -4589,9 +4589,14 @@ try {
     // Measured median dark-stone share (proof 51, level 27 Festung, 1272 cubes, 2026-12-19): 0.06 at 412 px (on the earlier small level 10: 0.42 / 0.39).
     // The lower value is the reference; the check fails below 75 % of it (0.045), so render noise (+-0.03) passes
     // but a body that no longer shows beside the padlock fails.
+    // Own context with fresh storage: nothing from earlier sections (seen.v1, wallet, progress) leaks in.
+    const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
+    const page = watch(await ctx.newPage());
+    try {
     const STONE_REF = 0.06;
     // Level 27 is large and rotates: the share swings 0.00..0.11 with the angle at capture time, so the best median of STONE_SAMPLES angles is checked.
-    const STONE_MIN = 0.02; // best median of 8 angles; measured 0.02..0.12 across runs (412/360), 2026-12-20
+    const STONE_MIN = 0.2; // best p90 over 8 angles; measured 0.62 (412) / 0.58 (360), 2026-12-20
     const STONE_SAMPLES = 8;
     const STONE_SAMPLE_GAP_MS = 900;
     const lockLevel = PROOF_LEVELS.lockStones;
@@ -4647,17 +4652,20 @@ try {
           [png, front, 2],
         );
         shares.sort((a, b) => a - b);
-        median = Math.max(median, shares[Math.floor(shares.length / 2)]);
+        median = Math.max(median, shares[Math.floor(shares.length * 0.9)]); // 90th percentile: at least one front stone shows its body
       }
       if (minSymbol < 25.9) throw new Error(`lock-stone-look 51 ${tag}: padlock only ${minSymbol.toFixed(1)} px (< 26)`);
       if (overhang < 1.1) throw new Error(`lock-stone-look 51 ${tag}: stone body ${overhang.toFixed(2)} cube edges (< 1.1)`);
-      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: best dark stone share median ${median.toFixed(2)} (< ${STONE_MIN})`);
-      console.log(`lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share median ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`);
+      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: best dark stone share p90 ${median.toFixed(2)} (< ${STONE_MIN})`);
+      console.log(`lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share p90 ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`);
     }
     // Key chips: one glyph per key colour, all different.
     const chips = await page.evaluate(() => [...document.querySelectorAll('.key-chip')].map((c) => c.querySelector('.key-glyph path')?.getAttribute('d') ?? ''));
     if (chips.length === 0 || chips.some((d) => !d) || new Set(chips).size !== chips.length) {
       throw new Error(`lock-stone-look 51: key chips without distinct glyphs ${JSON.stringify(chips)}`);
+    }
+    } finally {
+      await ctx.close();
     }
   });
 

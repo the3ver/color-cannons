@@ -8,6 +8,7 @@ import {
   QUAKE_TICKS,
   recolorCannon,
   step,
+  tapFront,
   type GameEvent,
   type GameState,
 } from '../src/core/game';
@@ -215,6 +216,32 @@ describe('Farb-Beben (colorQuake)', () => {
     colorQuake(s, 0);
     run(s, QUAKE_TICKS + 2);
     expect(s.status).toBe('won');
+  });
+
+  it('a shot in flight whose target the quake destroys fizzles without a crash', () => {
+    const s = createGame(stripes());
+    colorQuakeStock(s);
+    const col = s.rows[0].findIndex((c) => c?.color === 1);
+    expect(tapFront(s, col)).toBe(true);
+    let shot = s.projectiles.find((p) => p.kind === 'shot');
+    for (let i = 0; i < 120 && !shot; i++) {
+      step(s);
+      s.events.length = 0;
+      shot = s.projectiles.find((p) => p.kind === 'shot');
+    }
+    expect(shot).toBeDefined();
+    const t = shot!.target;
+    expect(colorQuake(s, shot!.color!)).toBe(true);
+    const events: GameEvent[] = [];
+    for (let i = 0; i < QUAKE_TICKS + 10 && s.status === 'playing'; i++) {
+      step(s);
+      events.push(...s.events);
+      s.events.length = 0;
+    }
+    expect(s.projectiles.some((p) => p.id === shot!.id)).toBe(false);
+    expect(s.grid.has(t.x, t.y, t.z)).toBe(false);
+    expect(s.reserved.size).toBe(0);
+    expect(s.remaining[shot!.color!]).toBe(0);
   });
 
   it('is blocked without stock, for a missing color, while a quake runs and in item-only modes', () => {

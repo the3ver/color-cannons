@@ -1605,6 +1605,37 @@ try {
     console.log(`shop 18a: world 2 shop (level ${lvl}) with unlock cards turbo+recolor, prices ${prices}, cards gone after reload`);
   });
 
+  section('57', 'shop-world3', 'page', async () => {
+    // 57. Shop world 3: the Farb-Beben unlock card and shop card show up, price PRICES.quake (2000).
+    // Own context: seen.v1, wallet and progress must not leak into later sections.
+    const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
+    const page = watch(await ctx.newPage());
+    try {
+    const lvl = PROOF_LEVELS.shopLevels[2];
+    if (PROOF_LEVELS.worldStarts[2] > lvl) throw new Error('shop level outside world 3');
+    await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
+    await page.evaluate(() => localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['item:rocket', 'item:joker', 'item:turbo', 'item:recolor'])));
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    await page.click(`.level-btn[data-level="${lvl}"]`);
+    await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
+    await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:quake"]');
+    if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.quake))) throw new Error('unlock card shows no quake price');
+    await page.click('.mech-ok');
+    await page.waitForSelector('.mech-intro', { state: 'detached' });
+    const quake = page.locator('.shop-item[data-item="quake"]');
+    if ((await quake.count()) !== 1) throw new Error('shop world 3: no Farb-Beben card');
+    await quake.scrollIntoViewIfNeeded();
+    const price = await quake.locator('.shop-buy-price').textContent();
+    if (price !== '2000' || PRICES.quake !== 2000) throw new Error(`shop world 3: quake price ${price} (PRICES ${PRICES.quake}), expected 2000`);
+    await capture(page, { path: `${OUT}/57-shop-w3-quake.png` });
+    console.log(`shop 57: world 3 shop (level ${lvl}) shows Farb-Beben card, price ${price}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   section('54', 'recolor', 'game', async () => {
     // 54. Umfärber: tap item, tap a waiting cannon, pick a new color: the cannon keeps its shots and changes color.
     await load(`?level=${PROOF_LEVELS.fun}&items=recolor:1`);
@@ -2454,7 +2485,7 @@ try {
 
   // 25. Endspurt (Issue #60): automatic turbo fire rate on the last remaining color.
   section('25', 'endspurt', 'game', async () => {
-    await load('?level=1&autoplay=1&speed=16&items=turbo:1');
+    await load('?level=1&autoplay=1&speed=16&items=turbo:1&telemetry=1');
 
     // Verify initial state: no endspurt, banner hidden, no board turbo-fire.
     const before = await gp.evaluate(() => {
@@ -2792,8 +2823,9 @@ try {
           const text = el.querySelector('.level-label-text')?.textContent?.trim();
           const hasSvg = Boolean(el.querySelector('.level-label-icon svg'));
           const bg = getComputedStyle(el).backgroundColor;
-          if (!id || !text || !hasSvg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') {
-            bad.push({ level: btn.dataset.level, id, text, hasSvg, bg });
+          const clipped = el.scrollWidth > el.clientWidth + 1; // label text must not overflow its badge
+          if (!id || !text || !hasSvg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent' || clipped) {
+            bad.push({ level: btn.dataset.level, id, text, hasSvg, bg, clipped });
           } else {
             bgs.set(id, bg);
           }
@@ -2838,6 +2870,7 @@ try {
             text: badge?.querySelector('.level-label-text')?.textContent?.trim() ?? '',
             hasSvg: Boolean(badge?.querySelector('.level-label-icon svg')),
             bg,
+            badgeClipped: badge ? badge.scrollWidth > badge.clientWidth + 1 : true,
             nameText: name?.textContent?.trim() ?? '',
             nameScrollWidth: name?.scrollWidth ?? 0,
             nameClientWidth: name?.clientWidth ?? 0,
@@ -2849,6 +2882,7 @@ try {
           info.text !== expectedText ||
           !info.hasSvg ||
           info.bg === 'rgba(0, 0, 0, 0)' ||
+          info.badgeClipped ||
           info.nameText === '' // long names are cut with an ellipsis (.hud-name) next to the 40 px info button
         ) {
           throw new Error(`level-labels HUD check failed for ${selector}: ${JSON.stringify(info)}`);
@@ -4555,9 +4589,16 @@ try {
     // Measured median dark-stone share (proof 51, level 27 Festung, 1272 cubes, 2026-12-19): 0.06 at 412 px (on the earlier small level 10: 0.42 / 0.39).
     // The lower value is the reference; the check fails below 75 % of it (0.045), so render noise (+-0.03) passes
     // but a body that no longer shows beside the padlock fails.
+    // Own context with fresh storage: nothing from earlier sections (seen.v1, wallet, progress) leaks in.
+    const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
+    const page = watch(await ctx.newPage());
+    try {
     const STONE_REF = 0.06;
-    // Level 27 is large and rotates: the share swings 0.01..0.11 with the angle at capture time, so the share is only logged.
-    const STONE_MIN = 0; // threshold off: on level 27 the share is 0.00..0.11, padlock size and body ratio are still checked
+    // Level 27 is large and rotates: the share swings 0.00..0.11 with the angle at capture time, so the best median of STONE_SAMPLES angles is checked.
+    const STONE_MIN = 0.2; // best p90 over 8 angles; measured 0.62 (412) / 0.58 (360), 2026-12-20
+    const STONE_SAMPLES = 8;
+    const STONE_SAMPLE_GAP_MS = 900;
     const lockLevel = PROOF_LEVELS.lockStones;
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
@@ -4572,49 +4613,59 @@ try {
       await page.waitForTimeout(600);
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
       const file = `${OUT}/51-lock-stone-${tag}.png`;
-      await capture(page, { path: file });
-      const screens = await page.evaluate(() => window.__lockStoneScreens());
-      const front = screens.slice(0, 12);
-      const minSymbol = Math.min(...front.map((s) => s.symbol));
+      // The shape rotates, so the share depends on the angle at capture time: sample several angles, take the best median.
+      let minSymbol = Infinity;
+      let overhang = Infinity;
+      let median = 0;
+      for (let sample = 0; sample < STONE_SAMPLES; sample++) {
+        if (sample > 0) await page.waitForTimeout(STONE_SAMPLE_GAP_MS);
+        await capture(page, { path: file });
+        const screens = await page.evaluate(() => window.__lockStoneScreens());
+        const front = screens.slice(0, 12);
+        minSymbol = Math.min(minSymbol, ...front.map((s) => s.symbol));
+        overhang = Math.min(overhang, ...front.map((s) => s.body / s.cube));
+        const png = readFileSync(file).toString('base64');
+        const shares = await page.evaluate(
+          async ([b64, pts, scale]) => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${b64}`;
+            await img.decode();
+            const c = document.createElement('canvas');
+            c.width = img.width;
+            c.height = img.height;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            return pts.map((s) => {
+              const half = Math.round((s.cube * scale) / 2);
+              const x0 = Math.max(0, Math.round(s.x * scale) - half);
+              const y0 = Math.max(0, Math.round(s.y * scale) - half);
+              const d = g.getImageData(x0, y0, half * 2, half * 2).data;
+              let dark = 0;
+              for (let i = 0; i < d.length; i += 4) {
+                const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+                const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+                if (mx < 110 && mx - mn < 40) dark++;
+              }
+              return dark / (d.length / 4);
+            });
+          },
+          [png, front, 2],
+        );
+        shares.sort((a, b) => a - b);
+        median = Math.max(median, shares[Math.floor(shares.length * 0.9)]); // 90th percentile: at least one front stone shows its body
+      }
       if (minSymbol < 25.9) throw new Error(`lock-stone-look 51 ${tag}: padlock only ${minSymbol.toFixed(1)} px (< 26)`);
-      const overhang = Math.min(...front.map((s) => s.body / s.cube));
       if (overhang < 1.1) throw new Error(`lock-stone-look 51 ${tag}: stone body ${overhang.toFixed(2)} cube edges (< 1.1)`);
-      const png = readFileSync(file).toString('base64');
-      const shares = await page.evaluate(
-        async ([b64, pts, scale]) => {
-          const img = new Image();
-          img.src = `data:image/png;base64,${b64}`;
-          await img.decode();
-          const c = document.createElement('canvas');
-          c.width = img.width;
-          c.height = img.height;
-          const g = c.getContext('2d');
-          g.drawImage(img, 0, 0);
-          return pts.map((s) => {
-            const half = Math.round((s.cube * scale) / 2);
-            const x0 = Math.max(0, Math.round(s.x * scale) - half);
-            const y0 = Math.max(0, Math.round(s.y * scale) - half);
-            const d = g.getImageData(x0, y0, half * 2, half * 2).data;
-            let dark = 0;
-            for (let i = 0; i < d.length; i += 4) {
-              const mx = Math.max(d[i], d[i + 1], d[i + 2]);
-              const mn = Math.min(d[i], d[i + 1], d[i + 2]);
-              if (mx < 110 && mx - mn < 40) dark++;
-            }
-            return dark / (d.length / 4);
-          });
-        },
-        [png, front, 2],
-      );
-      shares.sort((a, b) => a - b);
-      const median = shares[Math.floor(shares.length / 2)];
-      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: dark stone share median ${median.toFixed(2)} (< ${STONE_MIN})`);
-      console.log(`lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share median ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`);
+      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: best dark stone share p90 ${median.toFixed(2)} (< ${STONE_MIN})`);
+      console.log(`lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share p90 ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`);
     }
     // Key chips: one glyph per key colour, all different.
     const chips = await page.evaluate(() => [...document.querySelectorAll('.key-chip')].map((c) => c.querySelector('.key-glyph path')?.getAttribute('d') ?? ''));
     if (chips.length === 0 || chips.some((d) => !d) || new Set(chips).size !== chips.length) {
       throw new Error(`lock-stone-look 51: key chips without distinct glyphs ${JSON.stringify(chips)}`);
+    }
+    } finally {
+      await ctx.close();
     }
   });
 

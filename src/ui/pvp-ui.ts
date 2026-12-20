@@ -47,12 +47,12 @@ export interface PvpBarMetrics {
   readonly leadText: string;
 }
 
-/** Formats a plain-German lead summary shown below the two PvP bars (handles singular "1 Würfel" and ties). */
+/** Formats a plain-German lead summary shown below the two PvP bars ("1 Würfel" and ties). */
 export function formatPvpLeadText(delta: number): string {
   const safeDelta = Number.isFinite(delta) ? Math.trunc(delta) : 0;
   if (safeDelta === 0) return 'Gleichauf';
   const count = Math.abs(safeDelta);
-  const unit = count === 1 ? 'Würfel' : 'Würfel';
+  const unit = 'Würfel'; // same word for singular and plural
   return safeDelta > 0
     ? `Du liegst ${count} ${unit} vorn`
     : `Gegner liegt ${count} ${unit} vorn`;

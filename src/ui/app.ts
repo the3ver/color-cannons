@@ -119,8 +119,9 @@ import { PerfOverlay } from './perf';
 
 const DT = 1 / TICK_HZ;
 const MAX_STEPS_PER_FRAME = 8;
-const SHOP_PURCHASE_ANIM_MS = 520;
-const SHOP_REJECT_ANIM_MS = 420;
+/** Shop animation durations: single source, handed to `style.css` as `--shop-purchase-ms` / `--shop-reject-ms`. */
+export const SHOP_PURCHASE_ANIM_MS = 520;
+export const SHOP_REJECT_ANIM_MS = 420;
 const SHOP_COIN_COUNTDOWN_MS = 360;
 
 export interface AppOptions {
@@ -138,6 +139,8 @@ export interface AppOptions {
   bonusDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
   perf?: boolean;
+  /** Proof only: measure the fire rate into `data-fire-rate-*` (`?telemetry=1`); off in production. */
+  telemetry?: boolean;
   /** Start inventory for every level (proof helper `?items=rocket:3`). */
   items?: Partial<Inventory>;
   /** Start the interactive tutorial immediately (`?tutorial=1`). */
@@ -328,6 +331,8 @@ export class App {
   constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
     this.root = root;
     this.speed = opts.speed ?? 1;
+    root.style.setProperty('--shop-purchase-ms', `${SHOP_PURCHASE_ANIM_MS}ms`);
+    root.style.setProperty('--shop-reject-ms', `${SHOP_REJECT_ANIM_MS}ms`);
     this.settings = loadSettings(localStorage);
     this.tutorialLayer.hidden = true;
     this.tutorialLayer.append(this.tutorialRing, this.tutorialBubble);
@@ -2019,7 +2024,7 @@ export class App {
       case 'shot': {
         const prevTick = this.lastShotTickBySlot[e.projectile.slot] ?? null;
         this.lastShotTickBySlot[e.projectile.slot] = state.tick;
-        if (prevTick !== null) {
+        if (this.opts.telemetry && prevTick !== null) {
           const gap = state.tick - prevTick;
           // Exclude hold-fire pauses; normal interval is ~12.4 ticks, turbo/endspurt ~6.2 ticks.
           const maxGap = state.endspurt ? 10 : 18;
@@ -2557,10 +2562,12 @@ export class App {
     }).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
     this.root.dataset.endspurt = state.endspurt ? '1' : '0';
-    this.root.dataset.fireRateNormal =
-      this.normalShotGaps > 0 ? (TICK_HZ / (this.normalShotGapSum / this.normalShotGaps)).toFixed(2) : '';
-    this.root.dataset.fireRateEndspurt =
-      this.endspurtShotGaps > 0 ? (TICK_HZ / (this.endspurtShotGapSum / this.endspurtShotGaps)).toFixed(2) : '';
+    if (this.opts.telemetry) {
+      this.root.dataset.fireRateNormal =
+        this.normalShotGaps > 0 ? (TICK_HZ / (this.normalShotGapSum / this.normalShotGaps)).toFixed(2) : '';
+      this.root.dataset.fireRateEndspurt =
+        this.endspurtShotGaps > 0 ? (TICK_HZ / (this.endspurtShotGapSum / this.endspurtShotGaps)).toFixed(2) : '';
+    }
     const turboFire = (state.turboTicks > 0 || state.endspurt) && state.status === 'playing';
     this.boardEl.classList.toggle('turbo-fire', turboFire);
     this.endspurtBanner.hidden = !(state.endspurt && state.status === 'playing');

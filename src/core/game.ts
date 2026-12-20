@@ -75,7 +75,6 @@ export const CHAIN_ROCKET_TICKS = Math.round(BALANCE.bonus.chainRocketDelaySecon
 export const SANDSTORM_INTERVAL_TICKS = Math.round(BALANCE.special.sandstorm.intervalSeconds * TICK_HZ);
 /** Sandsturm: duration of each storm in ticks (6 s = 360 ticks). */
 export const SANDSTORM_DURATION_TICKS = Math.round(BALANCE.special.sandstorm.durationSeconds * TICK_HZ);
-/** Full turn of the shape in ticks. */
 /** Base fire rate of a level in shots per `FIRE_PERIOD_TICKS`: grows linearly with the cube count. */
 export function fireShotsFor(level: Pick<Level, 'voxels'>): number {
   return Math.round(FIRE_SHOTS * (1 + level.voxels.length / BALANCE.timing.fireCubesRef));
@@ -99,6 +98,7 @@ export function endspurtFireFactor(state: Pick<GameState, 'endspurt' | 'endspurt
   return a + (b - a) * endspurtProgress(state);
 }
 
+/** Full turn of the shape in ticks. */
 export const ROTATION_TICKS = BALANCE.camera.rotationPeriodSeconds * TICK_HZ;
 
 /** Shape rotation in radians at a (possibly fractional) tick. */
@@ -129,7 +129,7 @@ export interface SlotCannon {
   active: boolean;
   /** Ticks left until the cannon finishes landing and activates automatically. */
   landingTicks: number;
-  /** Fractional-tick cooldown accumulator in units of 1/FIRE_SHOTS ticks; fires when <= 0. */
+  /** Fire cooldown: `FIRE_PERIOD_TICKS` is added after each shot, reduced per tick by the level's fire rate (shots per period); fires when <= 0. */
   cooldown: number;
 }
 
@@ -1379,13 +1379,27 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
   if (
     (state.mode === 'rockets-only' && item !== 'rocket') ||
     (state.mode === 'spores-only' && item !== 'decay') ||
-    // Spores exist only in their special level; Umfärber and Farb-Beben take a choice (`recolorCannon`, `colorQuake`).
-    (item === 'decay' && !infiniteSpore) ||
-    item === 'recolor' ||
-    item === 'quake'
+    // Spores exist only in their special level.
+    (item === 'decay' && !infiniteSpore)
   ) {
     state.events.push({ type: 'blocked' });
     return false;
+  }
+  switch (item) {
+    case 'recolor':
+    case 'quake':
+      // Own input path (`recolorCannon`, `colorQuake`), never via useItem.
+      state.events.push({ type: 'blocked' });
+      return false;
+    case 'rocket':
+    case 'turbo':
+    case 'joker':
+    case 'decay':
+      break;
+    default: {
+      const unknown: never = item;
+      throw new Error(`useItem: unknown item ${String(unknown)}`);
+    }
   }
   if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && item !== 'decay' && state.inventory[item] <= 0)) {
     state.events.push({ type: 'blocked' });
@@ -1461,8 +1475,7 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     state.events.push({ type: 'jokerPlace', slot, cannon });
     return true;
   }
-  const unhandled: never = item;
-  return unhandled;
+  throw new Error(`useItem: unhandled item ${item}`);
 }
 
 /** Position of a waiting cannon: `row` 0 = front (tappable), 1 = back. */

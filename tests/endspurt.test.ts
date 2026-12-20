@@ -176,6 +176,7 @@ describe('endspurt (automatic turbo on last remaining color)', () => {
     expect(at(0)).toBe(BALANCE.timing.fireShots);
     expect(at(100)).toBeGreaterThan(121);
     expect(at(3000)).toBe(2 * BALANCE.timing.fireShots);
+    expect(at(6000)).toBe(3 * BALANCE.timing.fireShots);
     expect(at(5000)).toBeGreaterThan(at(2500));
   });
 

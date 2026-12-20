@@ -2790,8 +2790,9 @@ try {
           const text = el.querySelector('.level-label-text')?.textContent?.trim();
           const hasSvg = Boolean(el.querySelector('.level-label-icon svg'));
           const bg = getComputedStyle(el).backgroundColor;
-          if (!id || !text || !hasSvg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') {
-            bad.push({ level: btn.dataset.level, id, text, hasSvg, bg });
+          const clipped = el.scrollWidth > el.clientWidth + 1; // label text must not overflow its badge
+          if (!id || !text || !hasSvg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent' || clipped) {
+            bad.push({ level: btn.dataset.level, id, text, hasSvg, bg, clipped });
           } else {
             bgs.set(id, bg);
           }
@@ -2836,6 +2837,7 @@ try {
             text: badge?.querySelector('.level-label-text')?.textContent?.trim() ?? '',
             hasSvg: Boolean(badge?.querySelector('.level-label-icon svg')),
             bg,
+            badgeClipped: badge ? badge.scrollWidth > badge.clientWidth + 1 : true,
             nameText: name?.textContent?.trim() ?? '',
             nameScrollWidth: name?.scrollWidth ?? 0,
             nameClientWidth: name?.clientWidth ?? 0,
@@ -2847,6 +2849,7 @@ try {
           info.text !== expectedText ||
           !info.hasSvg ||
           info.bg === 'rgba(0, 0, 0, 0)' ||
+          info.badgeClipped ||
           info.nameText === '' // long names are cut with an ellipsis (.hud-name) next to the 40 px info button
         ) {
           throw new Error(`level-labels HUD check failed for ${selector}: ${JSON.stringify(info)}`);

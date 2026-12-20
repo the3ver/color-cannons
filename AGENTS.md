@@ -4,7 +4,8 @@ Android-Spiel für Handy (Hochformat) und Tablet (Hoch- und Querformat). Eine Vo
 
 ## Befehle
 - `npm run dev`: Dev-Server
-- `npm run check`: stiller Schnell-Check (`tsc --noEmit` + `test:fast`, 1 Zeile bei Grün, nur Fehler bei Rot, mit Cache). `npm run check:full`: inkl. voller Suite. Details: `docs/befehle-proof-bench.md`.
+- `npm run check`: stiller Schnell-Check (`biome lint` + `tsc --noEmit` + `test:fast`, 1 Zeile bei Grün, nur Fehler bei Rot, mit Cache). `npm run check:full`: inkl. voller Suite. Details: `docs/befehle-proof-bench.md`.
+- `npm run lint`: Biome-Linter (`biome.json`, Formatter aus)
 - `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 100 Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`

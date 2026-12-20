@@ -882,7 +882,9 @@ export class App {
       const section = el('section', 'world-section');
       section.dataset.world = String(group.world.id);
       // World palette as CSS variables (--wc0..--wc5, index = ColorId) for themed list styling.
-      paletteHex(group.world.id).forEach((hex, i) => section.style.setProperty(`--wc${i}`, hexCss(hex)));
+      paletteHex(group.world.id).forEach((hex, i) => {
+        section.style.setProperty(`--wc${i}`, hexCss(hex));
+      });
       const earnedStars = group.specs.reduce((sum, s) => sum + (progress.stars[s.id] ?? 0), 0);
       const maxStars = group.specs.length * 3;
       const header = el('div', 'world-header');
@@ -1587,7 +1589,10 @@ export class App {
         return;
       }
       let ok = false;
-      this.input((s) => ((ok = useItem(s, aim.item, cell)), ok));
+      this.input((s) => {
+        ok = useItem(s, aim.item, cell);
+        return ok;
+      });
       if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: aim.item as ItemId });
     }
   }
@@ -1652,7 +1657,10 @@ export class App {
           return;
         }
         let ok = false;
-        this.input((s) => ((ok = tapFront(s, column)), ok));
+        this.input((s) => {
+          ok = tapFront(s, column);
+          return ok;
+        });
         if (ok && this.tutorial) this.advanceTutorialAction({ type: 'tapFront', column });
       }
     });

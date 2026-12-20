@@ -1,6 +1,6 @@
 name: APK
 
-# Every PR: typecheck, tests, deleted-tests check (no APK, saves Actions minutes).
+# Every PR: lint, typecheck, tests, deleted-tests check (no APK, saves Actions minutes).
 # Tag v* or manual run: additionally builds the debug APK and attaches it to the release of that tag.
 on:
   pull_request:
@@ -54,6 +54,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Lint
+        run: npm run lint
 
       - name: Tests
         run: npm run typecheck && npm test

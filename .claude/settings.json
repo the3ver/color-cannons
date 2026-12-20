@@ -3,7 +3,6 @@
     "deny": [
       "Read(./node_modules/**)",
       "Read(./dist/**)",
-      "Read(./proof/**)",
       "Read(./.claude/worktrees/**)",
       "Read(./android/app/build/**)",
       "Read(./.env*)",
@@ -18,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/hooks/pre-tool-guard.mjs",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/pre-tool-guard.mjs\"",
             "timeout": 120
           }
         ]
@@ -28,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/hooks/pre-tool-guard.mjs",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/pre-tool-guard.mjs\"",
             "timeout": 10
           }
         ]
@@ -39,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/hooks/stop-check.mjs",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/stop-check.mjs\"",
             "timeout": 120
           }
         ]

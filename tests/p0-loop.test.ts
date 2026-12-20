@@ -13,7 +13,9 @@ describe('guard-lib', () => {
     const root = '/repo';
     expect(checkReadPath('/repo/node_modules/three/package.json', root)).toMatch(/node_modules/);
     expect(checkReadPath('dist/assets/index.js', root)).toMatch(/dist/);
-    expect(checkReadPath('proof/1-level-list.png', root)).toMatch(/proof/);
+    expect(checkReadPath('proof/trace.log', root)).toMatch(/proof/);
+    expect(checkReadPath('proof/1-level-list.png', root)).toBeNull();
+    expect(checkReadPath('proof/sub/shot.webp', root)).toBeNull();
     expect(checkReadPath('.claude/worktrees/foo/src/main.ts', root)).toMatch(/\.claude\/worktrees/);
     expect(checkReadPath('android/app/build/outputs/apk/app.apk', root)).toMatch(/android\/app\/build/);
     expect(checkReadPath('.env', root)).toMatch(/\.env/);
@@ -25,6 +27,9 @@ describe('guard-lib', () => {
     expect(checkReadPath('tests/contracts.test.ts', root)).toBeNull();
     expect(checkReadPath('scripts/check.mjs', root)).toBeNull();
     expect(checkReadPath('android/app/build.gradle', root)).toBeNull();
+    // Worktree session root and paths outside repo root must not trigger Read-Guard
+    expect(checkReadPath('/repo/.claude/worktrees/w/src/main.ts', '/repo/.claude/worktrees/w')).toBeNull();
+    expect(checkReadPath('/home/dev/proof/a.txt', root)).toBeNull();
   });
 
   it('blocks destructive git commands and flags git commit for pre-commit check', () => {
@@ -32,9 +37,11 @@ describe('guard-lib', () => {
     expect(checkShellCommand('git reset --hard HEAD~1')).toMatchObject({ action: 'deny' });
     expect(checkShellCommand('git push --force origin feat/x')).toMatchObject({ action: 'deny' });
     expect(checkShellCommand('git push -f')).toMatchObject({ action: 'deny' });
+    expect(checkShellCommand('git push origin +main')).toMatchObject({ action: 'deny' });
     expect(checkShellCommand('git clean -fd')).toMatchObject({ action: 'deny' });
     expect(checkShellCommand('git branch -D old-branch')).toMatchObject({ action: 'deny' });
     expect(checkShellCommand('git checkout -- .')).toMatchObject({ action: 'deny' });
+    expect(checkShellCommand('git checkout .')).toMatchObject({ action: 'deny' });
     expect(checkShellCommand('cd repo && git reset --hard')).toMatchObject({ action: 'deny' });
 
     expect(checkShellCommand('git commit -m "feat: x"')).toEqual({ action: 'check-commit' });
@@ -42,9 +49,12 @@ describe('guard-lib', () => {
 
     expect(checkShellCommand('git status')).toEqual({ action: 'allow' });
     expect(checkShellCommand('git push origin chore/p0-loop')).toEqual({ action: 'allow' });
+    expect(checkShellCommand('git push origin feat/a+b')).toEqual({ action: 'allow' });
     expect(checkShellCommand('git push --force-with-lease origin chore/p0-loop')).toEqual({ action: 'allow' });
     expect(checkShellCommand('git branch -d merged-branch')).toEqual({ action: 'allow' });
     expect(checkShellCommand('git reset --soft HEAD~1')).toEqual({ action: 'allow' });
+    expect(checkShellCommand('git checkout -b x .')).toEqual({ action: 'allow' });
+    expect(checkShellCommand('git checkout main .')).toEqual({ action: 'allow' });
     expect(checkShellCommand('echo "git reset --hard"')).toEqual({ action: 'allow' });
   });
 
@@ -109,10 +119,11 @@ describe('check.mjs helpers & hook configs', () => {
   it('ships valid .claude/settings.json and .agents/hooks.json with Read-Guards and hooks', () => {
     const claude = JSON.parse(readFileSync('.claude/settings.json', 'utf8'));
     expect(claude.permissions.deny).toContain('Read(./node_modules/**)');
-    expect(claude.permissions.deny).toContain('Read(./proof/**)');
+    expect(claude.permissions.deny).not.toContain('Read(./proof/**)');
     expect(claude.permissions.deny).toContain('Read(./dist/**)');
     expect(claude.hooks.PreToolUse.length).toBeGreaterThanOrEqual(1);
     expect(claude.hooks.Stop.length).toBeGreaterThanOrEqual(1);
+    expect(claude.hooks.Stop[0].hooks[0].command).toContain('$CLAUDE_PROJECT_DIR');
 
     const agy = JSON.parse(readFileSync('.agents/hooks.json', 'utf8'));
     expect(agy['p0-guards'].PreToolUse.length).toBeGreaterThanOrEqual(2);

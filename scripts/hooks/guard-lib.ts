@@ -1,6 +1,6 @@
 // Pure guard logic for Claude Code (.claude/settings.json) and Antigravity (.agents/hooks.json).
 // Erasable TypeScript only: Node loads this file directly, Vitest tests it.
-import { relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 
 const BLOCKED_DIRS = [
   'node_modules',
@@ -10,24 +10,30 @@ const BLOCKED_DIRS = [
   'android/app/build',
 ];
 
+const PROOF_IMAGE_RE = /\.(?:png|jpe?g|webp|gif)$/i;
+
 /**
  * Returns a human-readable deny reason if reading `filePath` is blocked by Read-Guards,
  * or `null` if allowed.
  */
 export function checkReadPath(filePath: string, repoRoot: string = process.cwd()): string | null {
   if (!filePath) return null;
-  const normalized = filePath.replace(/\\/g, '/');
   const rel = relative(resolve(repoRoot), resolve(repoRoot, filePath)).replace(/\\/g, '/');
-  const candidates = [rel, normalized];
+  if (!rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) {
+    return null;
+  }
 
   for (const dir of BLOCKED_DIRS) {
     const re = new RegExp(`(?:^|/)${dir.replace(/\./g, '\\.')}(?:/|$)`);
-    if (candidates.some((c) => re.test(c))) {
+    if (re.test(rel)) {
+      if (dir === 'proof' && PROOF_IMAGE_RE.test(rel)) {
+        continue;
+      }
       return `Read-Guard: reading "${dir}/" is blocked (generated/noise directory).`;
     }
   }
 
-  const base = normalized.split('/').pop() ?? '';
+  const base = rel.split('/').pop() ?? '';
   if (/^\.env(?:\.|$)/i.test(base)) {
     return `Read-Guard: reading "${base}" is blocked (sensitive env file).`;
   }
@@ -103,8 +109,8 @@ export function checkShellCommand(command: string): ShellGuardDecision {
     if (subcmd === 'reset' && /(?:^|\s)--hard(?:\s|$)/.test(rest)) {
       return { action: 'deny', reason: 'Git-Guardrail: "git reset --hard" is blocked (destructive).' };
     }
-    if (subcmd === 'push' && /(?:^|\s)(?:--force|-f)(?:\s|$)/.test(rest)) {
-      return { action: 'deny', reason: 'Git-Guardrail: "git push --force/-f" is blocked (destructive).' };
+    if (subcmd === 'push' && (/(?:^|\s)(?:--force|-f)(?:\s|$)/.test(rest) || /(?:^|\s)\+\S+/.test(rest))) {
+      return { action: 'deny', reason: 'Git-Guardrail: "git push --force/-f/+ref" is blocked (destructive).' };
     }
     if (subcmd === 'clean' && /(?:^|\s)(?:--force|-[a-zA-Z]*f[a-zA-Z]*)(?:\s|$)/.test(rest)) {
       return { action: 'deny', reason: 'Git-Guardrail: "git clean -f" is blocked (destructive).' };
@@ -112,7 +118,7 @@ export function checkShellCommand(command: string): ShellGuardDecision {
     if (subcmd === 'branch' && /(?:^|\s)-D(?:\s|$)/.test(rest)) {
       return { action: 'deny', reason: 'Git-Guardrail: "git branch -D" is blocked (destructive).' };
     }
-    if (subcmd === 'checkout' && /(?:^|\s)(?:--\s+)?\.(?:\s|$)/.test(rest)) {
+    if (subcmd === 'checkout' && /^\s*(?:(?:-f|--force)\s+)?(?:--\s+)?\.(?:\s|$)/.test(rest)) {
       return { action: 'deny', reason: 'Git-Guardrail: "git checkout -- ." is blocked (destructive).' };
     }
     if (subcmd === 'commit' && !/(?:^|\s)(?:--help|-h)(?:\s|$)/.test(rest)) {

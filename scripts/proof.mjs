@@ -4557,8 +4557,10 @@ try {
     // The lower value is the reference; the check fails below 75 % of it (0.045), so render noise (+-0.03) passes
     // but a body that no longer shows beside the padlock fails.
     const STONE_REF = 0.06;
-    // Level 27 is large and rotates: the share swings 0.01..0.11 with the angle at capture time, so the share is only logged.
-    const STONE_MIN = 0; // threshold off: on level 27 the share is 0.00..0.11, padlock size and body ratio are still checked
+    // Level 27 is large and rotates: the share swings 0.00..0.11 with the angle at capture time, so the best median of STONE_SAMPLES angles is checked.
+    const STONE_MIN = 0.04; // best median of 6 angles measured 0.08 (412) and 0.12 (360), 2026-12-20
+    const STONE_SAMPLES = 6;
+    const STONE_SAMPLE_GAP_MS = 700;
     const lockLevel = PROOF_LEVELS.lockStones;
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
@@ -4573,43 +4575,50 @@ try {
       await page.waitForTimeout(600);
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
       const file = `${OUT}/51-lock-stone-${tag}.png`;
-      await capture(page, { path: file });
-      const screens = await page.evaluate(() => window.__lockStoneScreens());
-      const front = screens.slice(0, 12);
-      const minSymbol = Math.min(...front.map((s) => s.symbol));
+      // The shape rotates, so the share depends on the angle at capture time: sample several angles, take the best median.
+      let minSymbol = Infinity;
+      let overhang = Infinity;
+      let median = 0;
+      for (let sample = 0; sample < STONE_SAMPLES; sample++) {
+        if (sample > 0) await page.waitForTimeout(STONE_SAMPLE_GAP_MS);
+        await capture(page, { path: file });
+        const screens = await page.evaluate(() => window.__lockStoneScreens());
+        const front = screens.slice(0, 12);
+        minSymbol = Math.min(minSymbol, ...front.map((s) => s.symbol));
+        overhang = Math.min(overhang, ...front.map((s) => s.body / s.cube));
+        const png = readFileSync(file).toString('base64');
+        const shares = await page.evaluate(
+          async ([b64, pts, scale]) => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${b64}`;
+            await img.decode();
+            const c = document.createElement('canvas');
+            c.width = img.width;
+            c.height = img.height;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            return pts.map((s) => {
+              const half = Math.round((s.cube * scale) / 2);
+              const x0 = Math.max(0, Math.round(s.x * scale) - half);
+              const y0 = Math.max(0, Math.round(s.y * scale) - half);
+              const d = g.getImageData(x0, y0, half * 2, half * 2).data;
+              let dark = 0;
+              for (let i = 0; i < d.length; i += 4) {
+                const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+                const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+                if (mx < 110 && mx - mn < 40) dark++;
+              }
+              return dark / (d.length / 4);
+            });
+          },
+          [png, front, 2],
+        );
+        shares.sort((a, b) => a - b);
+        median = Math.max(median, shares[Math.floor(shares.length / 2)]);
+      }
       if (minSymbol < 25.9) throw new Error(`lock-stone-look 51 ${tag}: padlock only ${minSymbol.toFixed(1)} px (< 26)`);
-      const overhang = Math.min(...front.map((s) => s.body / s.cube));
       if (overhang < 1.1) throw new Error(`lock-stone-look 51 ${tag}: stone body ${overhang.toFixed(2)} cube edges (< 1.1)`);
-      const png = readFileSync(file).toString('base64');
-      const shares = await page.evaluate(
-        async ([b64, pts, scale]) => {
-          const img = new Image();
-          img.src = `data:image/png;base64,${b64}`;
-          await img.decode();
-          const c = document.createElement('canvas');
-          c.width = img.width;
-          c.height = img.height;
-          const g = c.getContext('2d');
-          g.drawImage(img, 0, 0);
-          return pts.map((s) => {
-            const half = Math.round((s.cube * scale) / 2);
-            const x0 = Math.max(0, Math.round(s.x * scale) - half);
-            const y0 = Math.max(0, Math.round(s.y * scale) - half);
-            const d = g.getImageData(x0, y0, half * 2, half * 2).data;
-            let dark = 0;
-            for (let i = 0; i < d.length; i += 4) {
-              const mx = Math.max(d[i], d[i + 1], d[i + 2]);
-              const mn = Math.min(d[i], d[i + 1], d[i + 2]);
-              if (mx < 110 && mx - mn < 40) dark++;
-            }
-            return dark / (d.length / 4);
-          });
-        },
-        [png, front, 2],
-      );
-      shares.sort((a, b) => a - b);
-      const median = shares[Math.floor(shares.length / 2)];
-      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: dark stone share median ${median.toFixed(2)} (< ${STONE_MIN})`);
+      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: best dark stone share median ${median.toFixed(2)} (< ${STONE_MIN})`);
       console.log(`lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share median ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`);
     }
     // Key chips: one glyph per key colour, all different.

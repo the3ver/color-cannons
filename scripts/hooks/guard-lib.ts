@@ -97,7 +97,7 @@ function parseGitSubcommand(segment: string): { subcmd: string; rest: string } |
  * Inspects a shell command for destructive git operations (deny) or `git commit` (run check first).
  */
 export function checkShellCommand(command: string): ShellGuardDecision {
-  if (!command || !command.trim()) return { action: 'allow' };
+  if (!command?.trim()) return { action: 'allow' };
 
   let needsCommitCheck = false;
 

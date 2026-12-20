@@ -176,7 +176,7 @@ export function createHitParticles(capacity = DEFAULT_PARTICLE_CAPACITY): HitPar
       if (disposed || activeCount === 0) return;
       if (!(dt > 0) || !Number.isFinite(dt)) return;
 
-      const step = dt > MAX_DT ? MAX_DT : dt;
+      const step = Math.min(dt, MAX_DT);
       let i = 0;
 
       while (i < activeCount) {

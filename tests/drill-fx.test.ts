@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { DRILL_DIAMETER, DRILL_TIP_AHEAD, DRILL_TRAVEL_SECONDS, DrillEffects, drillCubeDelay } from '../src/render/fun-fx';
 

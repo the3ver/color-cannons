@@ -143,7 +143,7 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
     case 'star': {
       const dx = Math.abs(x + 0.5 - cx) / cx;
       const dz = Math.abs(z + 0.5 - cz) / cz;
-      return Math.pow(dx, 0.75) + Math.pow(dz, 0.75) <= 1;
+      return dx ** 0.75 + dz ** 0.75 <= 1;
     }
     case 'octagon': {
       const dx = Math.abs(x + 0.5 - cx) / cx;
@@ -299,7 +299,7 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
         if ((r * r) / (0.36 * 0.36) + budDy * budDy <= 1) return true;
         const angle = Math.atan2(nz, nx);
         const lobe = Math.max(0, Math.cos(5 * angle));
-        const petalR = 0.28 + 0.7 * Math.pow(lobe, 0.75);
+        const petalR = 0.28 + 0.7 * lobe ** 0.75;
         const petalY = 0.72 + 0.06 * r;
         if (r <= petalR && Math.abs(ny - petalY) <= 0.12) return true;
       }
@@ -363,7 +363,7 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       const angle = Math.atan2(nz, nx);
       const ridge = 1 + 0.04 * Math.cos(7 * angle);
       // Steep volcanic cone tapering to a distinct summit rim.
-      const outerR = (0.98 - 0.52 * Math.pow(ny, 0.78)) * ridge;
+      const outerR = (0.98 - 0.52 * ny ** 0.78) * ridge;
       if (r > outerR) return false;
       // Deep, wide open crater bowl at the summit (clearly visible at default elevation).
       if (ny > 0.48) {

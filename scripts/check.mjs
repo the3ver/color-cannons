@@ -112,7 +112,7 @@ export function runCheck({ cwd = process.cwd(), full = false, useCache = true } 
 
   // 1. Biome lint
   const biomeBin = join(cwd, 'node_modules/.bin/biome');
-  const biome = spawnSync(biomeBin, ['lint', '--diagnostic-level=error', '--colors=off', '.'], { cwd, encoding: 'utf8' });
+  const biome = spawnSync(biomeBin, ['lint', '--error-on-warnings', '--colors=off', '.'], { cwd, encoding: 'utf8' });
   if (biome.status !== 0) {
     const err = `${biome.stdout ?? ''}\n${biome.stderr ?? ''}`.trim() || `biome exited with code ${biome.status}`;
     return { ok: false, cached: false, output: err };

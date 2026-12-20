@@ -1488,7 +1488,10 @@ export class App {
     const end = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
-      this.input((s) => (releaseShape(s), true));
+      this.input((s) => {
+        releaseShape(s);
+        return true;
+      });
     };
     this.gameScreen.addEventListener('pointerdown', (e) => {
       if (drag || (e.target as Element).closest('.board, .hud, .item-bar, .overlay, button')) return;
@@ -1511,7 +1514,10 @@ export class App {
         this.onTutorialBlocked();
         return;
       }
-      this.input((s) => (dragShape(s, dAngle, dTilt), true));
+      this.input((s) => {
+        dragShape(s, dAngle, dTilt);
+        return true;
+      });
       if (this.tutorial) this.advanceTutorialAction({ type: 'dragShape', deltaRad: Math.hypot(dAngle, dTilt) });
     });
     this.gameScreen.addEventListener('pointerup', end);

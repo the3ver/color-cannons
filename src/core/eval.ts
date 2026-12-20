@@ -30,7 +30,7 @@ export function isBlocked(state: GameState): boolean {
   let mask = 0;
   for (let i = 0; i < state.slots.length; i++) {
     const s = state.slots[i];
-    if (!s || !s.active || s.landingTicks > 0) return false;
+    if (!s?.active || s.landingTicks > 0) return false;
     if (s.color === null) return false; // Joker hits any color
     mask |= 1 << s.color;
   }

@@ -175,7 +175,7 @@ describe('F2 drill cubes', () => {
 
     const ev = state.events.find((e) => e.type === 'drill');
     expect(ev).toBeDefined();
-    if (!ev || ev.type !== 'drill') throw new Error('unreachable');
+    if (ev?.type !== 'drill') throw new Error('unreachable');
     expect(ev.axis).toBe('z');
     expect(ev.start).toEqual({ x: 1, y: 0, z: 4 });
     expect(ev.end).toEqual({ x: 1, y: 0, z: 0 });

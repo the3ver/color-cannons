@@ -13,7 +13,7 @@ import {
   step,
   useItem,
 } from '../src/core/game';
-import { voxelDepths, VoxelGrid } from '../src/core/grid';
+import { type VoxelGrid, voxelDepths } from '../src/core/grid';
 import type { ColorId, Level, LevelMechanics, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 import { worldForLevel } from '../src/levels/worlds';

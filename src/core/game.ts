@@ -233,7 +233,7 @@ export function colorComboCountFor(state: Pick<GameState, 'level' | 'slots'>, co
   if (!state.level.mechanics?.colorCombo) return 0;
   let count = 0;
   for (const cannon of state.slots) {
-    if (cannon && cannon.active && cannon.color === color) count++;
+    if (cannon?.active && cannon.color === color) count++;
   }
   return count;
 }
@@ -252,7 +252,7 @@ export function activeColorCombo(
   if (!state.level.mechanics?.colorCombo) return null;
   const counts = [0, 0, 0, 0, 0, 0];
   for (const cannon of state.slots) {
-    if (cannon && cannon.active && cannon.color !== null) counts[cannon.color]!++;
+    if (cannon?.active && cannon.color !== null) counts[cannon.color]!++;
   }
   let bestColor: ColorId | null = null;
   let bestCount = 1;
@@ -1440,13 +1440,11 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
       state.events.push({ type: 'blocked' });
       return false;
     }
-    {
-      if (!infiniteRocket) state.inventory.rocket--;
-      state.rocketsUsed++;
-      if (infiniteRocket) {
-        state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
-        if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
-      }
+    if (!infiniteRocket) state.inventory.rocket--;
+    state.rocketsUsed++;
+    if (infiniteRocket) {
+      state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
+      if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
     }
     const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
     const projectile: Projectile = {

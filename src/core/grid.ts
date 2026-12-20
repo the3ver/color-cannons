@@ -183,7 +183,7 @@ export class VoxelGrid {
    */
   forEachSurfaceCell(
     color: ColorId | null,
-    fn: (index: number, x: number, y: number, z: number, color: ColorId) => boolean | void,
+    fn: (index: number, x: number, y: number, z: number, color: ColorId) => unknown,
   ): boolean {
     const sx = this.size.x;
     const sxz = sx * this.size.z;

@@ -815,7 +815,6 @@ try {
     const DECAY_SLOT = '.item-slot[data-item="decay"]';
     const decayCubesBefore = Number(await ds('cubes'));
     let decayAimed = '';
-    let infectedMax = 0;
     // Spores are unlimited: throws at the centre of the flower (0.25 s cooldown) until the infection has spread.
     const center = JSON.parse((await ds('shapeCenter')) || '[206,339]');
     const aimPoints = [
@@ -1577,7 +1576,7 @@ try {
         !document.querySelector('.board')?.hidden &&
         document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
     );
-    console.log('special 17a-17e: in world 4, locked before L80, unlock-all + L80 open, data-world=4, skips shop, ∞ rocket, 2 explosions, 360px clean, automated win (stars201=' + winState.stars201 + '), wallet items untouched, normal level restored ok');
+    console.log(`special 17a-17e: in world 4, locked before L80, unlock-all + L80 open, data-world=4, skips shop, ∞ rocket, 2 explosions, 360px clean, automated win (stars201=${winState.stars201}), wallet items untouched, normal level restored ok`);
   });
 
   section('18', 'shop-world2', 'page', async () => {
@@ -3677,7 +3676,7 @@ try {
       return { animationName: before.animationName, opacity: Number(before.opacity) };
     });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    if (!reducedInfo || reducedInfo.animationName !== 'none' || reducedInfo.opacity > 0.3) {
+    if (reducedInfo?.animationName !== 'none' || reducedInfo.opacity > 0.3) {
       throw new Error(`special-sandstorm 39c reduced-motion check failed: ${JSON.stringify(reducedInfo)}`);
     }
 
@@ -4604,7 +4603,6 @@ try {
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
-    const STONE_REF = 0.06;
     // Level 27 is large and rotates: the share swings 0.00..0.11 with the angle at capture time, so the best median of STONE_SAMPLES angles is checked.
     const STONE_MIN = 0.2; // best p90 over 8 angles; measured 0.62 (412) / 0.58 (360), 2026-12-20
     const STONE_SAMPLES = 8;
@@ -4798,7 +4796,7 @@ try {
         await p.waitForFunction(
           () => {
             const d = document.getElementById('app')?.dataset;
-            if (d?.pulse === 'rocket-cube' && !window.__sawRocket) window.__sawRocket = d.pulseCells + ' cells';
+            if (d?.pulse === 'rocket-cube' && !window.__sawRocket) window.__sawRocket = `${d.pulseCells} cells`;
             return d?.pulse === '';
           },
           undefined,
@@ -4807,7 +4805,7 @@ try {
         const endTick = Number(await data(p, 'tick'));
         const left = endTick - releaseTick;
         const sawRocket = await p.evaluate(() => window.__sawRocket);
-        must(!sawRocket || !sawRocket.startsWith('0 '), `rocket-cube step started without a visible cell (dead 2 s), saw ${sawRocket}`);
+        must(!sawRocket?.startsWith('0 '), `rocket-cube step started without a visible cell (dead 2 s), saw ${sawRocket}`);
         must(left <= 190, `after the peak at most 1 s + one 2 s step remain, saw ${left} ticks`);
         must((await p.locator('.pulse-bubble:visible').count()) === 0, 'bubble still visible after the pulse');
         console.log(`mechanic-pulse 52 ${tag}: pulse ended ${left} ticks after the peak, no dead step (rocket-cube: ${sawRocket ?? 'skipped'}), bubble gone`);
@@ -5199,7 +5197,7 @@ try {
       const attrOn = await p.getAttribute('#app', 'data-color-symbols');
       if (attrOn !== 'true') throw new Error(`expected data-color-symbols="true", got ${attrOn}`);
       const cubesOn = await p.evaluate(() => window.__cubeSymbols?.());
-      if (!cubesOn || !cubesOn.enabled || !cubesOn.active || cubesOn.cubePx < cubesOn.minPx || cubesOn.withSymbol <= 0) {
+      if (!cubesOn?.enabled || !cubesOn.active || cubesOn.cubePx < cubesOn.minPx || cubesOn.withSymbol <= 0) {
         throw new Error(`L1 cube symbols expected active, got ${JSON.stringify(cubesOn)}`);
       }
 
@@ -5258,7 +5256,7 @@ try {
       await p.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.largeLevel}"]`);
       await p.waitForTimeout(300);
       const cubesLarge = await p.evaluate(() => window.__cubeSymbols?.());
-      if (!cubesLarge || !cubesLarge.enabled || cubesLarge.active || cubesLarge.cubePx >= cubesLarge.minPx || cubesLarge.withSymbol !== 0) {
+      if (!cubesLarge?.enabled || cubesLarge.active || cubesLarge.cubePx >= cubesLarge.minPx || cubesLarge.withSymbol !== 0) {
         throw new Error(`L${PROOF_LEVELS.largeLevel} cubes expected below threshold, got ${JSON.stringify(cubesLarge)}`);
       }
       const cannonsLarge = await checkCannons(true);

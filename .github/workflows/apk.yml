@@ -1,7 +1,7 @@
 name: APK
 
-# Every PR: tests + debug APK as workflow artifact.
-# Tag v*: additionally attaches the APK to the GitHub release of that tag.
+# Every PR: typecheck, tests, deleted-tests check (no APK, saves Actions minutes).
+# Tag v* or manual run: additionally builds the debug APK and attaches it to the release of that tag.
 on:
   pull_request:
   push:
@@ -14,6 +14,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a PR cancels its older run; tag and manual runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
@@ -39,7 +44,9 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v6
+      - name: Set up Java
+        if: github.event_name != 'pull_request'
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 25
@@ -58,9 +65,12 @@ jobs:
         run: node scripts/check-deleted-tests.ts "origin/$BASE_REF" HEAD
 
       - name: Build debug APK
+        if: github.event_name != 'pull_request'
         run: npm run apk
 
-      - uses: actions/upload-artifact@v7
+      - name: Upload APK
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
         with:
           name: color-cannons-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk

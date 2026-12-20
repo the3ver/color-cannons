@@ -164,6 +164,27 @@ describe('release workflow', () => {
     expect(step).toContain('exit 1');
   });
 
+  it('builds the APK only for tags and manual runs, not for pull requests (Actions minutes)', () => {
+    const stepOf = (marker: string) => {
+      const start = yml.indexOf(marker);
+      expect(start).toBeGreaterThan(-1);
+      const next = yml.indexOf('\n      - ', start + 1);
+      return yml.slice(start, next === -1 ? undefined : next);
+    };
+    const notOnPr = "if: github.event_name != 'pull_request'";
+    for (const marker of ['- name: Set up Java', '- name: Build debug APK', '- name: Upload APK']) {
+      expect(stepOf(marker)).toContain(notOnPr);
+    }
+    for (const marker of ['- name: Install', '- name: Tests']) {
+      expect(stepOf(marker)).not.toContain('if:');
+    }
+  });
+
+  it('cancels superseded pull request runs but never tag runs', () => {
+    expect(yml).toMatch(/concurrency:\n\s+group: .*github\.event\.pull_request\.number \|\| github\.ref/);
+    expect(yml).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+  });
+
   it('uses github.base_ref only via env and does not refetch the base branch', () => {
     expect(yml).not.toMatch(/run:[^\n]*\$\{\{\s*github\.base_ref/);
     expect(yml).not.toMatch(/git fetch/);

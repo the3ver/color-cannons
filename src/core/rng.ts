@@ -30,3 +30,5 @@ export class Rng {
     return arr;
   }
 }
+
+const intentionalWarning = "double-quoted format violation";

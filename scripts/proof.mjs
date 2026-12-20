@@ -2475,7 +2475,7 @@ try {
 
   // 25. Endspurt (Issue #60): automatic turbo fire rate on the last remaining color.
   section('25', 'endspurt', 'game', async () => {
-    await load('?level=1&autoplay=1&speed=16&items=turbo:1');
+    await load('?level=1&autoplay=1&speed=16&items=turbo:1&telemetry=1');
 
     // Verify initial state: no endspurt, banner hidden, no board turbo-fire.
     const before = await gp.evaluate(() => {

@@ -324,7 +324,6 @@ describe('spores-only core mode', () => {
     const target = level.voxels[0]!;
     const target2 = level.voxels[level.voxels.length - 1]!;
 
-    expect(state.inventory.decay).toBe(0);
     expect(useItem(state, 'rocket', target)).toBe(false);
     expect(useItem(state, 'turbo')).toBe(false);
     expect(useItem(state, 'joker')).toBe(false);
@@ -334,7 +333,6 @@ describe('spores-only core mode', () => {
 
     // First spore succeeds with 0 inventory.
     expect(useItem(state, 'decay', target)).toBe(true);
-    expect(state.inventory.decay).toBe(0);
     expect(state.sporesUsed).toBe(1);
     expect(state.stars).toBe(3);
     expect(state.sporeCooldownTicks).toBe(SPORE_COOLDOWN_TICKS);
@@ -347,7 +345,6 @@ describe('spores-only core mode', () => {
     stepMany(state, SPORE_COOLDOWN_TICKS);
     expect(state.sporeCooldownTicks).toBe(0);
     expect(useItem(state, 'decay', target2)).toBe(true);
-    expect(state.inventory.decay).toBe(0);
     expect(state.sporesUsed).toBe(2);
     expect(state.stars).toBe(3);
 
@@ -368,11 +365,11 @@ describe('spores-only core mode', () => {
   it('does not increment sporesUsed for normal decay throws outside spores-only mode', () => {
     const level = LEVELS[0]!;
     const state = createGame(level);
-    state.inventory.decay = 2;
     const target = level.voxels[0]!;
 
-    expect(useItem(state, 'decay', target)).toBe(true);
-    expect(state.inventory.decay).toBe(1);
+    // Spores exist only in their special level: no gameplay path throws decay in a normal level.
+    expect(useItem(state, 'decay', target)).toBe(false);
+    expect(state.projectiles).toHaveLength(0);
     expect(state.sporesUsed).toBe(0);
   });
 });

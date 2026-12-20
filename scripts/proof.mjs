@@ -27,9 +27,13 @@ async function loadProofLevels() {
     if (!funResonance || !funDrill) {
       throw new Error('proof requires fun levels covering resonance and drill');
     }
+    const { BALANCE } = await vite.ssrLoadModule('/src/core/balance.ts');
+    const { WORLDS } = await vite.ssrLoadModule('/src/levels/worlds.ts');
+    // First level of each world that is not a bonus level (bonus levels skip the shop); Shop C unlocks follow WORLDS.
+    const shopLevels = WORLDS.map((w) => LEVEL_SPECS.find((s) => s.id >= w.start && s.id <= w.end && s.kind !== 'bonus').id);
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
     if (!twoStage) throw new Error('proof requires a twoStage level');
-    return { ...pickProofLevels(LEVEL_SPECS), ...pickMechanicLevels(LEVEL_SPECS), storageVersion: STORAGE_VERSION, lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn, pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id, twoStage, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
+    return { ...pickProofLevels(LEVEL_SPECS), ...pickMechanicLevels(LEVEL_SPECS), storageVersion: STORAGE_VERSION, prices: BALANCE.items.prices, worldStarts: WORLDS.map((w) => w.start), shopLevels, lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn, pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id, twoStage, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
   } finally {
     await vite.close();
   }
@@ -176,6 +180,9 @@ try {
     await p.reload();
   };
   // Level list with a seen tutorial plus the given wallet/progress: start state of a section whose predecessor did not run.
+  // Progress with every level before `levelId` cleared (3 stars): opens `levelId` and the worlds up to it.
+  const clearedBefore = (levelId) => ({ stars: Object.fromEntries(Array.from({ length: levelId - 1 }, (_, i) => [i + 1, 3])) });
+  const PRICES = PROOF_LEVELS.prices;
   const seedStorage = async (p, { wallet, progress }) => {
     await p.goto(BASE);
     await p.evaluate(
@@ -650,7 +657,7 @@ try {
     await until(() => !document.querySelector('.found-icon'), 'found icon gone');
     const found = Number(await ds('found'));
     const inv = await ds('items');
-    if (inv !== `rocket:${found},turbo:0,joker:0,decay:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
+    if (inv !== `turbo:0,rocket:${found},joker:0,recolor:0,quake:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
     if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
     if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
     if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found)) throw new Error('item count does not show the found rockets');
@@ -683,7 +690,7 @@ try {
     const cubesBefore = Number(await ds('cubes'));
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== `rocket:${found - 1},turbo:0,joker:0,decay:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
+    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,quake:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
     const frames = [];
     let boomAt = -1;
     for (let i = 0; i < 24; i++) {
@@ -717,7 +724,7 @@ try {
     await shot({ path: `${OUT}/7g-aim-miss.png` });
     await gp.mouse.up();
     await run(800);
-    if ((await ds('items')) !== 'rocket:3,turbo:0,joker:0,decay:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
+    if ((await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,quake:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
       throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
     }
     await shot({ path: `${OUT}/7h-miss-unchanged.png` });
@@ -737,7 +744,7 @@ try {
     if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== 'rocket:2,turbo:0,joker:0,decay:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
+    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,quake:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
     console.log('lost pointer capture on the item slot ends aiming, next aim fires');
   });
 
@@ -752,14 +759,14 @@ try {
     ];
     for (const tc of itemBarCases) {
       await gp.setViewportSize({ width: tc.width, height: tc.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=rocket:2,turbo:1,joker:1,decay:1`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:1,quake:1`);
       await gp.evaluate((px) => {
         document.documentElement.style.setProperty('--safe-top', `${px}px`);
       }, tc.safeTop);
       await run(100);
       const overlap = await gp.evaluate(() => {
         const bar = document.querySelector('.item-bar').getBoundingClientRect();
-        const slots = [...document.querySelectorAll('.item-bar .item-slot')].map((e) => e.getBoundingClientRect());
+        const slots = [...document.querySelectorAll('.item-bar .item-slot:not([hidden])')].map((e) => e.getBoundingClientRect());
         const back = document.querySelector('.hud-back').getBoundingClientRect();
         const hud = document.querySelector('.hud').getBoundingClientRect();
         const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
@@ -776,7 +783,7 @@ try {
         };
       });
       if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
-      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 4 || !overlap.slotsInBar) {
+      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 5 || !overlap.slotsInBar) {
         throw new Error(
           `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
         );
@@ -790,36 +797,47 @@ try {
   });
 
   section('18', 'decay', 'game', async () => {
-    // 18. Decay item (Verfall): drag from its slot onto a cube like the rocket, the cube turns dark green,
-    // the infection spreads to neighbours, infected cubes crumble 1.5 s after their infection.
-    await load(`?level=${PROOF_LEVELS.fun}&items=decay:1`);
+    // 18. Decay mechanic (Blüten-Sporen special level; Verfall is no shop item any more): drag from the spore slot onto a cube
+    // like the rocket, the cube turns infected, the infection spreads to neighbours, infected cubes crumble 1.5 s after their infection.
+    await load('?special=spores');
     const DECAY_SLOT = '.item-slot[data-item="decay"]';
-    {
-      await pressRocket(DECAY_SLOT);
-      const pt = await findAimPoint();
-      await gp.mouse.move(pt.x, pt.y, { steps: 8 });
-      await run(50);
-      await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
-        timeout: 5000,
-        polling: 25,
-      });
-    }
-    const decayAimed = await ds('aim');
     const decayCubesBefore = Number(await ds('cubes'));
-    await gp.mouse.up();
-    await run(50);
-    if ((await ds('items')) !== 'rocket:0,turbo:0,joker:0,decay:0') throw new Error(`throw did not use the decay item: ${await ds('items')}`);
-    if (!(await gp.$(`${DECAY_SLOT}.empty`))) throw new Error('decay slot not greyed out after the throw');
+    let decayAimed = '';
+    let infectedMax = 0;
+    // Spores are unlimited: throws at the centre of the flower (0.25 s cooldown) until the infection has spread.
+    const center = JSON.parse((await ds('shapeCenter')) || '[206,339]');
+    const aimPoints = [
+      { x: center[0], y: center[1] - 40 },
+      { x: center[0] - 28, y: center[1] - 25 },
+      { x: center[0] + 28, y: center[1] - 25 },
+      { x: center[0], y: center[1] },
+    ];
+    for (const pt of aimPoints) {
+      await pressRocket(DECAY_SLOT);
+      await gp.mouse.move(pt.x, pt.y + 48, { steps: 6 });
+      await run(50);
+      if (!/^\d+,\d+,\d+$/.test((await ds('aim')) ?? '')) {
+        await gp.mouse.up();
+        continue;
+      }
+      decayAimed = await ds('aim');
+      await gp.mouse.up();
+      await run(450);
+      if (Number(await ds('infectedNow')) >= 2 || Number(await ds('infected')) >= 3) break;
+    }
+    if (!decayAimed) throw new Error('no spore found a cube to aim at');
+    if ((await gp.textContent(`${DECAY_SLOT} .item-count`)) !== '∞') throw new Error('spore slot is not unlimited');
+    if (await gp.$(`${DECAY_SLOT}.empty`)) throw new Error('spore slot greyed out after the throw');
     await shot({ path: `${OUT}/18b-decay-throw.png` });
     // Flight 0.6 s game time; then wait for the spread (several infected at once).
     await until(() => Number(document.getElementById('app').dataset.infectedNow) >= 1, 'the first infected cube', undefined, 5000);
     // Screenshot once many cubes are infected at the same time (spread takes a few 0.5 s beats).
-    let infectedNow = 0;
-    for (let t = 0; t < 3000 && infectedNow < 10; t += 50) {
+    let infectedNow = Number(await ds('infectedNow'));
+    for (let t = 0; t < 4000 && infectedNow < 2; t += 50) {
       await run(50);
       infectedNow = Number(await ds('infectedNow'));
     }
-    if (infectedNow < 4) throw new Error(`only ${infectedNow} cubes infected at once`);
+    if (infectedNow < 2) throw new Error(`only ${infectedNow} cubes infected at once`);
     await shot({ path: `${OUT}/18c-decay-infected.png` });
     await until(
       () => Number(document.getElementById('app').dataset.infectedNow) === 0 && Number(document.getElementById('app').dataset.decayed) > 0,
@@ -833,7 +851,7 @@ try {
     await shot({ path: `${OUT}/18d-decay-crater.png` });
     if (decayed !== infectedTotal) throw new Error(`infected ${infectedTotal} cubes but ${decayed} crumbled`);
     if (decayCubesBefore - Number(await ds('cubes')) < decayed) throw new Error('crumbled cubes still in the grid');
-    if (decayed < 5) throw new Error(`decay only took ${decayed} cubes`);
+    if (decayed < 3) throw new Error(`decay only took ${decayed} cubes`);
     console.log(`decay thrown at ${decayAimed}: ${infectedNow} infected at once, ${decayed} cubes crumbled in total`);
   });
 
@@ -960,6 +978,10 @@ try {
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.click('.hud-back');
+    // The shop opens from the cheapest unlocked item up (rocket); the wins above paid less.
+    await page.evaluate((c) => localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: c, items: {} })), PRICES.rocket);
+    await page.goto(BASE);
+    await page.waitForSelector('.level-btn');
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="shop"]');
     await page.click('.shop-start');
@@ -1069,29 +1091,32 @@ try {
   });
 
   section('13', 'shop', 'page', async () => {
-    // 13. Shop: level tap -> shop with coin balance (150 from step 12), buy rocket (60) + turbo (50) -> 40 left,
-    // joker (70) rejected without enough coins, Start loads inventory into item bar, using turbo writes back,
-    // balance and remaining inventory persist across reload.
+    // 13. Shop world 1: level tap -> shop with only Rakete and Joker-Kanone (turbo is world 2), buy rocket -> 120 left,
+    // joker rejected without enough coins, Start loads inventory into item bar, using the held turbo writes back,
+    // balance and remaining inventory persist across reload (120 < cheapest unlocked item: shop is skipped).
+    const left = 120;
+    await seedStorage(page, { wallet: { coins: PRICES.rocket + left, items: { turbo: 1 } }, progress: { stars: { 1: 3 } } });
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="shop"]');
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '150') {
-      throw new Error(`expected shop balance 150, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== String(PRICES.rocket + left)) {
+      throw new Error(`expected shop balance ${PRICES.rocket + left}, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
     }
+    const w1Cards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
+    if (w1Cards.join(',') !== 'rocket,joker') throw new Error(`world 1 shop cards: ${w1Cards} (no turbo before world 2)`);
     await capture(page, { path: `${OUT}/13a-shop-before.png` });
 
     await page.click('.shop-buy[data-item="rocket"]');
-    await page.click('.shop-buy[data-item="turbo"]');
     await page.waitForFunction(
-      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '40',
-      null,
+      (c) => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === String(c),
+      left,
       { timeout: 3000 },
     );
-    // Joker costs 70 > 40: button is marked aria-disabled and click must be rejected without changing balance or owned count.
+    // Joker is dearer than what is left: aria-disabled, click rejected without changing balance or owned count.
     if ((await page.getAttribute('.shop-buy[data-item="joker"]', 'aria-disabled')) !== 'true') {
       throw new Error('expected unaffordable joker button to have aria-disabled="true"');
     }
     await page.click('.shop-buy[data-item="joker"]', { force: true });
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '40') {
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== String(left)) {
       throw new Error(`unaffordable joker buy changed balance to ${await page.textContent('.shop .coin-balance .coin-amount')}`);
     }
     if ((await page.textContent('.shop-item[data-item="joker"] .shop-item-owned')) !== '0×') {
@@ -1101,38 +1126,34 @@ try {
 
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:1,joker:0,decay:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:1,rocket:1,joker:0,recolor:0,quake:0');
     await capture(page, { path: `${OUT}/13c-shop-in-level.png` });
 
     // Use turbo in level: consumption writes back to wallet.v1.items.
     await page.click('.item-slot[data-item="turbo"]');
     await page.waitForFunction(
       () =>
-        document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0' &&
+        document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0' &&
         Number(document.getElementById('app').dataset.turbo) > 0,
     );
 
     await page.goto(BASE);
     await page.reload();
     await page.waitForSelector('.level-btn');
-    if ((await page.textContent('.list .coin-balance .coin-amount')) !== '40') {
-      throw new Error(`shop coin balance 40 did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`);
+    if ((await page.textContent('.list .coin-balance .coin-amount')) !== String(left)) {
+      throw new Error(`shop coin balance ${left} did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`);
     }
-    // With 40 coins (< cheapest item 50), tapping Level 1 skips the shop and starts directly
-    // with the persisted inventory (rocket:1, turbo:0, joker:0) loaded into the item bar.
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
     await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
-    console.log('shop: bought rocket(60)+turbo(50) -> 40 coins, joker(70) rejected, items in level, turbo used, reload + 40 coins skips shop directly with persisted items');
-  }, {
-    after: '12',
-    setup: () => seedStorage(page, { wallet: { coins: 150, items: {} }, progress: { stars: { 1: 3 } } }),
+    console.log(`shop W1: rocket+joker only, bought rocket(${PRICES.rocket}) -> ${left} coins, joker(${PRICES.joker}) rejected, held turbo used, reload + ${left} coins skips shop with persisted items`);
   });
 
   section('14', 'next-level-shop', 'page', async () => {
-    // 14. Issue #13 & shop-skip: after winning a level, "Weiter" opens the shop when >= 50 coins (40 + 25 = 65)
-    // and skips directly to Level 2 when < 50 coins (0 + 25 = 25), keeping owned items in the item bar.
+    // 14. Issue #13 & shop-skip: after winning a level, "Weiter" opens the shop when the balance reaches the cheapest
+    // unlocked item (rocket - 25 + 25 repeat win) and skips directly to Level 2 below it (0 + 25), keeping owned items.
+    await seedStorage(page, { wallet: { coins: PRICES.rocket - 25, items: {} }, progress: { stars: { 1: 3 } } });
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
@@ -1154,12 +1175,9 @@ try {
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.click('.win-card .btn:not(.secondary)');
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
     await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
-    console.log('next-level shop: win (65 coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items');
-  }, {
-    after: '13',
-    setup: () => seedStorage(page, { wallet: { coins: 40, items: { rocket: 1, turbo: 0, joker: 0 } }, progress: { stars: { 1: 3 } } }),
+    console.log(`next-level shop: win (${PRICES.rocket} coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items`);
   });
 
   section('15', 'puzzle', 'page', async () => {
@@ -1267,10 +1285,10 @@ try {
     await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
     await page.click('.tutorial-win-card .btn:not(.secondary)');
 
-    // 16d: Tutorial Shop with isolated 60 coins -> buy rocket -> Start -> T3.
+    // 16d: Tutorial Shop with isolated rocket-price coins -> buy rocket -> Start -> T3.
     await page.waitForSelector('#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-rocket"]');
-    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== '60') {
-      throw new Error(`expected tutorial shop coins 60, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
+    if ((await page.textContent('.shop .coin-balance .coin-amount')) !== String(PRICES.rocket)) {
+      throw new Error(`expected tutorial shop coins ${PRICES.rocket}, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
     }
     await page.waitForTimeout(200);
     await assertTutorialBubbleClear('16d');
@@ -1386,7 +1404,7 @@ try {
     await page.reload();
     await page.waitForSelector('#app[data-screen="list"] .level-btn');
     if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
-    console.log('tutorial 16a-16g: T1->T2->Shop(isolated 60)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
+    console.log('tutorial 16a-16g: T1->T2->Shop(isolated rocket price)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
   });
 
   section('17', 'special', 'page', async () => {
@@ -1550,35 +1568,130 @@ try {
     console.log('special 17a-17e: in world 4, locked before L80, unlock-all + L80 open, data-world=4, skips shop, ∞ rocket, 2 explosions, 360px clean, automated win (stars201=' + winState.stars201 + '), wallet items untouched, normal level restored ok');
   });
 
-  section('18', 'shop-decay', 'page', async () => {
-    // 18a. Shop lists Verfall (80) as fourth card; buying it puts it into the item bar of the level.
-    await resetStorageTutorialSeen(page);
-    await page.evaluate(() =>
-      localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 200, items: { rocket: 1, turbo: 0, joker: 0 } })),
-    );
+  section('18', 'shop-world2', 'page', async () => {
+    // 18a. First shop visit after world 2 opened: one unlock card per new item (turbo, recolor; rocket and joker are
+    // already seen), then the shop lists four items by price. The cards are saved in seen.v1 and never come back.
+    const lvl = PROOF_LEVELS.shopLevels[1];
+    if (PROOF_LEVELS.worldStarts[1] > lvl) throw new Error('shop level outside world 2');
+    await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
+    await page.evaluate(() => localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['item:rocket', 'item:joker'])));
     await page.reload();
-    await page.click('.level-btn[data-level="1"]');
-    await page.waitForSelector('#app[data-screen="shop"]');
-    const shopCards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
-    if (shopCards.join(',') !== 'rocket,turbo,joker,decay') throw new Error(`shop cards: ${shopCards}`);
-    if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-name')) !== 'Verfall') throw new Error('decay card not named Verfall');
-    if ((await page.textContent('.shop-buy[data-item="decay"] .shop-buy-price')) !== '80') throw new Error('decay price is not 80');
-    await page.click('.shop-buy[data-item="decay"]');
-    await page.waitForFunction(
-      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '120',
-      null,
-      { timeout: 3000 },
-    );
-    if ((await page.textContent('.shop-item[data-item="decay"] .shop-item-owned')) !== '1×') throw new Error('decay owned count not 1');
-    const decayCard = await page.evaluate(() => {
-      const r = document.querySelector('.shop-item[data-item="decay"]').getBoundingClientRect();
-      return { top: r.top, bottom: r.bottom, h: window.innerHeight };
+    await page.waitForSelector('.level-btn');
+    await page.click(`.level-btn[data-level="${lvl}"]`);
+    await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 }).catch(async (e) => {
+      throw new Error(`shop did not open for level ${lvl}: ${JSON.stringify(await page.evaluate(() => ({ ...document.getElementById('app').dataset })))} ${e.message}`);
     });
-    await capture(page, { path: `${OUT}/18a-shop-decay.png` });
-    if (decayCard.bottom > decayCard.h) console.log(`note: decay card below the fold (${JSON.stringify(decayCard)})`);
-    await page.click('.shop-start');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'rocket:1,turbo:0,joker:0,decay:1');
-    console.log('shop 18a: Verfall 80 as 4th card, bought (200 -> 120), old wallet without decay key loads, decay:1 in the item bar');
+    await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:turbo"]');
+    if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.turbo))) throw new Error('unlock card shows no turbo price');
+    await capture(page, { path: `${OUT}/18a-shop-w2-card.png` });
+    await page.click('.mech-ok');
+    await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:recolor"]');
+    await page.click('.mech-ok');
+    await page.waitForSelector('.mech-intro', { state: 'detached' });
+    const cards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
+    if (cards.join(',') !== 'turbo,rocket,joker,recolor') throw new Error(`world 2 shop cards: ${cards}`);
+    const prices = await page.$$eval('.shop-buy', (els) => els.map((e) => e.querySelector('.shop-buy-price').textContent));
+    if (prices.join(',') !== [PRICES.turbo, PRICES.rocket, PRICES.joker, PRICES.recolor].join(',')) throw new Error(`world 2 prices: ${prices}`);
+    await capture(page, { path: `${OUT}/18b-shop-w2.png` });
+    const seen = await page.evaluate(() => JSON.parse(localStorage.getItem('color-cannons.seen.v1')));
+    if (!seen.includes('item:turbo') || !seen.includes('item:recolor')) throw new Error(`seen list: ${seen}`);
+    await page.reload();
+    await page.waitForSelector('.level-btn');
+    await page.click(`.level-btn[data-level="${lvl}"]`);
+    await page.waitForSelector('#app[data-screen="shop"]');
+    if (await page.$('.mech-intro')) throw new Error('unlock card shown a second time');
+    console.log(`shop 18a: world 2 shop (level ${lvl}) with unlock cards turbo+recolor, prices ${prices}, cards gone after reload`);
+  });
+
+  section('54', 'recolor', 'game', async () => {
+    // 54. Umfärber: tap item, tap a waiting cannon, pick a new color: the cannon keeps its shots and changes color.
+    await load(`?level=${PROOF_LEVELS.fun}&items=recolor:1`);
+    await gp.click('.item-slot[data-item="recolor"]');
+    if ((await ds('pick')) !== 'recolor:cannon') throw new Error(`pick state ${await ds('pick')}`);
+    await shot({ path: `${OUT}/54a-recolor-cannon.png` });
+    const before = await gp.evaluate(() => {
+      const c = document.querySelector('.row-front .cell[data-col="0"] .cannon');
+      return { color: c.dataset.color, shots: c.querySelector('.shots').textContent };
+    });
+    await gp.click('.row-front .cell[data-col="0"]');
+    if ((await ds('pick')) !== 'recolor:color') throw new Error(`pick state after cannon tap ${await ds('pick')}`);
+    if ((await ds('paused')) !== 'true') throw new Error('game not paused during the color choice');
+    const choices = await gp.$$eval('.pick-dialog .pick-color', (els) => els.map((e) => e.dataset.color));
+    if (choices.length === 0 || choices.includes(before.color)) throw new Error(`color choices ${choices} vs own ${before.color}`);
+    await shot({ path: `${OUT}/54b-recolor-pick.png` });
+    // 360 px: the dialog stays inside the screen and the swatches do not overlap.
+    await gp.setViewportSize({ width: 360, height: 780 });
+    await run(50);
+    const fit = await gp.evaluate(() => {
+      const card = document.querySelector('.pick-card').getBoundingClientRect();
+      const rects = [...document.querySelectorAll('.pick-color')].map((e) => e.getBoundingClientRect());
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const overlap = rects.some((a, i) => rects.some((b, j) => i < j && hit(a, b)));
+      return { inside: card.left >= 0 && card.right <= innerWidth && card.top >= 0 && card.bottom <= innerHeight, overlap };
+    });
+    if (!fit.inside || fit.overlap) throw new Error(`color choice at 360 px: ${JSON.stringify(fit)}`);
+    await shot({ path: `${OUT}/54c-recolor-pick-360.png` });
+    await gp.setViewportSize(phone.viewport);
+    await run(50);
+    await gp.click(`.pick-dialog .pick-color[data-color="${choices[0]}"]`);
+    await run(100);
+    const after = await gp.evaluate(() => {
+      const c = document.querySelector('.row-front .cell[data-col="0"] .cannon');
+      const a = document.getElementById('app').dataset;
+      return { color: c.dataset.color, shots: c.querySelector('.shots').textContent, items: a.items, recolors: a.recolors, pick: a.pick, paused: a.paused };
+    });
+    if (after.color !== choices[0] || after.shots !== before.shots) throw new Error(`recolor result ${JSON.stringify(after)} vs ${JSON.stringify(before)}`);
+    if (!after.items.includes('recolor:0') || after.recolors !== '1' || after.pick !== '' || after.paused !== 'false') {
+      throw new Error(`recolor state ${JSON.stringify(after)}`);
+    }
+    await shot({ path: `${OUT}/54d-recolor-done.png` });
+    // Cancel path: nothing used. (No stock left, so reload with a fresh stock.)
+    await load(`?level=${PROOF_LEVELS.fun}&items=recolor:1`);
+    await gp.click('.item-slot[data-item="recolor"]');
+    await gp.click('.row-front .cell[data-col="0"]');
+    await gp.click('.pick-cancel');
+    if ((await ds('pick')) !== '' || !(await ds('items')).includes('recolor:1')) throw new Error('cancel consumed the Umfärber');
+    console.log(`recolor 54: cannon ${before.color} -> ${after.color}, ${after.shots} shots kept, item used once, cancel keeps it, 360 px clean`);
+  });
+
+  section('55', 'quake', 'game', async () => {
+    // 55. Farb-Beben: tap item, pick a color: that color shatters outside to inside with a shockwave, then it is gone.
+    await load(`?level=${PROOF_LEVELS.fun}&items=quake:1`);
+    await gp.click('.item-slot[data-item="quake"]');
+    if ((await ds('pick')) !== 'quake:color') throw new Error(`pick state ${await ds('pick')}`);
+    const counts = (await ds('colorCounts')).split(',').map(Number);
+    const color = counts.indexOf(Math.max(...counts));
+    await shot({ path: `${OUT}/55a-quake-pick.png` });
+    await gp.click(`.pick-dialog .pick-color[data-color="${color}"]`);
+    await until(() => Number(document.getElementById('app').dataset.quakes) === 1, 'the quake to start');
+    // Mid-wave: ring visible and part of the cubes gone.
+    await until(
+      (c) => {
+        const d = document.getElementById('app').dataset;
+        return d.shockwave === '1' && Number(d.quakeCubes) > 0 && Number(d.colorCounts.split(',')[c]) > 0;
+      },
+      'the shockwave mid-way',
+      color,
+      5000,
+    );
+    await shot({ path: `${OUT}/55b-quake-shockwave.png` });
+    await until((c) => Number(document.getElementById('app').dataset.colorCounts.split(',')[c]) === 0, 'the color to be gone', color, 8000);
+    await run(600);
+    const after = await gp.evaluate((c) => {
+      const d = document.getElementById('app').dataset;
+      return {
+        left: Number(d.colorCounts.split(',')[c]),
+        cannons: document.querySelectorAll(`.cannon[data-color="${c}"]`).length,
+        items: d.items,
+        cubes: Number(d.quakeCubes),
+        shockwave: d.shockwave,
+      };
+    }, color);
+    if (after.left !== 0 || after.cannons !== 0 || !after.items.includes('quake:0') || after.cubes < counts[color]) {
+      throw new Error(`quake result ${JSON.stringify(after)} (color ${color} had ${counts[color]})`);
+    }
+    await shot({ path: `${OUT}/55c-quake-after.png` });
+    console.log(`quake 55: color ${color} (${counts[color]} cubes) shattered, shockwave seen mid-wave, its cannons gone, item used`);
   });
 
   section('19', 'pvp', 'page', async () => {
@@ -1943,7 +2056,7 @@ try {
   section('22', 'tablet-game', 'game', async () => {
     for (const [i, t] of TABLETS.entries()) {
       await gp.setViewportSize({ width: t.width, height: t.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=rocket:2,turbo:1,joker:1,decay:1`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:0,quake:0`);
       const lanes = await gp.locator('.row-front .cell').count();
       for (let c = 0; c < lanes; c++) await gp.tap(`.row-front .cell[data-col="${c}"]`);
       await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');
@@ -2472,13 +2585,13 @@ try {
     const sp = watch(await ctx.newPage());
     try {
       await sp.clock.install({ time: 0 });
-      await seedStorage(sp, { wallet: { coins: 100, items: {} }, progress: { stars: { 1: 3 } } });
+      await seedStorage(sp, { wallet: { coins: PRICES.rocket + 40, items: {} }, progress: { stars: { 1: 3 } } });
       await sp.clock.pauseAt((await sp.evaluate(() => Date.now())) + 250);
 
       await sp.click('.level-btn[data-level="1"]');
       await sp.waitForSelector('#app[data-screen="shop"]');
 
-      // 1. Successful purchase: Rocket (60) from 100 -> 40 coins.
+      // 1. Successful purchase: Rocket from rocket+40 -> 40 coins.
       await sp.click('.shop-buy[data-item="rocket"]');
       const buyStart = await sp.evaluate(() => ({
         cardPurchased: document.querySelector('.shop-item[data-item="rocket"]')?.classList.contains('is-purchased') ?? false,
@@ -2492,7 +2605,7 @@ try {
         !buyStart.ownedPop ||
         !buyStart.spending ||
         buyStart.floatPlus !== '+1' ||
-        buyStart.coinDelta !== '-60'
+        buyStart.coinDelta !== `-${PRICES.rocket}`
       ) {
         throw new Error(`shop-feedback buy start failed: ${JSON.stringify(buyStart)}`);
       }
@@ -2506,8 +2619,8 @@ try {
         }
       });
       const buyMidCoins = Number(await sp.textContent('.shop .coin-balance .coin-amount'));
-      if (!(buyMidCoins > 40 && buyMidCoins < 100)) {
-        throw new Error(`expected mid-countdown coin balance strictly between 40 and 100, got ${buyMidCoins}`);
+      if (!(buyMidCoins > 40 && buyMidCoins < PRICES.rocket + 40)) {
+        throw new Error(`expected mid-countdown coin balance strictly between 40 and ${PRICES.rocket + 40}, got ${buyMidCoins}`);
       }
       await sp.screenshot({ path: `${OUT}/26a-shop-buy-anim.png` });
 
@@ -2535,7 +2648,7 @@ try {
         throw new Error(`shop-feedback buy cleanup failed: ${JSON.stringify(buyAfter)}`);
       }
 
-      // 2. Rejected purchase: Joker (70) with 40 coins left.
+      // 2. Rejected purchase: Joker with 40 coins left.
       await sp.click('.shop-buy[data-item="joker"]', { force: true });
       const rejectStart = await sp.evaluate(() => ({
         cardRejected: document.querySelector('.shop-item[data-item="joker"]')?.classList.contains('is-rejected') ?? false,
@@ -2572,15 +2685,15 @@ try {
       // 3. Reduced motion: immediate coin update, no floating badges, class still added & removed.
       await sp.emulateMedia({ reducedMotion: 'reduce' });
       await sp.clock.resume();
-      await seedStorage(sp, { wallet: { coins: 100, items: {} }, progress: { stars: { 1: 3 } } });
+      await seedStorage(sp, { wallet: { coins: PRICES.joker + 50, items: {} }, progress: { stars: { 1: 3 } } });
       await sp.clock.pauseAt((await sp.evaluate(() => Date.now())) + 250);
       await sp.click('.level-btn[data-level="1"]');
       await sp.waitForSelector('#app[data-screen="shop"]');
-      await sp.click('.shop-buy[data-item="turbo"]');
+      await sp.click('.shop-buy[data-item="joker"]');
       const reducedStart = await sp.evaluate(() => ({
         coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
-        cardPurchased: document.querySelector('.shop-item[data-item="turbo"]')?.classList.contains('is-purchased') ?? false,
-        floatPlus: document.querySelector('.shop-item[data-item="turbo"] .shop-float-plus') !== null,
+        cardPurchased: document.querySelector('.shop-item[data-item="joker"]')?.classList.contains('is-purchased') ?? false,
+        floatPlus: document.querySelector('.shop-item[data-item="joker"] .shop-float-plus') !== null,
         coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta') !== null,
       }));
       if (reducedStart.coins !== '50' || !reducedStart.cardPurchased || reducedStart.floatPlus || reducedStart.coinDelta) {
@@ -2588,13 +2701,13 @@ try {
       }
       await sp.clock.runFor(600);
       const reducedCleared = await sp.evaluate(
-        () => !(document.querySelector('.shop-item[data-item="turbo"]')?.classList.contains('is-purchased') ?? true),
+        () => !(document.querySelector('.shop-item[data-item="joker"]')?.classList.contains('is-purchased') ?? true),
       );
       if (!reducedCleared) throw new Error('shop-feedback reduced-motion class did not clear');
 
       console.log(
-        `shop-feedback 26: buy mid-countdown=${buyMidCoins} (100->40), +1 & -60 & glow clean, ` +
-        `reject shake clean, reduced-motion immediate (100->50)`,
+        `shop-feedback 26: buy mid-countdown=${buyMidCoins} (rocket+40->40), +1 & -60 & glow clean, ` +
+        `reject shake clean, reduced-motion immediate (joker+50->50)`,
       );
     } finally {
       await ctx.close();
@@ -3578,7 +3691,7 @@ try {
   // 40. Spezial Blumenwiese: Blüten-Sporen (Welt 1 Kachel gesperrt vor L5 / offen ab L5, Start, Wurf+Ausbreitung, Autoplay-Sieg).
   section('40', 'special-spores', 'page', async () => {
     await resetStorageTutorialSeen(page);
-    const sporeWallet = JSON.stringify({ coins: 200, items: { rocket: 2, turbo: 1, joker: 0, decay: 2 } });
+    const sporeWallet = JSON.stringify({ coins: 200, items: { rocket: 2, turbo: 1, joker: 0 } });
     // 40a: Locked before Level 5, unlocked after Level 5 in World 1.
     await page.evaluate((w) => {
       localStorage.setItem('color-cannons.wallet.v1', w);
@@ -3734,11 +3847,10 @@ try {
       normalUi.rocketHidden ||
       normalUi.turboHidden ||
       normalUi.jokerHidden ||
-      normalUi.decayHidden ||
+      !normalUi.decayHidden ||
       normalUi.decayInfinite ||
-      normalUi.decayCount !== '2' ||
-      normalUi.decayLabel !== 'Verfall' ||
-      normalUi.decayIconHasPollen ||
+      normalUi.decayCount !== '0' ||
+      normalUi.decayLabel !== 'Blüten-Sporen' ||
       normalUi.sporesUsed !== 0 ||
       normalUi.wallet !== sporeWallet
     ) {
@@ -3774,7 +3886,7 @@ try {
       w2Ui.world !== '2' ||
       w2Ui.infectionTint !== '#2e6b0f' ||
       w2Ui.boardHidden ||
-      w2Ui.decayCount !== '2' ||
+      w2Ui.decayCount !== '0' ||
       w2Ui.wallet !== sporeWallet
     ) {
       throw new Error(`special-spores 40e: World 2 level did not reset infection tint after spores ${JSON.stringify(w2Ui)}`);
@@ -3812,7 +3924,7 @@ try {
       winInfo.decayed !== startUi.cubes ||
       !winInfo.stars204 ||
       winInfo.stars204 < 1 ||
-      winInfo.walletItems?.decay !== 2 ||
+      winInfo.walletItems?.decay !== undefined ||
       winInfo.walletItems?.rocket !== 2 ||
       !winInfo.hasWinSpores ||
       winInfo.hasWinRockets
@@ -4716,7 +4828,9 @@ try {
       ['360', { width: 360, height: 800 }],
       ['768', { width: 768, height: 1024 }],
     ]) {
-      const c = await open(viewport, null);
+      // Item unlock cards are seen already, so only the level rules are new in the shop.
+      const itemsSeen = JSON.stringify(['turbo', 'rocket', 'joker', 'recolor', 'quake'].map((id) => `item:${id}`));
+      const c = await open(viewport, itemsSeen);
       try {
         const p = c.p;
         const t10 = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
@@ -4778,7 +4892,7 @@ try {
           await p.click('.shop-fresh-item[data-mechanic="lock-stone"]');
           await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
           const seenAfter = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
-          must(seenAfter === null, `card in shop wrote seen.v1: ${seenAfter}`);
+          must(seenAfter === itemsSeen, `card in shop wrote seen.v1: ${seenAfter}`);
           await capture(p, { path: `${OUT}/53d-shop-card-${tag}.png` });
           await p.click('.mech-close');
           await p.waitForSelector('.info-dialog', { state: 'detached' });

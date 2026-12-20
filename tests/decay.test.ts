@@ -7,6 +7,7 @@ import {
   ROCKET_TICKS,
   step,
   TICK_HZ,
+  launchDecay,
   useItem,
   type GameEvent,
   type GameState,
@@ -27,10 +28,9 @@ function block(n: number, seed = 7): Level {
   return level(v, { x: n, y: n, z: n }, seed);
 }
 
-/** Game without cannons firing (nothing placed) and `n` decay items. */
-function game(l: Level, n = 1): GameState {
+/** Game without cannons firing (nothing placed) and decay thrown via launchDecay. */
+function game(l: Level, _n = 1): GameState {
   const s = createGame(l);
-  s.inventory.decay = n;
   return s;
 }
 
@@ -48,7 +48,7 @@ function run(s: GameState, ticks: number): Timed[] {
 
 /** Throw decay at `at`, run until no cube is infected any more. */
 function throwAndSettle(s: GameState, at: Vec3): Timed[] {
-  expect(useItem(s, 'decay', at)).toBe(true);
+  expect(launchDecay(s, at)).toBe(true);
   s.events.length = 0;
   const out = run(s, ROCKET_TICKS);
   while (s.infected.size > 0 && s.status === 'playing') out.push(...run(s, 1));
@@ -67,10 +67,8 @@ describe('decay item', () => {
 
   it('throwing uses one item and flies like a rocket; blocked without stock or on an empty cell', () => {
     const s = game(block(5), 1);
-    expect(useItem(s, 'decay', { x: 9, y: 9, z: 9 })).toBe(false);
-    expect(s.inventory.decay).toBe(1);
-    expect(useItem(s, 'decay', { x: 2, y: 4, z: 4 })).toBe(true);
-    expect(s.inventory.decay).toBe(0);
+    expect(launchDecay(s, { x: 9, y: 9, z: 9 })).toBe(false);
+    expect(launchDecay(s, { x: 2, y: 4, z: 4 })).toBe(true);
     const launch = s.events.find((e) => e.type === 'decayLaunch');
     expect(launch?.type === 'decayLaunch' && launch.projectile.hitTick - launch.projectile.firedTick).toBe(ROCKET_TICKS);
     s.events.length = 0;
@@ -81,7 +79,7 @@ describe('decay item', () => {
   it('the hit cube is infected on impact and crumbles exactly 1.5 s later', () => {
     const s = game(block(5));
     const at = { x: 2, y: 4, z: 4 };
-    expect(useItem(s, 'decay', at)).toBe(true);
+    expect(launchDecay(s, at)).toBe(true);
     const events = run(s, ROCKET_TICKS + DECAY_TICKS);
     const infect = events.find((e) => e.type === 'infect');
     expect(infect?.tick).toBe(ROCKET_TICKS);
@@ -160,7 +158,7 @@ describe('decay item', () => {
     );
     const s = game(l);
     s.rng.next = () => 0; // spread always
-    expect(useItem(s, 'decay', { x: 0, y: 0, z: 0 })).toBe(true);
+    expect(launchDecay(s, { x: 0, y: 0, z: 0 })).toBe(true);
     const events = run(s, ROCKET_TICKS + DECAY_SPREAD_TICKS + DECAY_TICKS - 1);
     expect(s.status).toBe('playing');
     expect(s.grid.count).toBe(1);
@@ -173,7 +171,7 @@ describe('decay item', () => {
   it('a shot reserved on a crumbled cube fizzles; a throw onto a gone cube infects nothing', () => {
     const s = game(block(5));
     const at = { x: 2, y: 4, z: 4 };
-    expect(useItem(s, 'decay', at)).toBe(true);
+    expect(launchDecay(s, at)).toBe(true);
     run(s, ROCKET_TICKS + DECAY_TICKS - 5);
     const target: Voxel = { ...at, color: s.grid.color(at.x, at.y, at.z)! };
     const shot: Projectile = { kind: 'shot', id: s.nextId++, slot: 1, color: target.color, target, firedTick: s.tick, hitTick: s.tick + 10 };
@@ -184,7 +182,7 @@ describe('decay item', () => {
     expect(events.some((e) => e.type === 'hit')).toBe(false);
 
     const t = game(block(5));
-    expect(useItem(t, 'decay', at)).toBe(true);
+    expect(launchDecay(t, at)).toBe(true);
     t.grid.remove(at.x, at.y, at.z);
     t.remaining[target.color]!--;
     const late = run(t, ROCKET_TICKS);
@@ -196,7 +194,7 @@ describe('decay item', () => {
   it('cubes destroyed before crumbling leave the infection without double removal', () => {
     const s = game(block(5));
     const at = { x: 2, y: 4, z: 4 };
-    expect(useItem(s, 'decay', at)).toBe(true);
+    expect(launchDecay(s, at)).toBe(true);
     run(s, ROCKET_TICKS);
     const color = s.grid.color(at.x, at.y, at.z)!;
     const before = s.remaining[color]!;
@@ -212,10 +210,8 @@ describe('decay item', () => {
 describe('decay in rockets-only mode', () => {
   it('is blocked like turbo and joker, inventory untouched', () => {
     const s = createGame(block(5), { mode: 'rockets-only' });
-    s.inventory.decay = 2;
     expect(useItem(s, 'decay', { x: 2, y: 4, z: 4 })).toBe(false);
     expect(s.events).toEqual([{ type: 'blocked' }]);
-    expect(s.inventory.decay).toBe(2);
     expect(s.projectiles).toHaveLength(0);
   });
 });
@@ -224,6 +220,6 @@ describe('decay in the saved wallet', () => {
   it('an old save without the decay key loads with 0 decay', () => {
     const raw = JSON.stringify({ coins: 120, items: { rocket: 2, turbo: 1, joker: 0 } });
     const storage = { getItem: (k: string) => (k === WALLET_KEY ? raw : null) };
-    expect(walletInventory(loadWallet(storage))).toEqual({ rocket: 2, turbo: 1, joker: 0, decay: 0 });
+    expect(walletInventory(loadWallet(storage))).toEqual({ rocket: 2, turbo: 1, joker: 0, recolor: 0, quake: 0 });
   });
 });

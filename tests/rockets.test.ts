@@ -1,3 +1,4 @@
+import { BALANCE } from '../src/core/balance';
 import { describe, expect, it } from 'vitest';
 import {
   createGame,
@@ -184,14 +185,14 @@ describe('aiming pauses the spin', () => {
 
 describe('item registry', () => {
   it('rocket: name, price, effect', () => {
-    expect(ITEMS.rocket).toMatchObject({ id: 'rocket', name: 'Rakete', price: 60 });
+    expect(ITEMS.rocket).toMatchObject({ id: 'rocket', name: 'Rakete', price: BALANCE.items.prices.rocket });
     expect(ITEMS.rocket.effect).toMatch(/Radius 2/);
   });
 
   it('parseInventory reads rocket:3 and skips junk', () => {
-    expect(parseInventory('rocket:3')).toEqual({ rocket: 3, turbo: 0, joker: 0, decay: 0 });
-    expect(parseInventory('rocket:-1,laser:2,rocket')).toEqual({ rocket: 0, turbo: 0, joker: 0, decay: 0 });
-    expect(parseInventory('rocket:1.5')).toEqual({ rocket: 0, turbo: 0, joker: 0, decay: 0 });
+    expect(parseInventory('rocket:3')).toEqual({ rocket: 3, turbo: 0, joker: 0, recolor: 0, quake: 0 });
+    expect(parseInventory('rocket:-1,laser:2,rocket')).toEqual({ rocket: 0, turbo: 0, joker: 0, recolor: 0, quake: 0 });
+    expect(parseInventory('rocket:1.5')).toEqual({ rocket: 0, turbo: 0, joker: 0, recolor: 0, quake: 0 });
   });
 });
 

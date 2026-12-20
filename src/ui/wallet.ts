@@ -3,6 +3,9 @@ import { emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '..
 /** Saved player wallet (coins and item counts). Format v1 in localStorage under WALLET_KEY. */
 export const WALLET_KEY = 'color-cannons.wallet.v1';
 
+/** Items that left the shop; old saves may still carry their counts, which are dropped on load (and so vanish at the next write). */
+const RETIRED_ITEMS: readonly string[] = ['decay'];
+
 export interface Wallet {
   coins: number;
   items: Record<string, number>;
@@ -29,7 +32,7 @@ export function loadWallet(storage: Pick<Storage, 'getItem'>): Wallet {
     const items: Record<string, number> = {};
     if (rec.items && typeof rec.items === 'object' && !Array.isArray(rec.items)) {
       for (const [k, v] of Object.entries(rec.items as Record<string, unknown>)) {
-        if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && isNonNegativeInt(v)) {
+        if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && !RETIRED_ITEMS.includes(k) && isNonNegativeInt(v)) {
           items[k] = v;
         }
       }

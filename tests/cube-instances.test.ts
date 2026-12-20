@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { botAct, newBotMemory } from '../src/core/bot';
-import { createGame, step, useItem, type GameState } from '../src/core/game';
+import { createGame, launchDecay, step, useItem, type GameState } from '../src/core/game';
 import { colorHex } from '../src/core/palette';
 import { themeWorldId } from '../src/levels/worlds';
 import { LEVELS } from '../src/levels';
@@ -115,9 +115,8 @@ describe('CubeInstances', () => {
     const { cubes, shadow, markers } = meshes(state);
     const inst = new CubeInstances(state, cubes, shadow, { rocket: markers });
     inst.update();
-    state.inventory.decay = 1;
     const target = state.grid.voxels().find((v) => state.grid.isSurface(v.x, v.y, v.z) && v.y === state.level.size.y - 1)!;
-    expect(useItem(state, 'decay', target)).toBe(true);
+    expect(launchDecay(state, target)).toBe(true);
     let tinted = 0;
     let crumbled = 0;
     for (let t = 0; t < 2000 && (state.tick < 40 || state.infected.size > 0); t++) {

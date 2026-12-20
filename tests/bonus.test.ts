@@ -14,6 +14,7 @@ import {
   starsForBonus,
   step,
   tapFront,
+  launchDecay,
   useItem,
   type GameState,
 } from '../src/core/game';
@@ -57,6 +58,11 @@ vi.mock('../src/render/view', () => ({
     cubesRemoved() {}
     cubesInfected() {}
     decay() {}
+    quakeStart() {}
+    quake() {}
+    shockwaveActive() {
+      return false;
+    }
     pickCube() {
       return null;
     }
@@ -150,8 +156,7 @@ describe('bonus mode core', () => {
     const remainingCoin = [...state.coinCells][0]!;
     const target2 = decode(remainingCoin);
     const beforeDecay = state.bonusCoinsCollected;
-    state.inventory.decay = 1;
-    expect(useItem(state, 'decay', target2)).toBe(true);
+    expect(launchDecay(state, target2)).toBe(true);
     for (let i = 0; i < ROCKET_TICKS + DECAY_TICKS + 2; i++) {
       state.events.length = 0;
       step(state);

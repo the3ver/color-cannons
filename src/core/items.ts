@@ -1,10 +1,16 @@
 import { BALANCE } from './balance';
 
 /** Extra weapons the player holds outside the lanes (item bar). Pure data, no Three.js/DOM. */
-export type ItemId = 'rocket' | 'turbo' | 'joker' | 'decay';
+export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'quake';
+
+/**
+ * The Blüten-Sporen special level throws spores with the decay mechanic. Not a shop item and never
+ * in the inventory or wallet: only `mode: 'spores-only'` may use it (`useItem`).
+ */
+export type SporeItemId = 'decay';
 
 /** How an item is activated from the item bar: dragged onto a cube, or tapped for immediate effect. */
-export type ItemTargeting = 'cube' | 'instant';
+export type ItemTargeting = 'cube' | 'instant' | 'cannon' | 'color';
 
 export interface ItemDef {
   id: ItemId;
@@ -16,10 +22,14 @@ export interface ItemDef {
   effect: string;
   /** Activation mode in the item bar. */
   targeting: ItemTargeting;
+  /** World (see `WORLDS`) whose first level must be open before the shop offers the item. */
+  unlockWorld: number;
 }
 
 /** Item bar and shop order. */
-export const ITEM_IDS: readonly ItemId[] = ['rocket', 'turbo', 'joker', 'decay'];
+export const ITEM_IDS: readonly ItemId[] = (Object.keys(BALANCE.items.prices) as ItemId[]).sort(
+  (a, b) => BALANCE.items.prices[a] - BALANCE.items.prices[b],
+);
 
 export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
   rocket: {
@@ -28,6 +38,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.rocket,
     effect: `Sprengt alle Würfel im Radius ${BALANCE.items.rocket.explosionRadius} um den gewählten Würfel.`,
     targeting: 'cube',
+    unlockWorld: BALANCE.items.unlockWorld.rocket,
   },
   turbo: {
     id: 'turbo',
@@ -35,6 +46,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.turbo,
     effect: `Doppelte Feuerrate für ${BALANCE.items.turbo.durationSeconds} Sekunden.`,
     targeting: 'instant',
+    unlockWorld: BALANCE.items.unlockWorld.turbo,
   },
   joker: {
     id: 'joker',
@@ -42,22 +54,34 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.joker,
     effect: `Kanone mit ${BALANCE.items.joker.shots} Schuss, trifft jede Farbe.`,
     targeting: 'instant',
+    unlockWorld: BALANCE.items.unlockWorld.joker,
   },
-  decay: {
-    id: 'decay',
-    name: 'Verfall',
-    price: BALANCE.items.prices.decay,
-    effect: 'Würfel zerfällt und steckt Nachbarn an.',
-    targeting: 'cube',
+  recolor: {
+    id: 'recolor',
+    name: 'Umfärber',
+    price: BALANCE.items.prices.recolor,
+    effect: 'Tippe eine wartende Kanone an und wähle eine neue Farbe. Die Schüsse bleiben.',
+    targeting: 'cannon',
+    unlockWorld: BALANCE.items.unlockWorld.recolor,
+  },
+  quake: {
+    id: 'quake',
+    name: 'Farb-Beben',
+    price: BALANCE.items.prices.quake,
+    effect: 'Wähle eine Farbe: Alle Würfel dieser Farbe zerspringen von außen nach innen.',
+    targeting: 'color',
+    unlockWorld: BALANCE.items.unlockWorld.quake,
   },
 };
 
-/** Lowest shop price across all items in `ITEMS`. */
-export const MIN_ITEM_PRICE: number = Math.min(...ITEM_IDS.map((id) => ITEMS[id].price));
+/** Lowest price among `ids` (default: all items), Infinity for an empty list. */
+export function minItemPrice(ids: readonly ItemId[] = ITEM_IDS): number {
+  return Math.min(Infinity, ...ids.map((id) => ITEMS[id].price));
+}
 
-/** Whether the player can afford at least one item in the shop. */
-export function canAffordAnyItem(coins: number): boolean {
-  return coins >= MIN_ITEM_PRICE;
+/** Whether the player can afford at least one of `ids` (the unlocked items) in the shop. */
+export function canAffordAnyItem(coins: number, ids: readonly ItemId[] = ITEM_IDS): boolean {
+  return coins >= minItemPrice(ids);
 }
 
 /** Count per item. */
@@ -83,3 +107,6 @@ export function parseInventory(text: string): Inventory {
   }
   return inv;
 }
+
+/** Lowest price across all items in `ITEMS`. */
+export const MIN_ITEM_PRICE: number = minItemPrice();

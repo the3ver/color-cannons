@@ -10,6 +10,7 @@ import {
   shotsNeeded,
   step,
   tapFront,
+  launchDecay,
   useItem,
   type GameEvent,
   type GameState,
@@ -156,7 +157,6 @@ describe('R2 lock stones (core mechanics)', () => {
     });
     const stoneIdx = addLockStone(state, 2, 0, 1, 0);
     state.inventory.rocket = 2;
-    state.inventory.decay = 2;
 
     // 1. Direct rocket on stone -> blocked immediately, inventory & rocketsUsed unchanged
     state.events.length = 0;
@@ -170,9 +170,8 @@ describe('R2 lock stones (core mechanics)', () => {
 
     // 2. Direct decay on stone -> blocked immediately, inventory unchanged
     state.events.length = 0;
-    expect(useItem(state, 'decay', { x: 2, y: 0, z: 1 })).toBe(false);
+    expect(launchDecay(state, { x: 2, y: 0, z: 1 })).toBe(false);
     expect(state.events).toEqual([{ type: 'blocked' }]);
-    expect(state.inventory.decay).toBe(2);
     expect(state.projectiles).toHaveLength(0);
     expect(state.infected.has(stoneIdx)).toBe(false);
     expect(state.grid.isStone(2, 0, 1)).toBe(true);
@@ -185,7 +184,7 @@ describe('R2 lock stones (core mechanics)', () => {
     expect(state.grid.isStone(2, 0, 1)).toBe(true);
 
     // 4. Decay on adjacent cube (3,0,1) -> spreads & crumbles cube, never infects stone
-    expect(useItem(state, 'decay', { x: 3, y: 0, z: 1 })).toBe(true);
+    expect(launchDecay(state, { x: 3, y: 0, z: 1 })).toBe(true);
     stepUntil(state, ROCKET_TICKS + DECAY_TICKS + 10, (e) => e.type === 'decay');
     expect(state.grid.has(3, 0, 1)).toBe(false);
     expect(state.infected.has(stoneIdx)).toBe(false);

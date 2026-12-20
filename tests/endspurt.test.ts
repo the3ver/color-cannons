@@ -10,6 +10,7 @@ import {
   ROCKET_TICKS,
   step,
   TURBO_TICKS,
+  launchDecay,
   useItem,
   type GameState,
 } from '../src/core/game';
@@ -240,8 +241,7 @@ describe('endspurt (automatic turbo on last remaining color)', () => {
 
     // Decay
     const decayState = createGame(makeBigBox([{ x: 3, y: 3, z: 7, color: 1 }]));
-    decayState.inventory.decay = 1;
-    expect(useItem(decayState, 'decay', { x: 3, y: 3, z: 7 })).toBe(true);
+    expect(launchDecay(decayState, { x: 3, y: 3, z: 7 })).toBe(true);
     runTicks(decayState, ROCKET_TICKS + DECAY_TICKS + 5);
     expect(decayState.remaining[1]).toBe(0);
     expect(decayState.endspurt).toBe(true);

@@ -48,27 +48,32 @@ function runTicks(state: GameState, n: number): number {
 
 describe('items catalog', () => {
   it('defines rocket (60), turbo (50), joker (70), and decay (80)', () => {
-    expect(ITEM_IDS).toEqual(['rocket', 'turbo', 'joker', 'decay']);
-    expect(ITEMS.decay).toMatchObject({ name: 'Verfall', price: 80, targeting: 'cube' });
-    expect(ITEMS.rocket.price).toBe(60);
-    expect(ITEMS.turbo.price).toBe(50);
-    expect(ITEMS.joker.price).toBe(70);
-    expect(emptyInventory()).toEqual({ rocket: 0, turbo: 0, joker: 0, decay: 0 });
+    // Prices moved to BALANCE (Shop C): Verfall is no shop item any more, only spores use it.
+    expect(ITEM_IDS).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'quake']);
+    expect(ITEM_IDS).not.toContain('decay');
+    expect(Object.keys(ITEMS)).not.toContain('decay');
+    expect(ITEMS.rocket.price).toBe(180);
+    expect(ITEMS.turbo.price).toBe(150);
+    expect(ITEMS.joker.price).toBe(220);
+    expect(ITEMS.recolor.price).toBe(250);
+    expect(ITEMS.quake.price).toBe(2000);
+    expect(emptyInventory()).toEqual({ rocket: 0, turbo: 0, joker: 0, recolor: 0, quake: 0 });
   });
 
   it('parses all item ids and ignores unknown or invalid entries', () => {
-    expect(parseInventory('rocket:2,turbo:1,joker:3,decay:4,bogus:5,turbo:-1')).toEqual({
+    expect(parseInventory('rocket:2,turbo:1,joker:3,recolor:5,quake:1,decay:4,bogus:5,turbo:-1')).toEqual({
       rocket: 2,
       turbo: 1,
       joker: 3,
-      decay: 4,
+      recolor: 5,
+      quake: 1,
     });
   });
 
   it('computes cheapest item price from ITEMS and checks affordability at the exact boundary', () => {
     const cheapest = Math.min(...ITEM_IDS.map((id) => ITEMS[id].price));
     expect(MIN_ITEM_PRICE).toBe(cheapest);
-    expect(MIN_ITEM_PRICE).toBe(50);
+    expect(MIN_ITEM_PRICE).toBe(150);
     expect(canAffordAnyItem(0)).toBe(false);
     expect(canAffordAnyItem(MIN_ITEM_PRICE - 1)).toBe(false);
     expect(canAffordAnyItem(MIN_ITEM_PRICE)).toBe(true);

@@ -2,7 +2,7 @@ import { BALANCE } from './balance';
 import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, type DestroyCause } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { voxelDepths, VoxelGrid } from './grid';
-import { emptyInventory, type Inventory, type ItemId } from './items';
+import { emptyInventory, type Inventory, type ItemId, type SporeItemId } from './items';
 import { Rng } from './rng';
 import type { ColorId, Level, LockedColumnSpec, Vec3, Voxel } from './types';
 import { isVisible, visibleColorMask } from './visibility';
@@ -46,6 +46,8 @@ export const SPORE_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.sporeCoo
 export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
 export const JOKER_SHOTS = BALANCE.items.joker.shots;
+/** Farb-Beben: all cubes of the chosen color shatter within this many ticks. */
+export const QUAKE_TICKS = Math.round(TICK_HZ * BALANCE.items.quake.durationSeconds);
 /** Decay item: an infected cube crumbles this many ticks after its own infection (1.5 s). */
 export const DECAY_TICKS = Math.round(TICK_HZ * BALANCE.items.decay.crumbleSeconds);
 /** Decay item: every this many ticks after its infection (0.5 s), an infected cube may infect its neighbours. */
@@ -181,6 +183,12 @@ export type GameEvent =
   | { type: 'jokerPlace'; slot: number; cannon: SlotCannon }
   | { type: 'explosion'; center: Voxel; removed: Voxel[] }
   | { type: 'decayLaunch'; projectile: Projectile }
+  /** Umfärber: the waiting cannon at `row`/`column` changed from `from` to `to` (shots unchanged). */
+  | { type: 'recolor'; row: 0 | 1; column: number; from: ColorId; to: ColorId }
+  /** Farb-Beben started: `count` cubes of `color` shatter over `ticks` ticks. */
+  | { type: 'quakeStart'; color: ColorId; ticks: number; count: number }
+  /** Farb-Beben: this tick's share of shattered cubes (outside in). */
+  | { type: 'quake'; color: ColorId; removed: Voxel[] }
   /** Cubes caught the decay infection; they crumble DECAY_TICKS later. */
   | { type: 'infect'; voxels: Voxel[] }
   /** Infected cubes crumbled away. */
@@ -364,6 +372,8 @@ export interface GameState {
   allowEndspurt: boolean;
   /** Decay item: infected cubes by grid index, in infection order. */
   infected: Map<number, Infection>;
+  /** Running Farb-Beben (null when none): cubes of `color` shatter from outside in, `next` = how many are done. */
+  quake: { color: ColorId; startTick: number; voxels: Voxel[]; next: number } | null;
   /** Total rockets launched during this run. */
   rocketsUsed: number;
   /** Remaining anti-spam cooldown ticks before the next rocket can launch in rockets-only mode. */
@@ -1024,6 +1034,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     endspurt: false,
     allowEndspurt: !isItemOnlyMode(mode) && (opts?.allowEndspurt ?? true),
     infected: new Map(),
+    quake: null,
     rocketsUsed: 0,
     rocketCooldownTicks: 0,
     sporesUsed: 0,
@@ -1244,11 +1255,7 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
   syncBonusStars(state);
   const need = activeColorCounts(state);
   for (const c of touchedColors) {
-    if (need[c] === 0) {
-      dropFinishedColor(state, c);
-      unlockStonesForColor(state, c);
-      unlockColumnForColor(state, c);
-    }
+    if (need[c] === 0) finishColor(state, c);
   }
 }
 
@@ -1330,28 +1337,73 @@ function syncBonusStars(state: GameState): void {
 }
 
 /**
+ * Throws a decay projectile at the cube at `target` (no stock or cooldown; the caller accounts for those).
+ * `useItem(…, 'decay')` is the only gameplay path (spores-only mode); tests use it to exercise the mechanic.
+ * Returns false (`blocked`) on an empty cell.
+ */
+export function launchDecay(state: GameState, target?: Vec3): boolean {
+  const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+  if (!target || color === undefined) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
+  const projectile: Projectile = {
+    kind: 'decay',
+    id: state.nextId++,
+    slot: -1,
+    color,
+    target: voxel,
+    firedTick: state.tick,
+    hitTick: state.tick + ROCKET_TICKS,
+  };
+  state.projectiles.push(projectile);
+  state.reserved.add(state.grid.index(voxel.x, voxel.y, voxel.z));
+  state.events.push({ type: 'decayLaunch', projectile });
+  return true;
+}
+
+/**
  * Uses an item from the inventory.
  * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
- * - `decay`: flies to the cube at `target` and infects it (see `updateInfection`).
+ * - `decay` (spores-only mode only, never in the inventory): flies to the cube at `target` and infects it (see `updateInfection`).
  *   In `rockets-only` mode, rockets are infinite (inventory untouched) with a short anti-spam cooldown.
  * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
  * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket, decay), when all slots are full (joker),
- * or for non-rocket items (turbo, joker, decay) / during rocket cooldown in `rockets-only` mode.
+ * or for non-rocket items (turbo, joker, decay), for `recolor`/`quake` (own inputs `recolorCannon`, `colorQuake`) / during rocket cooldown in `rockets-only` mode.
  */
-export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean {
+export function useItem(state: GameState, item: ItemId | SporeItemId, target?: Vec3): boolean {
   const infiniteRocket = state.mode === 'rockets-only' && item === 'rocket';
   const infiniteSpore = state.mode === 'spores-only' && item === 'decay';
-  if ((state.mode === 'rockets-only' && item !== 'rocket') || (state.mode === 'spores-only' && item !== 'decay')) {
+  if (
+    (state.mode === 'rockets-only' && item !== 'rocket') ||
+    (state.mode === 'spores-only' && item !== 'decay') ||
+    // Spores exist only in their special level; Umfärber and Farb-Beben take a choice (`recolorCannon`, `colorQuake`).
+    (item === 'decay' && !infiniteSpore) ||
+    item === 'recolor' ||
+    item === 'quake'
+  ) {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && state.inventory[item] <= 0)) {
+  if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && item !== 'decay' && state.inventory[item] <= 0)) {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  if (item === 'rocket' || item === 'decay') {
-    if ((infiniteRocket && state.rocketCooldownTicks > 0) || (infiniteSpore && state.sporeCooldownTicks > 0)) {
+  if (item === 'decay') {
+    if (state.sporeCooldownTicks > 0) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
+    if (!launchDecay(state, target)) return false;
+    state.sporesUsed++;
+    state.sporeCooldownTicks = SPORE_COOLDOWN_TICKS;
+    if (state.sporePar) state.stars = starsForSpores(state.sporesUsed, state.sporePar);
+    return true;
+  }
+  if (item === 'rocket') {
+    if (infiniteRocket && state.rocketCooldownTicks > 0) {
       state.events.push({ type: 'blocked' });
       return false;
     }
@@ -1360,15 +1412,7 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
       state.events.push({ type: 'blocked' });
       return false;
     }
-    if (item === 'decay') {
-      if (infiniteSpore) {
-        state.sporesUsed++;
-        state.sporeCooldownTicks = SPORE_COOLDOWN_TICKS;
-        if (state.sporePar) state.stars = starsForSpores(state.sporesUsed, state.sporePar);
-      } else {
-        state.inventory.decay--;
-      }
-    } else {
+    {
       if (!infiniteRocket) state.inventory.rocket--;
       state.rocketsUsed++;
       if (infiniteRocket) {
@@ -1378,7 +1422,7 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
     }
     const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
     const projectile: Projectile = {
-      kind: item,
+      kind: 'rocket',
       id: state.nextId++,
       slot: -1,
       color,
@@ -1388,7 +1432,7 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
     };
     state.projectiles.push(projectile);
     state.reserved.add(state.grid.index(voxel.x, voxel.y, voxel.z));
-    state.events.push({ type: item === 'rocket' ? 'rocketLaunch' : 'decayLaunch', projectile });
+    state.events.push({ type: 'rocketLaunch', projectile });
     return true;
   }
   if (item === 'turbo') {
@@ -1419,6 +1463,109 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
   }
   const unhandled: never = item;
   return unhandled;
+}
+
+/** Position of a waiting cannon: `row` 0 = front (tappable), 1 = back. */
+export interface WaitingCannonRef {
+  row: 0 | 1;
+  column: number;
+}
+
+/** Colors that still have cubes (lock stones carry no color); the only valid choices for Umfärber and Farb-Beben. */
+export function colorsInPlay(state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>): ColorId[] {
+  const need = activeColorCounts(state);
+  const out: ColorId[] = [];
+  for (let c = 0; c < need.length; c++) if (need[c]! > 0) out.push(c as ColorId);
+  return out;
+}
+
+/**
+ * Umfärber: the waiting cannon at `ref` (front or back row, not a slot) changes to `color` and keeps its
+ * shots. `color` must differ from the cannon's color and still have cubes. Shots missing for the old color
+ * come back through the normal refill; surplus cannons of a color that is finished vanish with it.
+ * Rejected (`blocked`) without stock, outside play, in item-only modes or for an invalid cannon or color.
+ */
+export function recolorCannon(state: GameState, ref: WaitingCannonRef, color: ColorId): boolean {
+  const cannon = state.status === 'playing' && !isItemOnlyMode(state.mode) ? state.rows[ref.row]?.[ref.column] : null;
+  if (
+    !cannon ||
+    cannon.color === null ||
+    cannon.color === color ||
+    state.inventory.recolor <= 0 ||
+    !colorsInPlay(state).includes(color)
+  ) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  state.inventory.recolor--;
+  const from = cannon.color;
+  cannon.color = color;
+  state.events.push({ type: 'recolor', row: ref.row, column: ref.column, from, to: color });
+  refillIfNeeded(state);
+  return true;
+}
+
+/** Cubes of `color` (outer color) outside to inside: distance to the shape centre, then grid index. */
+function quakeOrder(state: GameState, color: ColorId): Voxel[] {
+  const { grid } = state;
+  const cx = (grid.size.x - 1) / 2;
+  const cy = (grid.size.y - 1) / 2;
+  const cz = (grid.size.z - 1) / 2;
+  const list: { v: Voxel; d: number; i: number }[] = [];
+  for (const v of grid.voxels()) {
+    if (v.color !== color) continue;
+    list.push({ v, d: (v.x - cx) ** 2 + (v.y - cy) ** 2 + (v.z - cz) ** 2, i: grid.index(v.x, v.y, v.z) });
+  }
+  list.sort((a, b) => b.d - a.d || a.i - b.i);
+  return list.map((e) => e.v);
+}
+
+/**
+ * Farb-Beben: every cube of `color` shatters from the outside in over QUAKE_TICKS (`state.quake`,
+ * removal only via `destroyCubes`, cause 'quake', so rocket/coin marks, ice and lock stones behave as
+ * usual). Two-stage cubes with `color` as inner color lose that inner color at once; two-stage cubes
+ * with `color` outside shatter whole. Afterwards the color counts as finished (cannons vanish, Endspurt).
+ * Rejected (`blocked`) without stock, outside play, in item-only modes, while another quake runs or
+ * for a color without cubes.
+ */
+export function colorQuake(state: GameState, color: ColorId): boolean {
+  if (
+    state.status !== 'playing' ||
+    isItemOnlyMode(state.mode) ||
+    state.quake !== null ||
+    state.inventory.quake <= 0 ||
+    !colorsInPlay(state).includes(color)
+  ) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  state.inventory.quake--;
+  for (const [idx, inner] of state.innerColors) {
+    if (inner === color) state.innerColors.delete(idx);
+  }
+  const voxels = quakeOrder(state, color);
+  state.quake = { color, startTick: state.tick, voxels, next: 0 };
+  state.events.push({ type: 'quakeStart', color, ticks: QUAKE_TICKS, count: voxels.length });
+  if (voxels.length === 0) finishColor(state, color); // only inner-color cubes were left
+  return true;
+}
+
+/** Per tick: shatters the next share of the running quake's cubes. */
+function updateQuake(state: GameState): void {
+  const q = state.quake;
+  if (!q) return;
+  const age = state.tick - q.startTick;
+  const upto = age >= QUAKE_TICKS ? q.voxels.length : Math.ceil((q.voxels.length * age) / QUAKE_TICKS);
+  if (upto > q.next) {
+    // Skip cubes that changed color (two-stage hit) or vanished since the quake began.
+    const removed = q.voxels.slice(q.next, upto).filter((v) => state.grid.color(v.x, v.y, v.z) === q.color);
+    q.next = upto;
+    if (removed.length > 0) {
+      state.events.push({ type: 'quake', color: q.color, removed });
+      destroyCubes(state, removed, 'quake');
+    }
+  }
+  if (q.next >= q.voxels.length) state.quake = null;
 }
 
 /** Tap on the front waiting row: moves the cannon to the leftmost free slot. */
@@ -1547,6 +1694,13 @@ function refillIfNeeded(state: GameState): void {
   state.deck.push(...cannons);
   state.events.push({ type: 'refill', cannons });
   fillRows(state, true);
+}
+
+/** A color has no cubes left to clear: drop its cannons and open what waited for it. */
+function finishColor(state: GameState, color: ColorId): void {
+  dropFinishedColor(state, color);
+  unlockStonesForColor(state, color);
+  unlockColumnForColor(state, color);
 }
 
 /** Cannons of a color without cubes left are useless: remove them everywhere. */
@@ -1754,6 +1908,7 @@ export function step(state: GameState): void {
     }
   }
   updateInfection(state);
+  updateQuake(state);
 
   if (
     !state.endspurt &&

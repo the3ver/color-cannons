@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CELL_MARKS, pickCellMarks } from '../src/core/cell-marks';
-import { createGame, destroyCubes, step, tapFront, useItem, type GameState } from '../src/core/game';
+import { createGame, destroyCubes, launchDecay, step, tapFront, useItem, type GameState } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
@@ -98,8 +98,7 @@ describe('single destroy path triggers marks', () => {
     const s = createGame(block());
     const v = { x: 2, y: 4, z: 2, color: 0 as ColorId };
     withMark(s, v);
-    s.inventory.decay = 1;
-    expect(useItem(s, 'decay', v)).toBe(true);
+    expect(launchDecay(s, v)).toBe(true);
     let found = false;
     for (let i = 0; i < 300 && !found; i++) {
       s.events = [];

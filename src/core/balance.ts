@@ -111,11 +111,24 @@ export const BALANCE = {
   items: {
     /** Shop prices in gold coins. */
     prices: {
-      rocket: 60,
-      turbo: 50,
-      joker: 70,
-      decay: 80,
+      turbo: 150,
+      rocket: 180,
+      joker: 220,
+      recolor: 250,
+      quake: 2000,
     } as const,
+    /** World whose first level must be open before the shop sells the item (`WORLDS`). */
+    unlockWorld: {
+      rocket: 1,
+      joker: 1,
+      turbo: 2,
+      recolor: 2,
+      quake: 3,
+    } as const,
+    quake: {
+      /** The Farb-Beben shatters all cubes of the chosen color, outside to inside, within this time. */
+      durationSeconds: 1.2,
+    },
     rocket: {
       /** Explosion radius in cubes (Euclidean centre distance). */
       explosionRadius: 2,

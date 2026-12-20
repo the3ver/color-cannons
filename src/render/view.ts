@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
 import { shapeAngle, TICK_HZ } from '../core/game';
-import type { ItemId } from '../core/items';
+import type { ItemId, SporeItemId } from '../core/items';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
 import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
@@ -12,14 +12,14 @@ import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState 
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
-import { DrillEffects } from './fun-fx';
+import { DrillEffects, Shockwave } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
 import { IceOverlay, LOCK_STONE_LOOK, LockStoneOverlay, LockSymbolMarkers, TwoStageOverlay } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
-export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
+export type ItemOrigins = Partial<Record<ItemId | SporeItemId, Vec3>>;
 
 const MAX_PROJECTILES = 128;
 
@@ -123,6 +123,7 @@ export class GameView {
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   private readonly drills = new DrillEffects();
+  private readonly shockwave = new Shockwave();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpView = new THREE.Vector3();
   /** Highlight around the cube under the aiming crosshair. */
@@ -213,7 +214,7 @@ export class GameView {
 
     this.particles = createHitParticles();
     this.crumbs = createHitParticles(CRUMB_CAPACITY);
-    this.scene.add(this.particles.object, this.crumbs.object, this.rockets.group, this.flashes.group);
+    this.scene.add(this.particles.object, this.crumbs.object, this.rockets.group, this.flashes.group, this.shockwave.object);
 
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault(); // allow restore
@@ -323,6 +324,7 @@ export class GameView {
     }
     this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh, lockStone: lockStoneMesh, lockSymbol: lockSymbolMesh };
     this.flashes.clear();
+    this.shockwave.clear();
     this.drills.clear();
     this.particles.clear();
     this.crumbs.clear();
@@ -583,6 +585,26 @@ export class GameView {
     // Display removal follows the drill tip (DrillEffects.update); game state is already updated.
   }
 
+  /** Farb-Beben start: ring contracting around the shape over `seconds` in the quake color, plus a first shake. */
+  quakeStart(color: ColorId, seconds: number): void {
+    const size = this.state?.level.size;
+    const radius = size ? Math.max(size.x, size.y, size.z) * 0.75 : 4;
+    this.shockwave.spawn(this.palette[color]!, radius, seconds);
+    this.shake = Math.max(this.shake, SHAKE_SECONDS);
+  }
+
+  /** Whether the Farb-Beben ring is on screen (proof hook). */
+  shockwaveActive(): boolean {
+    return this.shockwave.active;
+  }
+
+  /** Farb-Beben: this tick's cubes shatter in a burst of their own color; display removal follows. */
+  quake(removed: readonly Voxel[], angle: number, tilt = 0): void {
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
+    this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.5);
+    this.cubesRemoved(removed);
+  }
+
   /** Decay item: these cubes got infected and turn dark green. */
   cubesInfected(cells: readonly Vec3[]): void {
     this.instances?.recolor(cells);
@@ -665,6 +687,7 @@ export class GameView {
     for (const id of MARK_IDS) if (this.markerMeshes[id]) this.markerFx[id].update(dt);
     if (this.stageOverlays.lockSymbol) this.lockSymbolFx.update(dt);
     this.flashes.update(dt);
+    this.shockwave.update(dt, this.camera);
     this.pivot.getWorldQuaternion(this.tmpQuat).invert();
     const drilled = this.drills.update(dt, this.tmpView.set(0, 0, -1).applyQuaternion(this.camera.quaternion).applyQuaternion(this.tmpQuat));
     if (drilled.length > 0) this.cubesRemoved(drilled);
@@ -728,6 +751,7 @@ export class GameView {
     this.stageOverlays.lockSymbol?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();
+    this.shockwave.dispose();
     this.drills.dispose();
     for (const o of [this.aimBox, this.aimFill]) {
       o.geometry.dispose();

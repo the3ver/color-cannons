@@ -68,35 +68,43 @@ const FUZZ_CASES: readonly { shape: ShapeKind; pattern: PatternKind; size: [numb
 
 describe('generator fuzz & regressions (no discard)', () => {
   for (const spec of REGRESSION_SPECS) {
-    it(`regression: ${spec.name} (${spec.shape}/${spec.pattern}, ${spec.colors} colors, seed ${spec.seed})`, () => {
-      const level = generateLevel(spec);
-      expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
-      const { result, premature } = playAndCheckBuried(level);
-      expect(result).toMatchObject({ won: true, discards: 0, stars: 3 });
-      expect(premature).toEqual([]);
-    }, FUZZ_TIMEOUT_MS);
+    it(
+      `regression: ${spec.name} (${spec.shape}/${spec.pattern}, ${spec.colors} colors, seed ${spec.seed})`,
+      () => {
+        const level = generateLevel(spec);
+        expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
+        const { result, premature } = playAndCheckBuried(level);
+        expect(result).toMatchObject({ won: true, discards: 0, stars: 3 });
+        expect(premature).toEqual([]);
+      },
+      FUZZ_TIMEOUT_MS,
+    );
   }
 
-  it('wins 20 diverse layered generator combinations without discarding or premature core cannons', () => {
-    for (let i = 0; i < FUZZ_CASES.length; i++) {
-      const f = FUZZ_CASES[i]!;
-      const level = generateLevel({
-        id: 2000 + i,
-        name: `fuzz-${i}`,
-        shape: f.shape,
-        pattern: f.pattern,
-        size: { x: f.size[0], y: f.size[1], z: f.size[2] },
-        colors: f.colors,
-        seed: f.seed,
-      });
-      expect(checkLevel(level), `${f.shape}/${f.pattern} seed=${f.seed}`).toMatchObject({ ok: true, errors: [] });
-      const { result, premature } = playAndCheckBuried(level);
-      expect(result, `${f.shape}/${f.pattern} seed=${f.seed} (${level.voxels.length} cubes)`).toMatchObject({
-        won: true,
-        discards: 0,
-        stars: 3,
-      });
-      expect(premature, `${f.shape}/${f.pattern} seed=${f.seed}`).toEqual([]);
-    }
-  }, FUZZ_TIMEOUT_MS);
+  it(
+    'wins 20 diverse layered generator combinations without discarding or premature core cannons',
+    () => {
+      for (let i = 0; i < FUZZ_CASES.length; i++) {
+        const f = FUZZ_CASES[i]!;
+        const level = generateLevel({
+          id: 2000 + i,
+          name: `fuzz-${i}`,
+          shape: f.shape,
+          pattern: f.pattern,
+          size: { x: f.size[0], y: f.size[1], z: f.size[2] },
+          colors: f.colors,
+          seed: f.seed,
+        });
+        expect(checkLevel(level), `${f.shape}/${f.pattern} seed=${f.seed}`).toMatchObject({ ok: true, errors: [] });
+        const { result, premature } = playAndCheckBuried(level);
+        expect(result, `${f.shape}/${f.pattern} seed=${f.seed} (${level.voxels.length} cubes)`).toMatchObject({
+          won: true,
+          discards: 0,
+          stars: 3,
+        });
+        expect(premature, `${f.shape}/${f.pattern} seed=${f.seed}`).toEqual([]);
+      }
+    },
+    FUZZ_TIMEOUT_MS,
+  );
 });

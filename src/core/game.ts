@@ -233,7 +233,7 @@ export function colorComboCountFor(state: Pick<GameState, 'level' | 'slots'>, co
   if (!state.level.mechanics?.colorCombo) return 0;
   let count = 0;
   for (const cannon of state.slots) {
-    if (cannon && cannon.active && cannon.color === color) count++;
+    if (cannon?.active && cannon.color === color) count++;
   }
   return count;
 }
@@ -246,13 +246,11 @@ export function colorComboMultiplier(count: number): number {
 }
 
 /** F5 Farb-Combo: strongest active color combo (>= 2 active same-color cannons on slots), or null if none. */
-export function activeColorCombo(
-  state: Pick<GameState, 'level' | 'slots'>,
-): { color: ColorId; count: number; multiplier: number } | null {
+export function activeColorCombo(state: Pick<GameState, 'level' | 'slots'>): { color: ColorId; count: number; multiplier: number } | null {
   if (!state.level.mechanics?.colorCombo) return null;
   const counts = [0, 0, 0, 0, 0, 0];
   for (const cannon of state.slots) {
-    if (cannon && cannon.active && cannon.color !== null) counts[cannon.color]!++;
+    if (cannon?.active && cannon.color !== null) counts[cannon.color]!++;
   }
   let bestColor: ColorId | null = null;
   let bestCount = 1;
@@ -566,18 +564,8 @@ function buildStageFront(
   let ki = 0;
   let oi = 0;
   let li = 0;
-  const takeKeyOrActive = () =>
-    ki < keyActive.length
-      ? keyActive[ki++]!
-      : oi < otherActive.length
-        ? otherActive[oi++]!
-        : traps[ti++]!;
-  const takeLocked = () =>
-    li < lockedCards.length
-      ? lockedCards[li++]!
-      : oi < otherActive.length
-        ? otherActive[oi++]!
-        : traps[ti++]!;
+  const takeKeyOrActive = () => (ki < keyActive.length ? keyActive[ki++]! : oi < otherActive.length ? otherActive[oi++]! : traps[ti++]!);
+  const takeLocked = () => (li < lockedCards.length ? lockedCards[li++]! : oi < otherActive.length ? otherActive[oi++]! : traps[ti++]!);
 
   // Fill row 0 and row 1 (2 * laneCount cards): trapCol gets traps, lockedCol gets deeper-shell
   // lockedCards (so no outer-shell color is trapped behind the lock), remaining unlocked columns
@@ -607,12 +595,7 @@ function buildStageFront(
  * Orders a puzzle deck shell by shell from outside in, mixing deeper-shell trap cannons into
  * the front of each stage while keeping the rest of the stage's cannons reachable without discards.
  */
-function orderPuzzleDeck(
-  grid: VoxelGrid,
-  deck: Cannon[],
-  laneCount = SLOT_COUNT,
-  lockedColumn: LockedColumnSpec | null = null,
-): Cannon[] {
+function orderPuzzleDeck(grid: VoxelGrid, deck: Cannon[], laneCount = SLOT_COUNT, lockedColumn: LockedColumnSpec | null = null): Cannon[] {
   if (deck.length <= 1) return deck;
   const minD = minColorDepth(grid);
   const distinctDepths = [...new Set(deck.map((c) => minD[c.color]!))].sort((a, b) => a - b);
@@ -664,10 +647,7 @@ function orderPuzzleDeck(
         restDeeper = restDeeper.filter((c) => !pickedLocked.has(c));
       }
       const lead = lockedColumn
-        ? [
-            ...active.filter((c) => c.color === lockedColumn.keyColor),
-            ...active.filter((c) => c.color !== lockedColumn.keyColor),
-          ]
+        ? [...active.filter((c) => c.color === lockedColumn.keyColor), ...active.filter((c) => c.color !== lockedColumn.keyColor)]
         : active;
       const leadCount = lockedColumn
         ? laneCount - 2 <= 1
@@ -972,10 +952,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const iceCells = pickIceCells(level, grid);
   const lanes = lanesFor(level);
   const lockedSpec = level.mechanics?.lockedColumn;
-  if (
-    lockedSpec &&
-    (!Number.isInteger(lockedSpec.column) || lockedSpec.column < 0 || lockedSpec.column >= lanes.length)
-  ) {
+  if (lockedSpec && (!Number.isInteger(lockedSpec.column) || lockedSpec.column < 0 || lockedSpec.column >= lanes.length)) {
     throw new RangeError(`lockedColumn.column ${lockedSpec.column} outside 0..${lanes.length - 1}`);
   }
   const lockedColumn: LockedColumnSpec | null =
@@ -1063,10 +1040,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   } else {
     // Exactly one shot per cube (issue #42); discarded shots come back via refillIfNeeded.
     const rawDeck = makeCannons(state, shotsNeeded(state));
-    state.deck =
-      level.kind === 'puzzle'
-        ? orderPuzzleDeck(grid, rawDeck, lanes.length, lockedColumn)
-        : orderDeckBySurface(grid, rawDeck);
+    state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck, lanes.length, lockedColumn) : orderDeckBySurface(grid, rawDeck);
   }
   fillRows(state);
   return state;
@@ -1126,11 +1100,7 @@ export function isBackRowHidden(state: Pick<GameState, 'level'>): boolean {
 }
 
 /** True when the waiting cannon at `(row, column)` is currently hidden ("?"). Front row (row 0) is never hidden. */
-export function isWaitingCannonHidden(
-  state: Pick<GameState, 'level' | 'rows'>,
-  row: 0 | 1,
-  column: number,
-): boolean {
+export function isWaitingCannonHidden(state: Pick<GameState, 'level' | 'rows'>, row: 0 | 1, column: number): boolean {
   return row === 1 && isBackRowHidden(state) && state.rows[1][column] !== null;
 }
 
@@ -1144,8 +1114,7 @@ export function isWaitingCannonHidden(
 function drawVisibleCannon(state: GameState, knownVisibleMask?: number, column?: number): Cannon | null {
   const len = state.deck.length;
   if (len === 0) return null;
-  const forbiddenColor =
-    column !== undefined && isColumnLocked(state, column) ? state.lockedColumn!.keyColor : -1;
+  const forbiddenColor = column !== undefined && isColumnLocked(state, column) ? state.lockedColumn!.keyColor : -1;
   if (state.level.kind === 'puzzle') {
     if (forbiddenColor < 0) return state.deck.shift()!;
     const idx = state.deck.findIndex((c) => c.color !== forbiddenColor);
@@ -1180,9 +1149,7 @@ function hasEmptyRowCell(state: GameState): boolean {
 /** Fill gaps from the deck: front row left to right first, then the back row. */
 function fillRows(state: GameState, skipLocked = false): void {
   const mask =
-    state.level.kind !== 'puzzle' && state.deck.length > 0
-      ? visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt)
-      : 0;
+    state.level.kind !== 'puzzle' && state.deck.length > 0 ? visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) : 0;
   for (const row of state.rows) {
     for (let c = 0; c < row.length; c++) {
       if (skipLocked && isColumnLocked(state, c)) continue;
@@ -1320,9 +1287,7 @@ function hitCube(state: GameState, voxel: Voxel): boolean {
  * start and every refill are sized from this. Includes extra hits for two-stage cubes (inner color)
  * and iced cubes (ice-break hit in the cube's color).
  */
-export function shotsNeeded(
-  state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>,
-): number[] {
+export function shotsNeeded(state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>): number[] {
   const need = state.remaining.slice();
   for (const inner of state.innerColors.values()) need[inner]!++;
   const raw = state.grid.rawCells;
@@ -1337,9 +1302,7 @@ export function shotsNeeded(
  * Per-color count behind unlocking, finished colors, Endspurt and the "noch N" lock counters.
  * Fast path: without inner colors and ice, `remaining` is already the answer (shared array, do not mutate).
  */
-export function activeColorCounts(
-  state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>,
-): number[] {
+export function activeColorCounts(state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>): number[] {
   return state.innerColors.size === 0 && state.iceCells.size === 0 ? state.remaining : shotsNeeded(state);
 }
 
@@ -1440,13 +1403,11 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
       state.events.push({ type: 'blocked' });
       return false;
     }
-    {
-      if (!infiniteRocket) state.inventory.rocket--;
-      state.rocketsUsed++;
-      if (infiniteRocket) {
-        state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
-        if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
-      }
+    if (!infiniteRocket) state.inventory.rocket--;
+    state.rocketsUsed++;
+    if (infiniteRocket) {
+      state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
+      if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
     }
     const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
     const projectile: Projectile = {
@@ -1626,13 +1587,7 @@ export function discard(state: GameState, slot: number): boolean {
 }
 
 /** Nearest visible, unreserved cube of `color` (or any color if `null`) to `from` (ties: lower grid index). */
-function pickNearestTarget(
-  grid: VoxelGrid,
-  reserved: ReadonlySet<number>,
-  eye: Vec3,
-  color: ColorId | null,
-  from: Vec3,
-): Voxel | null {
+function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: Vec3, color: ColorId | null, from: Vec3): Voxel | null {
   let bestD = Infinity;
   let bestIndex = Infinity;
   let bestX = 0;
@@ -1709,11 +1664,7 @@ function shotsInDeck(state: GameState, color: ColorId): number {
  */
 function refillIfNeeded(state: GameState): void {
   if (isItemOnlyMode(state.mode)) return;
-  if (
-    state.deck.length > 0 &&
-    (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) !== 0)
-  )
-    return;
+  if (state.deck.length > 0 && (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) !== 0)) return;
   const need = shotsNeeded(state).map((n, color) =>
     Math.max(0, n - shotsInPlay(state, color as ColorId) - shotsInDeck(state, color as ColorId)),
   );
@@ -1915,12 +1866,7 @@ export function step(state: GameState): void {
         if (hitCube(state, p.target)) stageChanged = true;
       }
     }
-    if (
-      state.deckDeferred &&
-      (state.grid.count < beforeCount || stageChanged) &&
-      state.deck.length > 0 &&
-      hasEmptyRowCell(state)
-    ) {
+    if (state.deckDeferred && (state.grid.count < beforeCount || stageChanged) && state.deck.length > 0 && hasEmptyRowCell(state)) {
       fillRows(state);
     }
   }
@@ -1983,9 +1929,7 @@ export function step(state: GameState): void {
     }
     if (cannon.cooldown > 0) {
       const comboMult =
-        state.level.mechanics?.colorCombo && cannon.color !== null
-          ? colorComboMultiplier(colorComboCountFor(state, cannon.color))
-          : 1;
+        state.level.mechanics?.colorCombo && cannon.color !== null ? colorComboMultiplier(colorComboCountFor(state, cannon.color)) : 1;
       const fireRate = Math.max(baseFireRate, state.fireShots * comboMult);
       cannon.cooldown -= fireRate;
       if (cannon.cooldown > 0) continue;

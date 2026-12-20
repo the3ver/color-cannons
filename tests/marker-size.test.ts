@@ -11,7 +11,8 @@ describe('markerWorldSize', () => {
   });
 
   it('grows so the symbol never falls below the minimum on screen', () => {
-    for (const depth of [10, 20, 30, 40]) expect(px(depth)).toBeGreaterThanOrEqual(Math.min(MARKER_MIN_PX, (MARKER_MAX_WORLD * projY * halfH) / depth) - 1e-6);
+    for (const depth of [10, 20, 30, 40])
+      expect(px(depth)).toBeGreaterThanOrEqual(Math.min(MARKER_MIN_PX, (MARKER_MAX_WORLD * projY * halfH) / depth) - 1e-6);
   });
 
   it('is capped', () => {

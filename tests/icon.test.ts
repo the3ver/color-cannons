@@ -53,9 +53,7 @@ describe('app icon assets', () => {
     for (const t of foregrounds) {
       const radiusPx = maxOpaqueRadiusPx(t.path);
       const limitPx = t.size * maxRadiusFraction;
-      expect(radiusPx, `${t.path} opaque radius ${radiusPx.toFixed(1)}px <= ${limitPx.toFixed(1)}px`).toBeLessThanOrEqual(
-        limitPx,
-      );
+      expect(radiusPx, `${t.path} opaque radius ${radiusPx.toFixed(1)}px <= ${limitPx.toFixed(1)}px`).toBeLessThanOrEqual(limitPx);
     }
   });
 
@@ -66,9 +64,7 @@ describe('app icon assets', () => {
       const dir = join(ANDROID_RES_DIR, entry.name);
       for (const file of readdirSync(dir)) {
         if (!file.endsWith('.xml')) continue;
-        expect(readFileSync(join(dir, file), 'utf8'), join(entry.name, file)).not.toContain(
-          '@color/ic_launcher_background',
-        );
+        expect(readFileSync(join(dir, file), 'utf8'), join(entry.name, file)).not.toContain('@color/ic_launcher_background');
       }
     }
   });

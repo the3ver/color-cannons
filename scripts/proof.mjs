@@ -37,7 +37,23 @@ async function loadProofLevels() {
     if (!twoStage) throw new Error('proof requires a twoStage level');
     const largeLevel = LEVEL_SPECS.find((s) => Math.max(s.size.x, s.size.y, s.size.z) >= 17)?.id;
     if (!largeLevel) throw new Error('proof requires a large level (>= 17 cubes edge)');
-    return { ...pickProofLevels(LEVEL_SPECS), ...pickMechanicLevels(LEVEL_SPECS), storageVersion: STORAGE_VERSION, prices: BALANCE.items.prices, worldStarts: WORLDS.map((w) => w.start), shopLevels, lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn, pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id, twoStage, largeLevel, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
+    return {
+      ...pickProofLevels(LEVEL_SPECS),
+      ...pickMechanicLevels(LEVEL_SPECS),
+      storageVersion: STORAGE_VERSION,
+      prices: BALANCE.items.prices,
+      worldStarts: WORLDS.map((w) => w.start),
+      shopLevels,
+      lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
+      pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
+      twoStage,
+      largeLevel,
+      bonusChainTime,
+      bonusChainRocket,
+      bonusTreasure,
+      funResonance,
+      funDrill,
+    };
   } finally {
     await vite.close();
   }
@@ -61,9 +77,13 @@ const releaseLock = await acquireLock(LOCK, {
 });
 process.on('exit', releaseLock);
 
-const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'], {
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
+const server = spawn(
+  'node_modules/.bin/vite',
+  ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'],
+  {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  },
+);
 await new Promise((resolve, reject) => {
   server.stdout.on('data', (d) => String(d).includes(String(PORT)) && resolve());
   server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
@@ -212,7 +232,8 @@ try {
   // Intro cards pause the game on first sight of a mechanic; sections other than 45 start from "everything seen"
   // (`*`, see src/ui/seen.ts). The script also re-seeds after a section's `localStorage.clear()` + reload.
   // Contexts that seed their own seen list still need the storage version, or main.ts wipes their seed.
-  const seedStorageVersion = (ctx) => ctx.addInitScript((v) => localStorage.setItem('color-cannons.storage', String(v)), PROOF_LEVELS.storageVersion);
+  const seedStorageVersion = (ctx) =>
+    ctx.addInitScript((v) => localStorage.setItem('color-cannons.storage', String(v)), PROOF_LEVELS.storageVersion);
   const seedSeenAll = (ctx) =>
     ctx.addInitScript((storageVersion) => {
       localStorage.setItem('color-cannons.storage', String(storageVersion));
@@ -226,9 +247,7 @@ try {
   section('1', 'level-list', 'page', async () => {
     // 1. Level list with some progress.
     await page.goto(BASE);
-    await page.evaluate(() =>
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3, 4: 1 } })),
-    );
+    await page.evaluate(() => localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3, 4: 1 } })));
     await page.reload();
     await page.waitForSelector('.level-btn');
     await capture(page, { path: `${OUT}/1-level-list.png` });
@@ -242,9 +261,7 @@ try {
     const vibInitial = await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked');
     const perfInitial = await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked');
     if (soundInitial !== 'true' || vibInitial !== 'true' || perfInitial !== 'false') {
-      throw new Error(
-        `expected settings defaults true/true/false, got sound=${soundInitial} vibration=${vibInitial} perf=${perfInitial}`,
-      );
+      throw new Error(`expected settings defaults true/true/false, got sound=${soundInitial} vibration=${vibInitial} perf=${perfInitial}`);
     }
     if (await page.$('.perf-overlay')) throw new Error('perf overlay should be off by default');
     const pkgVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
@@ -254,10 +271,18 @@ try {
         if (!v) return null;
         const r = v.getBoundingClientRect();
         const card = document.querySelector('.settings-card').getBoundingClientRect();
-        const others = [...document.querySelectorAll('.settings-dialog .settings-card button, .settings-dialog .settings-card h2')].map((e) => e.getBoundingClientRect());
+        const others = [...document.querySelectorAll('.settings-dialog .settings-card button, .settings-dialog .settings-card h2')].map(
+          (e) => e.getBoundingClientRect(),
+        );
         const overlap = others.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
         const lineH = parseFloat(getComputedStyle(v).lineHeight) || r.height;
-        return { text: v.textContent, overlap, oneLine: r.height <= lineH * 1.5, inCard: r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom, inViewport: r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight };
+        return {
+          text: v.textContent,
+          overlap,
+          oneLine: r.height <= lineH * 1.5,
+          inCard: r.left >= card.left && r.right <= card.right && r.top >= card.top && r.bottom <= card.bottom,
+          inViewport: r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+        };
       });
       if (!info || info.text !== `Version ${pkgVersion}` || info.overlap || !info.oneLine || !info.inCard || !info.inViewport) {
         throw new Error(`version line check failed (${tag}): ${JSON.stringify(info)} expected Version ${pkgVersion}`);
@@ -295,7 +320,8 @@ try {
       return {
         viewportFitCover: vpMeta.includes('viewport-fit=cover'),
         usesSafeArea,
-        inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
+        inViewport:
+          r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
         rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
       };
     });
@@ -320,7 +346,9 @@ try {
     if (await page.$('.perf-overlay')) throw new Error('perf overlay did not disappear immediately');
     await page.tap('.settings-close');
     if (await page.$('.settings-dialog')) throw new Error('settings dialog did not close');
-    console.log('settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately');
+    console.log(
+      'settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately',
+    );
 
     // Game page at a mid-sized fun level on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
     await page.goto(`${BASE}?level=${PROOF_LEVELS.fun}&perf=1`);
@@ -331,7 +359,8 @@ try {
     const gamePerfRect = await page.evaluate(() => {
       const r = document.querySelector('.perf-overlay').getBoundingClientRect();
       return {
-        inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
+        inViewport:
+          r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && r.width > 0 && r.height > 0,
         rect: [r.left, r.top, r.right, r.bottom, window.innerWidth, window.innerHeight],
       };
     });
@@ -344,9 +373,20 @@ try {
       const mid = document.querySelector('.hud-mid').getBoundingClientRect();
       const stars = document.querySelector('.hud-stars').getBoundingClientRect();
       const gear = document.querySelector('.hud .settings-btn').getBoundingClientRect();
-      return { midRight: mid.right, starsLeft: stars.left, starsRight: stars.right, gearLeft: gear.left, gearRight: gear.right, w: window.innerWidth };
+      return {
+        midRight: mid.right,
+        starsLeft: stars.left,
+        starsRight: stars.right,
+        gearLeft: gear.left,
+        gearRight: gear.right,
+        w: window.innerWidth,
+      };
     });
-    if (hudLayout.midRight > hudLayout.starsLeft + 1 || hudLayout.starsRight > hudLayout.gearLeft + 1 || hudLayout.gearRight > hudLayout.w) {
+    if (
+      hudLayout.midRight > hudLayout.starsLeft + 1 ||
+      hudLayout.starsRight > hudLayout.gearLeft + 1 ||
+      hudLayout.gearRight > hudLayout.w
+    ) {
       throw new Error(`HUD overlap at 360px: ${JSON.stringify(hudLayout)}`);
     }
     await page.tap('.hud .settings-btn');
@@ -414,7 +454,10 @@ try {
   // A screenshot waits for a real compositor frame and sometimes stalls behind SwiftShader work. It only
   // reads state (the fake clock is paused), so a retry after a short timeout is safe.
   const withTimeout = (promise, ms, what) =>
-    Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms).unref())]);
+    Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms).unref()),
+    ]);
   const shot = async (opts) => {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -672,7 +715,8 @@ try {
     if (inv !== `turbo:0,rocket:${found},joker:0,recolor:0,quake:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
     if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
     if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
-    if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found)) throw new Error('item count does not show the found rockets');
+    if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found))
+      throw new Error('item count does not show the found rockets');
     await run(100);
     await shot({ path: `${OUT}/7c-item-bar.png` });
     console.log(`rockets: ${found} found, all in the item bar (${inv}), lanes hold only cannons`);
@@ -693,7 +737,8 @@ try {
     const spinAim = await gp.evaluate(() => document.getElementById('app').dataset.spin);
     await run(400);
     if (Number(await ds('tick')) <= tickAim) throw new Error('game time stopped while aiming');
-    if ((await gp.evaluate(() => document.getElementById('app').dataset.spin)) !== spinAim) throw new Error('shape kept spinning while aiming');
+    if ((await gp.evaluate(() => document.getElementById('app').dataset.spin)) !== spinAim)
+      throw new Error('shape kept spinning while aiming');
     if ((await ds('aim')) !== aimed) throw new Error('aimed cube changed while the finger rested');
     await shot({ path: `${OUT}/7d-rocket-aim.png` });
     console.log(`aiming: crosshair on cube ${aimed}, spin paused while aiming`);
@@ -702,7 +747,8 @@ try {
     const cubesBefore = Number(await ds('cubes'));
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,quake:0`) throw new Error(`release did not use a rocket: ${await ds('items')}`);
+    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,quake:0`)
+      throw new Error(`release did not use a rocket: ${await ds('items')}`);
     const frames = [];
     let boomAt = -1;
     for (let i = 0; i < 24; i++) {
@@ -724,7 +770,9 @@ try {
     console.log(`rocket from the item bar exploded at the aimed cube ${aimed} (frame ${boomAt})`);
     console.log(`explosion removed ${cubesBefore - cubesAfter} cubes (${cubesBefore} -> ${cubesAfter})`);
     const picked = frames.slice(-16);
-    const montage = spawnSync('python3', ['scripts/montage.py', '--scale', '1', `${OUT}/8-rocket-montage.png`, '4', ...picked], { stdio: 'inherit' });
+    const montage = spawnSync('python3', ['scripts/montage.py', '--scale', '1', `${OUT}/8-rocket-montage.png`, '4', ...picked], {
+      stdio: 'inherit',
+    });
     if (montage.status !== 0) throw new Error('montage failed');
 
     // Release beside the shape: nothing happens, the rocket stays in the inventory.
@@ -736,7 +784,11 @@ try {
     await shot({ path: `${OUT}/7g-aim-miss.png` });
     await gp.mouse.up();
     await run(800);
-    if ((await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,quake:0' || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
+    if (
+      (await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,quake:0' ||
+      (await ds('explosions')) !== '0' ||
+      (await ds('projectiles')) !== '0'
+    ) {
       throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
     }
     await shot({ path: `${OUT}/7h-miss-unchanged.png` });
@@ -756,7 +808,8 @@ try {
     if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,quake:0') throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
+    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,quake:0')
+      throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
     console.log('lost pointer capture on the item slot ends aiming, next aim fires');
   });
 
@@ -815,7 +868,6 @@ try {
     const DECAY_SLOT = '.item-slot[data-item="decay"]';
     const decayCubesBefore = Number(await ds('cubes'));
     let decayAimed = '';
-    let infectedMax = 0;
     // Spores are unlimited: throws at the centre of the flower (0.25 s cooldown) until the infection has spread.
     const center = JSON.parse((await ds('shapeCenter')) || '[206,339]');
     const aimPoints = [
@@ -937,16 +989,26 @@ try {
       f2.rigTransform === f1.rigTransform ||
       f2.rigTransform === f3.rigTransform
     ) {
-      throw new Error(`recoil frames did not animate as expected: f1=${JSON.stringify(f1)} f2=${JSON.stringify(f2)} f3=${JSON.stringify(f3)}`);
+      throw new Error(
+        `recoil frames did not animate as expected: f1=${JSON.stringify(f1)} f2=${JSON.stringify(f2)} f3=${JSON.stringify(f3)}`,
+      );
     }
     const recoilMontage = spawnSync(
       'python3',
-      ['scripts/montage.py', '--scale', '1', `${OUT}/15c-recoil-montage.png`, '3', `${OUT}/15c-recoil-1.png`, `${OUT}/15c-recoil-2.png`, `${OUT}/15c-recoil-3.png`],
+      [
+        'scripts/montage.py',
+        '--scale',
+        '1',
+        `${OUT}/15c-recoil-montage.png`,
+        '3',
+        `${OUT}/15c-recoil-1.png`,
+        `${OUT}/15c-recoil-2.png`,
+        `${OUT}/15c-recoil-3.png`,
+      ],
       { stdio: 'inherit' },
     );
     if (recoilMontage.status !== 0) throw new Error('recoil montage failed');
     console.log(`cannon look & recoil ok: ${cannonDom.count} cannons, peak transform ${f2.rigTransform}`);
-
   });
 
   section('4', 'context-restore', 'page', async () => {
@@ -1118,11 +1180,9 @@ try {
     await capture(page, { path: `${OUT}/13a-shop-before.png` });
 
     await page.click('.shop-buy[data-item="rocket"]');
-    await page.waitForFunction(
-      (c) => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === String(c),
-      left,
-      { timeout: 3000 },
-    );
+    await page.waitForFunction((c) => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === String(c), left, {
+      timeout: 3000,
+    });
     // Joker is dearer than what is left: aria-disabled, click rejected without changing balance or owned count.
     if ((await page.getAttribute('.shop-buy[data-item="joker"]', 'aria-disabled')) !== 'true') {
       throw new Error('expected unaffordable joker button to have aria-disabled="true"');
@@ -1153,13 +1213,17 @@ try {
     await page.reload();
     await page.waitForSelector('.level-btn');
     if ((await page.textContent('.list .coin-balance .coin-amount')) !== String(left)) {
-      throw new Error(`shop coin balance ${left} did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`);
+      throw new Error(
+        `shop coin balance ${left} did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`,
+      );
     }
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
     await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
-    console.log(`shop W1: rocket+joker only, bought rocket(${PRICES.rocket}) -> ${left} coins, joker(${PRICES.joker}) rejected, held turbo used, reload + ${left} coins skips shop with persisted items`);
+    console.log(
+      `shop W1: rocket+joker only, bought rocket(${PRICES.rocket}) -> ${left} coins, joker(${PRICES.joker}) rejected, held turbo used, reload + ${left} coins skips shop with persisted items`,
+    );
   });
 
   section('14', 'next-level-shop', 'page', async () => {
@@ -1189,7 +1253,9 @@ try {
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
     await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
     await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
-    console.log(`next-level shop: win (${PRICES.rocket} coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items`);
+    console.log(
+      `next-level shop: win (${PRICES.rocket} coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items`,
+    );
   });
 
   section('15', 'puzzle', 'page', async () => {
@@ -1308,11 +1374,9 @@ try {
 
     await page.click('.shop-buy[data-item="rocket"]');
     await page.waitForSelector('#app[data-tutorial="shop-start"]');
-    await page.waitForFunction(
-      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0',
-      null,
-      { timeout: 3000 },
-    );
+    await page.waitForFunction(() => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0', null, {
+      timeout: 3000,
+    });
     await page.click('.shop-start');
 
     // 16e: T3 rocket drag prompt (also check 360px layout non-overlap with HUD & item-bar).
@@ -1416,7 +1480,9 @@ try {
     await page.reload();
     await page.waitForSelector('#app[data-screen="list"] .level-btn');
     if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
-    console.log('tutorial 16a-16g: T1->T2->Shop(isolated rocket price)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok');
+    console.log(
+      'tutorial 16a-16g: T1->T2->Shop(isolated rocket price)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok',
+    );
   });
 
   section('17', 'special', 'page', async () => {
@@ -1483,7 +1549,14 @@ try {
       rocketEmpty: document.querySelector('.item-slot[data-item="rocket"]')?.classList.contains('empty') ?? true,
       rocketCount: document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent ?? '',
     }));
-    if (!specialUi.boardHidden || !specialUi.turboHidden || !specialUi.jokerHidden || !specialUi.decayHidden || specialUi.rocketEmpty || specialUi.rocketCount !== '∞') {
+    if (
+      !specialUi.boardHidden ||
+      !specialUi.turboHidden ||
+      !specialUi.jokerHidden ||
+      !specialUi.decayHidden ||
+      specialUi.rocketEmpty ||
+      specialUi.rocketCount !== '∞'
+    ) {
       throw new Error(`unexpected rockets-only UI state: ${JSON.stringify(specialUi)}`);
     }
     await capture(page, { path: `${OUT}/17b-special-start.png` });
@@ -1498,11 +1571,7 @@ try {
       await page.mouse.move(spTarget.x, spTarget.y + 48, { steps: 8 });
       await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 10000 });
       await page.mouse.up();
-      await page.waitForFunction(
-        (n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n,
-        shot,
-        { timeout: 10000 },
-      );
+      await page.waitForFunction((n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n, shot, { timeout: 10000 });
       await page.waitForTimeout(300);
     }
     const postSpecial = await page.evaluate(() => ({
@@ -1547,8 +1616,7 @@ try {
       await page.mouse.up();
       await page.waitForFunction(
         (n) =>
-          document.getElementById('app').dataset.status === 'won' ||
-          Number(document.getElementById('app').dataset.explosions ?? 0) > n,
+          document.getElementById('app').dataset.status === 'won' || Number(document.getElementById('app').dataset.explosions ?? 0) > n,
         prevExplosions,
         { timeout: 15000 },
       );
@@ -1577,7 +1645,9 @@ try {
         !document.querySelector('.board')?.hidden &&
         document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
     );
-    console.log('special 17a-17e: in world 4, locked before L80, unlock-all + L80 open, data-world=4, skips shop, ∞ rocket, 2 explosions, 360px clean, automated win (stars201=' + winState.stars201 + '), wallet items untouched, normal level restored ok');
+    console.log(
+      `special 17a-17e: in world 4, locked before L80, unlock-all + L80 open, data-world=4, skips shop, ∞ rocket, 2 explosions, 360px clean, automated win (stars201=${winState.stars201}), wallet items untouched, normal level restored ok`,
+    );
   });
 
   section('18', 'shop-world2', 'page', async () => {
@@ -1591,10 +1661,13 @@ try {
     await page.waitForSelector('.level-btn');
     await page.click(`.level-btn[data-level="${lvl}"]`);
     await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 }).catch(async (e) => {
-      throw new Error(`shop did not open for level ${lvl}: ${JSON.stringify(await page.evaluate(() => ({ ...document.getElementById('app').dataset })))} ${e.message}`);
+      throw new Error(
+        `shop did not open for level ${lvl}: ${JSON.stringify(await page.evaluate(() => ({ ...document.getElementById('app').dataset })))} ${e.message}`,
+      );
     });
     await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:turbo"]');
-    if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.turbo))) throw new Error('unlock card shows no turbo price');
+    if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.turbo)))
+      throw new Error('unlock card shows no turbo price');
     await capture(page, { path: `${OUT}/18a-shop-w2-card.png` });
     await page.click('.mech-ok');
     await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:recolor"]');
@@ -1603,7 +1676,8 @@ try {
     const cards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
     if (cards.join(',') !== 'turbo,rocket,joker,recolor') throw new Error(`world 2 shop cards: ${cards}`);
     const prices = await page.$$eval('.shop-buy', (els) => els.map((e) => e.querySelector('.shop-buy-price').textContent));
-    if (prices.join(',') !== [PRICES.turbo, PRICES.rocket, PRICES.joker, PRICES.recolor].join(',')) throw new Error(`world 2 prices: ${prices}`);
+    if (prices.join(',') !== [PRICES.turbo, PRICES.rocket, PRICES.joker, PRICES.recolor].join(','))
+      throw new Error(`world 2 prices: ${prices}`);
     await capture(page, { path: `${OUT}/18b-shop-w2.png` });
     const seen = await page.evaluate(() => JSON.parse(localStorage.getItem('color-cannons.seen.v1')));
     if (!seen.includes('item:turbo') || !seen.includes('item:recolor')) throw new Error(`seen list: ${seen}`);
@@ -1622,25 +1696,29 @@ try {
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
-    const lvl = PROOF_LEVELS.shopLevels[2];
-    if (PROOF_LEVELS.worldStarts[2] > lvl) throw new Error('shop level outside world 3');
-    await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
-    await page.evaluate(() => localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['item:rocket', 'item:joker', 'item:turbo', 'item:recolor'])));
-    await page.reload();
-    await page.waitForSelector('.level-btn');
-    await page.click(`.level-btn[data-level="${lvl}"]`);
-    await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
-    await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:quake"]');
-    if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.quake))) throw new Error('unlock card shows no quake price');
-    await page.click('.mech-ok');
-    await page.waitForSelector('.mech-intro', { state: 'detached' });
-    const quake = page.locator('.shop-item[data-item="quake"]');
-    if ((await quake.count()) !== 1) throw new Error('shop world 3: no Farb-Beben card');
-    await quake.scrollIntoViewIfNeeded();
-    const price = await quake.locator('.shop-buy-price').textContent();
-    if (price !== '2000' || PRICES.quake !== 2000) throw new Error(`shop world 3: quake price ${price} (PRICES ${PRICES.quake}), expected 2000`);
-    await capture(page, { path: `${OUT}/57-shop-w3-quake.png` });
-    console.log(`shop 57: world 3 shop (level ${lvl}) shows Farb-Beben card, price ${price}`);
+      const lvl = PROOF_LEVELS.shopLevels[2];
+      if (PROOF_LEVELS.worldStarts[2] > lvl) throw new Error('shop level outside world 3');
+      await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
+      await page.evaluate(() =>
+        localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['item:rocket', 'item:joker', 'item:turbo', 'item:recolor'])),
+      );
+      await page.reload();
+      await page.waitForSelector('.level-btn');
+      await page.click(`.level-btn[data-level="${lvl}"]`);
+      await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
+      await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:quake"]');
+      if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.quake)))
+        throw new Error('unlock card shows no quake price');
+      await page.click('.mech-ok');
+      await page.waitForSelector('.mech-intro', { state: 'detached' });
+      const quake = page.locator('.shop-item[data-item="quake"]');
+      if ((await quake.count()) !== 1) throw new Error('shop world 3: no Farb-Beben card');
+      await quake.scrollIntoViewIfNeeded();
+      const price = await quake.locator('.shop-buy-price').textContent();
+      if (price !== '2000' || PRICES.quake !== 2000)
+        throw new Error(`shop world 3: quake price ${price} (PRICES ${PRICES.quake}), expected 2000`);
+      await capture(page, { path: `${OUT}/57-shop-w3-quake.png` });
+      console.log(`shop 57: world 3 shop (level ${lvl}) shows Farb-Beben card, price ${price}`);
     } finally {
       await ctx.close();
     }
@@ -1681,9 +1759,17 @@ try {
     const after = await gp.evaluate(() => {
       const c = document.querySelector('.row-front .cell[data-col="0"] .cannon');
       const a = document.getElementById('app').dataset;
-      return { color: c.dataset.color, shots: c.querySelector('.shots').textContent, items: a.items, recolors: a.recolors, pick: a.pick, paused: a.paused };
+      return {
+        color: c.dataset.color,
+        shots: c.querySelector('.shots').textContent,
+        items: a.items,
+        recolors: a.recolors,
+        pick: a.pick,
+        paused: a.paused,
+      };
     });
-    if (after.color !== choices[0] || after.shots !== before.shots) throw new Error(`recolor result ${JSON.stringify(after)} vs ${JSON.stringify(before)}`);
+    if (after.color !== choices[0] || after.shots !== before.shots)
+      throw new Error(`recolor result ${JSON.stringify(after)} vs ${JSON.stringify(before)}`);
     if (!after.items.includes('recolor:0') || after.recolors !== '1' || after.pick !== '' || after.paused !== 'false') {
       throw new Error(`recolor state ${JSON.stringify(after)}`);
     }
@@ -1694,7 +1780,9 @@ try {
     await gp.click('.row-front .cell[data-col="0"]');
     await gp.click('.pick-cancel');
     if ((await ds('pick')) !== '' || !(await ds('items')).includes('recolor:1')) throw new Error('cancel consumed the Umfärber');
-    console.log(`recolor 54: cannon ${before.color} -> ${after.color}, ${after.shots} shots kept, item used once, cancel keeps it, 360 px clean`);
+    console.log(
+      `recolor 54: cannon ${before.color} -> ${after.color}, ${after.shots} shots kept, item used once, cancel keeps it, 360 px clean`,
+    );
   });
 
   section('55', 'quake', 'game', async () => {
@@ -1903,11 +1991,14 @@ try {
       await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
       await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
       await guestPage.waitForSelector('[data-pvp-rematch-hint="1"]', { timeout: 5000 });
-      const rematchCheck = await guestPage.evaluate((expectedCode) => ({
-        hint: document.querySelector('[data-pvp-rematch-hint="1"]')?.textContent ?? '',
-        code: document.querySelector('.pvp-code-pill')?.dataset.roomCode ?? '',
-        sameCode: document.querySelector('.pvp-code-pill')?.dataset.roomCode === expectedCode,
-      }), roomCode);
+      const rematchCheck = await guestPage.evaluate(
+        (expectedCode) => ({
+          hint: document.querySelector('[data-pvp-rematch-hint="1"]')?.textContent ?? '',
+          code: document.querySelector('.pvp-code-pill')?.dataset.roomCode ?? '',
+          sameCode: document.querySelector('.pvp-code-pill')?.dataset.roomCode === expectedCode,
+        }),
+        roomCode,
+      );
       if (rematchCheck.hint !== 'Gegner möchte nochmal' || !rematchCheck.sameCode) {
         throw new Error(`unexpected PvP rematch lobby state (#55): ${JSON.stringify(rematchCheck)}`);
       }
@@ -1927,7 +2018,9 @@ try {
       if (postPvpStorage.wallet !== pvpWallet || postPvpStorage.progress !== pvpProgress) {
         throw new Error(`PvP modified persisted storage: ${JSON.stringify(postPvpStorage)}`);
       }
-      console.log(`pvp 19a-19g: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live two-bar HUD (Du ${pvpHudCheck.localCount}, Gegner ${pvpHudCheck.oppCount}, delta ${pvpHudCheck.delta}), synced win/loss (${hostTimeVal}, host ${hostRes.localCubes}, guest ${guestRes.localCubes}), rematch->L2 ok, storage untouched ok`);
+      console.log(
+        `pvp 19a-19g: tips@360px, room ${roomCode}, auto-ready lobby, countdown, live two-bar HUD (Du ${pvpHudCheck.localCount}, Gegner ${pvpHudCheck.oppCount}, delta ${pvpHudCheck.delta}), synced win/loss (${hostTimeVal}, host ${hostRes.localCubes}, guest ${guestRes.localCubes}), rematch->L2 ok, storage untouched ok`,
+      );
     } finally {
       await guestPage.close();
     }
@@ -2022,11 +2115,14 @@ try {
     // 21b: Autoplay at 8x until timer drops under 10 s (urgent red pill), wallet still untouched before win.
     await page.goto(`${BASE}?bonusdemo=1&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-mode="bonus"]');
-    await page.waitForFunction(() => {
-      const ds = document.getElementById('app')?.dataset;
-      const t = Number(ds?.bonusTime);
-      return t > 0 && t <= 9 && Number(ds?.bonusCoins) > 0;
-    }, { timeout: 60000 });
+    await page.waitForFunction(
+      () => {
+        const ds = document.getElementById('app')?.dataset;
+        const t = Number(ds?.bonusTime);
+        return t > 0 && t <= 9 && Number(ds?.bonusCoins) > 0;
+      },
+      { timeout: 60000 },
+    );
     const lowCheck = await page.evaluate(() => {
       const timer = document.querySelector('.bonus-timer');
       return {
@@ -2066,7 +2162,9 @@ try {
       throw new Error(`unexpected wallet after bonus completion: ${JSON.stringify(winCheck.wallet)}`);
     }
     await capture(page, { path: `${OUT}/21c-bonus-win.png` });
-    console.log(`bonus 21a-21c: coin markers (${startCheck.coinCubes}), urgent timer (${lowCheck.timerText}), win card (+${winCheck.reward} coins, wallet.v1.items untouched) ok`);
+    console.log(
+      `bonus 21a-21c: coin markers (${startCheck.coinCubes}), urgent timer (${lowCheck.timerText}), win card (+${winCheck.reward} coins, wallet.v1.items untouched) ok`,
+    );
   });
 
   // 22. Issue #38: tablet layouts. Portrait: board centred and at most 35 % of the height. Landscape: shape left,
@@ -2080,15 +2178,15 @@ try {
     for (const [i, t] of TABLETS.entries()) {
       await page.setViewportSize({ width: t.width, height: t.height });
       await seedStorage(page, { wallet: { coins: 500, items: {} }, progress: { stars: { 1: 3, 2: 2, 3: 3, 4: 1 } } });
-      const cols = await page.evaluate(
-        () => getComputedStyle(document.querySelector('.level-grid')).gridTemplateColumns.split(' ').length,
-      );
+      const cols = await page.evaluate(() => getComputedStyle(document.querySelector('.level-grid')).gridTemplateColumns.split(' ').length);
       const wantCols = t.width >= 960 ? 4 : 3;
       if (cols !== wantCols) throw new Error(`level list at ${t.tag}: ${cols} columns, want ${wantCols}`);
       await capture(page, { path: `${OUT}/22${'abc'[i]}1-tablet-${t.tag}-list.png` });
       await page.click('.level-btn[data-level="1"]');
       await page.waitForSelector('#app[data-screen="shop"]');
-      const shopCols = await page.evaluate(() => getComputedStyle(document.querySelector('.shop-items')).gridTemplateColumns.split(' ').length);
+      const shopCols = await page.evaluate(
+        () => getComputedStyle(document.querySelector('.shop-items')).gridTemplateColumns.split(' ').length,
+      );
       if (shopCols !== 2) throw new Error(`shop at ${t.tag}: ${shopCols} item columns, want 2`);
       await capture(page, { path: `${OUT}/22${'abc'[i]}2-tablet-${t.tag}-shop.png` });
       console.log(`tablet ${t.tag}: level list ${cols} columns, shop 2 columns`);
@@ -2111,7 +2209,12 @@ try {
             .map((e) => e.getBoundingClientRect())
             .filter((r) => r.width > 0)
             .reduce(
-              (a, r) => ({ left: Math.min(a.left, r.left), top: Math.min(a.top, r.top), right: Math.max(a.right, r.right), bottom: Math.max(a.bottom, r.bottom) }),
+              (a, r) => ({
+                left: Math.min(a.left, r.left),
+                top: Math.min(a.top, r.top),
+                right: Math.max(a.right, r.right),
+                bottom: Math.max(a.bottom, r.bottom),
+              }),
               { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
             );
         const board = union([...document.querySelectorAll('.board, .slot, .cell')]);
@@ -2133,7 +2236,8 @@ try {
       });
       const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       const r = (b) => [b.left, b.top, b.right, b.bottom].map(Math.round);
-      if (m.origins !== lanes || !m.startsInside) throw new Error(`tablet ${t.tag}: projectile starts not in their cannons: ${JSON.stringify(m)}`);
+      if (m.origins !== lanes || !m.startsInside)
+        throw new Error(`tablet ${t.tag}: projectile starts not in their cannons: ${JSON.stringify(m)}`);
       if (t.portrait) {
         const share = (m.board.bottom - m.board.top) / t.height;
         if (share > 0.35) throw new Error(`tablet ${t.tag}: board takes ${(share * 100).toFixed(1)} % of the height (max 35 %)`);
@@ -2168,10 +2272,18 @@ try {
       };
     });
     const hitB = (a, c) => a.left < c.right && c.left < a.right && a.top < c.bottom && c.top < a.bottom;
-    if (b.bonus.height === 0 || hitB(b.bonus, b.bar) || hitB(b.bonus, b.hud) || b.lanes.some((l) => hitB(b.bonus, l)) || b.center[1] <= b.bonus.bottom) {
+    if (
+      b.bonus.height === 0 ||
+      hitB(b.bonus, b.bar) ||
+      hitB(b.bonus, b.hud) ||
+      b.lanes.some((l) => hitB(b.bonus, l)) ||
+      b.center[1] <= b.bonus.bottom
+    ) {
       throw new Error(`bonus HUD at 1024x768 overlaps HUD, item bar or board, or the shape sits under it: ${JSON.stringify(b)}`);
     }
-    console.log(`tablet 1024x768 bonus: HUD ${[b.bonus.left, b.bonus.top, b.bonus.right, b.bonus.bottom].map(Math.round)} clear of item bar, board and HUD, shape centre ${b.center}`);
+    console.log(
+      `tablet 1024x768 bonus: HUD ${[b.bonus.left, b.bonus.top, b.bonus.right, b.bonus.bottom].map(Math.round)} clear of item bar, board and HUD, shape centre ${b.center}`,
+    );
     await shot({ path: `${OUT}/22d-tablet-1024x768-bonus.png` });
     await gp.setViewportSize(phone.viewport);
   });
@@ -2453,7 +2565,9 @@ try {
         !midGuest360.delta.startsWith('-') ||
         midGuest360.leadText !== expectedGuestLead
       ) {
-        throw new Error(`expected opposite lead states & Klartext: host=${JSON.stringify(midHost360)} guest=${JSON.stringify(midGuest360)}`);
+        throw new Error(
+          `expected opposite lead states & Klartext: host=${JSON.stringify(midHost360)} guest=${JSON.stringify(midGuest360)}`,
+        );
       }
       await capture(page, { path: `${OUT}/24b-pvp-bars-mid-360.png`, animations: 'disabled' });
       await capture(guestPage, { path: `${OUT}/24b2-pvp-bars-behind-360.png`, animations: 'disabled' });
@@ -2463,7 +2577,7 @@ try {
       let col = 0;
       const nearDeadline = Date.now() + 20000;
       while (Date.now() < nearDeadline) {
-        const [lc, lt] = (await page.getAttribute('#app', 'data-pvp-local') ?? '0/1').split('/').map(Number);
+        const [lc, lt] = ((await page.getAttribute('#app', 'data-pvp-local')) ?? '0/1').split('/').map(Number);
         if (lt > 0 && lc / lt >= 0.72) break;
         await tapFrontOnce(page, col++);
         await page.waitForTimeout(120);
@@ -2485,8 +2599,8 @@ try {
       await page.setViewportSize(phone.viewport);
       console.log(
         `pvp-bars 24a-24d: start=${startInfo.localCount}/${startInfo.oppCount} (${startInfo.delta}), ` +
-        `mid@360 host=${midHost360.localCount} vs ${midHost360.oppCount} (${midHost360.delta}, track ${midHost360.trackWidth}px) / guest=${midGuest360.delta}, ` +
-        `near@412=${near412.localFillPct}% vs ${near412.oppFillPct}%, tablet@1024x768 track ${tabletInfo.trackWidth}px ok`,
+          `mid@360 host=${midHost360.localCount} vs ${midHost360.oppCount} (${midHost360.delta}, track ${midHost360.trackWidth}px) / guest=${midGuest360.delta}, ` +
+          `near@412=${near412.localFillPct}% vs ${near412.oppFillPct}%, tablet@1024x768 track ${tabletInfo.trackWidth}px ok`,
       );
     } finally {
       await guestPage.close();
@@ -2543,7 +2657,14 @@ try {
       const toBox = (el) => {
         if (!el || el.hidden) return null;
         const r = el.getBoundingClientRect();
-        return { x: Math.round(r.x), y: Math.round(r.y), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
+        return {
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          r: Math.round(r.right),
+          b: Math.round(r.bottom),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        };
       };
       const overlaps = (a, b) => a && b && a.x < b.r && a.r > b.x && a.y < b.b && a.b > b.y;
       const bBox = toBox(banner);
@@ -2607,7 +2728,7 @@ try {
     ) {
       throw new Error(
         `endspurt fire rate check failed: status=${afterWin.status}, normal=${afterWin.normalRate.toFixed(2)}/s, ` +
-        `endspurt=${afterWin.endspurtRate.toFixed(2)}/s, ratio=${ratio.toFixed(2)}`,
+          `endspurt=${afterWin.endspurtRate.toFixed(2)}/s, ratio=${ratio.toFixed(2)}`,
       );
     }
     if (afterWin.bannerHidden !== true || afterWin.boardTurbo !== false || !String(afterWin.items).includes('turbo:1')) {
@@ -2615,8 +2736,8 @@ try {
     }
     console.log(
       `endspurt 25a: normal=${afterWin.normalRate.toFixed(2)} shots/s, ` +
-      `endspurt=${afterWin.endspurtRate.toFixed(2)} shots/s (${ratio.toFixed(2)}x), ` +
-      `banner "${during.bannerText}" clean, turbo item untouched`,
+        `endspurt=${afterWin.endspurtRate.toFixed(2)} shots/s (${ratio.toFixed(2)}x), ` +
+        `banner "${during.bannerText}" clean, turbo item untouched`,
     );
   });
 
@@ -2750,7 +2871,7 @@ try {
 
       console.log(
         `shop-feedback 26: buy mid-countdown=${buyMidCoins} (rocket+40->40), +1 & -60 & glow clean, ` +
-        `reject shake clean, reduced-motion immediate (joker+50->50)`,
+          `reject shake clean, reduced-motion immediate (joker+50->50)`,
       );
     } finally {
       await ctx.close();
@@ -2778,7 +2899,9 @@ try {
     for (const [world, level] of worlds) {
       await page.goto(`${BASE}?level=${level}&autoplay=1&speed=16`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
-      const start = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      const start = Number(
+        await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
+      );
       await page.waitForFunction(
         (limit) => {
           const n = Number(document.getElementById('app')?.dataset.cubes ?? Infinity);
@@ -2793,7 +2916,8 @@ try {
         const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c'));
         return { bg: cs.backgroundImage, top: cs.getPropertyValue('--bg-top').trim(), cannons };
       });
-      if (!look.bg.includes('svg') || !look.bg.includes('gradient')) throw new Error(`world ${world}: no themed background: ${look.bg.slice(0, 120)}`);
+      if (!look.bg.includes('svg') || !look.bg.includes('gradient'))
+        throw new Error(`world ${world}: no themed background: ${look.bg.slice(0, 120)}`);
       if (look.cannons.length === 0) throw new Error(`world ${world}: no cannons on the board`);
       await capture(page, { path: `${OUT}/27${'bcde'[world - 1]}-world${world}-level${level}.png` });
       console.log(`world-themes 27: world ${world} level ${level}: bg-top ${look.top}, cannons ${[...new Set(look.cannons)].join(' ')}`);
@@ -2848,12 +2972,7 @@ try {
           labels: Object.fromEntries(bgs),
         };
       });
-      if (
-        listCheck.levelCount !== 100 ||
-        listCheck.specialCount < 1 ||
-        listCheck.bad.length > 0 ||
-        listCheck.distinctBgs !== 4
-      ) {
+      if (listCheck.levelCount !== 100 || listCheck.specialCount < 1 || listCheck.bad.length > 0 || listCheck.distinctBgs !== 4) {
         throw new Error(`level-labels list check failed: ${JSON.stringify(listCheck)}`);
       }
       // Scroll to top so Special + Welt 1 (Fun, Rätsel) are clearly visible.
@@ -2932,7 +3051,7 @@ try {
 
       console.log(
         `level-labels 28: 100 levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
-        `HUD Bonus, Rätsel, Spezial + worlds 2-4 (Bonus, Fun, Rätsel) clean at 412px & 360px`,
+          `HUD Bonus, Rätsel, Spezial + worlds 2-4 (Bonus, Fun, Rätsel) clean at 412px & 360px`,
       );
     } finally {
       await ctx.close();
@@ -3102,7 +3221,7 @@ try {
       }
       console.log(
         `world-jump 30: phone 412x915 safe0 (${cases[0].summary.join(', ')}), safe48 (${cases[1].summary.join(', ')}) + ` +
-        `tablet 768x1024 safe0 (${cases[2].summary.join(', ')}), safe48 (${cases[3].summary.join(', ')}) ok`,
+          `tablet 768x1024 safe0 (${cases[2].summary.join(', ')}), safe48 (${cases[3].summary.join(', ')}) ok`,
       );
     } finally {
       await ctx.close();
@@ -3134,9 +3253,7 @@ try {
     // 36a & 36b: L15 (B1 coinChain + B2 time cubes) with autoplay
     await load(`?level=${PROOF_LEVELS.bonusChainTime}&autoplay=1&speed=4`);
     await until(
-      () =>
-        document.getElementById('app')?.dataset.coinChain === '3' &&
-        !document.querySelector('.bonus-chain')?.hidden,
+      () => document.getElementById('app')?.dataset.coinChain === '3' && !document.querySelector('.bonus-chain')?.hidden,
       'B1 coin chain x3 in HUD',
       undefined,
       30000,
@@ -3260,7 +3377,9 @@ try {
     for (const [world, level, file] of motifs) {
       await page.goto(`${BASE}?level=${level}`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
-      const cubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      const cubes = Number(
+        await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
+      );
       if (cubes <= 0) throw new Error(`fun-motifs 31: W${world} L${level} rendered 0 cubes`);
       await page.waitForTimeout(250);
       await capture(page, { path: `${OUT}/${file}` });
@@ -3273,7 +3392,9 @@ try {
     const pinataId = PROOF_LEVELS.pinata;
     await page.goto(`${BASE}?level=${pinataId}&speed=8`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
-    const startCubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+    const startCubes = Number(
+      await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
+    );
     await page.waitForTimeout(250);
     await capture(page, { path: `${OUT}/31e-pinata-start.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata full start (31e-pinata-start.png) cubes=${startCubes}`);
@@ -3301,21 +3422,22 @@ try {
           return c && getComputedStyle(c).getPropertyValue('--c').trim().toLowerCase() === hex;
         });
         const activeSlots = slotEls.filter((s) => s.querySelector('.cannon')).length;
-        const readRow = (sel) => [...document.querySelectorAll(sel)].map((cell) => {
-          const cannon = cell.querySelector('.cannon');
-          if (!cannon) return null;
-          return {
-            col: Number(cell.dataset.col),
-            color: getComputedStyle(cannon).getPropertyValue('--c').trim().toLowerCase(),
-          };
-        }).filter(Boolean);
+        const readRow = (sel) =>
+          [...document.querySelectorAll(sel)]
+            .map((cell) => {
+              const cannon = cell.querySelector('.cannon');
+              if (!cannon) return null;
+              return {
+                col: Number(cell.dataset.col),
+                color: getComputedStyle(cannon).getPropertyValue('--c').trim().toLowerCase(),
+              };
+            })
+            .filter(Boolean);
         const front = readRow('.row-front .cell');
         const back = readRow('.row-back .cell');
         const backNonHeartCols = new Set(back.filter((c) => c.color !== hex).map((c) => c.col));
         const bestNonHeart =
-          front.find((c) => c.color !== hex && backNonHeartCols.has(c.col)) ??
-          front.find((c) => c.color !== hex) ??
-          null;
+          front.find((c) => c.color !== hex && backNonHeartCols.has(c.col)) ?? front.find((c) => c.color !== hex) ?? null;
         const digCol = front.find((c) => backNonHeartCols.has(c.col))?.col ?? null;
         return {
           cubes,
@@ -3364,7 +3486,9 @@ try {
     for (const [world, level, flatFile, tiltedFile] of nicheCases) {
       await page.goto(`${BASE}?level=${level}`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
-      const cubes = Number(await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue());
+      const cubes = Number(
+        await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
+      );
       if (cubes <= 0) throw new Error(`puzzle-niches 32: L${level} rendered 0 cubes`);
       await page.waitForTimeout(250);
       const flatTilt = Number(await page.getAttribute('#app', 'data-tilt'));
@@ -3380,7 +3504,9 @@ try {
       const highTilt = Number(await page.getAttribute('#app', 'data-tilt'));
       if (highTilt < 0.7) throw new Error(`puzzle-niches 32: L${level} expected tilt >= 0.7 rad, got ${highTilt}`);
       await capture(page, { path: `${OUT}/${tiltedFile}` });
-      console.log(`puzzle-niches 32: W${world} L${level} cubes=${cubes} tilt ${flatTilt.toFixed(2)} -> ${highTilt.toFixed(2)} (${flatFile}, ${tiltedFile})`);
+      console.log(
+        `puzzle-niches 32: W${world} L${level} cubes=${cubes} tilt ${flatTilt.toFixed(2)} -> ${highTilt.toFixed(2)} (${flatFile}, ${tiltedFile})`,
+      );
     }
   });
 
@@ -3392,11 +3518,13 @@ try {
     const r1LevelId = PROOF_LEVELS.twoStage;
     await page.goto(`${BASE}?level=${r1LevelId}`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"]`);
-    const r1Start = await (await page.waitForFunction(() => {
-      const app = document.getElementById('app');
-      const left = Number(app?.dataset.twoStageLeft ?? 0);
-      return left > 0 ? { left, hits: Number(app?.dataset.stageHits ?? 0) } : null;
-    })).jsonValue();
+    const r1Start = await (
+      await page.waitForFunction(() => {
+        const app = document.getElementById('app');
+        const left = Number(app?.dataset.twoStageLeft ?? 0);
+        return left > 0 ? { left, hits: Number(app?.dataset.stageHits ?? 0) } : null;
+      })
+    ).jsonValue();
     if (r1Start.left <= 0 || r1Start.hits !== 0) {
       throw new Error(`two-stage-ice 37a: expected twoStageLeft>0 & stageHits=0, got ${JSON.stringify(r1Start)}`);
     }
@@ -3406,12 +3534,18 @@ try {
     // 37b: that level with autoplay after first stage hits — inner colors revealed.
     await page.goto(`${BASE}?level=${r1LevelId}&autoplay=1&speed=4`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"]`);
-    const r1After = await (await page.waitForFunction((startLeft) => {
-      const app = document.getElementById('app');
-      const hits = Number(app?.dataset.stageHits ?? 0);
-      const left = Number(app?.dataset.twoStageLeft ?? 0);
-      return hits >= 15 && left < startLeft ? { hits, left } : null;
-    }, r1Start.left, { timeout: 25000 })).jsonValue();
+    const r1After = await (
+      await page.waitForFunction(
+        (startLeft) => {
+          const app = document.getElementById('app');
+          const hits = Number(app?.dataset.stageHits ?? 0);
+          const left = Number(app?.dataset.twoStageLeft ?? 0);
+          return hits >= 15 && left < startLeft ? { hits, left } : null;
+        },
+        r1Start.left,
+        { timeout: 25000 },
+      )
+    ).jsonValue();
     await capture(page, { path: `${OUT}/37b-r1-after-hit.png` });
 
     // 37c: Frost-Panzer in Welt 3 (Eiswelt) of the level list: locked before L55, unlocked at L55 with its own ice icon.
@@ -3445,11 +3579,13 @@ try {
     // 37d: Frost-Panzer start (?special=frost-armor) — frosted outer shell in Welt 3 theme.
     await page.goto(`${BASE}?special=frost-armor`);
     await page.waitForSelector('#app[data-screen="game"][data-level="202"][data-world="3"]');
-    const frostStart = await (await page.waitForFunction(() => {
-      const app = document.getElementById('app');
-      const ice = Number(app?.dataset.iceLeft ?? 0);
-      return ice > 0 ? { ice, breaks: Number(app?.dataset.iceBreaks ?? 0) } : null;
-    })).jsonValue();
+    const frostStart = await (
+      await page.waitForFunction(() => {
+        const app = document.getElementById('app');
+        const ice = Number(app?.dataset.iceLeft ?? 0);
+        return ice > 0 ? { ice, breaks: Number(app?.dataset.iceBreaks ?? 0) } : null;
+      })
+    ).jsonValue();
     if (frostStart.ice <= 0 || frostStart.breaks !== 0) {
       throw new Error(`two-stage-ice 37d: expected iceLeft>0 & iceBreaks=0, got ${JSON.stringify(frostStart)}`);
     }
@@ -3459,12 +3595,18 @@ try {
     // 37e: Frost-Panzer mid-game — ice shells breaking on first hits.
     await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=4`);
     await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
-    const frostMid = await (await page.waitForFunction((startIce) => {
-      const app = document.getElementById('app');
-      const breaks = Number(app?.dataset.iceBreaks ?? 0);
-      const ice = Number(app?.dataset.iceLeft ?? 0);
-      return breaks >= 25 && ice > 0 && ice < startIce ? { breaks, ice } : null;
-    }, frostStart.ice, { timeout: 25000 })).jsonValue();
+    const frostMid = await (
+      await page.waitForFunction(
+        (startIce) => {
+          const app = document.getElementById('app');
+          const breaks = Number(app?.dataset.iceBreaks ?? 0);
+          const ice = Number(app?.dataset.iceLeft ?? 0);
+          return breaks >= 25 && ice > 0 && ice < startIce ? { breaks, ice } : null;
+        },
+        frostStart.ice,
+        { timeout: 25000 },
+      )
+    ).jsonValue();
     await capture(page, { path: `${OUT}/37e-frost-ice-break.png` });
 
     // 37f: Frost-Panzer autoplay win (skip WebGL draws while fast-forwarding on SwiftShader, then redraw for capture).
@@ -3526,12 +3668,7 @@ try {
 
     // 38d: drill mid-bore. Speed 1 so the 0.55 s drill run is observable: stop ~0.2 s after the event.
     const drillMid = async (name) => {
-      await until(
-        () => Number(document.getElementById('app')?.dataset.drills ?? 0) >= 1,
-        'F2 drill triggered',
-        undefined,
-        120000,
-      );
+      await until(() => Number(document.getElementById('app')?.dataset.drills ?? 0) >= 1, 'F2 drill triggered', undefined, 120000);
       await run(60);
       await shot({ path: `${OUT}/${name}` });
     };
@@ -3548,7 +3685,9 @@ try {
     if (!(early.held >= 2 && late.held < early.held && done.held === 0)) {
       throw new Error(`drill 38: held tunnel cubes early/late/done ${early.held}/${late.held}/${done.held} (need early >= 2, falling, 0)`);
     }
-    console.log(`drill 38 order: instances ${early.shown} -> ${late.shown} -> ${done.shown}, held ${early.held} -> ${late.held} -> ${done.held}`);
+    console.log(
+      `drill 38 order: instances ${early.shown} -> ${late.shown} -> ${done.shown}, held ${early.held} -> ${late.held} -> ${done.held}`,
+    );
     const drills = Number(await ds('drills'));
     const drillCubes = Number(await ds('drillCubes'));
     // 38e: same at 360 px width
@@ -3557,9 +3696,7 @@ try {
     await drillMid('38e-drill-tunnel-360.png');
     await gp.setViewportSize(phone.viewport);
 
-    console.log(
-      `fun-resonance-drill 38a-38d: F1 (${resonances}x, ${resonanceCubes} cubes), F2 (${drills}x, ${drillCubes} cubes) ok`,
-    );
+    console.log(`fun-resonance-drill 38a-38d: F1 (${resonances}x, ${resonanceCubes} cubes), F2 (${drills}x, ${drillCubes} cubes) ok`);
   });
 
   section('39', 'special-sandstorm', 'page', async () => {
@@ -3578,9 +3715,7 @@ try {
     });
     await page.goto(BASE);
     await page.waitForSelector('#app[data-screen="list"]');
-    const lockedBefore = await page
-      .locator('.world-section[data-world="2"] .special-btn[data-special="sandstorm"].locked')
-      .count();
+    const lockedBefore = await page.locator('.world-section[data-world="2"] .special-btn[data-special="sandstorm"].locked').count();
     if (lockedBefore !== 1) {
       throw new Error(`special-sandstorm 39a: expected sandstorm locked in world 2 before L30, got ${lockedBefore}`);
     }
@@ -3610,9 +3745,7 @@ try {
     await page.waitForTimeout(250);
     const beforeInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
-      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) =>
-        c.style.getPropertyValue('--c').trim(),
-      );
+      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c').trim());
       const banner = document.querySelector('.sandstorm-banner');
       const veil = document.querySelector('.sandstorm-veil');
       return {
@@ -3640,9 +3773,7 @@ try {
     await page.waitForTimeout(120);
     const duringInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
-      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) =>
-        c.style.getPropertyValue('--c').trim(),
-      );
+      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c').trim());
       const banner = document.querySelector('.sandstorm-banner');
       const veil = document.querySelector('.sandstorm-veil');
       return {
@@ -3677,7 +3808,7 @@ try {
       return { animationName: before.animationName, opacity: Number(before.opacity) };
     });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    if (!reducedInfo || reducedInfo.animationName !== 'none' || reducedInfo.opacity > 0.3) {
+    if (reducedInfo?.animationName !== 'none' || reducedInfo.opacity > 0.3) {
       throw new Error(`special-sandstorm 39c reduced-motion check failed: ${JSON.stringify(reducedInfo)}`);
     }
 
@@ -3686,9 +3817,7 @@ try {
     await page.waitForTimeout(120);
     const afterInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
-      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) =>
-        c.style.getPropertyValue('--c').trim(),
-      );
+      const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c').trim());
       const veil = document.querySelector('.sandstorm-veil');
       return {
         sandstorm: app?.dataset.sandstorm ?? '',
@@ -3745,9 +3874,7 @@ try {
     }, sporeWallet);
     await page.goto(BASE);
     await page.waitForSelector('#app[data-screen="list"]');
-    const lockedBefore = await page
-      .locator('.world-section[data-world="1"] .special-btn[data-special="spores"].locked')
-      .count();
+    const lockedBefore = await page.locator('.world-section[data-world="1"] .special-btn[data-special="spores"].locked').count();
     if (lockedBefore !== 1) {
       throw new Error(`special-spores 40a: expected spores locked in world 1 before L5, got ${lockedBefore}`);
     }
@@ -3824,22 +3951,16 @@ try {
       await page.mouse.up();
       if (!aimed) continue;
       throwsDone++;
-      await page.waitForFunction(
-        (n) => Number(document.getElementById('app')?.dataset.sporesUsed ?? 0) >= n,
-        throwsDone,
-        { timeout: 10000 },
-      );
+      await page.waitForFunction((n) => Number(document.getElementById('app')?.dataset.sporesUsed ?? 0) >= n, throwsDone, {
+        timeout: 10000,
+      });
       await page.waitForTimeout(450);
       const infNow = Number((await page.getAttribute('#app', 'data-infected-now')) ?? 0);
       const infTot = Number((await page.getAttribute('#app', 'data-infected')) ?? 0);
       if (infNow >= 3 || infTot >= 4) break;
     }
     try {
-      await page.waitForFunction(
-        () => Number(document.getElementById('app')?.dataset.infected ?? 0) >= 3,
-        undefined,
-        { timeout: 15000 },
-      );
+      await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.infected ?? 0) >= 3, undefined, { timeout: 15000 });
     } catch (err) {
       const snap = await page.evaluate(() => ({ ...document.getElementById('app')?.dataset }));
       throw new Error(`special-spores 40c timeout waiting for infected>=3: ${JSON.stringify(snap)} (${err.message})`);
@@ -4046,8 +4167,7 @@ try {
           await page.mouse.up();
           await page.waitForFunction(
             (n) =>
-              document.getElementById('app').dataset.status === 'won' ||
-              Number(document.getElementById('app').dataset.explosions ?? 0) > n,
+              document.getElementById('app').dataset.status === 'won' || Number(document.getElementById('app').dataset.explosions ?? 0) > n,
             prevEx,
             { timeout: 15000 },
           );
@@ -4165,7 +4285,11 @@ try {
     // 47: locked column (first lockedColumn level) shows a cage + "noch N", cage falls away on unlock; lock stones (first lockStones level) show the HUD counter.
     const keyChips = (p) =>
       p.evaluate(() => ({
-        chips: [...document.querySelectorAll('.key-chip')].map((c) => ({ color: Number(c.dataset.keyColor), left: Number(c.dataset.keyLeft), text: c.textContent.trim() })),
+        chips: [...document.querySelectorAll('.key-chip')].map((c) => ({
+          color: Number(c.dataset.keyColor),
+          left: Number(c.dataset.keyLeft),
+          text: c.textContent.trim(),
+        })),
         counts: (document.getElementById('app')?.dataset.colorCounts ?? '').split(',').map(Number),
         badge: document.querySelector('.cell[data-col].col-locked .key-left')?.textContent ?? null,
         grids: document.querySelectorAll('.cell.col-locked > .col-lock-grid').length,
@@ -4180,13 +4304,26 @@ try {
         const chips = [...document.querySelectorAll('.key-chip')].map((e) => e.getBoundingClientRect());
         const badge = document.querySelector('.col-lock-badge')?.getBoundingClientRect();
         const grids = [...document.querySelectorAll('.cell.col-locked > .col-lock-grid')].map((e) => e.getBoundingClientRect());
-        const other = [...document.querySelectorAll('.row-front .cell:not(.col-locked), .row-back .cell:not(.col-locked)')].map((e) => e.getBoundingClientRect());
-        const inHud = (r) => hud && r.left >= hud.left - 1 && r.right <= hud.right + 1 && r.top >= hud.top - 1 && r.bottom <= hud.bottom + 1;
+        const other = [...document.querySelectorAll('.row-front .cell:not(.col-locked), .row-back .cell:not(.col-locked)')].map((e) =>
+          e.getBoundingClientRect(),
+        );
+        const inHud = (r) =>
+          hud && r.left >= hud.left - 1 && r.right <= hud.right + 1 && r.top >= hud.top - 1 && r.bottom <= hud.bottom + 1;
         return {
           chipsInHud: chips.every(inHud),
           chipsClear: chips.every((c) => !(bar && overlaps(c, bar))),
-          gridsClear: grids.every((g) => !slots.some((s) => overlaps(g, s)) && !other.some((o) => overlaps(g, o)) && !(bar && overlaps(g, bar)) && !(hud && overlaps(g, hud))),
-          badgeInGrid: !badge || grids.some((g) => badge.left >= g.left - 1 && badge.right <= g.right + 1 && badge.top >= g.top - 1 && badge.bottom <= g.bottom + 1),
+          gridsClear: grids.every(
+            (g) =>
+              !slots.some((s) => overlaps(g, s)) &&
+              !other.some((o) => overlaps(g, o)) &&
+              !(bar && overlaps(g, bar)) &&
+              !(hud && overlaps(g, hud)),
+          ),
+          badgeInGrid:
+            !badge ||
+            grids.some(
+              (g) => badge.left >= g.left - 1 && badge.right <= g.right + 1 && badge.top >= g.top - 1 && badge.bottom <= g.bottom + 1,
+            ),
           nChips: chips.length,
           nGrids: grids.length,
         };
@@ -4205,7 +4342,14 @@ try {
     await page.waitForTimeout(300);
     const start = await keyChips(page);
     const key = Number(await page.evaluate(() => document.getElementById('app').dataset.lockedColumnColor));
-    if (start.grids !== 2 || start.chips.length !== 1 || start.chips[0].color !== key || start.chips[0].left !== start.counts[key] || start.badge !== `noch ${start.counts[key]}` || start.counts[key] <= 0) {
+    if (
+      start.grids !== 2 ||
+      start.chips.length !== 1 ||
+      start.chips[0].color !== key ||
+      start.chips[0].left !== start.counts[key] ||
+      start.badge !== `noch ${start.counts[key]}` ||
+      start.counts[key] <= 0
+    ) {
       throw new Error(`locks 47a: unexpected start ${JSON.stringify(start)}`);
     }
     await capture(page, { path: `${OUT}/47a-locked-column-cage.png` });
@@ -4231,7 +4375,10 @@ try {
     await page.waitForSelector(`#app[data-screen="game"][data-level="${stoneLevel}"]`);
     await page.waitForTimeout(300);
     const stones = await keyChips(page);
-    if (stones.chips.length < 1 || stones.chips.some((c) => c.left !== stones.counts[c.color] || c.left <= 0 || c.text !== `noch ${c.left}`)) {
+    if (
+      stones.chips.length < 1 ||
+      stones.chips.some((c) => c.left !== stones.counts[c.color] || c.left <= 0 || c.text !== `noch ${c.left}`)
+    ) {
       throw new Error(`locks 47c: unexpected stone counter ${JSON.stringify(stones)}`);
     }
     for (const vp of vps) {
@@ -4244,7 +4391,9 @@ try {
     await page.setViewportSize(phone.viewport);
     await page.waitForTimeout(150);
     await capture(page, { path: `${OUT}/47c-lock-stones-counter.png` });
-    console.log(`locks 47a-47c: L${colLevel} key ${key} noch ${start.counts[key]} (cage x2, gone after unlock); L${stoneLevel} chips ${JSON.stringify(stones.chips)}`);
+    console.log(
+      `locks 47a-47c: L${colLevel} key ${key} noch ${start.counts[key]} (cage x2, gone after unlock); L${stoneLevel} chips ${JSON.stringify(stones.chips)}`,
+    );
   });
 
   section('43', 'fun-color-combo', 'page', async () => {
@@ -4278,15 +4427,12 @@ try {
       await p360.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
       await p360.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
       await p360.waitForFunction(
-        () =>
-          Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
-          !document.querySelector('.combo-banner')?.hidden,
+        () => Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 && !document.querySelector('.combo-banner')?.hidden,
         undefined,
         { timeout: 25000 },
       );
       const layout360 = await p360.evaluate(() => {
-        const overlaps = (a, b) =>
-          a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+        const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
         const banner = document.querySelector('.combo-banner').getBoundingClientRect();
         const hud = document.querySelector('.hud').getBoundingClientRect();
         const slots = document.querySelector('.slots').getBoundingClientRect();
@@ -4391,8 +4537,7 @@ try {
         await vpPage.setViewportSize({ width: vp.width, height: vp.height });
         await vpPage.waitForTimeout(120);
         const badgeCheck = await vpPage.evaluate(() => {
-          const overlaps = (a, b) =>
-            a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+          const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
           const cell = document.querySelector('.row-front .cell.col-locked');
           const badge = cell?.querySelector('.col-lock-badge');
           const svg = badge?.querySelector('svg');
@@ -4413,8 +4558,7 @@ try {
           return {
             missing: false,
             inViewport: br.left >= 0 && br.right <= window.innerWidth && br.top >= 0 && br.bottom <= window.innerHeight,
-            insideCell:
-              br.left >= cr.left - 1 && br.right <= cr.right + 1 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1,
+            insideCell: br.left >= cr.left - 1 && br.right <= cr.right + 1 && br.top >= cr.top - 1 && br.bottom <= cr.bottom + 1,
             svgVisible: sr.width > 8 && sr.height > 8,
             overlapsHud: hud ? overlaps(br, hud) : false,
             overlapsItemBar: bar && bar.width > 0 && bar.height > 0 ? overlaps(br, bar) : false,
@@ -4504,51 +4648,51 @@ try {
       [phone.viewport, '412'],
       [{ width: 360, height: 780 }, '360'],
     ]) {
-    const ctx = await browser.newContext({ ...phone, viewport });
-    await seedStorageVersion(ctx);
-    const p = watch(await ctx.newPage());
-    try {
-      await p.goto(BASE);
-      await p.evaluate(() => {
-        localStorage.clear();
-        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
-      });
-      const cardLevel = 4; // first level with an intro card (a puzzle level; the card is the point)
-      await p.goto(`${BASE}?level=${cardLevel}&speed=0.05`);
-      await p.waitForSelector('.mech-ok');
-      while (await p.locator('.mech-ok').count()) await p.click('.mech-ok');
-      const lanes = await p.locator('.row-front .cell').count();
-      for (let c = 0; c < lanes; c++) await p.tap(`.row-front .cell[data-col="${c}"]`);
-      const firstShots = async (maxK) => {
-        for (let t = 0; t < 400; t++) {
-          const s = await p.evaluate(() => window.__shotScreens?.() ?? []);
-          if (s.length > 0 && s.some((x) => x.k <= maxK)) return s;
-          await p.waitForTimeout(25);
-        }
-        throw new Error('projectile-muzzle 48: no shot in flight');
-      };
-      const shots = await firstShots(0.08);
-      await capture(p, { path: `${OUT}/48a-shot-at-muzzle-${tag}.png`, dpr: 1 });
-      const slots = await p.evaluate(() =>
-        [...document.querySelectorAll('.slot')].map((s) => {
-          const r = s.getBoundingClientRect();
-          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-        }),
-      );
-      // A fresh shot (flight share <= 8 %) must still sit on its cannon: inside the slot box, 24 px margin for the arc.
-      const off = shots
-        .filter((x) => x.k <= 0.08)
-        .filter((x) => {
-          const r = slots[x.slot];
-          return !r || x.x < r.left - 24 || x.x > r.right + 24 || x.y < r.top - 24 || x.y > r.bottom + 24;
+      const ctx = await browser.newContext({ ...phone, viewport });
+      await seedStorageVersion(ctx);
+      const p = watch(await ctx.newPage());
+      try {
+        await p.goto(BASE);
+        await p.evaluate(() => {
+          localStorage.clear();
+          localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
         });
-      if (off.length) throw new Error(`projectile-muzzle 48: fresh shots off their cannon: ${JSON.stringify({ off, slots })}`);
-      await p.waitForFunction(() => (window.__shotScreens?.() ?? []).some((x) => x.k >= 0.4 && x.k <= 0.7), null, { timeout: 30000 });
-      await capture(p, { path: `${OUT}/48b-shot-on-the-way-${tag}.png`, dpr: 1 });
-      console.log(`projectile-muzzle ${tag}: ${shots.length} fresh shots start on their cannon after the intro card`);
-    } finally {
-      await ctx.close();
-    }
+        const cardLevel = 4; // first level with an intro card (a puzzle level; the card is the point)
+        await p.goto(`${BASE}?level=${cardLevel}&speed=0.05`);
+        await p.waitForSelector('.mech-ok');
+        while (await p.locator('.mech-ok').count()) await p.click('.mech-ok');
+        const lanes = await p.locator('.row-front .cell').count();
+        for (let c = 0; c < lanes; c++) await p.tap(`.row-front .cell[data-col="${c}"]`);
+        const firstShots = async (maxK) => {
+          for (let t = 0; t < 400; t++) {
+            const s = await p.evaluate(() => window.__shotScreens?.() ?? []);
+            if (s.length > 0 && s.some((x) => x.k <= maxK)) return s;
+            await p.waitForTimeout(25);
+          }
+          throw new Error('projectile-muzzle 48: no shot in flight');
+        };
+        const shots = await firstShots(0.08);
+        await capture(p, { path: `${OUT}/48a-shot-at-muzzle-${tag}.png`, dpr: 1 });
+        const slots = await p.evaluate(() =>
+          [...document.querySelectorAll('.slot')].map((s) => {
+            const r = s.getBoundingClientRect();
+            return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+          }),
+        );
+        // A fresh shot (flight share <= 8 %) must still sit on its cannon: inside the slot box, 24 px margin for the arc.
+        const off = shots
+          .filter((x) => x.k <= 0.08)
+          .filter((x) => {
+            const r = slots[x.slot];
+            return !r || x.x < r.left - 24 || x.x > r.right + 24 || x.y < r.top - 24 || x.y > r.bottom + 24;
+          });
+        if (off.length) throw new Error(`projectile-muzzle 48: fresh shots off their cannon: ${JSON.stringify({ off, slots })}`);
+        await p.waitForFunction(() => (window.__shotScreens?.() ?? []).some((x) => x.k >= 0.4 && x.k <= 0.7), null, { timeout: 30000 });
+        await capture(p, { path: `${OUT}/48b-shot-on-the-way-${tag}.png`, dpr: 1 });
+        console.log(`projectile-muzzle ${tag}: ${shots.length} fresh shots start on their cannon after the intro card`);
+      } finally {
+        await ctx.close();
+      }
     }
   });
 
@@ -4564,7 +4708,15 @@ try {
       await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
       const ice = Number(await page.evaluate(() => document.getElementById('app')?.dataset.iceLeft ?? 0));
       if (ice <= 0) throw new Error(`ice-shell-look 49: no ice cells at ${tag}`);
-      await page.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf && JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0), null, { timeout: 15000 });
+      await page.waitForFunction(
+        () =>
+          Boolean(
+            document.querySelector('.perf-overlay')?.dataset.perf &&
+              JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0,
+          ),
+        null,
+        { timeout: 15000 },
+      );
       await page.waitForTimeout(600);
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
       await capture(page, { path: `${OUT}/49-ice-shell-${tag}.png` });
@@ -4584,7 +4736,15 @@ try {
       await page.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.twoStage}"]`);
       const cells = Number(await page.evaluate(() => document.getElementById('app')?.dataset.twoStageLeft ?? 0));
       if (cells <= 0) throw new Error(`two-stage-look 50: no two-stage cells at ${tag}`);
-      await page.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf && JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0), null, { timeout: 15000 });
+      await page.waitForFunction(
+        () =>
+          Boolean(
+            document.querySelector('.perf-overlay')?.dataset.perf &&
+              JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0,
+          ),
+        null,
+        { timeout: 15000 },
+      );
       await page.waitForTimeout(600);
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
       await capture(page, { path: `${OUT}/50-two-stage-${tag}.png` });
@@ -4604,76 +4764,88 @@ try {
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
-    const STONE_REF = 0.06;
-    // Level 27 is large and rotates: the share swings 0.00..0.11 with the angle at capture time, so the best median of STONE_SAMPLES angles is checked.
-    const STONE_MIN = 0.2; // best p90 over 8 angles; measured 0.62 (412) / 0.58 (360), 2026-12-20
-    const STONE_SAMPLES = 8;
-    const STONE_SAMPLE_GAP_MS = 900;
-    const lockLevel = PROOF_LEVELS.lockStones;
-    for (const [viewport, tag] of [
-      [phone.viewport, '412'],
-      [{ width: 360, height: 780 }, '360'],
-    ]) {
-      await page.setViewportSize(viewport);
-      await page.goto(`${BASE}?level=${lockLevel}&perf=1`);
-      await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
-      const stones = Number(await page.evaluate(() => document.getElementById('app')?.dataset.lockStonesLeft ?? 0));
-      if (stones <= 0) throw new Error(`lock-stone-look 51: no lock stones at ${tag}`);
-      await page.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf && JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0), null, { timeout: 15000 });
-      await page.waitForTimeout(600);
-      const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
-      const file = `${OUT}/51-lock-stone-${tag}.png`;
-      // The shape rotates, so the share depends on the angle at capture time: sample several angles, take the best median.
-      let minSymbol = Infinity;
-      let overhang = Infinity;
-      let median = 0;
-      for (let sample = 0; sample < STONE_SAMPLES; sample++) {
-        if (sample > 0) await page.waitForTimeout(STONE_SAMPLE_GAP_MS);
-        await capture(page, { path: file });
-        const screens = await page.evaluate(() => window.__lockStoneScreens());
-        const front = screens.slice(0, 12);
-        minSymbol = Math.min(minSymbol, ...front.map((s) => s.symbol));
-        overhang = Math.min(overhang, ...front.map((s) => s.body / s.cube));
-        const png = readFileSync(file).toString('base64');
-        const shares = await page.evaluate(
-          async ([b64, pts, scale]) => {
-            const img = new Image();
-            img.src = `data:image/png;base64,${b64}`;
-            await img.decode();
-            const c = document.createElement('canvas');
-            c.width = img.width;
-            c.height = img.height;
-            const g = c.getContext('2d');
-            g.drawImage(img, 0, 0);
-            return pts.map((s) => {
-              const half = Math.round((s.cube * scale) / 2);
-              const x0 = Math.max(0, Math.round(s.x * scale) - half);
-              const y0 = Math.max(0, Math.round(s.y * scale) - half);
-              const d = g.getImageData(x0, y0, half * 2, half * 2).data;
-              let dark = 0;
-              for (let i = 0; i < d.length; i += 4) {
-                const mx = Math.max(d[i], d[i + 1], d[i + 2]);
-                const mn = Math.min(d[i], d[i + 1], d[i + 2]);
-                if (mx < 110 && mx - mn < 40) dark++;
-              }
-              return dark / (d.length / 4);
-            });
-          },
-          [png, front, 2],
+      // Level 27 is large and rotates: the share swings 0.00..0.11 with the angle at capture time, so the best median of STONE_SAMPLES angles is checked.
+      const STONE_MIN = 0.2; // best p90 over 8 angles; measured 0.62 (412) / 0.58 (360), 2026-12-20
+      const STONE_SAMPLES = 8;
+      const STONE_SAMPLE_GAP_MS = 900;
+      const lockLevel = PROOF_LEVELS.lockStones;
+      for (const [viewport, tag] of [
+        [phone.viewport, '412'],
+        [{ width: 360, height: 780 }, '360'],
+      ]) {
+        await page.setViewportSize(viewport);
+        await page.goto(`${BASE}?level=${lockLevel}&perf=1`);
+        await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
+        const stones = Number(await page.evaluate(() => document.getElementById('app')?.dataset.lockStonesLeft ?? 0));
+        if (stones <= 0) throw new Error(`lock-stone-look 51: no lock stones at ${tag}`);
+        await page.waitForFunction(
+          () =>
+            Boolean(
+              document.querySelector('.perf-overlay')?.dataset.perf &&
+                JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0,
+            ),
+          null,
+          { timeout: 15000 },
         );
-        shares.sort((a, b) => a - b);
-        median = Math.max(median, shares[Math.floor(shares.length * 0.9)]); // 90th percentile: at least one front stone shows its body
+        await page.waitForTimeout(600);
+        const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
+        const file = `${OUT}/51-lock-stone-${tag}.png`;
+        // The shape rotates, so the share depends on the angle at capture time: sample several angles, take the best median.
+        let minSymbol = Infinity;
+        let overhang = Infinity;
+        let median = 0;
+        for (let sample = 0; sample < STONE_SAMPLES; sample++) {
+          if (sample > 0) await page.waitForTimeout(STONE_SAMPLE_GAP_MS);
+          await capture(page, { path: file });
+          const screens = await page.evaluate(() => window.__lockStoneScreens());
+          const front = screens.slice(0, 12);
+          minSymbol = Math.min(minSymbol, ...front.map((s) => s.symbol));
+          overhang = Math.min(overhang, ...front.map((s) => s.body / s.cube));
+          const png = readFileSync(file).toString('base64');
+          const shares = await page.evaluate(
+            async ([b64, pts, scale]) => {
+              const img = new Image();
+              img.src = `data:image/png;base64,${b64}`;
+              await img.decode();
+              const c = document.createElement('canvas');
+              c.width = img.width;
+              c.height = img.height;
+              const g = c.getContext('2d');
+              g.drawImage(img, 0, 0);
+              return pts.map((s) => {
+                const half = Math.round((s.cube * scale) / 2);
+                const x0 = Math.max(0, Math.round(s.x * scale) - half);
+                const y0 = Math.max(0, Math.round(s.y * scale) - half);
+                const d = g.getImageData(x0, y0, half * 2, half * 2).data;
+                let dark = 0;
+                for (let i = 0; i < d.length; i += 4) {
+                  const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+                  const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+                  if (mx < 110 && mx - mn < 40) dark++;
+                }
+                return dark / (d.length / 4);
+              });
+            },
+            [png, front, 2],
+          );
+          shares.sort((a, b) => a - b);
+          median = Math.max(median, shares[Math.floor(shares.length * 0.9)]); // 90th percentile: at least one front stone shows its body
+        }
+        if (minSymbol < 25.9) throw new Error(`lock-stone-look 51 ${tag}: padlock only ${minSymbol.toFixed(1)} px (< 26)`);
+        if (overhang < 1.1) throw new Error(`lock-stone-look 51 ${tag}: stone body ${overhang.toFixed(2)} cube edges (< 1.1)`);
+        if (median < STONE_MIN)
+          throw new Error(`lock-stone-look 51 ${tag}: best dark stone share p90 ${median.toFixed(2)} (< ${STONE_MIN})`);
+        console.log(
+          `lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share p90 ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`,
+        );
       }
-      if (minSymbol < 25.9) throw new Error(`lock-stone-look 51 ${tag}: padlock only ${minSymbol.toFixed(1)} px (< 26)`);
-      if (overhang < 1.1) throw new Error(`lock-stone-look 51 ${tag}: stone body ${overhang.toFixed(2)} cube edges (< 1.1)`);
-      if (median < STONE_MIN) throw new Error(`lock-stone-look 51 ${tag}: best dark stone share p90 ${median.toFixed(2)} (< ${STONE_MIN})`);
-      console.log(`lock-stone-look ${tag}: ${stones} lock stones, padlock min ${minSymbol.toFixed(1)} px, body ${overhang.toFixed(2)}x cube, stone share p90 ${median.toFixed(2)}, ${perf.calls} draw calls, ${perf.triangles} triangles`);
-    }
-    // Key chips: one glyph per key colour, all different.
-    const chips = await page.evaluate(() => [...document.querySelectorAll('.key-chip')].map((c) => c.querySelector('.key-glyph path')?.getAttribute('d') ?? ''));
-    if (chips.length === 0 || chips.some((d) => !d) || new Set(chips).size !== chips.length) {
-      throw new Error(`lock-stone-look 51: key chips without distinct glyphs ${JSON.stringify(chips)}`);
-    }
+      // Key chips: one glyph per key colour, all different.
+      const chips = await page.evaluate(() =>
+        [...document.querySelectorAll('.key-chip')].map((c) => c.querySelector('.key-glyph path')?.getAttribute('d') ?? ''),
+      );
+      if (chips.length === 0 || chips.some((d) => !d) || new Set(chips).size !== chips.length) {
+        throw new Error(`lock-stone-look 51: key chips without distinct glyphs ${JSON.stringify(chips)}`);
+      }
     } finally {
       await ctx.close();
     }
@@ -4705,7 +4877,7 @@ try {
         await p.waitForSelector('.info-dialog .mech-card[data-mechanic="rocket-cube"]');
         await p.click('.mech-ok');
         await p.waitForSelector('.info-dialog', { state: 'detached' });
-                await p.waitForFunction(
+        await p.waitForFunction(
           () => {
             const d = document.getElementById('app')?.dataset;
             return d?.pulse === 'lock-stone' && Number(d.pulseProgress) >= 0.48 && Number(d.pulseProgress) <= 0.53;
@@ -4721,7 +4893,12 @@ try {
         {
           // Rings are thinned: at most 8, centres >= 0.75 ring diameters (72 px) apart, never more rings than cells.
           const ringPts = await p.evaluate(() =>
-            [...document.querySelectorAll('.pulse-ring')].filter((e) => !e.hidden).map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }),
+            [...document.querySelectorAll('.pulse-ring')]
+              .filter((e) => !e.hidden)
+              .map((e) => {
+                const r = e.getBoundingClientRect();
+                return [r.left + r.width / 2, r.top + r.height / 2];
+              }),
           );
           must(ringPts.length >= 1 && ringPts.length <= 8 && ringPts.length <= cells, `${ringPts.length} rings for ${cells} cells (max 8)`);
           must(Number(await data(p, 'pulseRings')) === ringPts.length, 'data-pulse-rings differs from the visible rings');
@@ -4742,11 +4919,28 @@ try {
             for (const a of avoidSels) {
               for (const o of document.querySelectorAll(a)) {
                 const q = o.getBoundingClientRect();
-                if (q.width > 0 && q.height > 0 && r.right > q.left + 1 && r.left < q.right - 1 && r.bottom > q.top + 1 && r.top < q.bottom - 1) hits.push(a);
+                if (
+                  q.width > 0 &&
+                  q.height > 0 &&
+                  r.right > q.left + 1 &&
+                  r.left < q.right - 1 &&
+                  r.bottom > q.top + 1 &&
+                  r.top < q.bottom - 1
+                )
+                  hits.push(a);
               }
             }
             const rings = [...document.querySelectorAll('.pulse-ring')].filter((e) => !e.hidden && Number(e.style.opacity) > 0.3).length;
-            return { missing: false, hits, rings, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+            return {
+              missing: false,
+              hits,
+              rings,
+              inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+              x: Math.round(r.left),
+              y: Math.round(r.top),
+              w: Math.round(r.width),
+              h: Math.round(r.height),
+            };
           },
           [avoid],
         );
@@ -4755,29 +4949,39 @@ try {
         await p.evaluate(() => {
           document.querySelector('.pulse-layer').style.visibility = 'hidden';
         });
-        const centers = await p.evaluate(() => [...document.querySelectorAll('.pulse-ring')].filter((e) => !e.hidden).map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }));
+        const centers = await p.evaluate(() =>
+          [...document.querySelectorAll('.pulse-ring')]
+            .filter((e) => !e.hidden)
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              return [r.left + r.width / 2, r.top + r.height / 2];
+            }),
+        );
         const lumaOf = async (buf) =>
-          p.evaluate(async ([b64, pts]) => {
-            const img = new Image();
-            img.src = `data:image/png;base64,${b64}`;
-            await img.decode();
-            const c = document.createElement('canvas');
-            c.width = img.width;
-            c.height = img.height;
-            const g = c.getContext('2d');
-            g.drawImage(img, 0, 0);
-            const k = img.width / innerWidth;
-            let sum = 0;
-            let n = 0;
-            for (const [x, y] of pts) {
-              const d = g.getImageData(Math.round((x - 8) * k), Math.round((y - 8) * k), Math.round(16 * k), Math.round(16 * k)).data;
-              for (let i = 0; i < d.length; i += 4) {
-                sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-                n++;
+          p.evaluate(
+            async ([b64, pts]) => {
+              const img = new Image();
+              img.src = `data:image/png;base64,${b64}`;
+              await img.decode();
+              const c = document.createElement('canvas');
+              c.width = img.width;
+              c.height = img.height;
+              const g = c.getContext('2d');
+              g.drawImage(img, 0, 0);
+              const k = img.width / innerWidth;
+              let sum = 0;
+              let n = 0;
+              for (const [x, y] of pts) {
+                const d = g.getImageData(Math.round((x - 8) * k), Math.round((y - 8) * k), Math.round(16 * k), Math.round(16 * k)).data;
+                for (let i = 0; i < d.length; i += 4) {
+                  sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+                  n++;
+                }
               }
-            }
-            return sum / n;
-          }, [buf.toString('base64'), centers]);
+              return sum / n;
+            },
+            [buf.toString('base64'), centers],
+          );
         const onPng = await p.screenshot();
         await p.evaluate(() => window.__pulseForce(0));
         await p.waitForTimeout(80);
@@ -4787,18 +4991,22 @@ try {
         });
         const lumaOn = await lumaOf(onPng);
         const lumaOff = await lumaOf(offPng);
-        console.log(`mechanic-pulse 52 ${tag}: cell luminance glow on ${lumaOn.toFixed(1)}, off ${lumaOff.toFixed(1)}, diff ${(lumaOn - lumaOff).toFixed(1)} (${centers.length} cells)`);
+        console.log(
+          `mechanic-pulse 52 ${tag}: cell luminance glow on ${lumaOn.toFixed(1)}, off ${lumaOff.toFixed(1)}, diff ${(lumaOn - lumaOff).toFixed(1)} (${centers.length} cells)`,
+        );
         must(lumaOn - lumaOff >= PULSE_MIN_LUMA_DIFF, `glow contrast too low: ${(lumaOn - lumaOff).toFixed(1)} < ${PULSE_MIN_LUMA_DIFF}`);
         await p.evaluate(() => window.__pulseForce(1));
         await p.waitForTimeout(80);
         await capture(p, { path: `${OUT}/52-${tag}-pulse-lock-stone.png` });
         await p.evaluate(() => window.__pulseForce(null));
         const releaseTick = Number(await data(p, 'tick'));
-        console.log(`mechanic-pulse 52 ${tag}: pulse ${cells} cells, bubble "${bubble}" at ${box.x},${box.y} ${box.w}x${box.h}, ${box.rings} bright rings, clear of HUD/item bar/lanes/board`);
+        console.log(
+          `mechanic-pulse 52 ${tag}: pulse ${cells} cells, bubble "${bubble}" at ${box.x},${box.y} ${box.w}x${box.h}, ${box.rings} bright rings, clear of HUD/item bar/lanes/board`,
+        );
         await p.waitForFunction(
           () => {
             const d = document.getElementById('app')?.dataset;
-            if (d?.pulse === 'rocket-cube' && !window.__sawRocket) window.__sawRocket = d.pulseCells + ' cells';
+            if (d?.pulse === 'rocket-cube' && !window.__sawRocket) window.__sawRocket = `${d.pulseCells} cells`;
             return d?.pulse === '';
           },
           undefined,
@@ -4807,14 +5015,19 @@ try {
         const endTick = Number(await data(p, 'tick'));
         const left = endTick - releaseTick;
         const sawRocket = await p.evaluate(() => window.__sawRocket);
-        must(!sawRocket || !sawRocket.startsWith('0 '), `rocket-cube step started without a visible cell (dead 2 s), saw ${sawRocket}`);
+        must(!sawRocket?.startsWith('0 '), `rocket-cube step started without a visible cell (dead 2 s), saw ${sawRocket}`);
         must(left <= 190, `after the peak at most 1 s + one 2 s step remain, saw ${left} ticks`);
         must((await p.locator('.pulse-bubble:visible').count()) === 0, 'bubble still visible after the pulse');
-        console.log(`mechanic-pulse 52 ${tag}: pulse ended ${left} ticks after the peak, no dead step (rocket-cube: ${sawRocket ?? 'skipped'}), bubble gone`);
+        console.log(
+          `mechanic-pulse 52 ${tag}: pulse ended ${left} ticks after the peak, no dead step (rocket-cube: ${sawRocket ?? 'skipped'}), bubble gone`,
+        );
         await p.reload();
         await p.waitForSelector(`#app[data-screen="game"][data-level="${pulseLevel}"]`);
         await p.waitForTimeout(1200);
-        must((await data(p, 'pulse')) === '' && (await p.locator('.pulse-bubble:visible, .pulse-ring:visible').count()) === 0, 'pulse after reload');
+        must(
+          (await data(p, 'pulse')) === '' && (await p.locator('.pulse-bubble:visible, .pulse-ring:visible').count()) === 0,
+          'pulse after reload',
+        );
         console.log(`mechanic-pulse 52 ${tag}: no pulse after reload`);
       } finally {
         await ctx.close();
@@ -4873,7 +5086,9 @@ try {
           labels: icons.map((i) => i.label),
           minSize: Math.min(...icons.map((i) => Math.min(i.rect.width, i.rect.height))),
           more: more ? more.textContent : '',
-          inside: parts.every((r) => r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5 && r.bottom <= t.bottom + 0.5),
+          inside: parts.every(
+            (r) => r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.top >= t.top - 0.5 && r.bottom <= t.bottom + 0.5,
+          ),
           hits: parts.flatMap((r) => others.filter((o) => overlaps(r, o))).length,
           overflowX: tile.scrollWidth > tile.clientWidth + 1,
         };
@@ -4909,14 +5124,24 @@ try {
           return { total: tiles.length, lit, expected, rocketLit };
         });
         must(noise.rocketLit === 0, `${tag} rocket-cube highlighted on ${noise.rocketLit} tiles`);
-        must(noise.lit.join() === noise.expected.join() && noise.lit.includes(PROOF_LEVELS.lockStones) && noise.lit.length < noise.total, `${tag} highlighted tiles ${noise.lit} vs expected ${noise.expected}`);
-        console.log(`mechanic-tile-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), lock-stone level among them, rocket-cube highlighted on ${noise.rocketLit}`);
+        must(
+          noise.lit.join() === noise.expected.join() && noise.lit.includes(PROOF_LEVELS.lockStones) && noise.lit.length < noise.total,
+          `${tag} highlighted tiles ${noise.lit} vs expected ${noise.expected}`,
+        );
+        console.log(
+          `mechanic-tile-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), lock-stone level among them, rocket-cube highlighted on ${noise.rocketLit}`,
+        );
         // First tile with "+N" (>= 4 mechanics).
-        const bigLevel = await p.evaluate(() => document.querySelector('.level-btn .level-mech-more')?.closest('.level-btn')?.dataset.level);
+        const bigLevel = await p.evaluate(
+          () => document.querySelector('.level-btn .level-mech-more')?.closest('.level-btn')?.dataset.level,
+        );
         must(bigLevel, `${tag} no tile with +N`);
         const big = await tileReport(p, `.level-btn[data-level="${bigLevel}"]`);
         must(big.ids.length === 3 && /^\+\d+$/.test(big.more), `${tag} big tile ${bigLevel}: ${big.ids} ${big.more}`);
-        for (const [name, r] of [[String(PROOF_LEVELS.lockStones), t10], [bigLevel, big]]) {
+        for (const [name, r] of [
+          [String(PROOF_LEVELS.lockStones), t10],
+          [bigLevel, big],
+        ]) {
           must(r.minSize >= 24, `${tag} tile ${name}: symbol ${r.minSize.toFixed(1)} px < 24`);
           must(r.inside && r.hits === 0 && !r.overflowX, `${tag} tile ${name} overflows/overlaps: ${JSON.stringify(r)}`);
         }
@@ -4931,7 +5156,10 @@ try {
         must(sp > 0, `${tag} special tile without symbols`);
 
         // Shop before the first lockStones level.
-        await p.evaluate((id) => document.querySelector(`.level-btn[data-level="${id}"]`).scrollIntoView({ block: 'center' }), PROOF_LEVELS.lockStones);
+        await p.evaluate(
+          (id) => document.querySelector(`.level-btn[data-level="${id}"]`).scrollIntoView({ block: 'center' }),
+          PROOF_LEVELS.lockStones,
+        );
         await p.click(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
         await p.waitForSelector('#app[data-screen="shop"] .shop-fresh');
         const shop = await p.evaluate(() => {
@@ -4947,7 +5175,10 @@ try {
             iconPx: Math.min(...[...document.querySelectorAll('.shop-fresh-icon')].map((e) => e.getBoundingClientRect().width)),
           };
         });
-        must(shop.label === 'Neu in diesem Level:' && shop.items.length === 1 && shop.items[0].startsWith('lock-stone:'), `${tag} shop row: ${JSON.stringify(shop)}`);
+        must(
+          shop.label === 'Neu in diesem Level:' && shop.items.length === 1 && shop.items[0].startsWith('lock-stone:'),
+          `${tag} shop row: ${JSON.stringify(shop)}`,
+        );
         must(shop.inside && shop.below && shop.above, `${tag} shop row misplaced: ${JSON.stringify(shop)}`);
         console.log(`mechanic-tile-icons 53 ${tag} px shop: "${shop.label}" ${shop.items.join(' | ')}, icon ${shop.iconPx.toFixed(0)} px`);
         await capture(p, { path: `${OUT}/53c-shop-${tag}.png` });
@@ -5034,7 +5265,10 @@ try {
       const t0 = await tickOf(p);
       await p.waitForTimeout(500);
       const paused = await p.evaluate(() => document.getElementById('app')?.dataset.paused);
-      must((await tickOf(p)) === t0 && paused === 'true', `game must stand still behind the card (tick ${t0} -> ${await tickOf(p)}, paused=${paused})`);
+      must(
+        (await tickOf(p)) === t0 && paused === 'true',
+        `game must stand still behind the card (tick ${t0} -> ${await tickOf(p)}, paused=${paused})`,
+      );
       await capture(p, { path: `${OUT}/45a-intro-lock-stone.png` });
 
       await p.click('.mech-ok'); // next card: rocket cube
@@ -5199,7 +5433,7 @@ try {
       const attrOn = await p.getAttribute('#app', 'data-color-symbols');
       if (attrOn !== 'true') throw new Error(`expected data-color-symbols="true", got ${attrOn}`);
       const cubesOn = await p.evaluate(() => window.__cubeSymbols?.());
-      if (!cubesOn || !cubesOn.enabled || !cubesOn.active || cubesOn.cubePx < cubesOn.minPx || cubesOn.withSymbol <= 0) {
+      if (!cubesOn?.enabled || !cubesOn.active || cubesOn.cubePx < cubesOn.minPx || cubesOn.withSymbol <= 0) {
         throw new Error(`L1 cube symbols expected active, got ${JSON.stringify(cubesOn)}`);
       }
 
@@ -5258,7 +5492,7 @@ try {
       await p.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.largeLevel}"]`);
       await p.waitForTimeout(300);
       const cubesLarge = await p.evaluate(() => window.__cubeSymbols?.());
-      if (!cubesLarge || !cubesLarge.enabled || cubesLarge.active || cubesLarge.cubePx >= cubesLarge.minPx || cubesLarge.withSymbol !== 0) {
+      if (!cubesLarge?.enabled || cubesLarge.active || cubesLarge.cubePx >= cubesLarge.minPx || cubesLarge.withSymbol !== 0) {
         throw new Error(`L${PROOF_LEVELS.largeLevel} cubes expected below threshold, got ${JSON.stringify(cubesLarge)}`);
       }
       const cannonsLarge = await checkCannons(true);
@@ -5329,16 +5563,15 @@ try {
       const after = await inspectRows();
       assertState(after, `L${id} after advance`);
       await capture(p, { path: `${OUT}/58b-hidden-back-row-revealed.png` });
-      console.log(
-        `hidden-back-row 58: L${id} front=${before.front.length} visible, back=${before.back.length} "?", advance reveals front`,
-      );
+      console.log(`hidden-back-row 58: L${id} front=${before.front.length} visible, back=${before.back.length} "?", advance reveals front`);
     } finally {
       await ctx.close();
     }
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);
-  if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
+  if (only)
+    console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {
     exitGuard.setCurrentSection(`${sec.id} ${sec.name}`);
     if (sec.ctx === 'game' && !gp) await openGame();

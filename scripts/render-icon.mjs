@@ -136,7 +136,7 @@ export function maxOpaqueRadiusPx(filePath) {
 }
 
 export function svgDataUri(svgText) {
-  return 'data:image/svg+xml;base64,' + Buffer.from(svgText, 'utf8').toString('base64');
+  return `data:image/svg+xml;base64,${Buffer.from(svgText, 'utf8').toString('base64')}`;
 }
 
 /** Adaptive-icon 108dp -> 72dp centre crop tile shared between draft overview and production renderer. */

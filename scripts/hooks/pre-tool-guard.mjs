@@ -40,7 +40,7 @@ try {
 
 const isAgy = Boolean(payload.toolCall);
 const toolName = isAgy ? payload.toolCall.name : payload.tool_name;
-const args = isAgy ? payload.toolCall.args ?? {} : payload.tool_input ?? {};
+const args = isAgy ? (payload.toolCall.args ?? {}) : (payload.tool_input ?? {});
 
 if (toolName === 'Read' || toolName === 'read_file') {
   const filePath = args.file_path ?? args.Path ?? args.path ?? '';

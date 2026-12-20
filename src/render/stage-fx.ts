@@ -179,7 +179,11 @@ export function iceOverlayTexture(): THREE.Texture {
 
     // Sparkles.
     g.fillStyle = '#ffffff';
-    for (const [x, y, r] of [[0.7, 0.3, 0.05], [0.3, 0.72, 0.035], [0.55, 0.55, 0.03]] as const) {
+    for (const [x, y, r] of [
+      [0.7, 0.3, 0.05],
+      [0.3, 0.72, 0.035],
+      [0.55, 0.55, 0.03],
+    ] as const) {
       g.beginPath();
       g.arc(size * x, size * y, size * r, 0, Math.PI * 2);
       g.fill();
@@ -300,22 +304,56 @@ export function lockStoneBodyTexture(): THREE.Texture {
     const b = size * 0.12;
     g.fillStyle = light;
     g.beginPath();
-    g.moveTo(0, 0); g.lineTo(size, 0); g.lineTo(size - b, b); g.lineTo(b, b); g.lineTo(b, size - b); g.lineTo(0, size);
-    g.closePath(); g.fill();
+    g.moveTo(0, 0);
+    g.lineTo(size, 0);
+    g.lineTo(size - b, b);
+    g.lineTo(b, b);
+    g.lineTo(b, size - b);
+    g.lineTo(0, size);
+    g.closePath();
+    g.fill();
     g.fillStyle = dark;
     g.beginPath();
-    g.moveTo(size, size); g.lineTo(0, size); g.lineTo(b, size - b); g.lineTo(size - b, size - b); g.lineTo(size - b, b); g.lineTo(size, 0);
-    g.closePath(); g.fill();
+    g.moveTo(size, size);
+    g.lineTo(0, size);
+    g.lineTo(b, size - b);
+    g.lineTo(size - b, size - b);
+    g.lineTo(size - b, b);
+    g.lineTo(size, 0);
+    g.closePath();
+    g.fill();
     // Cracks: dark zig-zag lines with a bright rim on both sides.
     const cracks: number[][][] = [
-      [[22, 20], [40, 44], [34, 64], [58, 84], [52, 108]],
-      [[104, 24], [86, 46], [92, 66], [72, 78]],
-      [[36, 64], [18, 76], [16, 96]],
-      [[92, 66], [108, 88], [102, 106]],
+      [
+        [22, 20],
+        [40, 44],
+        [34, 64],
+        [58, 84],
+        [52, 108],
+      ],
+      [
+        [104, 24],
+        [86, 46],
+        [92, 66],
+        [72, 78],
+      ],
+      [
+        [36, 64],
+        [18, 76],
+        [16, 96],
+      ],
+      [
+        [92, 66],
+        [108, 88],
+        [102, 106],
+      ],
     ];
     g.lineCap = 'round';
     g.lineJoin = 'round';
-    for (const [w, col] of [[9, 'rgba(235,238,245,0.75)'], [4.5, dark]] as const) {
+    for (const [w, col] of [
+      [9, 'rgba(235,238,245,0.75)'],
+      [4.5, dark],
+    ] as const) {
       g.lineWidth = w;
       g.strokeStyle = col;
       for (const c of cracks) {

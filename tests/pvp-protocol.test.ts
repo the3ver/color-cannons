@@ -51,24 +51,30 @@ describe('room codes', () => {
 describe('parsePvpMessage', () => {
   it('accepts all valid protocol messages', () => {
     expect(PVP_PROTOCOL_VERSION).toBe(3);
-    expect(parsePvpMessage({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 }))
-      .toEqual({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 });
-    expect(parsePvpMessage({ type: 'levelPick', levelId: 5 }))
-      .toEqual({ type: 'levelPick', levelId: 5 });
-    expect(parsePvpMessage({ type: 'ready', levelId: 5, ready: true }))
-      .toEqual({ type: 'ready', levelId: 5, ready: true });
-    expect(parsePvpMessage({ type: 'start', levelId: 5, seed: 0xdeadbeef, countdownMs: 3000 }))
-      .toEqual({ type: 'start', levelId: 5, seed: 0xdeadbeef, countdownMs: 3000 });
-    expect(parsePvpMessage({ type: 'progress', cleared: 345, total: 1200 }))
-      .toEqual({ type: 'progress', cleared: 345, total: 1200 });
-    expect(parsePvpMessage({ type: 'win', elapsedMs: 42150 }))
-      .toEqual({ type: 'win', elapsedMs: 42150 });
-    expect(parsePvpMessage({ type: 'win', elapsedMs: 42150, cleared: 120, total: 120 }))
-      .toEqual({ type: 'win', elapsedMs: 42150, cleared: 120, total: 120 });
-    expect(parsePvpMessage({ type: 'final', cleared: 85, total: 120 }))
-      .toEqual({ type: 'final', cleared: 85, total: 120 });
-    expect(parsePvpMessage({ type: 'rematch' }))
-      .toEqual({ type: 'rematch' });
+    expect(parsePvpMessage({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 })).toEqual({
+      type: 'hello',
+      proto: PVP_PROTOCOL_VERSION,
+      appVersion: '0.3.1',
+      unlockedMax: 12,
+    });
+    expect(parsePvpMessage({ type: 'levelPick', levelId: 5 })).toEqual({ type: 'levelPick', levelId: 5 });
+    expect(parsePvpMessage({ type: 'ready', levelId: 5, ready: true })).toEqual({ type: 'ready', levelId: 5, ready: true });
+    expect(parsePvpMessage({ type: 'start', levelId: 5, seed: 0xdeadbeef, countdownMs: 3000 })).toEqual({
+      type: 'start',
+      levelId: 5,
+      seed: 0xdeadbeef,
+      countdownMs: 3000,
+    });
+    expect(parsePvpMessage({ type: 'progress', cleared: 345, total: 1200 })).toEqual({ type: 'progress', cleared: 345, total: 1200 });
+    expect(parsePvpMessage({ type: 'win', elapsedMs: 42150 })).toEqual({ type: 'win', elapsedMs: 42150 });
+    expect(parsePvpMessage({ type: 'win', elapsedMs: 42150, cleared: 120, total: 120 })).toEqual({
+      type: 'win',
+      elapsedMs: 42150,
+      cleared: 120,
+      total: 120,
+    });
+    expect(parsePvpMessage({ type: 'final', cleared: 85, total: 120 })).toEqual({ type: 'final', cleared: 85, total: 120 });
+    expect(parsePvpMessage({ type: 'rematch' })).toEqual({ type: 'rematch' });
     expect(parsePvpMessage({ type: 'leave' })).toEqual({ type: 'leave' });
     expect(parsePvpMessage({ type: 'leave', reason: 'room_full' })).toEqual({ type: 'leave', reason: 'room_full' });
   });

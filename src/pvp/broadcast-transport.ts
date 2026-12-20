@@ -66,10 +66,7 @@ function parseEnvelope(raw: unknown): BroadcastEnvelope | null {
  * Creates a same-origin BroadcastChannel PvP transport for local two-tab/two-page tests and proofs.
  * Activated via `?pvpTransport=broadcast`.
  */
-export function createBroadcastTransport(
-  roomCode: string,
-  options: BroadcastTransportOptions = {},
-): PvpTransport {
+export function createBroadcastTransport(roomCode: string, options: BroadcastTransportOptions = {}): PvpTransport {
   const code = normalizeRoomCode(roomCode);
   if (!isValidRoomCode(code)) {
     throw new RangeError(`Invalid PvP room code: "${roomCode}"`);

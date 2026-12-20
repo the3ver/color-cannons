@@ -40,10 +40,7 @@ function isExpectedDisconnectSendError(err: unknown): boolean {
  * Creates a WebRTC P2P transport backed by `@trystero-p2p/torrent` (lazy-loaded).
  * Uses `getIceServers()` (STUN-only in v1) and `identity: 'none'` (no local persistence).
  */
-export async function createTrysteroTransport(
-  roomCode: string,
-  options: TrysteroTransportOptions = {},
-): Promise<PvpTransport> {
+export async function createTrysteroTransport(roomCode: string, options: TrysteroTransportOptions = {}): Promise<PvpTransport> {
   const code = normalizeRoomCode(roomCode);
   if (!isValidRoomCode(code)) {
     throw new RangeError(`Invalid PvP room code: "${roomCode}"`);

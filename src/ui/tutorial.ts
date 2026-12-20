@@ -94,10 +94,7 @@ export function saveTutorialRecord(storage: Pick<Storage, 'setItem'>, status: Tu
 /**
  * Auto-starts the tutorial only for fresh players: no saved tutorial record and no cleared levels yet.
  */
-export function shouldAutoStartTutorial(
-  storage: Pick<Storage, 'getItem'>,
-  clearedLevelCount: number,
-): boolean {
+export function shouldAutoStartTutorial(storage: Pick<Storage, 'getItem'>, clearedLevelCount: number): boolean {
   return clearedLevelCount === 0 && loadTutorialRecord(storage) === null;
 }
 

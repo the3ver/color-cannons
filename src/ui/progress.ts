@@ -51,12 +51,7 @@ export function loadProgress(storage: Pick<Storage, 'getItem'>): Progress {
 }
 
 /** Records a win; keeps best stars and shortest time (ms). Returns the new progress. */
-export function recordWin(
-  storage: Pick<Storage, 'getItem' | 'setItem'>,
-  levelId: number,
-  stars: number,
-  timeMs?: number,
-): Progress {
+export function recordWin(storage: Pick<Storage, 'getItem' | 'setItem'>, levelId: number, stars: number, timeMs?: number): Progress {
   const p = loadProgress(storage);
   p.stars[levelId] = Math.max(p.stars[levelId] ?? 0, stars);
   if (timeMs !== undefined && Number.isFinite(timeMs) && timeMs > 0) {
@@ -96,24 +91,12 @@ export function isUnlocked(p: Pick<Progress, 'stars'>, levelId: number, storage?
 }
 
 /** Special level opens once `unlockAfterLevel` is cleared, or when unlock-all is active. */
-export function isSpecialUnlocked(
-  p: Pick<Progress, 'stars'>,
-  unlockAfterLevel: number,
-  storage?: Pick<Storage, 'getItem'>,
-): boolean {
-  return (
-    unlockAfterLevel <= 0 ||
-    p.stars[unlockAfterLevel] !== undefined ||
-    (storage !== undefined && hasUnlockAll(storage))
-  );
+export function isSpecialUnlocked(p: Pick<Progress, 'stars'>, unlockAfterLevel: number, storage?: Pick<Storage, 'getItem'>): boolean {
+  return unlockAfterLevel <= 0 || p.stars[unlockAfterLevel] !== undefined || (storage !== undefined && hasUnlockAll(storage));
 }
 
 /** Highest unlocked regular level id (1..LEVEL_COUNT). */
-export function maxUnlockedLevel(
-  p: Pick<Progress, 'stars'>,
-  unlockAll = false,
-  storage?: Pick<Storage, 'getItem'>,
-): number {
+export function maxUnlockedLevel(p: Pick<Progress, 'stars'>, unlockAll = false, storage?: Pick<Storage, 'getItem'>): number {
   if (unlockAll || (storage !== undefined && hasUnlockAll(storage))) return LEVEL_COUNT;
   let max = 1;
   for (let id = 2; id <= LEVEL_COUNT; id++) {

@@ -10,12 +10,7 @@ import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
-import {
-  attachCubeSymbolAttribute,
-  createCubeSymbolMaterial,
-  CUBE_SYMBOL_MIN_PX,
-  cubeScreenPx,
-} from './cube-symbols';
+import { attachCubeSymbolAttribute, createCubeSymbolMaterial, CUBE_SYMBOL_MIN_PX, cubeScreenPx } from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
 import { DrillEffects, Shockwave } from './fun-fx';
@@ -96,11 +91,7 @@ export function flightProgress(p: Projectile, t: number): number {
 
 /** Point on the flight path from `from` to `to` at progress k, lifted by a sine arc. Writes into `out`. */
 export function flightPoint(from: Vec3, to: Vec3, k: number, arc: number, out: THREE.Vector3): THREE.Vector3 {
-  return out.set(
-    from.x + (to.x - from.x) * k,
-    from.y + (to.y - from.y) * k + Math.sin(Math.PI * k) * arc,
-    from.z + (to.z - from.z) * k,
-  );
+  return out.set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k + Math.sin(Math.PI * k) * arc, from.z + (to.z - from.z) * k);
 }
 
 /**
@@ -500,7 +491,7 @@ export class GameView {
     this.pivot.updateMatrixWorld(true);
     this.camera.updateMatrixWorld();
     const projY = this.camera.projectionMatrix.elements[5]!;
-    const k = (projY * (this.height / 2));
+    const k = projY * (this.height / 2);
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, this.tmpMatrix);
       this.tmpVec.setFromMatrixPosition(this.tmpMatrix).applyMatrix4(mesh.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
@@ -682,13 +673,7 @@ export class GameView {
    * Shots start at their slot (`slotOrigins`), item projectiles at their item slot (`itemOrigins`, item bar).
    * Pass `draw = false` to advance CPU-side transforms and effects without submitting a WebGL draw call.
    */
-  render(
-    alpha: number,
-    dt: number,
-    slotOrigins: readonly Vec3[],
-    itemOrigins: ItemOrigins = {},
-    draw = true,
-  ): void {
+  render(alpha: number, dt: number, slotOrigins: readonly Vec3[], itemOrigins: ItemOrigins = {}, draw = true): void {
     const state = this.state;
     if (!state || this.contextLost) return;
     const t0 = performance.now();
@@ -732,7 +717,10 @@ export class GameView {
     this.flashes.update(dt);
     this.shockwave.update(dt, this.camera);
     this.pivot.getWorldQuaternion(this.tmpQuat).invert();
-    const drilled = this.drills.update(dt, this.tmpView.set(0, 0, -1).applyQuaternion(this.camera.quaternion).applyQuaternion(this.tmpQuat));
+    const drilled = this.drills.update(
+      dt,
+      this.tmpView.set(0, 0, -1).applyQuaternion(this.camera.quaternion).applyQuaternion(this.tmpQuat),
+    );
     if (drilled.length > 0) this.cubesRemoved(drilled);
     if (this.aimFill.visible) {
       const m = this.aimFill.material as THREE.MeshBasicMaterial;
@@ -759,7 +747,11 @@ export class GameView {
     const pos = at(k, this.tmpFrom);
     // Nose along the path: direction to a point slightly ahead (or behind at the very end).
     const ahead = at(Math.min(1, k + 0.02), this.tmpDir);
-    if (k >= 0.98) ahead.copy(pos).sub(at(k - 0.02, this.tmpVec)).add(pos);
+    if (k >= 0.98)
+      ahead
+        .copy(pos)
+        .sub(at(k - 0.02, this.tmpVec))
+        .add(pos);
     const dir = ahead.sub(pos).normalize();
     if (dir.lengthSq() === 0) dir.set(0, 1, 0);
     this.rockets.add(pos, dir, k, at);
@@ -770,11 +762,7 @@ export class GameView {
     this.shake = Math.max(0, this.shake - dt);
     const a = SHAKE_AMPLITUDE * (this.shake / SHAKE_SECONDS);
     const w = this.shake * 90;
-    this.camera.position.set(
-      this.cameraHome.x + Math.sin(w) * a,
-      this.cameraHome.y + Math.cos(w * 1.3) * a,
-      this.cameraHome.z,
-    );
+    this.camera.position.set(this.cameraHome.x + Math.sin(w) * a, this.cameraHome.y + Math.cos(w * 1.3) * a, this.cameraHome.z);
   }
 
   dispose(): void {

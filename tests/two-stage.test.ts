@@ -264,7 +264,12 @@ describe('two-stage glass look', () => {
       { x: 1, y: 0, z: 0, color: 0 },
       { x: 2, y: 0, z: 0, color: 1 },
     ]);
-    const state = createGame(level, { presetDeck: [{ color: 0, shots: 3 }, { color: 1, shots: 3 }] });
+    const state = createGame(level, {
+      presetDeck: [
+        { color: 0, shots: 3 },
+        { color: 1, shots: 3 },
+      ],
+    });
     const a = state.grid.index(0, 0, 0);
     const c = state.grid.index(2, 0, 0);
     state.innerColors.set(a, 2);
@@ -289,12 +294,22 @@ describe('two-stage glass look', () => {
       return out;
     };
     inst.update();
-    expect(cores()).toEqual(new Map([['0,0,0', pal[2]], ['2,0,0', pal[3]]]));
+    expect(cores()).toEqual(
+      new Map([
+        ['0,0,0', pal[2]],
+        ['2,0,0', pal[3]],
+      ]),
+    );
 
     // Rebuild (context restore) gives the same cores.
     inst.invalidate();
     inst.update();
-    expect(cores()).toEqual(new Map([['0,0,0', pal[2]], ['2,0,0', pal[3]]]));
+    expect(cores()).toEqual(
+      new Map([
+        ['0,0,0', pal[2]],
+        ['2,0,0', pal[3]],
+      ]),
+    );
 
     // Cube (2,0,0) is destroyed: its core goes, the other stays.
     state.grid.remove(2, 0, 0);

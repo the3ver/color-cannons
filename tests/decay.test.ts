@@ -174,7 +174,15 @@ describe('decay item', () => {
     expect(launchDecay(s, at)).toBe(true);
     run(s, ROCKET_TICKS + DECAY_TICKS - 5);
     const target: Voxel = { ...at, color: s.grid.color(at.x, at.y, at.z)! };
-    const shot: Projectile = { kind: 'shot', id: s.nextId++, slot: 1, color: target.color, target, firedTick: s.tick, hitTick: s.tick + 10 };
+    const shot: Projectile = {
+      kind: 'shot',
+      id: s.nextId++,
+      slot: 1,
+      color: target.color,
+      target,
+      firedTick: s.tick,
+      hitTick: s.tick + 10,
+    };
     s.projectiles.push(shot);
     s.reserved.add(s.grid.index(at.x, at.y, at.z));
     const events = run(s, 10);

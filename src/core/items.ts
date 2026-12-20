@@ -91,7 +91,6 @@ export function emptyInventory(): Inventory {
   return Object.fromEntries(ITEM_IDS.map((id) => [id, 0])) as Inventory;
 }
 
-
 /**
  * Parses `rocket:3,foo:1` into an inventory; unknown ids and counts that are not integers >= 0
  * are skipped. Proof helper (`?items=`).

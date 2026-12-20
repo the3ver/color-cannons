@@ -47,11 +47,7 @@ export function planPulse(fresh: readonly MechanicDef[], state: GameState): Puls
 }
 
 /** Step running at `tick` and its progress 0..1; null before the start and after the last step. */
-export function pulseAt(
-  plan: readonly PulseStep[],
-  startTick: number,
-  tick: number,
-): { index: number; progress: number } | null {
+export function pulseAt(plan: readonly PulseStep[], startTick: number, tick: number): { index: number; progress: number } | null {
   const t = tick - startTick;
   if (t < 0) return null;
   const index = Math.floor(t / PULSE_TICKS);
@@ -84,11 +80,7 @@ export function visiblePulseCells(state: GameState, cells: readonly number[], ca
 }
 
 /** Thins ring centres greedily in list order: each kept one is >= `minDist` from all kept ones, at most `max`. */
-export function thinRings<T extends { x: number; y: number }>(
-  pts: readonly T[],
-  minDist = PULSE_RING_MIN_DIST,
-  max = MAX_RINGS,
-): T[] {
+export function thinRings<T extends { x: number; y: number }>(pts: readonly T[], minDist = PULSE_RING_MIN_DIST, max = MAX_RINGS): T[] {
   const out: T[] = [];
   for (const p of pts) {
     if (out.length >= max) break;

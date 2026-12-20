@@ -27,7 +27,7 @@ function mix(hex, other, t) {
   const b = parseInt(other.slice(1), 16);
   const ch = (v, s) => (v >> s) & 255;
   const m = (s) => Math.round(ch(a, s) * (1 - t) + ch(b, s) * t);
-  return '#' + ((m(16) << 16) | (m(8) << 8) | m(0)).toString(16).padStart(6, '0');
+  return `#${((m(16) << 16) | (m(8) << 8) | m(0)).toString(16).padStart(6, '0')}`;
 }
 const light = (h, t) => mix(h, '#ffffff', t);
 const dark = (h, t) => mix(h, '#000000', t);
@@ -62,7 +62,7 @@ function voxelSvg(voxels, cx, cy, s, { stroke = INK, sw = 0.6 } = {}) {
     .join('\n');
 }
 
-const fit = (k, body, dx = 0, dy = 0) => `<g transform="translate(${54 + dx} ${54 + dy}) scale(${k}) translate(-54 -54)">${body}</g>`;
+const fitSvg = (k, body, dx = 0, dy = 0) => `<g transform="translate(${54 + dx} ${54 + dy}) scale(${k}) translate(-54 -54)">${body}</g>`;
 const svg = (body, defs = '') =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">\n<defs>${defs}</defs>\n${body}\n</svg>\n`;
 
@@ -132,7 +132,9 @@ function draft1() {
   const target = voxelSvg(blob(3), 65, 38, 4.6, { sw: 0.8 });
   const flying = voxelSvg([{ x: 0, y: 0, z: 0, c: C.blue }], 54.5, 56, 4.4, { sw: 0.8 });
   const fg = svg(
-    fit(0.74, `
+    fitSvg(
+      0.74,
+      `
 <g opacity="0.85" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round">
   <line x1="45" y1="66" x2="51" y2="63"/><line x1="44" y1="70.5" x2="49" y2="68"/>
 </g>
@@ -142,7 +144,10 @@ ${target}
 ${flying}
 ${star(80, 47, 3.6, '#ffffff', 4, 0.35, 45)}
 ${star(82, 36, 2.4, C.yellow, 4, 0.35, 45)}
-`, 2, -1),
+`,
+      2,
+      -1,
+    ),
     cannonGradient(C.red),
   );
   return { bg, fg };
@@ -190,11 +195,16 @@ function draft3() {
   <circle cx="29.5" cy="0" r="3.6" fill="${dark(c, 0.25)}" stroke="${INK}" stroke-width="1.5"/>
 </g>`;
   }).join('\n');
-  const fg = svg(fit(0.86, `
+  const fg = svg(
+    fitSvg(
+      0.86,
+      `
 <circle cx="54" cy="54" r="12.5" fill="#ffffff" stroke="${INK}" stroke-opacity="0.12" stroke-width="1"/>
 ${cannons}
 ${voxelSvg(blob(3), 54, 54, 3.6, { sw: 0.7 })}
-`));
+`,
+    ),
+  );
   return { bg, fg };
 }
 
@@ -222,12 +232,7 @@ const MASKS = [
   { name: 'Quadrat', css: 'border-radius:8%' },
 ];
 const tile = (d, size, css) =>
-  adaptiveTileHtml(
-    size,
-    css,
-    uri(join(OUT, d.dir, 'background.svg')),
-    uri(join(OUT, d.dir, 'foreground.svg')),
-  );
+  adaptiveTileHtml(size, css, uri(join(OUT, d.dir, 'background.svg')), uri(join(OUT, d.dir, 'foreground.svg')));
 
 const html = `<!doctype html><html><head><style>
 body{margin:0;font:600 15px system-ui,sans-serif;color:#2b2150;background:#f3f0fa}
@@ -263,7 +268,10 @@ for (const d of DRAFTS) {
   await page.setContent(
     `<body style="margin:0"><div style="position:relative;width:432px;height:432px">${layers(d).replaceAll('<img', '<img style="position:absolute;inset:0;width:100%;height:100%"')}</div></body>`,
   );
-  await page.locator('div').first().screenshot({ path: join(OUT, d.dir, 'icon-432.png') });
+  await page
+    .locator('div')
+    .first()
+    .screenshot({ path: join(OUT, d.dir, 'icon-432.png') });
 }
 await browser.close();
 console.log('ok', join(OUT, 'overview.png'));

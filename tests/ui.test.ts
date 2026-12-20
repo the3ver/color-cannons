@@ -13,13 +13,7 @@ import {
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, SETTINGS_KEY } from '../src/ui/settings';
 import { createTapCounter, stepTapCounter, TAP_COUNT_TARGET, TAP_WINDOW_MS } from '../src/ui/tap-counter';
 import { laneGrid } from '../src/ui/lane-grid';
-import {
-  ADVANCE_ANIM_MS,
-  BACK_ROW_SCALE,
-  flipStartTransform,
-  motionDurationMs,
-  PLACE_ANIM_MS,
-} from '../src/ui/card-motion';
+import { ADVANCE_ANIM_MS, BACK_ROW_SCALE, flipStartTransform, motionDurationMs, PLACE_ANIM_MS } from '../src/ui/card-motion';
 import { LANES } from '../src/core/game';
 import { HAPTICS } from '../src/ui/haptics';
 
@@ -176,9 +170,7 @@ describe('settings', () => {
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{oops' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: 'null' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '[]' }))).toEqual(DEFAULT_SETTINGS);
-    expect(
-      loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":"no","vibration":false,"perf":"yes","colorSymbols":1}' })),
-    ).toEqual({
+    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":"no","vibration":false,"perf":"yes","colorSymbols":1}' }))).toEqual({
       sound: true,
       vibration: false,
       perf: false,

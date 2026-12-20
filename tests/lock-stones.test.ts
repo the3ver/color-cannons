@@ -126,7 +126,12 @@ describe('R2 lock stones (core mechanics)', () => {
       ],
       { x: 3, y: 1, z: 1 },
     );
-    const state = createGame(level, { presetDeck: [{ color: 0, shots: 1 }, { color: 2, shots: 1 }] });
+    const state = createGame(level, {
+      presetDeck: [
+        { color: 0, shots: 1 },
+        { color: 2, shots: 1 },
+      ],
+    });
     addLockStone(state, 2, 0, 0, 0);
 
     // Eye looking from +x sees stone at x=2, which blocks cube at x=1.
@@ -449,7 +454,12 @@ describe('lock stone look: recognisability', () => {
       ],
       { x: 4, y: 1, z: 1 },
     );
-    const state = createGame(level, { presetDeck: [{ color: 0, shots: 1 }, { color: 4, shots: 1 }] });
+    const state = createGame(level, {
+      presetDeck: [
+        { color: 0, shots: 1 },
+        { color: 4, shots: 1 },
+      ],
+    });
     addLockStone(state, 1, 0, 0, 0);
     addLockStone(state, 2, 0, 0, 4);
     state.sandstormActive = true;

@@ -145,12 +145,10 @@ describe('shipped LEVELS puzzle/fun/bonus classification', () => {
       );
       expect(ok, `kind "${kind}" must pass`).toBe(true);
     }
-    expect(
-      passesLevelThresholds('bonus', { won: true, discards: 0, stars: 1 }, null, { wins: 5, runs: 5, avgStars: 1.8 }),
-    ).toBe(false);
-    expect(() =>
-      passesLevelThresholds('mystery' as LevelKind, { won: true, discards: 0, stars: 3 }, funEv, bonusEv),
-    ).toThrow(/Unsupported level kind/);
+    expect(passesLevelThresholds('bonus', { won: true, discards: 0, stars: 1 }, null, { wins: 5, runs: 5, avgStars: 1.8 })).toBe(false);
+    expect(() => passesLevelThresholds('mystery' as LevelKind, { won: true, discards: 0, stars: 3 }, funEv, bonusEv)).toThrow(
+      /Unsupported level kind/,
+    );
 
     const benchSrc = readFileSync(resolve(process.cwd(), 'scripts/bench-puzzles.mjs'), 'utf8');
     expect(benchSrc).toContain('passesLevelThresholds');

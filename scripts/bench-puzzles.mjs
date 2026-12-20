@@ -2,15 +2,21 @@
 // Usage: node scripts/bench-puzzles.mjs
 import { createServer } from 'vite';
 
-const filterIds = process.env.BENCH_LEVELS
-  ? new Set(process.env.BENCH_LEVELS.split(',').map(Number))
-  : null;
+const filterIds = process.env.BENCH_LEVELS ? new Set(process.env.BENCH_LEVELS.split(',').map(Number)) : null;
 
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
   const { playLevel } = await vite.ssrLoadModule('/src/core/bot.ts');
-  const { BONUS_EVAL_SEEDS, EVAL_SEEDS, durationLimitSeconds, durationStatus, evaluateBonusLevel, evaluateLevel, measureDuration, passesLevelThresholds } =
-    await vite.ssrLoadModule('/src/core/eval.ts');
+  const {
+    BONUS_EVAL_SEEDS,
+    EVAL_SEEDS,
+    durationLimitSeconds,
+    durationStatus,
+    evaluateBonusLevel,
+    evaluateLevel,
+    measureDuration,
+    passesLevelThresholds,
+  } = await vite.ssrLoadModule('/src/core/eval.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
 
@@ -71,7 +77,9 @@ try {
   }
 
   const elapsed = ((performance.now() - tStart) / 1000).toFixed(1);
-  console.log(`\nSumme: ${puzzleCount} puzzle, ${funCount} fun, ${bonusCount} bonus, ${failures} Fehler, ${durationRed} Dauer rot (${elapsed}s)`);
+  console.log(
+    `\nSumme: ${puzzleCount} puzzle, ${funCount} fun, ${bonusCount} bonus, ${failures} Fehler, ${durationRed} Dauer rot (${elapsed}s)`,
+  );
   if (failures > 0 || durationRed > 0) process.exitCode = 1;
 } finally {
   await vite.close();

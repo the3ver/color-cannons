@@ -37,14 +37,17 @@ describe('screen-space', () => {
     [357, 639],
   ] as const;
 
-  it.each([true, false])('screenToWorld gives a point the renderer draws at the same screen position right after a camera move (rendered before: %s)', (before) => {
-    const camera = movedCamera(before);
-    for (const [px, py] of slots) {
-      const s = rendered(camera, screenToWorld(camera, W, H, px, py));
-      expect(Math.abs(s.x - px)).toBeLessThan(1);
-      expect(Math.abs(s.y - py)).toBeLessThan(1);
-    }
-  });
+  it.each([true, false])(
+    'screenToWorld gives a point the renderer draws at the same screen position right after a camera move (rendered before: %s)',
+    (before) => {
+      const camera = movedCamera(before);
+      for (const [px, py] of slots) {
+        const s = rendered(camera, screenToWorld(camera, W, H, px, py));
+        expect(Math.abs(s.x - px)).toBeLessThan(1);
+        expect(Math.abs(s.y - py)).toBeLessThan(1);
+      }
+    },
+  );
 
   it.each([true, false])('worldToScreen matches the renderer after a camera move (rendered before: %s)', (before) => {
     const camera = movedCamera(before);

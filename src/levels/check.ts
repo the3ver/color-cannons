@@ -86,9 +86,7 @@ function findCavityUnreachable(grid: VoxelGrid): { trappedEmpty: number; unreach
 
 function findPeelUnreachable(grid: VoxelGrid): Voxel[] {
   const { x: sx, z: sz } = grid.size;
-  const eyes = Array.from({ length: PEEL_ANGLES }, (_, k) =>
-    cameraInGrid(grid.size, (k * 2 * Math.PI) / PEEL_ANGLES),
-  );
+  const eyes = Array.from({ length: PEEL_ANGLES }, (_, k) => cameraInGrid(grid.size, (k * 2 * Math.PI) / PEEL_ANGLES));
 
   while (grid.count > 0) {
     const visible = new Set<number>();
@@ -130,9 +128,7 @@ export function checkLevel(level: Level): CheckResult {
     }
   }
 
-  const sortedUnreachable = [...unreachable.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([, v]) => v);
+  const sortedUnreachable = [...unreachable.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 
   return { ok: errors.length === 0, errors, unreachable: sortedUnreachable };
 }

@@ -487,12 +487,15 @@ describe('PvpSession lifecycle', () => {
     });
 
     hostTransport.emitPeerJoin('guest-1');
-    guestTransport.send({
-      type: 'hello',
-      proto: PVP_PROTOCOL_VERSION + 1,
-      appVersion: '0.9.0',
-      unlockedMax: 10,
-    }, 'host-1');
+    guestTransport.send(
+      {
+        type: 'hello',
+        proto: PVP_PROTOCOL_VERSION + 1,
+        appVersion: '0.9.0',
+        unlockedMax: 10,
+      },
+      'host-1',
+    );
 
     expect(host.snapshot().phase).toBe('finished');
     expect(host.snapshot().outcome).toEqual({
@@ -582,26 +585,35 @@ describe('PvpSession lifecycle', () => {
   it('validates constructor arguments', () => {
     const room = new MemoryRoom();
     const transport = room.join('p1');
-    expect(() => new PvpSession({
-      role: 'host',
-      roomCode: 'BAD',
-      appVersion: '0.2.18',
-      unlockedMax: 1,
-      transport,
-    })).toThrow(RangeError);
-    expect(() => new PvpSession({
-      role: 'host',
-      roomCode: 'AB2CD3',
-      appVersion: '',
-      unlockedMax: 1,
-      transport,
-    })).toThrow(RangeError);
-    expect(() => new PvpSession({
-      role: 'host',
-      roomCode: 'AB2CD3',
-      appVersion: '0.2.18',
-      unlockedMax: 0,
-      transport,
-    })).toThrow(RangeError);
+    expect(
+      () =>
+        new PvpSession({
+          role: 'host',
+          roomCode: 'BAD',
+          appVersion: '0.2.18',
+          unlockedMax: 1,
+          transport,
+        }),
+    ).toThrow(RangeError);
+    expect(
+      () =>
+        new PvpSession({
+          role: 'host',
+          roomCode: 'AB2CD3',
+          appVersion: '',
+          unlockedMax: 1,
+          transport,
+        }),
+    ).toThrow(RangeError);
+    expect(
+      () =>
+        new PvpSession({
+          role: 'host',
+          roomCode: 'AB2CD3',
+          appVersion: '0.2.18',
+          unlockedMax: 0,
+          transport,
+        }),
+    ).toThrow(RangeError);
   });
 });

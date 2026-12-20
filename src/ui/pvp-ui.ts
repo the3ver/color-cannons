@@ -53,17 +53,11 @@ export function formatPvpLeadText(delta: number): string {
   if (safeDelta === 0) return 'Gleichauf';
   const count = Math.abs(safeDelta);
   const unit = 'Würfel'; // same word for singular and plural
-  return safeDelta > 0
-    ? `Du liegst ${count} ${unit} vorn`
-    : `Gegner liegt ${count} ${unit} vorn`;
+  return safeDelta > 0 ? `Du liegst ${count} ${unit} vorn` : `Gegner liegt ${count} ${unit} vorn`;
 }
 
 /** Computes fill percentages, lead delta and display labels for the two-bar PvP HUD. */
-export function computePvpBarMetrics(
-  localCleared: number,
-  opponentCleared: number,
-  total: number,
-): PvpBarMetrics {
+export function computePvpBarMetrics(localCleared: number, opponentCleared: number, total: number): PvpBarMetrics {
   const safeTotal = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
   const safeLocal = clampCount(localCleared, safeTotal);
   const safeOpponent = clampCount(opponentCleared, safeTotal);
@@ -128,16 +122,7 @@ export function createPvpHud(): PvpHudView {
   leadEl.dataset.pvpLeadText = '1';
   leadEl.dataset.pvpLeadState = 'tied';
 
-  root.append(
-    localRow.label,
-    localRow.bar,
-    localRow.count,
-    oppRow.label,
-    oppRow.bar,
-    oppRow.count,
-    deltaBox,
-    leadEl,
-  );
+  root.append(localRow.label, localRow.bar, localRow.count, oppRow.label, oppRow.bar, oppRow.count, deltaBox, leadEl);
 
   let lastKey = '';
   const update = (localCleared: number, opponentCleared: number, total: number): PvpBarMetrics => {
@@ -287,11 +272,7 @@ export interface PvpWaitingCallbacks {
 }
 
 /** Builds the waiting room screen (host waiting for guest, or guest connecting). */
-export function buildPvpWaitingView(
-  snap: PvpSnapshot,
-  showTips: boolean,
-  cb: PvpWaitingCallbacks,
-): HTMLElement {
+export function buildPvpWaitingView(snap: PvpSnapshot, showTips: boolean, cb: PvpWaitingCallbacks): HTMLElement {
   const wrap = el('div', 'pvp-body');
   const card = el('div', 'pvp-card pvp-waiting-card');
 
@@ -356,26 +337,14 @@ export function buildPvpLobbyView(snap: PvpSnapshot, cb: PvpLobbyCallbacks): HTM
   const selectedTitle = el('div', 'pvp-selected-level', `Level ${selectedSpec.id} · ${selectedSpec.name}`);
 
   const readyBadges = el('div', 'pvp-ready-badges');
-  const localBadge = el(
-    'span',
-    `pvp-badge${snap.localReady ? ' ready' : ''}`,
-    snap.localReady ? 'Du: Bereit' : 'Du: Wartet',
-  );
+  const localBadge = el('span', `pvp-badge${snap.localReady ? ' ready' : ''}`, snap.localReady ? 'Du: Bereit' : 'Du: Wartet');
   localBadge.dataset.pvpLocalReady = String(snap.localReady);
-  const remoteBadge = el(
-    'span',
-    `pvp-badge${snap.remoteReady ? ' ready' : ''}`,
-    snap.remoteReady ? 'Gegner: Bereit' : 'Gegner: Wartet',
-  );
+  const remoteBadge = el('span', `pvp-badge${snap.remoteReady ? ' ready' : ''}`, snap.remoteReady ? 'Gegner: Bereit' : 'Gegner: Wartet');
   remoteBadge.dataset.pvpRemoteReady = String(snap.remoteReady);
   readyBadges.append(localBadge, remoteBadge);
 
   const actions = el('div', 'pvp-actions');
-  const readyBtn = el(
-    'button',
-    `btn pvp-ready-btn${snap.localReady ? ' secondary' : ''}`,
-    snap.localReady ? 'Bereit ✓' : 'Bereit',
-  );
+  const readyBtn = el('button', `btn pvp-ready-btn${snap.localReady ? ' secondary' : ''}`, snap.localReady ? 'Bereit ✓' : 'Bereit');
   readyBtn.type = 'button';
   readyBtn.dataset.pvpReady = '1';
   readyBtn.addEventListener('click', () => cb.onToggleReady(!snap.localReady));
@@ -495,11 +464,7 @@ export function buildPvpOutcomeView(outcome: PvpOutcome, cb: PvpOutcomeCallbacks
 }
 
 /** Builds the in-game result card shown in `winOverlay` when a PvP match ends. */
-export function buildPvpMatchResultCard(
-  outcome: PvpOutcome,
-  fallbackTotal: number,
-  cb: PvpOutcomeCallbacks,
-): HTMLElement {
+export function buildPvpMatchResultCard(outcome: PvpOutcome, fallbackTotal: number, cb: PvpOutcomeCallbacks): HTMLElement {
   const card = el('div', 'win-card pvp-result-card');
   card.dataset.pvpOutcome = outcome.kind;
 

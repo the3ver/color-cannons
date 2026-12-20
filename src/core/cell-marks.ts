@@ -82,10 +82,7 @@ const rocketMark: CellMarkDef = {
       mode === 'bonus'
         ? Math.min(
             n,
-            Math.min(
-              BALANCE.bonus.maxRocketCells,
-              Math.max(BALANCE.bonus.minRocketCells, Math.round(n / BALANCE.bonus.cubesPerRocket)),
-            ),
+            Math.min(BALANCE.bonus.maxRocketCells, Math.max(BALANCE.bonus.minRocketCells, Math.round(n / BALANCE.bonus.cubesPerRocket))),
           )
         : Math.min(rocket.maxRocketCells, Math.round(n / rocket.cubesPerRocket));
     if (count === 0) return new Set();
@@ -152,10 +149,7 @@ const treasureMark: CellMarkDef = {
     if (available.length === 0) return new Set();
 
     const rng = new Rng((seed ^ 0x7ea5) >>> 0);
-    const target = Math.min(
-      available.length,
-      rng.int(BALANCE.bonus.minTreasureCells, BALANCE.bonus.maxTreasureCells),
-    );
+    const target = Math.min(available.length, rng.int(BALANCE.bonus.minTreasureCells, BALANCE.bonus.maxTreasureCells));
     const deepest = available.filter((c) => c.depth === maxD);
     const start = deepest[rng.int(0, deepest.length - 1)]!;
 
@@ -247,13 +241,7 @@ const timeMark: CellMarkDef = {
 };
 
 /** Picks up to `count` untaken cells, ensuring at least one exposed surface cell when available. */
-function pickSpreadCells(
-  level: Level,
-  grid: VoxelGrid,
-  taken: ReadonlySet<number>,
-  count: number,
-  rng: Rng,
-): Set<number> {
+function pickSpreadCells(level: Level, grid: VoxelGrid, taken: ReadonlySet<number>, count: number, rng: Rng): Set<number> {
   if (count <= 0) return new Set();
   const surface: number[] = [];
   const all: number[] = [];
@@ -369,14 +357,7 @@ const drillMark: CellMarkDef = {
 };
 
 /** All kinds of marked cubes. Order = pick order (disjointness) and effect order on destroy. */
-export const CELL_MARKS: readonly CellMarkDef[] = [
-  rocketMark,
-  coinMark,
-  treasureMark,
-  timeMark,
-  resonanceMark,
-  drillMark,
-];
+export const CELL_MARKS: readonly CellMarkDef[] = [rocketMark, coinMark, treasureMark, timeMark, resonanceMark, drillMark];
 
 export type CellMarks = Record<CellMarkId, Set<number>>;
 
@@ -384,13 +365,7 @@ export type CellMarks = Record<CellMarkId, Set<number>>;
  * Marked cells per kind at level start. `level.mechanics.marks`, when set, limits which kinds
  * are picked; without it every non-opt-in kind decides by itself (e.g. coins only in bonus mode).
  */
-export function pickCellMarks(
-  level: Level,
-  grid: VoxelGrid,
-  seed: number,
-  mode: GameMode,
-  blocked?: ReadonlySet<number>,
-): CellMarks {
+export function pickCellMarks(level: Level, grid: VoxelGrid, seed: number, mode: GameMode, blocked?: ReadonlySet<number>): CellMarks {
   const allowed = level.mechanics?.marks;
   const taken = blocked && blocked.size > 0 ? new Set<number>(blocked) : new Set<number>();
   const marks = {} as CellMarks;
@@ -404,13 +379,7 @@ export function pickCellMarks(
 }
 
 /** Runs the destroy effect of every mark on grid cell `index`, consuming the marks. */
-export function triggerCellMarks(
-  state: GameState,
-  index: number,
-  voxel: Voxel,
-  cause: DestroyCause = 'shot',
-  batch?: DestroyBatch,
-): void {
+export function triggerCellMarks(state: GameState, index: number, voxel: Voxel, cause: DestroyCause = 'shot', batch?: DestroyBatch): void {
   for (const def of CELL_MARKS) {
     if (state.marks[def.id].delete(index)) def.onDestroy(state, voxel, cause, batch);
   }

@@ -103,7 +103,10 @@ export class MarkerBase {
       shader.uniforms.uHalfH = viewportHalfH;
       shader.uniforms.uMarkerSize = sizeUniform;
       shader.vertexShader = shader.vertexShader
-        .replace('void main() {', `${atlas ? 'attribute float aCell;\n' : ''}uniform float uTime;\nuniform float uHalfH;\nuniform vec3 uMarkerSize;\nvoid main() {`)
+        .replace(
+          'void main() {',
+          `${atlas ? 'attribute float aCell;\n' : ''}uniform float uTime;\nuniform float uHalfH;\nuniform vec3 uMarkerSize;\nvoid main() {`,
+        )
         .replace(
           '#include <uv_vertex>',
           atlas

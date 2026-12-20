@@ -60,12 +60,7 @@ export function initialPixelRatio(maxRatio: number): PixelRatioState {
  * Next state after a frame whose interval was `frameMs` and whose JS work took `cpuMs`.
  * `maxRatio` caps the ratio (device pixel ratio, at most 2).
  */
-export function nextPixelRatio(
-  s: PixelRatioState,
-  frameMs: number,
-  maxRatio: number,
-  cpuMs = frameMs,
-): PixelRatioState {
+export function nextPixelRatio(s: PixelRatioState, frameMs: number, maxRatio: number, cpuMs = frameMs): PixelRatioState {
   const ms = Math.min(MAX_FRAME_MS, Math.max(0, frameMs));
   const avgMs = s.avgMs + (ms - s.avgMs) * SMOOTHING;
   const avgCpuMs = s.avgCpuMs + (Math.min(MAX_FRAME_MS, Math.max(0, cpuMs)) - s.avgCpuMs) * SMOOTHING;

@@ -63,7 +63,16 @@ import {
 } from './card-motion';
 import { infectionTintHex, SANDSTORM_CUBE_HEX } from '../render/cube-instances';
 import { GameView, type ItemOrigins } from '../render/view';
-import { type Gesture, classifyGesture, classifyRowGesture, DRAG_SLOP_PX, dragRadians, dragRefPx, LONG_PRESS_MS, TAP_SLOP_PX } from './gesture';
+import {
+  type Gesture,
+  classifyGesture,
+  classifyRowGesture,
+  DRAG_SLOP_PX,
+  dragRadians,
+  dragRefPx,
+  LONG_PRESS_MS,
+  TAP_SLOP_PX,
+} from './gesture';
 import { screenLayout, stageRect } from './layout';
 import type { StageRect } from '../render/framing';
 import { rocketSvg } from '../render/rocket-icon';
@@ -100,7 +109,16 @@ import {
 } from './pvp-ui';
 import { MECHANICS, isHighlighted, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
 import { tileMechanics, type TileMechanics } from './tile-mechanics';
-import { PULSE_RING_PX, PULSE_TICKS, planPulse, pulseAt, pulseIntensity, thinRings, visiblePulseCells, type PulseStep } from './mechanic-pulse';
+import {
+  PULSE_RING_PX,
+  PULSE_TICKS,
+  planPulse,
+  pulseAt,
+  pulseIntensity,
+  thinRings,
+  visiblePulseCells,
+  type PulseStep,
+} from './mechanic-pulse';
 import { TOAST_SHOW_TICKS, ToastThrottle, toastForEvent } from './mechanic-toast';
 import { loadSeen, markSeen, SEEN_ALL } from './seen';
 import { loadSettings, saveSettings, type Settings } from './settings';
@@ -330,7 +348,10 @@ export class App {
   private allOpen = false;
   private perf: PerfOverlay | null = null;
 
-  constructor(root: HTMLElement, private readonly opts: AppOptions = {}) {
+  constructor(
+    root: HTMLElement,
+    private readonly opts: AppOptions = {},
+  ) {
     this.root = root;
     this.speed = opts.speed ?? 1;
     root.style.setProperty('--shop-purchase-ms', `${SHOP_PURCHASE_ANIM_MS}ms`);
@@ -396,8 +417,7 @@ export class App {
       mark?: CellMarkId,
     ) => this.pickableCubeScreen(mark);
     // Proof helper: on-screen size (CSS px) of each marker symbol.
-    (window as unknown as { __markerSizes?: () => { mark: CellMarkId; px: number }[] }).__markerSizes = () =>
-      this.view.markerScreenSizes();
+    (window as unknown as { __markerSizes?: () => { mark: CellMarkId; px: number }[] }).__markerSizes = () => this.view.markerScreenSizes();
     // Proof helper: screen position of each cannon shot as last drawn (start must sit on its cannon).
     // Proof helper: cube instances shown and drill tunnel cubes still held back.
     (window as unknown as { __cubeStats?: () => { shown: number; held: number } }).__cubeStats = () => this.view.cubeStats();
@@ -795,8 +815,7 @@ export class App {
       const icon = el('span', 'special-icon');
       icon.innerHTML = specialIconSvg(spec.icon);
       const stars = progress.stars[spec.id];
-      const sub =
-        stars !== undefined ? starText(stars) : open ? spec.subtitle : `Ab Level ${spec.unlockAfterLevel}`;
+      const sub = stars !== undefined ? starText(stars) : open ? spec.subtitle : `Ab Level ${spec.unlockAfterLevel}`;
       const specialMeta = el('span', 'special-meta');
       specialMeta.append(el('span', 'special-stars', sub));
       const specialBestMs = progress.bestTimeMs[spec.id];
@@ -806,12 +825,7 @@ export class App {
         specialMeta.append(timeEl);
       }
       const specialLabel = levelLabel(spec.id);
-      b.append(
-        icon,
-        el('span', 'special-name', spec.name),
-        ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []),
-        specialMeta,
-      );
+      b.append(icon, el('span', 'special-name', spec.name), ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []), specialMeta);
       const specialMechs = this.mechStripEl(tileMechanics(spec.levelSpec, spec.mode, seenIds));
       if (specialMechs) b.append(specialMechs);
       if (!open) b.setAttribute('aria-disabled', 'true');
@@ -889,15 +903,8 @@ export class App {
       const maxStars = group.specs.length * 3;
       const header = el('div', 'world-header');
       const title = el('h2', 'world-title');
-      title.append(
-        el('span', 'world-kicker', `Welt ${group.world.id}`),
-        ' ',
-        el('span', 'world-theme', group.world.name),
-      );
-      header.append(
-        title,
-        el('span', 'world-meta', `${group.start}–${group.end} · ★ ${earnedStars}/${maxStars}`),
-      );
+      title.append(el('span', 'world-kicker', `Welt ${group.world.id}`), ' ', el('span', 'world-theme', group.world.name));
+      header.append(title, el('span', 'world-meta', `${group.start}–${group.end} · ★ ${earnedStars}/${maxStars}`));
       section.append(header);
 
       const worldSpecials = getSpecialLevelsForWorld(group.world.id);
@@ -987,8 +994,7 @@ export class App {
   }
 
   /** Level is open for the player (progress, unlock-all or the proof's all-open mode). */
-  private isLevelOpen = (levelId: number): boolean =>
-    this.allOpen || isUnlocked(loadProgress(localStorage), levelId, localStorage);
+  private isLevelOpen = (levelId: number): boolean => this.allOpen || isUnlocked(loadProgress(localStorage), levelId, localStorage);
 
   /** Items the shop sells: those whose world has its first level open (`unlockWorld`). */
   private unlockedShopItems(): ItemId[] {
@@ -1488,7 +1494,10 @@ export class App {
     const end = (e: PointerEvent) => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
-      this.input((s) => (releaseShape(s), true));
+      this.input((s) => {
+        releaseShape(s);
+        return true;
+      });
     };
     this.gameScreen.addEventListener('pointerdown', (e) => {
       if (drag || (e.target as Element).closest('.board, .hud, .item-bar, .overlay, button')) return;
@@ -1511,7 +1520,10 @@ export class App {
         this.onTutorialBlocked();
         return;
       }
-      this.input((s) => (dragShape(s, dAngle, dTilt), true));
+      this.input((s) => {
+        dragShape(s, dAngle, dTilt);
+        return true;
+      });
       if (this.tutorial) this.advanceTutorialAction({ type: 'dragShape', deltaRad: Math.hypot(dAngle, dTilt) });
     });
     this.gameScreen.addEventListener('pointerup', end);
@@ -1892,9 +1904,7 @@ export class App {
           ? level.name
           : `${level.id}. ${level.name}`;
     this.setHudLabel(
-      tutorialStage !== undefined
-        ? undefined
-        : (levelLabel(level.id) ?? (level.kind ? levelLabelForKind(level.kind) : undefined)),
+      tutorialStage !== undefined ? undefined : (levelLabel(level.id) ?? (level.kind ? levelLabelForKind(level.kind) : undefined)),
     );
     this.hudStars.hidden = tutorialStage !== undefined;
     this.tutorialSkipBtn.hidden = tutorialStage === undefined;
@@ -2360,9 +2370,7 @@ export class App {
     const updatedProgress = recordWin(localStorage, state.level.id, state.stars, recordableTimeMs);
     const bestTimeMs = updatedProgress.bestTimeMs[state.level.id];
     const isNewBest =
-      recordableTimeMs !== undefined &&
-      prevBestMs !== undefined &&
-      displayedSeconds(recordableTimeMs) < displayedSeconds(prevBestMs);
+      recordableTimeMs !== undefined && prevBestMs !== undefined && displayedSeconds(recordableTimeMs) < displayedSeconds(prevBestMs);
     const reward = isBonus
       ? bonusReward(state.bonusCoinsCollected, firstClear, fullClear)
       : levelReward(special ? special.rewardTier : state.level.id, state.stars, firstClear);
@@ -2392,15 +2400,9 @@ export class App {
     } else if (isBonus) {
       const total = state.level.voxels.length;
       const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
-      const clearBonus = fullClear
-        ? firstClear
-          ? BALANCE.bonus.fullClearBonusFirst
-          : BALANCE.bonus.fullClearBonusRepeat
-        : 0;
+      const clearBonus = fullClear ? (firstClear ? BALANCE.bonus.fullClearBonusFirst : BALANCE.bonus.fullClearBonusRepeat) : 0;
       const clearSuffix = clearBonus > 0 ? ` · +${clearBonus} Räum-Bonus` : '';
-      card.append(
-        el('div', 'win-bonus-summary', `${state.bonusCoinsCollected} Münzwürfel · ${pct} % abgeräumt${clearSuffix}`),
-      );
+      card.append(el('div', 'win-bonus-summary', `${state.bonusCoinsCollected} Münzwürfel · ${pct} % abgeräumt${clearSuffix}`));
     }
     if (displayTimeMs !== undefined) {
       const timeEl = el('div', `win-time${isNewBest ? ' new-best' : ''}`);
@@ -2781,9 +2783,7 @@ export class App {
   ): HTMLElement | null {
     const storm = Boolean(this.state?.sandstormActive && this.state.status === 'playing');
     const showSymbols = this.settings.colorSymbols && !storm && !hidden;
-    const key = item
-      ? `${item.id}:${item.shots}:${item.color}:${mode}:${storm ? 1 : 0}:${showSymbols ? 1 : 0}:${hidden ? 1 : 0}`
-      : '';
+    const key = item ? `${item.id}:${item.shots}:${item.color}:${mode}:${storm ? 1 : 0}:${showSymbols ? 1 : 0}:${hidden ? 1 : 0}` : '';
     if (this.renderCache.get(cell) === key) return existingCard;
     this.renderCache.set(cell, key);
     cell.dataset.mode = mode;
@@ -3125,8 +3125,7 @@ export class App {
           }
         }
         this.root.dataset.status = snap.outcome.kind === 'win' ? 'won' : 'lost';
-        const canRematch =
-          snap.peerConnected && (snap.outcome.kind === 'win' || snap.outcome.kind === 'loss');
+        const canRematch = snap.peerConnected && (snap.outcome.kind === 'win' || snap.outcome.kind === 'loss');
         this.winOverlay.replaceChildren(
           buildPvpMatchResultCard(snap.outcome, this.pvpMatchLevelTotal, {
             onBackToOnline: () => {
@@ -3569,7 +3568,8 @@ export class App {
       card.append(el('h2', '', kind === 'lexicon' ? 'Blöcke & Regeln' : kind === 'peek' ? 'Neue Regel' : 'Regeln in diesem Level'));
       const list = el('div', 'mech-list');
       for (const m of cards) list.append(this.mechanicCardEl(m));
-      if (cards.length === 0) list.append(el('p', 'mech-empty', 'Noch keine Blöcke entdeckt. Sie erscheinen hier, sobald du sie im Spiel siehst.'));
+      if (cards.length === 0)
+        list.append(el('p', 'mech-empty', 'Noch keine Blöcke entdeckt. Sie erscheinen hier, sobald du sie im Spiel siehst.'));
       const close = el('button', 'btn mech-close', 'Schließen');
       close.type = 'button';
       close.addEventListener('click', () => {

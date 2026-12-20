@@ -71,8 +71,7 @@ function contrastRatio(a: number, b: number): number {
 }
 
 function mixHex(a: number, b: number, ratioA: number): number {
-  const ch = (shift: number) =>
-    Math.round(((a >> shift) & 255) * ratioA + ((b >> shift) & 255) * (1 - ratioA));
+  const ch = (shift: number) => Math.round(((a >> shift) & 255) * ratioA + ((b >> shift) & 255) * (1 - ratioA));
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
@@ -137,9 +136,7 @@ describe('world palettes', () => {
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
 
     it('world header banner reuses --world-scenery/--world-sky variables and level cards use --wc palette variables', () => {
-      expect(css).toMatch(
-        /\.world-section\[data-world\]\s+\.world-header\s*\{[^}]*var\(--world-scenery\)[^}]*var\(--world-sky\)/s,
-      );
+      expect(css).toMatch(/\.world-section\[data-world\]\s+\.world-header\s*\{[^}]*var\(--world-scenery\)[^}]*var\(--world-sky\)/s);
       expect(css).toMatch(/\.world-section\[data-world\]\s+\.level-btn\s*\{[^}]*var\(--wc\d\)/s);
       expect(css).toMatch(/\.world-section\[data-world\]\s+\.level-num\s*\{[^}]*var\(--wc\d\)/s);
     });

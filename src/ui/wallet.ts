@@ -82,10 +82,7 @@ export function walletInventory(wallet: Wallet): Inventory {
  * Buys one unit of `item` for `ITEMS[item].price` coins.
  * Rejects without modifying storage if the wallet has fewer coins than the price.
  */
-export function buyItem(
-  storage: Pick<Storage, 'getItem' | 'setItem'>,
-  item: ItemId,
-): { ok: boolean; wallet: Wallet } {
+export function buyItem(storage: Pick<Storage, 'getItem' | 'setItem'>, item: ItemId): { ok: boolean; wallet: Wallet } {
   const wallet = loadWallet(storage);
   const price = ITEMS[item].price;
   if (wallet.coins < price) return { ok: false, wallet };
@@ -98,11 +95,7 @@ export function buyItem(
 }
 
 /** Adjusts the stored count of `item` by `delta` (clamped at 0), preserving coins and other items. */
-export function changeItemCount(
-  storage: Pick<Storage, 'getItem' | 'setItem'>,
-  item: ItemId,
-  delta: number,
-): Wallet {
+export function changeItemCount(storage: Pick<Storage, 'getItem' | 'setItem'>, item: ItemId, delta: number): Wallet {
   if (!Number.isInteger(delta)) {
     throw new RangeError(`delta must be an integer, got ${delta}`);
   }

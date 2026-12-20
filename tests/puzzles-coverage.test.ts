@@ -20,9 +20,7 @@ describe('puzzle test chunk coverage', () => {
       const file = resolve(import.meta.dirname, `puzzles-${chunk.id}.test.ts`);
       expect(existsSync(file), `missing test file for chunk "${chunk.id}": ${file}`).toBe(true);
       const src = readFileSync(file, 'utf8');
-      expect(src, `${file} must call definePuzzleChunkSuite('${chunk.id}')`).toContain(
-        `definePuzzleChunkSuite('${chunk.id}')`,
-      );
+      expect(src, `${file} must call definePuzzleChunkSuite('${chunk.id}')`).toContain(`definePuzzleChunkSuite('${chunk.id}')`);
     }
   });
 });

@@ -2,8 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const TEST_FILE_RE = /^tests\/.*\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
-const TEST_CALL_RE =
-  /(?:^|[^\w$.])(?:it|test)(?:\.(?:skip|only|todo|concurrent|sequential))?\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\\r\n])+)\1/gm;
+const TEST_CALL_RE = /(?:^|[^\w$.])(?:it|test)(?:\.(?:skip|only|todo|concurrent|sequential))?\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\\r\n])+)\1/gm;
 
 export interface DeletedTest {
   file: string;
@@ -78,8 +77,7 @@ export function checkDeletedTests(baseRef = 'origin/main', headRef = 'HEAD'): De
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const baseRef =
-    process.argv[2] || (process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : 'origin/main');
+  const baseRef = process.argv[2] || (process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : 'origin/main');
   const headRef = process.argv[3] || 'HEAD';
   const deleted = checkDeletedTests(baseRef, headRef);
   if (deleted.length > 0) {
@@ -87,9 +85,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const { file, title } of deleted) {
       console.error(`  - ${file}: ${title}`);
     }
-    console.error(
-      'If intentional, add the PR label "tests-removed" and explain why in the PR body ("Tests entfernt: ...").',
-    );
+    console.error('If intentional, add the PR label "tests-removed" and explain why in the PR body ("Tests entfernt: ...").');
     process.exit(1);
   }
   console.log(`check-deleted-tests: ok (${baseRef}..${headRef})`);

@@ -47,16 +47,11 @@ export const PUZZLE_CHUNKS: readonly PuzzleChunk[] = [
 
 type ShippedSpec = (typeof LEVEL_SPECS)[number];
 
-export function collectCoveredLevelIds(
-  chunks: readonly PuzzleChunk[],
-  specs: readonly ShippedSpec[],
-): number[] {
+export function collectCoveredLevelIds(chunks: readonly PuzzleChunk[], specs: readonly ShippedSpec[]): number[] {
   const ids: number[] = [];
   for (const chunk of chunks) {
     if (chunk.start < 0 || chunk.end > specs.length || chunk.start >= chunk.end) {
-      throw new Error(
-        `Invalid puzzle chunk "${chunk.id}": [${chunk.start}, ${chunk.end}) for ${specs.length} specs`,
-      );
+      throw new Error(`Invalid puzzle chunk "${chunk.id}": [${chunk.start}, ${chunk.end}) for ${specs.length} specs`);
     }
     for (const spec of specs.slice(chunk.start, chunk.end)) {
       ids.push(spec.id);
@@ -77,37 +72,31 @@ export function definePuzzleChunkSuite(chunkId: string): void {
 export function definePuzzleLevelSuite(title: string, specs: readonly ShippedSpec[]): void {
   describe(title, () => {
     for (const spec of specs) {
-      it(`L${spec.id} (${spec.name}) matches "${spec.kind}" thresholds over ${spec.kind === 'bonus' ? BONUS_EVAL_SEEDS : EVAL_SEEDS} seeds`, () => {
-        const level = getLevel(spec.id)!;
-        if (spec.kind === 'bonus') {
-          const ev = evaluateBonusLevel(level, BONUS_EVAL_SEEDS);
-          expect(ev.wins, `L${spec.id} bonus wins`).toBe(ev.runs);
-          expect(ev.avgStars, `L${spec.id} bonus average stars`).toBeGreaterThanOrEqual(BONUS_MIN_AVG_STARS);
-          return;
-        }
-        const ev = evaluateLevel(level, EVAL_SEEDS);
-        if (spec.kind === 'puzzle') {
-          expect(ev.greedyBlocked / ev.greedyRuns, `L${spec.id} greedy block rate`).toBeGreaterThanOrEqual(
-            PUZZLE_MIN_BLOCK_RATE,
-          );
-          expect(ev.randomBlocked / ev.randomRuns, `L${spec.id} random block rate`).toBeGreaterThanOrEqual(
-            PUZZLE_MIN_BLOCK_RATE,
-          );
-          expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
-            PUZZLE_MIN_ATTENTIVE_WIN_RATE,
-          );
-        } else {
-          expect(ev.greedyWins / ev.greedyRuns, `L${spec.id} greedy win rate`).toBeGreaterThanOrEqual(
-            FUN_MIN_WIN_RATE,
-          );
-          expect(ev.randomWins / ev.randomRuns, `L${spec.id} random win rate`).toBeGreaterThanOrEqual(
-            FUN_MIN_WIN_RATE,
-          );
-          expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
-            FUN_MIN_WIN_RATE,
-          );
-        }
-      }, PUZZLE_TEST_TIMEOUT_MS);
+      it(
+        `L${spec.id} (${spec.name}) matches "${spec.kind}" thresholds over ${spec.kind === 'bonus' ? BONUS_EVAL_SEEDS : EVAL_SEEDS} seeds`,
+        () => {
+          const level = getLevel(spec.id)!;
+          if (spec.kind === 'bonus') {
+            const ev = evaluateBonusLevel(level, BONUS_EVAL_SEEDS);
+            expect(ev.wins, `L${spec.id} bonus wins`).toBe(ev.runs);
+            expect(ev.avgStars, `L${spec.id} bonus average stars`).toBeGreaterThanOrEqual(BONUS_MIN_AVG_STARS);
+            return;
+          }
+          const ev = evaluateLevel(level, EVAL_SEEDS);
+          if (spec.kind === 'puzzle') {
+            expect(ev.greedyBlocked / ev.greedyRuns, `L${spec.id} greedy block rate`).toBeGreaterThanOrEqual(PUZZLE_MIN_BLOCK_RATE);
+            expect(ev.randomBlocked / ev.randomRuns, `L${spec.id} random block rate`).toBeGreaterThanOrEqual(PUZZLE_MIN_BLOCK_RATE);
+            expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
+              PUZZLE_MIN_ATTENTIVE_WIN_RATE,
+            );
+          } else {
+            expect(ev.greedyWins / ev.greedyRuns, `L${spec.id} greedy win rate`).toBeGreaterThanOrEqual(FUN_MIN_WIN_RATE);
+            expect(ev.randomWins / ev.randomRuns, `L${spec.id} random win rate`).toBeGreaterThanOrEqual(FUN_MIN_WIN_RATE);
+            expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(FUN_MIN_WIN_RATE);
+          }
+        },
+        PUZZLE_TEST_TIMEOUT_MS,
+      );
     }
   });
 }

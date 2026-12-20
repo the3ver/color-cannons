@@ -91,13 +91,7 @@ export class PerfOverlay {
   }
 
   /** Call once per animation frame after rendering. */
-  frame(
-    now: number,
-    frameMs: number,
-    cpuMs: number,
-    info: { calls: number; triangles: number },
-    pixelRatio: number,
-  ): void {
+  frame(now: number, frameMs: number, cpuMs: number, info: { calls: number; triangles: number }, pixelRatio: number): void {
     if (frameMs > 0) this.frames.add(now, frameMs);
     this.cpu.add(now, cpuMs);
     this.cpuLog.push(cpuMs);

@@ -241,7 +241,7 @@ export function createProofExitGuard(hooks: ProofGuardHooks): ProofExitGuard {
       }
     },
     onFatalError(kind: string, err: unknown) {
-      const detail = err instanceof Error ? err.stack ?? err.message : String(err);
+      const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
       fail(`[proof] FATAL: ${kind} (last section: ${currentSection ?? 'startup'}): ${detail}`, true);
     },
   };

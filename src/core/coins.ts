@@ -7,11 +7,7 @@ export function baseLevelCoins(levelNumber: number): number {
   }
   const firstTier = Math.min(levelNumber, BALANCE.coins.flattenAfterLevel);
   const extraTier = Math.max(0, levelNumber - BALANCE.coins.flattenAfterLevel);
-  return (
-    BALANCE.coins.baseOffset +
-    BALANCE.coins.basePerLevel * firstTier +
-    BALANCE.coins.basePerLevelAfter * extraTier
-  );
+  return BALANCE.coins.baseOffset + BALANCE.coins.basePerLevel * firstTier + BALANCE.coins.basePerLevelAfter * extraTier;
 }
 
 /**
@@ -24,9 +20,7 @@ export function levelReward(levelNumber: number, stars: number, firstClear: bool
     throw new RangeError(`stars must be an integer in 0..${BALANCE.coins.maxStars}, got ${stars}`);
   }
   const base = baseLevelCoins(levelNumber);
-  return firstClear
-    ? BALANCE.coins.firstClearMultiplier * base
-    : Math.round((base * stars) / BALANCE.coins.maxStars);
+  return firstClear ? BALANCE.coins.firstClearMultiplier * base : Math.round((base * stars) / BALANCE.coins.maxStars);
 }
 
 /**
@@ -39,10 +33,6 @@ export function bonusReward(coinCubesCollected: number, firstClear: boolean, ful
     throw new RangeError(`coinCubesCollected must be a non-negative integer, got ${coinCubesCollected}`);
   }
   const perCube = firstClear ? BALANCE.bonus.coinsPerCubeFirst : BALANCE.bonus.coinsPerCubeRepeat;
-  const clearBonus = fullClear
-    ? firstClear
-      ? BALANCE.bonus.fullClearBonusFirst
-      : BALANCE.bonus.fullClearBonusRepeat
-    : 0;
+  const clearBonus = fullClear ? (firstClear ? BALANCE.bonus.fullClearBonusFirst : BALANCE.bonus.fullClearBonusRepeat) : 0;
   return coinCubesCollected * perCube + clearBonus;
 }

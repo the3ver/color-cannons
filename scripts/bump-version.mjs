@@ -51,12 +51,7 @@ export function bumpVersionInDir(rootDir, arg) {
   const updates = [];
 
   // 1. package.json
-  const nextPkg = replaceOnce(
-    pkgText,
-    /^(\s*"version"\s*:\s*)"[^"]+"/m,
-    `$1"${next}"`,
-    'package.json version',
-  );
+  const nextPkg = replaceOnce(pkgText, /^(\s*"version"\s*:\s*)"[^"]+"/m, `$1"${next}"`, 'package.json version');
   if (JSON.parse(nextPkg).version !== next) throw new Error('package.json version verification failed');
   updates.push([pkgPath, nextPkg]);
 
@@ -84,33 +79,15 @@ export function bumpVersionInDir(rootDir, arg) {
 
   // 3. index.html (<meta name="app-version" content="..." />)
   const htmlText = readFileSync(htmlPath, 'utf8');
-  const nextHtml = replaceOnce(
-    htmlText,
-    /(<meta\s+name="app-version"\s+content=")[^"]+(")/,
-    `$1${next}$2`,
-    'index.html meta app-version',
-  );
+  const nextHtml = replaceOnce(htmlText, /(<meta\s+name="app-version"\s+content=")[^"]+(")/, `$1${next}$2`, 'index.html meta app-version');
   updates.push([htmlPath, nextHtml]);
 
   // 4. android/app/build.gradle (versionCode + versionName)
   if (existsSync(gradlePath)) {
     let gradleText = readFileSync(gradlePath, 'utf8');
-    gradleText = replaceOnce(
-      gradleText,
-      /^(\s*versionCode\s+)\d+/m,
-      `$1${code}`,
-      'android/app/build.gradle versionCode',
-    );
-    gradleText = replaceOnce(
-      gradleText,
-      /^(\s*versionName\s+)"[^"]+"/m,
-      `$1"${next}"`,
-      'android/app/build.gradle versionName',
-    );
-    gradleText = gradleText.replace(
-      /(\(\d+\.\d+\.\d+\s*->\s*)\d+(\))/,
-      `(${next} -> ${code})`,
-    );
+    gradleText = replaceOnce(gradleText, /^(\s*versionCode\s+)\d+/m, `$1${code}`, 'android/app/build.gradle versionCode');
+    gradleText = replaceOnce(gradleText, /^(\s*versionName\s+)"[^"]+"/m, `$1"${next}"`, 'android/app/build.gradle versionName');
+    gradleText = gradleText.replace(/(\(\d+\.\d+\.\d+\s*->\s*)\d+(\))/, `(${next} -> ${code})`);
     updates.push([gradlePath, gradleText]);
   }
 

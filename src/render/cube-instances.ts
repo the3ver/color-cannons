@@ -4,6 +4,7 @@ import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
 import type { ColorId, Vec3 } from '../core/types';
 import { MARK_IDS, type MarkerMeshes } from './mark-fx';
+import { CUBE_SYMBOL_ATTR, CUBE_SYMBOL_NONE, cubeSymbolForCell } from './cube-symbols';
 
 /** Decay item: infected cubes turn this dark green (worlds 2..4 / default)... */
 export const DECAY_TINT = 0x2e6b0f;
@@ -129,6 +130,8 @@ export class CubeInstances {
   private readonly palette: readonly number[];
   /** World theme ID (1..4) of the running level, or undefined (tutorial). */
   private readonly worldId: number | undefined;
+  /** Optional per-instance color symbol attribute (`aSymbol`) on `cubes.geometry`. */
+  private readonly symbolAttr: THREE.InstancedBufferAttribute | undefined;
 
   constructor(
     private readonly state: GameState,
@@ -142,6 +145,7 @@ export class CubeInstances {
     this.cellOf = new Int32Array(cubes.instanceMatrix.count);
     this.worldId = themeWorldId(state.level.id);
     this.palette = paletteHex(this.worldId);
+    this.symbolAttr = cubes.geometry.getAttribute(CUBE_SYMBOL_ATTR) as THREE.InstancedBufferAttribute | undefined;
   }
 
   /** Keeps showing these cubes (already removed from the grid) through rebuilds and neighbour updates until `removed` gets them. */
@@ -215,6 +219,16 @@ export class CubeInstances {
     return seen.size;
   }
 
+  /** Number of currently shown cube instances carrying a color symbol (`aSymbol >= 0`). */
+  symbolCount(): number {
+    if (!this.symbolAttr || this.count === 0) return 0;
+    let n = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (this.symbolAttr.getX(i) >= 0) n++;
+    }
+    return n;
+  }
+
   private rebuild(): void {
     const { cubes } = this;
     this.lastSandstorm = this.state.sandstormActive;
@@ -243,6 +257,10 @@ export class CubeInstances {
     if (cubes.instanceColor) {
       cubes.instanceColor.clearUpdateRanges();
       cubes.instanceColor.needsUpdate = true;
+    }
+    if (this.symbolAttr) {
+      this.symbolAttr.clearUpdateRanges();
+      this.symbolAttr.needsUpdate = true;
     }
   }
 
@@ -287,6 +305,7 @@ export class CubeInstances {
       const color = grid.color(x, y, z);
       if (color === undefined) continue;
       this.cubes.setColorAt(slot, this.tmpColor.setHex(this.cellHex(i, color)));
+      this.symbolAttr?.setX(slot, cubeSymbolForCell(this.state, i, color));
       this.touched(slot);
     }
     this.recolorPending.length = 0;
@@ -312,6 +331,7 @@ export class CubeInstances {
     cubes.setMatrixAt(slot, this.tmpMatrix);
     cubes.getColorAt(last, this.tmpColor);
     cubes.setColorAt(slot, this.tmpColor);
+    if (this.symbolAttr) this.symbolAttr.setX(slot, this.symbolAttr.getX(last));
     this.cellOf[slot] = moved;
     this.instanceOf[moved] = slot;
     this.touched(slot);
@@ -321,6 +341,7 @@ export class CubeInstances {
     this.tmpMatrix.makeTranslation(x + 0.5, y + 0.5, z + 0.5);
     this.cubes.setMatrixAt(slot, this.tmpMatrix);
     this.cubes.setColorAt(slot, this.tmpColor.setHex(this.cellHex(cell, color)));
+    this.symbolAttr?.setX(slot, cubeSymbolForCell(this.state, cell, color));
     this.cellOf[slot] = cell;
     this.instanceOf[cell] = slot;
   }
@@ -330,6 +351,7 @@ export class CubeInstances {
     this.cubes.setMatrixAt(slot, this.tmpMatrix);
     const hex = this.state.sandstormActive ? SANDSTORM_CUBE_HEX : LOCK_STONE_HEX;
     this.cubes.setColorAt(slot, this.tmpColor.setHex(hex));
+    this.symbolAttr?.setX(slot, CUBE_SYMBOL_NONE);
     this.cellOf[slot] = cell;
     this.instanceOf[cell] = slot;
   }
@@ -342,6 +364,10 @@ export class CubeInstances {
     if (cubes.instanceColor) {
       cubes.instanceColor.addUpdateRange(slot * 3, 3);
       cubes.instanceColor.needsUpdate = true;
+    }
+    if (this.symbolAttr) {
+      this.symbolAttr.addUpdateRange(slot, 1);
+      this.symbolAttr.needsUpdate = true;
     }
   }
 

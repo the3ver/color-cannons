@@ -1,4 +1,4 @@
-import { lockGlyphSvg } from '../render/lock-glyphs';
+import { lockGlyph, lockGlyphSvg } from '../render/lock-glyphs';
 import { createAudio, type GameAudio } from '../audio';
 import { BALANCE } from '../core/balance';
 import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/bot';
@@ -394,6 +394,9 @@ export class App {
     // Proof helper: screen position of each cannon shot as last drawn (start must sit on its cannon).
     // Proof helper: cube instances shown and drill tunnel cubes still held back.
     (window as unknown as { __cubeStats?: () => { shown: number; held: number } }).__cubeStats = () => this.view.cubeStats();
+    // Proof helper: cube color-symbol state, projected cube edge (CSS px), and active symbol count.
+    (window as unknown as { __cubeSymbols?: () => ReturnType<GameView['cubeSymbolStatus']> }).__cubeSymbols = () =>
+      this.view.cubeSymbolStatus();
     // Proof helper: on-screen position and size (CSS px) of each lock stone body, padlock symbol and cube edge.
     (window as unknown as { __lockStoneScreens?: () => unknown }).__lockStoneScreens = () => this.view.lockStoneScreens();
     (window as unknown as { __shotScreens?: () => { slot: number; k: number; x: number; y: number }[] }).__shotScreens = () =>
@@ -444,12 +447,18 @@ export class App {
   private applySettings(): void {
     this.audio.muted = !this.settings.sound;
     setVibrationEnabled(this.settings.vibration);
+    this.root.dataset.colorSymbols = String(this.settings.colorSymbols);
+    this.view.setColorSymbols(this.settings.colorSymbols);
     const showPerf = Boolean(this.opts.perf || this.settings.perf);
     if (showPerf && !this.perf) {
       this.perf = new PerfOverlay(this.root);
     } else if (!showPerf && this.perf) {
       this.perf.dispose();
       this.perf = null;
+    }
+    if (this.state) {
+      this.renderDom(this.state);
+      this.redraw();
     }
   }
 
@@ -2751,7 +2760,8 @@ export class App {
     existingCard: HTMLElement | null,
   ): HTMLElement | null {
     const storm = Boolean(this.state?.sandstormActive && this.state.status === 'playing');
-    const key = item ? `${item.id}:${item.shots}:${item.color}:${mode}:${storm ? 1 : 0}` : '';
+    const showSymbols = this.settings.colorSymbols && !storm;
+    const key = item ? `${item.id}:${item.shots}:${item.color}:${mode}:${storm ? 1 : 0}:${showSymbols ? 1 : 0}` : '';
     if (this.renderCache.get(cell) === key) return existingCard;
     this.renderCache.set(cell, key);
     cell.dataset.mode = mode;
@@ -2760,12 +2770,7 @@ export class App {
     if (item) {
       const palette = paletteHex(this.state && themeWorldId(this.state.level.id));
       card = existingCard ?? cannonEl(item, palette);
-      card.dataset.color = item.color === null ? '' : String(item.color);
-      if (item.color !== null) {
-        card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
-      }
-      const shotsEl = card.querySelector('.shots');
-      if (shotsEl) shotsEl.textContent = String(item.shots);
+      syncCannonCard(card, item, palette, storm, this.settings.colorSymbols);
     }
 
     for (const child of [...cell.children]) {
@@ -2860,7 +2865,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.52';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.53';
   }
 
   private cleanupPvpSession(): void {
@@ -3279,6 +3284,7 @@ export class App {
 
     addToggle('sound', 'Sound');
     addToggle('vibration', 'Vibration');
+    addToggle('colorSymbols', 'Farbsymbole');
     addToggle('perf', 'Leistungsanzeige');
 
     const tutorialBtn = el('button', 'btn secondary settings-tutorial', 'Tutorial wiederholen');
@@ -3998,6 +4004,35 @@ function cannonEl(c: Cannon | SlotCannon, palette: readonly number[]): HTMLEleme
   rig.append(el('div', 'barrel'), carriage);
   cannon.append(rig);
   return cannon;
+}
+
+function syncCannonCard(
+  card: HTMLElement,
+  item: Cannon | SlotCannon,
+  palette: readonly number[],
+  storm: boolean,
+  colorSymbols: boolean,
+): void {
+  card.dataset.color = item.color === null ? '' : String(item.color);
+  if (item.color !== null) {
+    card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
+  }
+  const shotsEl = card.querySelector('.shots');
+  if (shotsEl) shotsEl.textContent = String(item.shots);
+  const rig = card.querySelector('.cannon-rig');
+  if (!rig) return;
+  const existing = rig.querySelector<HTMLElement>(':scope > .cannon-symbol');
+  if (colorSymbols && item.color !== null && !storm) {
+    const glyph = lockGlyph(item.color);
+    const badge = existing ?? el('span', 'cannon-symbol');
+    if (badge.dataset.glyph !== glyph.name) {
+      badge.dataset.glyph = glyph.name;
+      badge.innerHTML = lockGlyphSvg(item.color, 'cannon-glyph');
+    }
+    if (!existing) rig.append(badge);
+  } else if (existing) {
+    existing.remove();
+  }
 }
 
 /** Padlock SVG overlay for R3 locked waiting columns (inherits key color via currentColor). */

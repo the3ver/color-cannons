@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error ESM script without .d.ts
-import { buildSheetHtml, DEFAULT_OUT, DEFAULT_TILE_WIDTH, parseSheetArgs, resolveCols, SHEET_GAP, SHEET_PADDING, sheetViewportWidth } from '../scripts/proof-sheet.mjs';
+import {
+  buildSheetHtml,
+  DEFAULT_OUT,
+  DEFAULT_TILE_WIDTH,
+  parseSheetArgs,
+  resolveCols,
+  SHEET_GAP,
+  SHEET_PADDING,
+  sheetViewportWidth,
+  // @ts-expect-error ESM script without .d.ts
+} from '../scripts/proof-sheet.mjs';
 
 describe('proof-sheet helpers', () => {
   it('parses defaults and explicit CLI options', () => {

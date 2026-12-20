@@ -55,7 +55,7 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Lint
+      - name: Lint & Format
         run: npm run lint
 
       - name: Tests

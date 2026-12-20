@@ -6,22 +6,43 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!!**/android", "!!**/proof"]
+    "includes": ["**", "!!**/dist", "!!**/android", "!!**/proof", "!!**/package-lock.json", "!!**/design/icon/*/*.svg"]
   },
   "formatter": {
-    "enabled": false
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 140
   },
   "javascript": {
     "formatter": {
-      "enabled": false
+      "enabled": true,
+      "quoteStyle": "single",
+      "trailingCommas": "all"
     }
   },
   "css": {
     "formatter": {
-      "enabled": false
+      "enabled": true,
+      "quoteStyle": "single"
     }
   },
   "json": {
+    "formatter": {
+      "enabled": true
+    }
+  },
+  "html": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "yaml": {
     "formatter": {
       "enabled": false
     }

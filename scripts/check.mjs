@@ -1,4 +1,4 @@
-// Quiet check wrapper: runs Biome lint + `tsc --noEmit` + Vitest.
+// Quiet check wrapper: runs Biome check (lint + format) + `tsc --noEmit` + Vitest.
 // Green: 1 line with duration. Red: only the error output (non-zero exit).
 // Usage: node scripts/check.mjs [--fast|--full] [--no-cache]
 import { spawnSync } from 'node:child_process';
@@ -106,13 +106,13 @@ export function runCheck({ cwd = process.cwd(), full = false, useCache = true } 
     if (cached) {
       const s = ((performance.now() - t0) / 1000).toFixed(2);
       const count = cached.tests !== null ? `${cached.tests} tests` : 'tests';
-      return { ok: true, cached: true, output: `CHECK OK (cached): lint + tsc + ${count} (${s}s)` };
+      return { ok: true, cached: true, output: `CHECK OK (cached): biome + tsc + ${count} (${s}s)` };
     }
   }
 
-  // 1. Biome lint
+  // 1. Biome check (lint + format)
   const biomeBin = join(cwd, 'node_modules/.bin/biome');
-  const biome = spawnSync(biomeBin, ['lint', '--error-on-warnings', '--colors=off', '.'], { cwd, encoding: 'utf8' });
+  const biome = spawnSync(biomeBin, ['check', '--error-on-warnings', '--colors=off', '.'], { cwd, encoding: 'utf8' });
   if (biome.status !== 0) {
     const err = `${biome.stdout ?? ''}\n${biome.stderr ?? ''}`.trim() || `biome exited with code ${biome.status}`;
     return { ok: false, cached: false, output: err };
@@ -146,7 +146,7 @@ export function runCheck({ cwd = process.cwd(), full = false, useCache = true } 
   if (useCache) writeCache(cwd, mode, fingerprint, tests);
   const s = ((performance.now() - t0) / 1000).toFixed(1);
   const count = tests !== null ? `${tests} tests` : 'tests';
-  return { ok: true, cached: false, output: `CHECK OK: lint + tsc + ${count} (${s}s)` };
+  return { ok: true, cached: false, output: `CHECK OK: biome + tsc + ${count} (${s}s)` };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

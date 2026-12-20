@@ -25,6 +25,8 @@ import {
   type Lane,
   type SlotCannon,
   dragShape,
+  isBackRowHidden,
+  isWaitingCannonHidden,
   setAiming,
   useItem,
   recolorCannon,
@@ -1732,7 +1734,7 @@ export class App {
     const state = this.state;
     if (this.pick?.item !== 'recolor' || this.pick.cannon || !state) return false;
     const cannon = state.rows[row][column];
-    if (!cannon || cannon.color === null) {
+    if (!cannon || cannon.color === null || isWaitingCannonHidden(state, row, column)) {
       this.audio.play('blocked');
       return true;
     }
@@ -2709,13 +2711,15 @@ export class App {
     }> = [];
     const enters: HTMLElement[] = [];
 
+    const hiddenBack = isBackRowHidden(state);
     for (const { cell, item, mode, lane, kind } of specs) {
       const pose: CellPose = {
         scale: laneArc(lane, state.lanes).scale * (kind === 'back' ? BACK_ROW_SCALE : 1),
         rotDeg: laneTiltDeg(lane, state.lanes),
       };
       const prev = item ? this.itemLoc.get(item.id) : undefined;
-      const card = this.renderItem(cell, item, mode, prev?.card ?? null);
+      const hidden = kind === 'back' && hiddenBack;
+      const card = this.renderItem(cell, item, mode, prev?.card ?? null, hidden);
       if (item && card) nextLoc.set(item.id, { cell, card, pose });
       if (!card || !item || !this.boardReady) continue;
       if (prev && prev.cell !== cell) {
@@ -2765,10 +2769,13 @@ export class App {
     item: Cannon | SlotCannon | null,
     mode: string,
     existingCard: HTMLElement | null,
+    hidden = false,
   ): HTMLElement | null {
     const storm = Boolean(this.state?.sandstormActive && this.state.status === 'playing');
-    const showSymbols = this.settings.colorSymbols && !storm;
-    const key = item ? `${item.id}:${item.shots}:${item.color}:${mode}:${storm ? 1 : 0}:${showSymbols ? 1 : 0}` : '';
+    const showSymbols = this.settings.colorSymbols && !storm && !hidden;
+    const key = item
+      ? `${item.id}:${item.shots}:${item.color}:${mode}:${storm ? 1 : 0}:${showSymbols ? 1 : 0}:${hidden ? 1 : 0}`
+      : '';
     if (this.renderCache.get(cell) === key) return existingCard;
     this.renderCache.set(cell, key);
     cell.dataset.mode = mode;
@@ -2777,7 +2784,7 @@ export class App {
     if (item) {
       const palette = paletteHex(this.state && themeWorldId(this.state.level.id));
       card = existingCard ?? cannonEl(item, palette);
-      syncCannonCard(card, item, palette, storm, this.settings.colorSymbols);
+      syncCannonCard(card, item, palette, storm, this.settings.colorSymbols, hidden);
     }
 
     for (const child of [...cell.children]) {
@@ -2872,7 +2879,7 @@ export class App {
   // ---------- online pvp ----------
 
   private appVersion(): string {
-    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.53';
+    return document.querySelector('meta[name="app-version"]')?.getAttribute('content')?.trim() || '0.4.54';
   }
 
   private cleanupPvpSession(): void {
@@ -4013,23 +4020,34 @@ function cannonEl(c: Cannon | SlotCannon, palette: readonly number[]): HTMLEleme
   return cannon;
 }
 
+const HIDDEN_CANNON_CSS = '#646c80';
+
 function syncCannonCard(
   card: HTMLElement,
   item: Cannon | SlotCannon,
   palette: readonly number[],
   storm: boolean,
   colorSymbols: boolean,
+  hidden = false,
 ): void {
-  card.dataset.color = item.color === null ? '' : String(item.color);
-  if (item.color !== null) {
-    card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
+  card.classList.toggle('cannon-hidden', hidden);
+  if (hidden) {
+    card.dataset.hidden = 'true';
+    card.dataset.color = '';
+    card.style.setProperty('--c', HIDDEN_CANNON_CSS);
+  } else {
+    delete card.dataset.hidden;
+    card.dataset.color = item.color === null ? '' : String(item.color);
+    if (item.color !== null) {
+      card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
+    }
   }
   const shotsEl = card.querySelector('.shots');
-  if (shotsEl) shotsEl.textContent = String(item.shots);
+  if (shotsEl) shotsEl.textContent = hidden ? '?' : String(item.shots);
   const rig = card.querySelector('.cannon-rig');
   if (!rig) return;
   const existing = rig.querySelector<HTMLElement>(':scope > .cannon-symbol');
-  if (colorSymbols && item.color !== null && !storm) {
+  if (colorSymbols && item.color !== null && !storm && !hidden) {
     const glyph = lockGlyph(item.color);
     const badge = existing ?? el('span', 'cannon-symbol');
     if (badge.dataset.glyph !== glyph.name) {

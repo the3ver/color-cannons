@@ -54,11 +54,16 @@ export interface MechanicLevels {
   lockedColumn: number;
   /** First level with Farb-Combo. */
   colorCombo: number;
+  /** First level with Verdeckte Kanonen (hidden back row). */
+  hiddenBackRow: number;
 }
 
 /** Picks proof level ids by mechanic from the schedule, so moving an introduction does not break proof steps. */
 export function pickMechanicLevels(
-  specs: readonly { id: number; mechanics?: { lockStones?: boolean; lockedColumn?: unknown; colorCombo?: boolean } }[],
+  specs: readonly {
+    id: number;
+    mechanics?: { lockStones?: boolean; lockedColumn?: unknown; colorCombo?: boolean; hiddenBackRow?: boolean };
+  }[],
 ): MechanicLevels {
   const first = (name: string, f: (m: NonNullable<(typeof specs)[number]['mechanics']>) => unknown): number => {
     const id = specs.find((s) => s.mechanics && f(s.mechanics))?.id;
@@ -69,6 +74,7 @@ export function pickMechanicLevels(
     lockStones: first('lockStones', (m) => m.lockStones),
     lockedColumn: first('lockedColumn', (m) => m.lockedColumn),
     colorCombo: first('colorCombo', (m) => m.colorCombo),
+    hiddenBackRow: first('hiddenBackRow', (m) => m.hiddenBackRow),
   };
 }
 

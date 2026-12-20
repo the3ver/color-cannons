@@ -18,6 +18,7 @@ const EXPECTED_INTRO: Readonly<Record<number, string>> = {
   52: 'two-stage',
   56: 'niche-tilt',
   60: 'resonance',
+  64: 'hidden-back-row',
   77: 'drill',
   81: 'chain-rockets',
 };

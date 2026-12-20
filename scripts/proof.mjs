@@ -5264,6 +5264,69 @@ try {
     }
   });
 
+  section('58', 'hidden-back-row', 'page', async () => {
+    const ctx = await browser.newContext({ ...phone });
+    await ctx.addInitScript((v) => {
+      localStorage.setItem('color-cannons.storage', String(v));
+      localStorage.setItem('color-cannons.seen.v1', '["*"]');
+      localStorage.setItem('color-cannons.tutorial.v1', 'done');
+    }, PROOF_LEVELS.storageVersion);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`hidden-back-row pageerror: ${e.message}`));
+    p.on('console', (m) => m.type() === 'error' && errors.push(`hidden-back-row console: ${m.text()}`));
+    const inspectRows = () =>
+      p.evaluate(() => {
+        const read = (sel) =>
+          [...document.querySelectorAll(sel)].map((c) => ({
+            hidden: c.dataset.hidden === 'true',
+            hasHiddenClass: c.classList.contains('cannon-hidden'),
+            color: c.dataset.color ?? '',
+            shots: c.querySelector('.shots')?.textContent?.trim() ?? '',
+            hasSymbol: Boolean(c.querySelector('.cannon-symbol')),
+          }));
+        return {
+          front: read('.row-front .cell .cannon'),
+          back: read('.row-back .cell .cannon'),
+        };
+      });
+    const assertState = (rows, label) => {
+      if (rows.front.length === 0 || rows.back.length === 0) {
+        throw new Error(`${label}: expected cannons in both rows, got ${JSON.stringify(rows)}`);
+      }
+      for (const c of rows.front) {
+        if (c.hidden || c.hasHiddenClass || !/^[0-5]$/.test(c.color) || !/^\d+$/.test(c.shots) || !c.hasSymbol) {
+          throw new Error(`${label}: front cannon must be visible with color, shots & symbol: ${JSON.stringify(c)}`);
+        }
+      }
+      for (const c of rows.back) {
+        if (!c.hidden || !c.hasHiddenClass || c.color !== '' || c.shots !== '?' || c.hasSymbol) {
+          throw new Error(`${label}: back cannon must be hidden "?": ${JSON.stringify(c)}`);
+        }
+      }
+    };
+    try {
+      const id = PROOF_LEVELS.hiddenBackRow;
+      await p.goto(`${BASE}?level=${id}`);
+      await p.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
+      await p.waitForTimeout(350);
+      const before = await inspectRows();
+      assertState(before, `L${id} initial`);
+      await capture(p, { path: `${OUT}/58a-hidden-back-row.png` });
+
+      await p.tap('.row-front .cell .cannon');
+      await p.waitForSelector('.slot .cannon');
+      await p.waitForTimeout(450);
+      const after = await inspectRows();
+      assertState(after, `L${id} after advance`);
+      await capture(p, { path: `${OUT}/58b-hidden-back-row-revealed.png` });
+      console.log(
+        `hidden-back-row 58: L${id} front=${before.front.length} visible, back=${before.back.length} "?", advance reveals front`,
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {

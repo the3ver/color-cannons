@@ -6,6 +6,7 @@ import {
   DECAY_RADIUS,
   discard,
   firstFreeSlot,
+  isBackRowHidden,
   isColumnLocked,
   ROTATION_TICKS,
   SLOT_COUNT,
@@ -86,7 +87,8 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
     const front = state.rows[0][c];
     if (front) colorMask |= 1 << front.color;
   }
-  if (freeSlot >= 0 && stalled) {
+  const backHidden = isBackRowHidden(state);
+  if (freeSlot >= 0 && stalled && !backHidden) {
     for (let c = 0; c < state.rows[0].length; c++) {
       if (isColumnLocked(state, c)) continue;
       const back = state.rows[1][c];
@@ -154,7 +156,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
         if (isColumnLocked(state, c)) continue;
         const front = state.rows[0][c];
         if (!front) continue;
-        const back = state.rows[1][c];
+        const back = backHidden ? null : state.rows[1][c];
         let score = 0;
         if (back && counts[back.color]! > 0) {
           const backFree = counts[back.color]! - slotShots(state, back.color);

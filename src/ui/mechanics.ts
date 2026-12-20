@@ -96,6 +96,16 @@ export const MECHANICS: readonly MechanicDef[] = [
     cellsOf: () => [],
   },
   {
+    id: 'hidden-back-row',
+    name: 'Verdeckte Kanonen',
+    text: 'Kanonen in der hinteren Warte-Reihe zeigen nur „?“. Rückt eine Kanone nach vorn, werden Farbe und Schusszahl sichtbar.',
+    icon: svg(
+      `<rect x="19" y="5" width="10" height="12" rx="3" fill="#646c80" stroke="#fff" stroke-width="2"/><rect x="10" y="15" width="28" height="27" rx="10" fill="#646c80" stroke="#fff" stroke-width="2"/><text x="24" y="36" text-anchor="middle" font-size="22" font-weight="900" fill="#fff">?</text>`,
+    ),
+    appliesTo: (level) => level.mechanics?.hiddenBackRow === true,
+    cellsOf: () => [],
+  },
+  {
     id: 'resonance',
     name: 'Resonanz',
     text: `Zerstörst du einen Resonanz-Würfel, verschwinden verbundene Würfel derselben Farbe im Umkreis von ${resonanceRadius} Würfeln mit.`,

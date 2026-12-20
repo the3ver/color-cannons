@@ -309,7 +309,7 @@ describe('App (jsdom)', () => {
     HTMLElement.prototype.setPointerCapture = origSetPointerCapture as typeof HTMLElement.prototype.setPointerCapture;
     HTMLElement.prototype.hasPointerCapture = origHasPointerCapture as typeof HTMLElement.prototype.hasPointerCapture;
     (globalThis as Record<string, unknown>).AudioContext = origAudioContext;
-    document.head.querySelectorAll('meta[name="app-version"]').forEach((m) => m.remove());
+    for (const m of document.head.querySelectorAll('meta[name="app-version"]')) m.remove();
     setVibrationEnabled(true);
     vi.restoreAllMocks();
   });
@@ -360,7 +360,8 @@ describe('App (jsdom)', () => {
       flushFrames(16);
       clickOk();
       clickOk();
-      document.body.replaceChildren((root = document.createElement('div')));
+      root = document.createElement('div');
+      document.body.replaceChildren(root);
       new App(root, { level: 27 });
       flushFrames(16);
       expect(card()).toBeNull();
@@ -562,9 +563,9 @@ describe('App (jsdom)', () => {
       expect(s.querySelector('.world-kicker')?.textContent).toBe(`Welt ${world.id}`);
       expect(s.querySelector('.world-theme')?.textContent).toBe(world.name);
       expect(s.querySelector('.world-title')?.textContent).toContain(world.name);
-      paletteHex(world.id).forEach((hex, i) =>
-        expect(s.style.getPropertyValue(`--wc${i}`)).toBe(`#${hex.toString(16).padStart(6, '0')}`),
-      );
+      paletteHex(world.id).forEach((hex, i) => {
+        expect(s.style.getPropertyValue(`--wc${i}`)).toBe(`#${hex.toString(16).padStart(6, '0')}`);
+      });
     }
   });
 
@@ -796,7 +797,8 @@ describe('App (jsdom)', () => {
     it('PvP start and special level start reset the infected/decayed counters of a previous decay level', () => {
       type Starts = Inner & { startPvpMatch(snap: unknown): void; startSpecialLevel(spec: unknown): void };
       const playDecay = (): Starts => {
-        document.body.replaceChildren((root = document.createElement('div')));
+        root = document.createElement('div');
+        document.body.replaceChildren(root);
         const app = new App(root, { special: 'spores' }) as unknown as Starts;
         flushFrames(1000);
         pointer(root.querySelector<HTMLElement>('.item-slot[data-item="decay"]')!, 'pointerdown', 20, 120);
@@ -969,10 +971,8 @@ describe('App (jsdom)', () => {
   describe('settings: mute and vibration', () => {
     it('toggling Sound in settings mutes and unmutes audio output', () => {
       const fake = makeFakeAudioContext();
-      (globalThis as Record<string, unknown>).AudioContext = class {
-        constructor() {
-          return fake.ctx;
-        }
+      (globalThis as Record<string, unknown>).AudioContext = function FakeAudioContext() {
+        return fake.ctx;
       };
 
       new App(root, { level: 1 });

@@ -1,4 +1,4 @@
-// Quiet check wrapper: runs `tsc --noEmit` + Vitest.
+// Quiet check wrapper: runs Biome lint + `tsc --noEmit` + Vitest.
 // Green: 1 line with duration. Red: only the error output (non-zero exit).
 // Usage: node scripts/check.mjs [--fast|--full] [--no-cache]
 import { spawnSync } from 'node:child_process';
@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 export const FAST_EXCLUDES = [
   'tests/levels.test.ts',
@@ -17,10 +18,10 @@ export const FAST_EXCLUDES = [
   'tests/contracts.test.ts',
 ];
 
-const RELEVANT_RE = /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
+const RELEVANT_RE = /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
 
 function stripAnsi(s) {
-  return s.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '');
+  return stripVTControlCharacters(s);
 }
 
 /** Extracts only the failure block from noisy Vitest dot-reporter output. */
@@ -105,11 +106,19 @@ export function runCheck({ cwd = process.cwd(), full = false, useCache = true } 
     if (cached) {
       const s = ((performance.now() - t0) / 1000).toFixed(2);
       const count = cached.tests !== null ? `${cached.tests} tests` : 'tests';
-      return { ok: true, cached: true, output: `CHECK OK (cached): tsc + ${count} (${s}s)` };
+      return { ok: true, cached: true, output: `CHECK OK (cached): lint + tsc + ${count} (${s}s)` };
     }
   }
 
-  // 1. TypeScript typecheck
+  // 1. Biome lint
+  const biomeBin = join(cwd, 'node_modules/.bin/biome');
+  const biome = spawnSync(biomeBin, ['lint', '--diagnostic-level=error', '--colors=off', '.'], { cwd, encoding: 'utf8' });
+  if (biome.status !== 0) {
+    const err = `${biome.stdout ?? ''}\n${biome.stderr ?? ''}`.trim() || `biome exited with code ${biome.status}`;
+    return { ok: false, cached: false, output: err };
+  }
+
+  // 2. TypeScript typecheck
   const tscBin = join(cwd, 'node_modules/.bin/tsc');
   const tsc = spawnSync(tscBin, ['--noEmit'], { cwd, encoding: 'utf8' });
   if (tsc.status !== 0) {
@@ -117,7 +126,7 @@ export function runCheck({ cwd = process.cwd(), full = false, useCache = true } 
     return { ok: false, cached: false, output: err };
   }
 
-  // 2. Vitest
+  // 3. Vitest
   const vitestBin = join(cwd, 'node_modules/.bin/vitest');
   const vitestArgs = ['run', '--reporter=dot', '--bail=1'];
   if (!full) {
@@ -137,7 +146,7 @@ export function runCheck({ cwd = process.cwd(), full = false, useCache = true } 
   if (useCache) writeCache(cwd, mode, fingerprint, tests);
   const s = ((performance.now() - t0) / 1000).toFixed(1);
   const count = tests !== null ? `${tests} tests` : 'tests';
-  return { ok: true, cached: false, output: `CHECK OK: tsc + ${count} (${s}s)` };
+  return { ok: true, cached: false, output: `CHECK OK: lint + tsc + ${count} (${s}s)` };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

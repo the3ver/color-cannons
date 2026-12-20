@@ -320,7 +320,10 @@ export function lockStoneBodyTexture(): THREE.Texture {
       g.strokeStyle = col;
       for (const c of cracks) {
         g.beginPath();
-        c.forEach(([x, y], i) => (i ? g.lineTo(x!, y!) : g.moveTo(x!, y!)));
+        c.forEach(([x, y], i) => {
+          if (i) g.lineTo(x!, y!);
+          else g.moveTo(x!, y!);
+        });
         g.stroke();
       }
     }

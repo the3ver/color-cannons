@@ -129,7 +129,7 @@ export function checkShellCommand(command: string): ShellGuardDecision {
   return needsCommitCheck ? { action: 'check-commit' } : { action: 'allow' };
 }
 
-const CODE_CHANGE_RE = /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
+const CODE_CHANGE_RE = /^(src\/|tests\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|vite\.config\.ts$|index\.html$|android\/app\/build\.gradle$)/;
 
 /** Returns true if `git status --porcelain` contains changes to code/test/config files. */
 export function hasRelevantCodeChanges(porcelainOutput: string): boolean {

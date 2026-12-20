@@ -110,8 +110,8 @@ describe('version', () => {
 describe('apk signing', () => {
   it('debug build signs with the committed android/app/debug.keystore (stable key, updates without uninstall)', () => {
     const gradle = readFileSync('android/app/build.gradle', 'utf8');
-    expect(gradle).toMatch(/signingConfigs\s*{[^]*debug\s*{[^]*storeFile file\('debug\.keystore'\)/);
-    expect(gradle).toMatch(/buildTypes\s*{[^]*debug\s*{[^]*signingConfig signingConfigs\.debug/);
+    expect(gradle).toMatch(/signingConfigs\s*{.*debug\s*{.*storeFile file\('debug\.keystore'\)/s);
+    expect(gradle).toMatch(/buildTypes\s*{.*debug\s*{.*signingConfig signingConfigs\.debug/s);
     expect(existsSync('android/app/debug.keystore')).toBe(true);
   });
 });

@@ -181,8 +181,14 @@ describe('release workflow', () => {
   });
 
   it('cancels superseded pull request runs but never tag runs', () => {
-    expect(yml).toMatch(/concurrency:\n\s+group: .*github\.event\.pull_request\.number \|\| github\.ref/);
+    expect(yml).toMatch(/concurrency:\n\s+group: .*github\.event\.pull_request\.number \|\| github\.event\.inputs\.tag \|\| github\.ref/);
     expect(yml).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+  });
+
+  it('keeps manual runs with different tags in separate concurrency groups', () => {
+    const group = /group: (.*)/.exec(yml.slice(yml.indexOf('concurrency:')))![1];
+    expect(group).toContain('github.event.inputs.tag');
+    expect(group.indexOf('inputs.tag')).toBeLessThan(group.indexOf('github.ref'));
   });
 
   it('uses github.base_ref only via env and does not refetch the base branch', () => {

@@ -16,8 +16,9 @@ permissions:
   contents: read
 
 # A new push to a PR cancels its older run; tag and manual runs are never cancelled.
+# Manual runs group by tag input, so runs for different tags do not queue behind each other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.inputs.tag || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

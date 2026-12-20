@@ -148,12 +148,12 @@ describe('progress with a broken storage', () => {
 });
 
 describe('settings', () => {
-  it('defaults to sound, vibration, and colorSymbols enabled and perf disabled when missing', () => {
+  it('defaults to sound and vibration enabled and perf disabled when missing', () => {
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
     expect(DEFAULT_SETTINGS).toEqual({ sound: true, vibration: true, perf: false, colorSymbols: true });
   });
 
-  it('saves and reloads sound, vibration, perf, and colorSymbols flags', () => {
+  it('saves and reloads sound, vibration, and perf flags', () => {
     const s = memoryStorage();
     saveSettings(s, { sound: false, vibration: true, perf: true, colorSymbols: false });
     expect(s.getItem(SETTINGS_KEY)).toBe('{"sound":false,"vibration":true,"perf":true,"colorSymbols":false}');
@@ -163,7 +163,7 @@ describe('settings', () => {
     expect(loadSettings(s)).toEqual({ sound: true, vibration: false, perf: false, colorSymbols: true });
   });
 
-  it('keeps older stored settings without perf or colorSymbols valid with defaults', () => {
+  it('keeps older stored settings without perf valid and defaults perf to false', () => {
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":false,"vibration":false}' }))).toEqual({
       sound: false,
       vibration: false,

@@ -1595,6 +1595,25 @@ button {
     0 2px 0 rgba(0, 0, 0, 0.28);
 }
 
+.cannon-symbol {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: clamp(16px, 4.4vw, 20px);
+  height: clamp(16px, 4.4vw, 20px);
+  display: grid;
+  place-items: center;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.cannon-glyph {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(20, 14, 40, 0.45));
+}
+
 .cannon.joker .cannon-body {
   background: linear-gradient(135deg, #ff4d6d, #ff9f1c, #ffd60a, #52d273, #3a86ff, #9b5de5);
   box-shadow:

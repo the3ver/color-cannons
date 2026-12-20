@@ -49,6 +49,10 @@ vi.mock('../src/render/view', () => ({
       viewCalls.push('resize');
     }
     setState() {}
+    setColorSymbols() {}
+    cubeSymbolStatus() {
+      return { enabled: true, active: true, cubePx: 40, minPx: 14, withSymbol: 10, total: 10 };
+    }
     setPulseGlow() {}
     render(_alpha: number, dt: number, _slots?: unknown, _items?: unknown, draw = true) {
       viewCalls.push(draw ? (dt === 0 ? 'render dt=0' : 'render') : 'render skip');

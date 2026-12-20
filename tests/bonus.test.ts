@@ -40,6 +40,10 @@ vi.mock('../src/render/view', () => ({
     renderer = { info: { render: { calls: 0, triangles: 0 } }, getPixelRatio: () => 1 };
     resize() {}
     setState() {}
+    setColorSymbols() {}
+    cubeSymbolStatus() {
+      return { enabled: true, active: true, cubePx: 40, minPx: 14, withSymbol: 10, total: 10 };
+    }
     setPulseGlow() {}
     render() {}
     adaptPixelRatio() {}

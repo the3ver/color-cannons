@@ -10,6 +10,12 @@ import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
+import {
+  attachCubeSymbolAttribute,
+  createCubeSymbolMaterial,
+  CUBE_SYMBOL_MIN_PX,
+  cubeScreenPx,
+} from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
 import { DrillEffects, Shockwave } from './fun-fx';
@@ -50,6 +56,8 @@ export function applyShapeRotation(v: THREE.Vector3, angle: number, tilt = 0): T
   if (tilt !== 0) v.applyAxisAngle(X_AXIS, tilt);
   return v;
 }
+/** Edge length of one rounded cube in world units (1 unit = 1 grid cell). */
+export const CUBE_EDGE = 0.94;
 /** From this many cubes on, rounded edges use one segment (108 triangles per cube instead of 300). */
 export const LOW_DETAIL_CUBES = 1000;
 /** Most cells the mechanic pulse brightens at once (matches the ring cap in the app). */
@@ -105,11 +113,12 @@ export class GameView {
   private readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
   private readonly pivot = new THREE.Group();
   private cubeGeometry: RoundedBoxGeometry | null = null;
-  private readonly cubeMaterial = new THREE.MeshStandardMaterial({ roughness: 0.42, metalness: 0.02 });
+  private readonly cubeSymbols = createCubeSymbolMaterial();
+  private colorSymbolsEnabled = true;
   private cubes: THREE.InstancedMesh | null = null;
   /** Plain boxes (12 triangles) with the cubes' instance matrices, drawn only into the shadow map. */
   private readonly pulseGlowGeometry = new THREE.BoxGeometry(1.04, 1.04, 1.04);
-  private readonly shadowGeometry = new THREE.BoxGeometry(0.94, 0.94, 0.94);
+  private readonly shadowGeometry = new THREE.BoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
   /** Marker look per cell-mark kind and the meshes of the current level. */
@@ -257,8 +266,10 @@ export class GameView {
       this.shadowCubes.dispose();
     }
     this.cubeGeometry?.dispose();
-    this.cubeGeometry = new RoundedBoxGeometry(0.94, 0.94, 0.94, cubeSegments(state.level.voxels.length), 0.16);
-    this.cubes = new THREE.InstancedMesh(this.cubeGeometry, this.cubeMaterial, Math.max(1, state.level.voxels.length));
+    const capacity = Math.max(1, state.level.voxels.length);
+    this.cubeGeometry = new RoundedBoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE, cubeSegments(state.level.voxels.length), 0.16);
+    attachCubeSymbolAttribute(this.cubeGeometry, capacity);
+    this.cubes = new THREE.InstancedMesh(this.cubeGeometry, this.cubeSymbols.material, capacity);
     this.cubes.castShadow = false;
     this.cubes.receiveShadow = true;
     this.cubes.position.set(-size.x / 2, -size.y / 2, -size.z / 2);
@@ -368,6 +379,38 @@ export class GameView {
     this.camera.setViewOffset(this.width, this.height, offsetX, offsetY, this.width, this.height);
     this.camera.updateProjectionMatrix();
     setMarkerViewport(this.height);
+    this.syncCubeSymbolVisibility();
+  }
+
+  /** Toggle color symbols on cubes (takes effect on the next render). */
+  setColorSymbols(enabled: boolean): void {
+    this.colorSymbolsEnabled = enabled;
+    this.syncCubeSymbolVisibility();
+  }
+
+  /** Projected edge length (CSS px) of a cube at the shape centre. */
+  cubeEdgePx(): number {
+    return this.state ? cubeScreenPx(this.camera, this.height, CUBE_EDGE) : 0;
+  }
+
+  private syncCubeSymbolVisibility(): void {
+    this.cubeSymbols.setVisible(this.colorSymbolsEnabled && this.cubeEdgePx() >= CUBE_SYMBOL_MIN_PX);
+  }
+
+  /** Proof hook: current cube color-symbol state, projected cube edge (CSS px), and active symbol count. */
+  cubeSymbolStatus(): { enabled: boolean; active: boolean; cubePx: number; minPx: number; withSymbol: number; total: number } {
+    const cubePx = this.cubeEdgePx();
+    const active = this.colorSymbolsEnabled && cubePx >= CUBE_SYMBOL_MIN_PX;
+    const total = this.cubes?.count ?? 0;
+    const withSymbol = active ? (this.instances?.symbolCount() ?? 0) : 0;
+    return {
+      enabled: this.colorSymbolsEnabled,
+      active,
+      cubePx: Math.round(cubePx * 10) / 10,
+      minPx: CUBE_SYMBOL_MIN_PX,
+      withSymbol,
+      total,
+    };
   }
 
   /** World point for a screen position (CSS px), on the plane between camera and shape. */
@@ -757,6 +800,10 @@ export class GameView {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
     }
+    this.cubeGeometry?.dispose();
+    this.cubeSymbols.dispose();
+    this.cubes?.dispose();
+    this.shadowCubes?.dispose();
     this.renderer.dispose();
   }
 }

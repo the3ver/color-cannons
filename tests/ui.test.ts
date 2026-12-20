@@ -148,26 +148,27 @@ describe('progress with a broken storage', () => {
 });
 
 describe('settings', () => {
-  it('defaults to sound and vibration enabled and perf disabled when missing', () => {
+  it('defaults to sound, vibration, and colorSymbols enabled and perf disabled when missing', () => {
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
-    expect(DEFAULT_SETTINGS).toEqual({ sound: true, vibration: true, perf: false });
+    expect(DEFAULT_SETTINGS).toEqual({ sound: true, vibration: true, perf: false, colorSymbols: true });
   });
 
-  it('saves and reloads sound, vibration, and perf flags', () => {
+  it('saves and reloads sound, vibration, perf, and colorSymbols flags', () => {
     const s = memoryStorage();
-    saveSettings(s, { sound: false, vibration: true, perf: true });
-    expect(s.getItem(SETTINGS_KEY)).toBe('{"sound":false,"vibration":true,"perf":true}');
-    expect(loadSettings(s)).toEqual({ sound: false, vibration: true, perf: true });
+    saveSettings(s, { sound: false, vibration: true, perf: true, colorSymbols: false });
+    expect(s.getItem(SETTINGS_KEY)).toBe('{"sound":false,"vibration":true,"perf":true,"colorSymbols":false}');
+    expect(loadSettings(s)).toEqual({ sound: false, vibration: true, perf: true, colorSymbols: false });
 
-    saveSettings(s, { sound: true, vibration: false, perf: false });
-    expect(loadSettings(s)).toEqual({ sound: true, vibration: false, perf: false });
+    saveSettings(s, { sound: true, vibration: false, perf: false, colorSymbols: true });
+    expect(loadSettings(s)).toEqual({ sound: true, vibration: false, perf: false, colorSymbols: true });
   });
 
-  it('keeps older stored settings without perf valid and defaults perf to false', () => {
+  it('keeps older stored settings without perf or colorSymbols valid with defaults', () => {
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":false,"vibration":false}' }))).toEqual({
       sound: false,
       vibration: false,
       perf: false,
+      colorSymbols: true,
     });
   });
 
@@ -175,10 +176,13 @@ describe('settings', () => {
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{oops' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: 'null' }))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '[]' }))).toEqual(DEFAULT_SETTINGS);
-    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":"no","vibration":false,"perf":"yes"}' }))).toEqual({
+    expect(
+      loadSettings(memoryStorage({ [SETTINGS_KEY]: '{"sound":"no","vibration":false,"perf":"yes","colorSymbols":1}' })),
+    ).toEqual({
       sound: true,
       vibration: false,
       perf: false,
+      colorSymbols: true,
     });
   });
 
@@ -192,7 +196,7 @@ describe('settings', () => {
       },
     };
     expect(loadSettings(broken)).toEqual(DEFAULT_SETTINGS);
-    expect(() => saveSettings(broken, { sound: false, vibration: false, perf: true })).not.toThrow();
+    expect(() => saveSettings(broken, { sound: false, vibration: false, perf: true, colorSymbols: false })).not.toThrow();
   });
 });
 

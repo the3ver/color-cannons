@@ -33,7 +33,9 @@ async function loadProofLevels() {
     const shopLevels = WORLDS.map((w) => LEVEL_SPECS.find((s) => s.id >= w.start && s.id <= w.end && s.kind !== 'bonus').id);
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
     if (!twoStage) throw new Error('proof requires a twoStage level');
-    return { ...pickProofLevels(LEVEL_SPECS), ...pickMechanicLevels(LEVEL_SPECS), storageVersion: STORAGE_VERSION, prices: BALANCE.items.prices, worldStarts: WORLDS.map((w) => w.start), shopLevels, lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn, pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id, twoStage, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
+    const largeLevel = LEVEL_SPECS.find((s) => Math.max(s.size.x, s.size.y, s.size.z) >= 17)?.id;
+    if (!largeLevel) throw new Error('proof requires a large level (>= 17 cubes edge)');
+    return { ...pickProofLevels(LEVEL_SPECS), ...pickMechanicLevels(LEVEL_SPECS), storageVersion: STORAGE_VERSION, prices: BALANCE.items.prices, worldStarts: WORLDS.map((w) => w.start), shopLevels, lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn, pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id, twoStage, largeLevel, bonusChainTime, bonusChainRocket, bonusTreasure, funResonance, funDrill };
   } finally {
     await vite.close();
   }
@@ -5081,6 +5083,133 @@ try {
       console.log('mechanic-intro 45f: autoplay URL without card');
     } finally {
       await f.ctx.close();
+    }
+  });
+
+  section('56', 'color-symbols', 'page', async () => {
+    const GLYPH_NAMES = ['circle', 'triangle', 'square', 'diamond', 'star', 'plus'];
+    const ctx = await browser.newContext({ ...phone });
+    await ctx.addInitScript((v) => {
+      localStorage.setItem('color-cannons.storage', String(v));
+      localStorage.setItem('color-cannons.seen.v1', '["*"]');
+      localStorage.setItem('color-cannons.tutorial.v1', 'done');
+    }, PROOF_LEVELS.storageVersion);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`color-symbols pageerror: ${e.message}`));
+    p.on('console', (m) => m.type() === 'error' && errors.push(`color-symbols console: ${m.text()}`));
+    const readPerf = async () => {
+      await p.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf), { timeout: 5000 });
+      return p.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
+    };
+    const checkCannons = async (expectOn) =>
+      p.evaluate(
+        ({ expectOn: on, glyphNames }) => {
+          const cannons = [...document.querySelectorAll('.cannon[data-color]')].filter((c) => c.dataset.color !== '');
+          const bad = [];
+          for (const c of cannons) {
+            const sym = c.querySelector('.cannon-symbol');
+            if (!on) {
+              if (sym) bad.push(`unexpected symbol on color=${c.dataset.color}`);
+              continue;
+            }
+            const expected = glyphNames[Number(c.dataset.color)];
+            if (!sym || sym.dataset.glyph !== expected) {
+              bad.push(`color=${c.dataset.color} expected=${expected} got=${sym?.dataset.glyph ?? 'none'}`);
+              continue;
+            }
+            const sr = sym.getBoundingClientRect();
+            const nr = c.querySelector('.shots')?.getBoundingClientRect();
+            if (sr.width < 10 || sr.height < 10) bad.push(`tiny symbol ${sr.width}x${sr.height}`);
+            if (nr && sr.left < nr.right && sr.right > nr.left && sr.top < nr.bottom && sr.bottom > nr.top) {
+              bad.push(`symbol overlaps shots on color=${c.dataset.color}`);
+            }
+          }
+          return { count: cannons.length, bad };
+        },
+        { expectOn, glyphNames: GLYPH_NAMES },
+      );
+
+    try {
+      // 56a: L1 phone with color symbols ON (default); measure perf while idle so cube count stays constant.
+      await p.goto(`${BASE}?level=1&perf=1`);
+      await p.waitForSelector('#app[data-screen="game"][data-level="1"]');
+      await p.waitForTimeout(350);
+      const perfOn = await readPerf();
+      const attrOn = await p.getAttribute('#app', 'data-color-symbols');
+      if (attrOn !== 'true') throw new Error(`expected data-color-symbols="true", got ${attrOn}`);
+      const cubesOn = await p.evaluate(() => window.__cubeSymbols?.());
+      if (!cubesOn || !cubesOn.enabled || !cubesOn.active || cubesOn.cubePx < cubesOn.minPx || cubesOn.withSymbol <= 0) {
+        throw new Error(`L1 cube symbols expected active, got ${JSON.stringify(cubesOn)}`);
+      }
+
+      // 56b: Toggle Farbsymbole OFF while still idle -> immediately removes cannon & cube symbols, draw calls & tris unchanged.
+      await p.tap('.game .settings-btn');
+      await p.waitForSelector('.settings-dialog');
+      const toggle = p.locator('.settings-toggle[data-setting="colorSymbols"]');
+      if ((await toggle.getAttribute('aria-checked')) !== 'true') {
+        throw new Error('expected colorSymbols toggle default true');
+      }
+      await toggle.tap();
+      if ((await toggle.getAttribute('aria-checked')) !== 'false') {
+        throw new Error('colorSymbols toggle did not switch off');
+      }
+      await p.tap('.settings-close');
+      await p.waitForSelector('.settings-dialog', { state: 'detached' });
+      await p.waitForTimeout(350);
+      const attrOff = await p.getAttribute('#app', 'data-color-symbols');
+      if (attrOff !== 'false') throw new Error(`expected data-color-symbols="false", got ${attrOff}`);
+      const cannonsOff = await checkCannons(false);
+      if (cannonsOff.bad.length > 0) throw new Error(`L1 cannon symbols not cleared: ${JSON.stringify(cannonsOff)}`);
+      const cubesOff = await p.evaluate(() => window.__cubeSymbols?.());
+      if (!cubesOff || cubesOff.enabled || cubesOff.active || cubesOff.withSymbol !== 0) {
+        throw new Error(`L1 cube symbols expected off, got ${JSON.stringify(cubesOff)}`);
+      }
+      const perfOff = await readPerf();
+      if (perfOn.calls !== perfOff.calls || perfOn.triangles !== perfOff.triangles) {
+        throw new Error(`perf changed when toggling symbols: on=${JSON.stringify(perfOn)} off=${JSON.stringify(perfOff)}`);
+      }
+      await capture(p, { path: `${OUT}/56b-color-symbols-l1-off.png` });
+
+      // Persists across reload.
+      await p.reload();
+      await p.waitForSelector('#app[data-screen="game"][data-level="1"]');
+      if ((await p.getAttribute('#app', 'data-color-symbols')) !== 'false') {
+        throw new Error('colorSymbols=false did not persist across reload');
+      }
+
+      // Re-enable Farbsymbole, tap one front cannon so 56a shows symbols on both active slot & waiting rows + cubes.
+      await p.tap('.game .settings-btn');
+      await p.waitForSelector('.settings-dialog');
+      await p.tap('.settings-toggle[data-setting="colorSymbols"]');
+      await p.tap('.settings-close');
+      await p.waitForSelector('.settings-dialog', { state: 'detached' });
+      await p.tap('.row-front .cell .cannon');
+      await p.waitForSelector('.slot .cannon');
+      await p.waitForTimeout(350);
+      const cannonsOn = await checkCannons(true);
+      if (cannonsOn.count === 0 || cannonsOn.bad.length > 0) {
+        throw new Error(`L1 cannon symbols failed: ${JSON.stringify(cannonsOn)}`);
+      }
+      await capture(p, { path: `${OUT}/56a-color-symbols-l1-on.png` });
+
+      // 56c: Large level (L89): cubes below threshold have no symbols, cannons still do.
+      await p.goto(`${BASE}?level=${PROOF_LEVELS.largeLevel}`);
+      await p.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.largeLevel}"]`);
+      await p.waitForTimeout(300);
+      const cubesLarge = await p.evaluate(() => window.__cubeSymbols?.());
+      if (!cubesLarge || !cubesLarge.enabled || cubesLarge.active || cubesLarge.cubePx >= cubesLarge.minPx || cubesLarge.withSymbol !== 0) {
+        throw new Error(`L${PROOF_LEVELS.largeLevel} cubes expected below threshold, got ${JSON.stringify(cubesLarge)}`);
+      }
+      const cannonsLarge = await checkCannons(true);
+      if (cannonsLarge.count === 0 || cannonsLarge.bad.length > 0) {
+        throw new Error(`L${PROOF_LEVELS.largeLevel} cannon symbols failed: ${JSON.stringify(cannonsLarge)}`);
+      }
+      await capture(p, { path: `${OUT}/56c-color-symbols-large-below-threshold.png` });
+      console.log(
+        `color-symbols 56: L1 on=${cubesOn.withSymbol}/${cubesOn.total} (${cubesOn.cubePx}px, ${perfOn.calls} calls, ${perfOn.triangles} tris), off=0, L${PROOF_LEVELS.largeLevel}=${cubesLarge.cubePx}px (<${cubesLarge.minPx}px) -> 0 cube symbols`,
+      );
+    } finally {
+      await ctx.close();
     }
   });
 

@@ -305,6 +305,7 @@ describe('App (jsdom)', () => {
     HTMLElement.prototype.setPointerCapture = origSetPointerCapture as typeof HTMLElement.prototype.setPointerCapture;
     HTMLElement.prototype.hasPointerCapture = origHasPointerCapture as typeof HTMLElement.prototype.hasPointerCapture;
     (globalThis as Record<string, unknown>).AudioContext = origAudioContext;
+    document.head.querySelectorAll('meta[name="app-version"]').forEach((m) => m.remove());
     setVibrationEnabled(true);
     vi.restoreAllMocks();
   });

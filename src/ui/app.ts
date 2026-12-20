@@ -2760,12 +2760,7 @@ export class App {
     if (item) {
       const palette = paletteHex(this.state && themeWorldId(this.state.level.id));
       card = existingCard ?? cannonEl(item, palette);
-      card.dataset.color = item.color === null ? '' : String(item.color);
-      if (item.color !== null) {
-        card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
-      }
-      const shotsEl = card.querySelector('.shots');
-      if (shotsEl) shotsEl.textContent = String(item.shots);
+      syncCannonCard(card, item, palette, storm);
     }
 
     for (const child of [...cell.children]) {
@@ -3998,6 +3993,20 @@ function cannonEl(c: Cannon | SlotCannon, palette: readonly number[]): HTMLEleme
   rig.append(el('div', 'barrel'), carriage);
   cannon.append(rig);
   return cannon;
+}
+
+function syncCannonCard(
+  card: HTMLElement,
+  item: Cannon | SlotCannon,
+  palette: readonly number[],
+  storm: boolean,
+): void {
+  card.dataset.color = item.color === null ? '' : String(item.color);
+  if (item.color !== null) {
+    card.style.setProperty('--c', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[item.color]!));
+  }
+  const shotsEl = card.querySelector('.shots');
+  if (shotsEl) shotsEl.textContent = String(item.shots);
 }
 
 /** Padlock SVG overlay for R3 locked waiting columns (inherits key color via currentColor). */

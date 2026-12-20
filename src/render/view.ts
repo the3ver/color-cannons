@@ -50,6 +50,8 @@ export function applyShapeRotation(v: THREE.Vector3, angle: number, tilt = 0): T
   if (tilt !== 0) v.applyAxisAngle(X_AXIS, tilt);
   return v;
 }
+/** Edge length of one rounded cube in world units (1 unit = 1 grid cell). */
+export const CUBE_EDGE = 0.94;
 /** From this many cubes on, rounded edges use one segment (108 triangles per cube instead of 300). */
 export const LOW_DETAIL_CUBES = 1000;
 /** Most cells the mechanic pulse brightens at once (matches the ring cap in the app). */
@@ -109,7 +111,7 @@ export class GameView {
   private cubes: THREE.InstancedMesh | null = null;
   /** Plain boxes (12 triangles) with the cubes' instance matrices, drawn only into the shadow map. */
   private readonly pulseGlowGeometry = new THREE.BoxGeometry(1.04, 1.04, 1.04);
-  private readonly shadowGeometry = new THREE.BoxGeometry(0.94, 0.94, 0.94);
+  private readonly shadowGeometry = new THREE.BoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
   /** Marker look per cell-mark kind and the meshes of the current level. */
@@ -257,7 +259,7 @@ export class GameView {
       this.shadowCubes.dispose();
     }
     this.cubeGeometry?.dispose();
-    this.cubeGeometry = new RoundedBoxGeometry(0.94, 0.94, 0.94, cubeSegments(state.level.voxels.length), 0.16);
+    this.cubeGeometry = new RoundedBoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE, cubeSegments(state.level.voxels.length), 0.16);
     this.cubes = new THREE.InstancedMesh(this.cubeGeometry, this.cubeMaterial, Math.max(1, state.level.voxels.length));
     this.cubes.castShadow = false;
     this.cubes.receiveShadow = true;

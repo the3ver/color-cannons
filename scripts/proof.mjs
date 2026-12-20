@@ -6,7 +6,9 @@ import { performance } from 'node:perf_hooks';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
-import { acquireLock, parseOnly, pickMechanicLevels, pickProofLevels, planSections } from './proof-lib.ts';
+import { acquireLock, installProofExitGuard, parseOnly, pickMechanicLevels, pickProofLevels, planSections } from './proof-lib.ts';
+
+const exitGuard = installProofExitGuard();
 
 async function loadProofLevels() {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
@@ -107,6 +109,7 @@ const section = (id, name, ctx, fn, { after, setup } = {}) => sections.push({ id
 let browser;
 try {
   browser = await timed('browser start', () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }));
+  browser.on('disconnected', () => exitGuard.onBrowserDisconnected());
   // Checks run at device pixel ratio 1 (a quarter of the pixels for SwiftShader); `capture` switches to 2 for each screenshot.
   const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
   const errors = [];
@@ -140,6 +143,8 @@ try {
     if (!overrideDpr && inner[2] !== 1) {
       throw new Error(`expected device pixel ratio 1 before ${path}, got ${inner[2]}`);
     }
+    let restoredDpr = 1;
+    let captureFailed = false;
     try {
       if (overrideDpr) {
         await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -159,17 +164,22 @@ try {
       }, animations === 'disabled');
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
       writeFileSync(path, Buffer.from(data, 'base64'));
+    } catch (err) {
+      captureFailed = true;
+      throw err;
     } finally {
       if (overrideDpr) {
         // Clear instead of setting DPR 1: a leftover override keeps its size after a later setViewportSize,
         // and the next navigation lays out at that stale size.
         await cdp.send('Emulation.clearDeviceMetricsOverride');
-        const restoredDpr = await p.evaluate(() => {
+        restoredDpr = await p.evaluate(() => {
           window.__redraw?.();
           return window.devicePixelRatio;
         });
-        if (restoredDpr !== 1) throw new Error(`checks after ${path} would run at device pixel ratio ${restoredDpr}, not 1`);
       }
+    }
+    if (!captureFailed && overrideDpr && restoredDpr !== 1) {
+      throw new Error(`checks after ${path} would run at device pixel ratio ${restoredDpr}, not 1`);
     }
   };
   // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the level list.
@@ -5330,6 +5340,7 @@ try {
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
   for (const { section: sec, setup } of plan) {
+    exitGuard.setCurrentSection(`${sec.id} ${sec.name}`);
     if (sec.ctx === 'game' && !gp) await openGame();
     if (sec.ctx === 'page' && gp) await closeGame();
     await timed(`${sec.id} ${sec.name}`, async () => {
@@ -5340,6 +5351,7 @@ try {
   await closeGame();
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
+  exitGuard.markCompleted();
   console.log(`proof screenshots in ${OUT}/`);
 } finally {
   await browser?.close();

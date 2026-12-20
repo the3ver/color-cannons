@@ -4,6 +4,7 @@ Android-Spiel für Handy (Hochformat) und Tablet (Hoch- und Querformat). Eine Vo
 
 ## Befehle
 - `npm run dev`: Dev-Server
+- `npm run check`: stiller Schnell-Check (`tsc --noEmit` + `test:fast`, 1 Zeile bei Grün, nur Fehler bei Rot, mit Cache). `npm run check:full`: inkl. voller Suite. Details: `docs/befehle-proof-bench.md`.
 - `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 100 Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
@@ -47,7 +48,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.
 ## Versionen
-Version steht synchron in `package.json`, `package-lock.json` (`version` und `packages[""].version`), `index.html` (`meta app-version`), dem `appVersion()`-Fallback in `src/ui/app.ts` und `android/app/build.gradle` (`versionName`), dazu `versionCode` = Major·10000 + Minor·100 + Patch (0.3.5 -> 305); `tests/contracts.test.ts` prüft alles. Bis zum ersten Release `v0.1.0` bleibt die Version `0.1.0`, danach erhöht jeder Logik-Commit das Patch-Level.
+Single Version Source ist `package.json`. `vite.config.ts` injiziert `__APP_VERSION__` (Fallback in `src/ui/app.ts`). Neue Version immer atomar per `node scripts/bump-version.mjs <patch|minor|major|x.y.z>` setzen: aktualisiert `package.json`, `package-lock.json` (`version` und `packages[""].version`), `index.html` (`meta app-version`) und `android/app/build.gradle` (`versionName` + `versionCode` = Major·10000 + Minor·100 + Patch, z. B. 0.4.55 -> 455). `tests/contracts.test.ts` prüft alle Stellen. Jeder Logik-Commit erhöht das Patch-Level.
 
 ## Wann welche Doku lesen
 

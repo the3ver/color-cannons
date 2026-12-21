@@ -295,6 +295,9 @@ export class App {
   private recolors = 0;
   private quakes = 0;
   private quakeCubes = 0;
+  /** Proof hooks: Fischernetz casts and cubes caught in this level. */
+  private nets = 0;
+  private netCubes = 0;
   private lastShotTickBySlot: (number | null)[] = Array<number | null>(SLOT_COUNT).fill(null);
   private normalShotGaps = 0;
   private normalShotGapSum = 0;
@@ -1961,6 +1964,8 @@ export class App {
     this.recolors = 0;
     this.quakes = 0;
     this.quakeCubes = 0;
+    this.nets = 0;
+    this.netCubes = 0;
     this.endPick();
     this.lastShotTickBySlot.fill(null);
     this.normalShotGaps = 0;
@@ -2206,6 +2211,14 @@ export class App {
         this.quakeCubes += e.removed.length;
         this.audio.play('hit', e.color);
         this.view.quake(e.removed, state.angle, state.tilt);
+        break;
+      case 'net':
+        this.nets++;
+        this.netCubes += e.removed.length;
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'net', -1);
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
+        this.view.resonance(e.center, e.removed, state.angle, state.tilt);
         break;
       case 'turboStart':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
@@ -2566,6 +2579,8 @@ export class App {
     this.root.dataset.recolors = String(this.recolors);
     this.root.dataset.quakes = String(this.quakes);
     this.root.dataset.quakeCubes = String(this.quakeCubes);
+    this.root.dataset.nets = String(this.nets);
+    this.root.dataset.netCubes = String(this.netCubes);
     this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {

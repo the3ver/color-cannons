@@ -770,13 +770,13 @@ describe('App (jsdom)', () => {
       flushFrames(1016);
       expect(rocketSlot().classList.contains('empty')).toBe(false);
       expect(rocketSlot().textContent).toBe('2');
-      expect(root.dataset.items).toBe('turbo:0,rocket:2,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:0,rocket:2,joker:0,recolor:0,net:0,quake:0');
     });
 
     it('start inventory from options (proof helper ?items=)', () => {
       new App(root, { level: 1, items: { rocket: 3 } });
       flushFrames(1000);
-      expect(root.dataset.items).toBe('turbo:0,rocket:3,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:0,rocket:3,joker:0,recolor:0,net:0,quake:0');
     });
 
     it('decay: drag from the Verfall slot onto a cube throws it, writes consumption back, infects on impact', () => {
@@ -1199,12 +1199,12 @@ describe('App (jsdom)', () => {
       root.querySelector<HTMLButtonElement>('.shop-start')!.click();
       expect(root.dataset.screen).toBe('game');
       flushFrames(1000);
-      expect(root.dataset.items).toBe('turbo:1,rocket:1,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:1,rocket:1,joker:0,recolor:0,net:0,quake:0');
 
       // Using Turbo in level decrements inventory and writes back to wallet.v1.items.
       root.querySelector<HTMLElement>('.item-slot[data-item="turbo"]')!.click();
       flushFrames(1016);
-      expect(root.dataset.items).toBe('turbo:0,rocket:1,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
       expect(Number(root.dataset.turbo)).toBeGreaterThan(0);
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
         coins: left,
@@ -1231,18 +1231,18 @@ describe('App (jsdom)', () => {
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('1');
       flushFrames(2000);
-      expect(root.dataset.items).toBe('turbo:0,rocket:2,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:0,rocket:2,joker:0,recolor:0,net:0,quake:0');
     });
 
     it('uses joker cannon from item bar, places it in a slot, and writes consumption back', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 100, items: { joker: 1 } }));
       new App(root, { level: 1 });
       flushFrames(1000);
-      expect(root.dataset.items).toBe('turbo:0,rocket:0,joker:1,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:0,rocket:0,joker:1,recolor:0,net:0,quake:0');
 
       root.querySelector<HTMLElement>('.item-slot[data-item="joker"]')!.click();
       flushFrames(1016);
-      expect(root.dataset.items).toBe('turbo:0,rocket:0,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:0,rocket:0,joker:0,recolor:0,net:0,quake:0');
       expect(root.dataset.slots?.split(',')[0]).toBe('joker');
       expect(root.querySelector('.slot[data-slot="0"] .cannon.joker')).not.toBeNull();
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({
@@ -1272,7 +1272,7 @@ describe('App (jsdom)', () => {
         expect(root.dataset.screen).toBe('game');
         expect(root.dataset.level).toBe('1');
         flushFrames(1000);
-        expect(root.dataset.items).toBe('turbo:0,rocket:2,joker:1,recolor:0,quake:0');
+        expect(root.dataset.items).toBe('turbo:0,rocket:2,joker:1,recolor:0,net:0,quake:0');
         expect(root.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent).toBe('2');
         expect(root.querySelector('.item-slot[data-item="joker"] .item-count')?.textContent).toBe('1');
       }
@@ -1308,7 +1308,7 @@ describe('App (jsdom)', () => {
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('2');
       flushFrames(t + 50);
-      expect(root.dataset.items).toBe('turbo:2,rocket:1,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:2,rocket:1,joker:0,recolor:0,net:0,quake:0');
     });
 
     it('opens shop on Weiter at the exact post-win boundary of 50 coins', () => {
@@ -1432,7 +1432,7 @@ describe('App (jsdom)', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { rocket: 1, decay: 4 } }));
       new App(root, { level: 1 });
       flushFrames(1000);
-      expect(root.dataset.items).toBe('turbo:0,rocket:1,joker:0,recolor:0,quake:0');
+      expect(root.dataset.items).toBe('turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
       expect(root.querySelector<HTMLElement>('.item-slot[data-item="decay"]')!.hidden).toBe(true);
     });
 
@@ -2260,7 +2260,7 @@ describe('App (jsdom)', () => {
           expect(banner.textContent).toContain('Endspurt!');
           expect(board.classList.contains('turbo-fire')).toBe(true);
           expect(root.dataset.turbo).toBe('0');
-          expect(root.dataset.items).toBe('turbo:1,rocket:0,joker:0,recolor:0,quake:0');
+          expect(root.dataset.items).toBe('turbo:1,rocket:0,joker:0,recolor:0,net:0,quake:0');
           break;
         }
       }

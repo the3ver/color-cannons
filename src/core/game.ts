@@ -1,4 +1,5 @@
 import { BALANCE } from './balance';
+import { floodSameColor } from './flood';
 import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, type DestroyCause } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { voxelDepths, VoxelGrid } from './grid';
@@ -48,6 +49,8 @@ export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 export const JOKER_SHOTS = BALANCE.items.joker.shots;
 /** Farb-Beben: all cubes of the chosen color shatter within this many ticks. */
 export const QUAKE_TICKS = Math.round(TICK_HZ * BALANCE.items.quake.durationSeconds);
+/** Fischernetz: at most this many cubes per cast (target included). */
+export const NET_MAX_CUBES = BALANCE.items.net.maxCubes;
 /** Decay item: an infected cube crumbles this many ticks after its own infection (1.5 s). */
 export const DECAY_TICKS = Math.round(TICK_HZ * BALANCE.items.decay.crumbleSeconds);
 /** Decay item: every this many ticks after its infection (0.5 s), an infected cube may infect its neighbours. */
@@ -187,6 +190,8 @@ export type GameEvent =
   | { type: 'recolor'; row: 0 | 1; column: number; from: ColorId; to: ColorId }
   /** Farb-Beben started: `count` cubes of `color` shatter over `ticks` ticks. */
   | { type: 'quakeStart'; color: ColorId; ticks: number; count: number }
+  /** Fischernetz: connected `color` cubes from `center`; `removed` left the grid, `staged` took the hit and stayed (two-stage, ice). */
+  | { type: 'net'; center: Voxel; removed: Voxel[]; staged: Voxel[] }
   /** Farb-Beben: this tick's share of shattered cubes (outside in). */
   | { type: 'quake'; color: ColorId; removed: Voxel[] }
   /** Cubes caught the decay infection; they crumble DECAY_TICKS later. */
@@ -1362,7 +1367,8 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
  *   In `rockets-only` mode, rockets are infinite (inventory untouched) with a short anti-spam cooldown.
  * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
- * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket, decay), when all slots are full (joker),
+ * - `net`: at once catches the connected cubes of the target's color (`castNet`).
+ * Rejected (`blocked`) without stock, outside play, on an empty cell or lock stone (rocket, net, decay), when all slots are full (joker),
  * or for non-rocket items (turbo, joker, decay), for `recolor`/`quake` (own inputs `recolorCannon`, `colorQuake`) / during rocket cooldown in `rockets-only` mode.
  */
 export function useItem(state: GameState, item: ItemId | SporeItemId, target?: Vec3): boolean {
@@ -1386,6 +1392,7 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     case 'rocket':
     case 'turbo':
     case 'joker':
+    case 'net':
     case 'decay':
       break;
     default: {
@@ -1439,6 +1446,16 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     state.events.push({ type: 'rocketLaunch', projectile });
     return true;
   }
+  if (item === 'net') {
+    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+    if (!target || color === undefined) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
+    state.inventory.net--;
+    castNet(state, { x: target.x, y: target.y, z: target.z, color });
+    return true;
+  }
   if (item === 'turbo') {
     state.inventory.turbo--;
     state.turboTicks += TURBO_TICKS;
@@ -1466,6 +1483,33 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     return true;
   }
   throw new Error(`useItem: unhandled item ${item}`);
+}
+
+/**
+ * Fischernetz: breadth-first from `origin` (`floodSameColor`, fixed neighbour order) over connected cubes
+ * of its color, at most NET_MAX_CUBES including `origin`. Each caught cube takes one hit (`netStrike`):
+ * two-stage cubes lose their outer color and iced cubes their ice and stay, the rest leave via `destroyCubes` (cause 'net').
+ * Lock stones carry no color and stop the net.
+ */
+function castNet(state: GameState, origin: Voxel): void {
+  const area = [origin, ...floodSameColor(state.grid, origin, origin.color, { limit: NET_MAX_CUBES - 1 })];
+  const removed: Voxel[] = [];
+  const staged: Voxel[] = [];
+  for (const v of area) {
+    const result = netStrike(state, v);
+    if (result === 'destroy') removed.push(v);
+    else if (result !== null) staged.push(v);
+  }
+  state.events.push({ type: 'net', center: origin, removed, staged });
+  if (removed.length > 0) destroyCubes(state, removed, 'net');
+}
+
+/**
+ * One cube caught by the net counts as one hit (`strikeCube`). Hook for cube states a net treats
+ * differently from a cannon shot (e.g. closed shells).
+ */
+function netStrike(state: GameState, v: Voxel): StrikeResult | null {
+  return strikeCube(state, v);
 }
 
 /** Position of a waiting cannon: `row` 0 = front (tappable), 1 = back. */

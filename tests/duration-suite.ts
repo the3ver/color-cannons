@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { durationLimitSeconds, durationStatus, measureDuration } from '../src/core/eval';
 import { getLevel } from '../src/levels';
+import { WORLDS } from '../src/levels/worlds';
 
-/** Four chunks keep the attentive runs parallel (one vitest file each). */
-export const DURATION_CHUNKS = { '1-25': [1, 25], '26-50': [26, 50], '51-75': [51, 75], '76-100': [76, 100] } as const;
+/** One chunk per world keeps the attentive runs parallel (one vitest file `duration-<from>-<to>.test.ts` each). */
+export const DURATION_CHUNKS: Readonly<Record<string, readonly [number, number]>> = Object.fromEntries(
+  WORLDS.map((w) => [`${w.start}-${w.end}`, [w.start, w.end] as const]),
+);
 
-export function defineDurationSuite(chunk: keyof typeof DURATION_CHUNKS): void {
-  const [from, to] = DURATION_CHUNKS[chunk];
+export function defineDurationSuite(chunk: string): void {
+  const range = DURATION_CHUNKS[chunk];
+  if (!range) throw new Error(`unknown duration chunk "${chunk}"`);
+  const [from, to] = range;
   describe(`level duration, attentive strategy (levels ${from}-${to})`, () => {
     for (let id = from; id <= to; id++) {
       it(`L${id} stays within its duration limit (+20 % only warns)`, () => {

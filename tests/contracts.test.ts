@@ -5,13 +5,20 @@ import { Rng } from '../src/core/rng';
 import { LEVEL_COUNT, MAX_SIZE, type Level } from '../src/core/types';
 import { LEVEL_SPECS, LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
+import { SPECIAL_LEVEL_SPECS } from '../src/levels/special';
+import { WORLD_SIZE, WORLDS } from '../src/levels/worlds';
 
 describe('level format', () => {
   it(`ships ${LEVEL_COUNT} levels with ids 1..${LEVEL_COUNT}`, () => {
     expect(LEVEL_COUNT).toBe(LEVEL_SPECS.length);
+    expect(LEVEL_COUNT).toBe(WORLDS.length * WORLD_SIZE);
     expect(MAX_SIZE).toBe(24);
     expect(LEVELS.map((l) => l.id)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1));
   }, 60000);
+
+  it('special level ids lie above all regular level ids', () => {
+    expect(Math.min(...SPECIAL_LEVEL_SPECS.map((s) => s.id))).toBeGreaterThan(LEVEL_COUNT);
+  });
 
   it('every shipped level passes the checker', () => {
     for (const level of LEVELS) expect(checkLevel(level), level.name).toMatchObject({ ok: true, errors: [] });

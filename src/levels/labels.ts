@@ -33,7 +33,7 @@ export function levelLabelForKind(kind: LevelKind): LevelLabel {
  * Pure mapping from level ID to its single category label:
  * - Special levels (`src/levels/special.ts`) -> `Spezial`
  * - Regular levels (`LEVEL_SPECS`, 1..100) -> `Fun` | `Bonus` | `Rätsel` by `kind`
- * - Unknown IDs (e.g. tutorials 101..103) -> `undefined`
+ * - Unknown IDs (e.g. tutorials 301..303) -> `undefined`
  */
 export function levelLabel(id: number): LevelLabel | undefined {
   if (getSpecialLevelById(id)) return LEVEL_LABELS.special;

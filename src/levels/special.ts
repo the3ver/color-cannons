@@ -29,7 +29,7 @@ export interface SpecialLevelSpec {
 }
 
 /**
- * Special levels outside the regular levels (`LEVELS`, IDs 1..100) and tutorials (IDs 101..103).
+ * Special levels outside the regular levels (`LEVELS`, IDs 1..100) and tutorials (IDs 301..303).
  * Uses ID range 201+ so `progress.v1` can store stars without colliding with regular levels.
  */
 export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [

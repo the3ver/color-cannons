@@ -93,7 +93,8 @@ describe('world palettes', () => {
     }
   });
 
-  it('every world 1..4 has its own 6-color palette; other ids use the default', () => {
+  it('every world in WORLDS has its own 6-color palette; other ids use the default', () => {
+    expect(Object.keys(WORLD_PALETTES).map(Number)).toEqual(WORLDS.map((w) => w.id));
     for (const w of WORLDS) {
       expect(WORLD_PALETTES[w.id]).toHaveLength(PALETTE.length);
       expect(paletteHex(w.id)).not.toEqual(paletteHex());

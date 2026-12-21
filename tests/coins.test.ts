@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { baseLevelCoins, levelReward } from '../src/core/coins';
+import { LEVEL_COUNT } from '../src/core/types';
 import { PROGRESS_KEY } from '../src/ui/progress';
 import { addCoins, buyItem, changeItemCount, loadWallet, saveWallet, WALLET_KEY, walletInventory } from '../src/ui/wallet';
 
@@ -26,7 +27,7 @@ describe('levelReward (core)', () => {
     expect(levelReward(31, 3, true)).toBe(860);
     expect(levelReward(50, 3, true)).toBe(1050);
     expect(levelReward(100, 3, true)).toBe(1550);
-    for (let n = 1; n <= 100; n++) {
+    for (let n = 1; n <= LEVEL_COUNT; n++) {
       expect(baseLevelCoins(n)).toBe(20 + 5 * Math.min(n, 30) + 2 * Math.max(0, n - 30));
       expect(levelReward(n, 3, true)).toBe(5 * baseLevelCoins(n));
     }

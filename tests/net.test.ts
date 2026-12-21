@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/core/balance';
-import { createGame, NET_MAX_CUBES, step, useItem, type GameEvent, type GameState } from '../src/core/game';
+import { botAct, newBotMemory, playLevel } from '../src/core/bot';
+import { CLAM_CYCLE_TICKS, createGame, isClamOpen, NET_MAX_CUBES, step, useItem, type GameEvent, type GameState } from '../src/core/game';
 import type { ColorId, Level, Voxel } from '../src/core/types';
+import { getLevel } from '../src/levels';
 
 type NetEvent = Extract<GameEvent, { type: 'net' }>;
 
@@ -198,5 +200,77 @@ describe('Fischernetz (net)', () => {
     expect(useItem(s, 'net', { x: 0, y: 0, z: 0 })).toBe(true);
     expect(s.endspurt).toBe(true);
     expect(s.events.some((e) => e.type === 'endspurt')).toBe(true);
+  });
+
+  it('catches and destroys closed clams (direct target and BFS across clam cells) without hanging', () => {
+    const lv = level(
+      [
+        { x: 0, y: 0, z: 0, color: 0 },
+        { x: 1, y: 0, z: 0, color: 0 },
+        { x: 2, y: 0, z: 0, color: 0 },
+        { x: 0, y: 0, z: 2, color: 1 },
+      ],
+      { x: 3, y: 1, z: 3 },
+    );
+    const s = withNet(lv, 2);
+    const bridgeClam = s.grid.index(1, 0, 0);
+    const directClam = s.grid.index(0, 0, 2);
+    s.clamCells.add(bridgeClam);
+    s.clamCells.add(directClam);
+
+    const advanceUntilClosed = (idx: number) => {
+      for (let i = 0; i < CLAM_CYCLE_TICKS && isClamOpen(s, idx); i++) step(s);
+      expect(isClamOpen(s, idx)).toBe(false);
+    };
+
+    // 1) BFS crosses closed clam cell (1,0,0) to also catch (2,0,0) and removes the clam.
+    advanceUntilClosed(bridgeClam);
+    s.events.length = 0;
+    expect(useItem(s, 'net', { x: 0, y: 0, z: 0 })).toBe(true);
+    const e1 = netEvent(s);
+    expect(e1.removed.map(key).sort()).toEqual(['0,0,0', '1,0,0', '2,0,0']);
+    expect(s.clamCells.has(bridgeClam)).toBe(false);
+    expect(s.grid.has(2, 0, 0)).toBe(false);
+
+    // 2) Direct net target on a closed clam destroys it and allows the level to win cleanly.
+    advanceUntilClosed(directClam);
+    s.events.length = 0;
+    expect(useItem(s, 'net', { x: 0, y: 0, z: 2 })).toBe(true);
+    expect(s.clamCells.size).toBe(0);
+    expect(s.grid.count).toBe(0);
+    for (let i = 0; i < 5 && s.status === 'playing'; i++) step(s);
+    expect(s.status).toBe('won');
+  });
+
+  it('keeps clam levels solvable for the bot before and after casting net on a closed clam', () => {
+    const base = getLevel(12)!;
+    const clamLevel: Level = { ...base, mechanics: { ...base.mechanics, clams: true } };
+
+    // Pure bot without items still solves the clam level.
+    expect(playLevel(clamLevel, { allowDiscard: false }).won).toBe(true);
+
+    // Mid-game net on a closed clam leaves a clean state that the bot finishes without hanging.
+    const s = withNet(clamLevel, 1);
+    const idx = [...s.clamCells][0]!;
+    for (let i = 0; i < CLAM_CYCLE_TICKS && isClamOpen(s, idx); i++) step(s);
+    expect(isClamOpen(s, idx)).toBe(false);
+    const sx = s.grid.size.x;
+    const sxz = sx * s.grid.size.z;
+    const y = Math.floor(idx / sxz);
+    const z = Math.floor((idx - y * sxz) / sx);
+    const x = idx - y * sxz - z * sx;
+
+    expect(useItem(s, 'net', { x, y, z })).toBe(true);
+    expect(s.clamCells.has(idx)).toBe(false);
+    expect(s.grid.has(x, y, z)).toBe(false);
+
+    const mem = newBotMemory();
+    for (let i = 0; i < 30_000 && s.status === 'playing'; i++) {
+      botAct(s, { allowDiscard: false }, mem);
+      step(s);
+      s.events.length = 0;
+    }
+    expect(s.status).toBe('won');
+    expect(s.clamCells.size).toBe(0);
   });
 });

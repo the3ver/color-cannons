@@ -78,6 +78,8 @@ export interface LevelMechanics {
   lockedColumn?: LockedColumnSpec;
   /** Verdeckte Kanonen: back waiting row (row 1) shows "?" instead of color and shots until advancing to row 0. */
   hiddenBackRow?: boolean;
+  /** Muschel: some surface cubes sit in clams that open and close on a fixed beat; a closed clam cannot be shot. */
+  clams?: boolean;
 }
 
 /** R3: locks one waiting column until all cubes of `keyColor` are cleared. */

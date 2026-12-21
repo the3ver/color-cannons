@@ -79,6 +79,45 @@ export const SANDSTORM_INTERVAL_TICKS = Math.round(BALANCE.special.sandstorm.int
 /** Sandsturm: duration of each storm in ticks (6 s = 360 ticks). */
 export const SANDSTORM_DURATION_TICKS = Math.round(BALANCE.special.sandstorm.durationSeconds * TICK_HZ);
 /** Base fire rate of a level in shots per `FIRE_PERIOD_TICKS`: grows linearly with the cube count. */
+/** Muschel: ticks a clam stays open per beat. */
+export const CLAM_OPEN_TICKS = Math.round(BALANCE.clams.openSeconds * TICK_HZ);
+/** Muschel: ticks of one full beat (open + closed). */
+export const CLAM_CYCLE_TICKS = CLAM_OPEN_TICKS + Math.round(BALANCE.clams.closedSeconds * TICK_HZ);
+
+/** Muschel: beat offset of the clam at grid index `idx` (derived from the index only, no state). */
+export function clamPhase(idx: number): number {
+  return (Math.imul(idx + 1, 0x9e3779b1) >>> 0) % CLAM_CYCLE_TICKS;
+}
+
+/** Muschel: position of the clam at `idx` inside its beat at `tick`; open while below CLAM_OPEN_TICKS. */
+function clamBeat(idx: number, tick: number): number {
+  return (tick + clamPhase(idx)) % CLAM_CYCLE_TICKS;
+}
+
+/** Muschel: true when the clam at grid index `idx` is open at `tick` (or `idx` holds no clam). */
+export function isClamOpen(state: Pick<GameState, 'clamCells' | 'tick'>, idx: number, tick = state.tick): boolean {
+  return !state.clamCells.has(idx) || clamBeat(idx, tick) < CLAM_OPEN_TICKS;
+}
+
+/** Muschel: clams open at the current tick. */
+export function countOpenClams(state: Pick<GameState, 'clamCells' | 'tick'>): number {
+  let n = 0;
+  for (const idx of state.clamCells) if (isClamOpen(state, idx)) n++;
+  return n;
+}
+
+/**
+ * Muschel: clam cells a cannon must not target now: closed, or closing before a shot fired now
+ * lands (PROJECTILE_TICKS later). So a shot never hits a closed clam.
+ */
+export function unshootableClams(state: Pick<GameState, 'clamCells' | 'tick'>): Set<number> {
+  const out = new Set<number>();
+  for (const idx of state.clamCells) {
+    if (clamBeat(idx, state.tick) + PROJECTILE_TICKS >= CLAM_OPEN_TICKS) out.add(idx);
+  }
+  return out;
+}
+
 export function fireShotsFor(level: Pick<Level, 'voxels'>): number {
   return Math.round(FIRE_SHOTS * (1 + level.voxels.length / BALANCE.timing.fireCubesRef));
 }
@@ -165,6 +204,8 @@ export type GameEvent =
   | { type: 'iceBreak'; voxel: Voxel }
   /** R2: lock stones for `keyColor` unlocked and vanished after the last cube of `keyColor` was cleared. */
   | { type: 'unlock'; keyColor: ColorId; removed: Voxel[] }
+  /** Muschel: these clam cells opened this tick (they can be shot again). */
+  | { type: 'clamOpen'; cells: number[] }
   /** R3: locked waiting column opened after the last cube of `keyColor` was cleared. */
   | { type: 'columnUnlock'; column: number; keyColor: ColorId }
   | { type: 'empty'; slot: number }
@@ -345,6 +386,8 @@ export interface GameState {
   iceCells: Set<number>;
   /** R2: grid index -> key ColorId for colorless lock stones (vanish when all cubes of keyColor are gone). */
   lockStones: Map<number, ColorId>;
+  /** Muschel: grid indices of cubes sitting in clams (open/closed by `isClamOpen`). */
+  clamCells: Set<number>;
   /** R3: currently locked waiting column (null when none or already unlocked). */
   lockedColumn: LockedColumnSpec | null;
   /** Alias for `marks.rocket`: cubes that release a rocket when destroyed. */
@@ -937,6 +980,30 @@ function pickLockStones(level: Level, grid: VoxelGrid, remaining: number[]): Map
   return stones;
 }
 
+/**
+ * Muschel: picks surface cubes (never lock stones) that sit in clams, deterministically via `Rng`
+ * from the level seed. About one clam per `BALANCE.clams.cubesPerClam` cubes, clamped to min..max.
+ */
+function pickClamCells(level: Level, grid: VoxelGrid, seed: number): Set<number> {
+  const out = new Set<number>();
+  if (!level.mechanics?.clams) return out;
+  const candidates: number[] = [];
+  const { x: sx, y: sy, z: sz } = grid.size;
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (grid.color(x, y, z) !== undefined && grid.isExposed(x, y, z)) candidates.push(grid.index(x, y, z));
+      }
+    }
+  }
+  const { cubesPerClam, min, max } = BALANCE.clams;
+  const want = Math.min(candidates.length, max, Math.max(min, Math.round(grid.count / cubesPerClam)));
+  const rng = new Rng((seed ^ 0xc1a3c1a3) >>> 0);
+  rng.shuffle(candidates);
+  for (let k = 0; k < want; k++) out.add(candidates[k]!);
+  return out;
+}
+
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const mode: GameMode = opts?.mode ?? (level.kind === 'bonus' ? 'bonus' : 'normal');
   const rocketPar = opts?.rocketPar ?? null;
@@ -955,6 +1022,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const marks = pickCellMarks(level, grid, seed, mode, lockStones.size > 0 ? new Set(lockStones.keys()) : undefined);
   const innerColors = pickInnerColors(level, grid, seed);
   const iceCells = pickIceCells(level, grid);
+  const clamCells = pickClamCells(level, grid, seed);
   const lanes = lanesFor(level);
   const lockedSpec = level.mechanics?.lockedColumn;
   if (lockedSpec && (!Number.isInteger(lockedSpec.column) || lockedSpec.column < 0 || lockedSpec.column >= lanes.length)) {
@@ -991,6 +1059,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     innerColors,
     iceCells,
     lockStones,
+    clamCells,
     lockedColumn,
     get rocketCells() {
       return this.marks.rocket;
@@ -1236,6 +1305,7 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
       touchedColors.add(inner);
     }
     state.iceCells.delete(idx);
+    state.clamCells.delete(idx);
     triggerCellMarks(state, idx, { x: v.x, y: v.y, z: v.z, color: liveColor }, cause, batch);
   }
   syncBonusStars(state);
@@ -1665,8 +1735,15 @@ export function discard(state: GameState, slot: number): boolean {
   return true;
 }
 
-/** Nearest visible, unreserved cube of `color` (or any color if `null`) to `from` (ties: lower grid index). */
-function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: Vec3, color: ColorId | null, from: Vec3): Voxel | null {
+/** Nearest visible, unreserved, unblocked cube of `color` (or any color if `null`) to `from` (ties: lower grid index). */
+function pickNearestTarget(
+  grid: VoxelGrid,
+  reserved: ReadonlySet<number>,
+  blocked: ReadonlySet<number>,
+  eye: Vec3,
+  color: ColorId | null,
+  from: Vec3,
+): Voxel | null {
   let bestD = Infinity;
   let bestIndex = Infinity;
   let bestX = 0;
@@ -1679,6 +1756,7 @@ function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: 
   const fromY = from.y;
   const fromZ = from.z;
   const hasReserved = reserved.size > 0;
+  const hasBlocked = blocked.size > 0;
   const cFrom = color === null ? 0 : color;
   const cTo = color === null ? 5 : color;
   for (let c = cFrom; c <= cTo; c++) {
@@ -1696,6 +1774,7 @@ function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: 
       const d = dy * dy + dz * dz + dx * dx;
       if (d > bestD || (d === bestD && i > bestIndex)) continue;
       if (hasReserved && reserved.has(i)) continue;
+      if (hasBlocked && blocked.has(i)) continue;
       if (!isVisible(grid, x, y, z, eye)) continue;
       bestD = d;
       bestIndex = i;
@@ -1710,7 +1789,8 @@ function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: 
 
 /**
  * Visible, unreserved cube of `color` (or any color for a joker cannon when `null`)
- * nearest to the slot's cannon at the current rotation, or null.
+ * nearest to the slot's cannon at the current rotation, or null. Skips clams that are closed
+ * or close before the shot lands.
  */
 export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const { grid, level } = state;
@@ -1718,8 +1798,11 @@ export function findTarget(state: GameState, slot: number, color: ColorId | null
   const center = shapeCenter(level.size);
   const off = worldToGridOffset(slotWorldPosition(level, slot, state.lanes), state.angle, state.tilt);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
-  return pickNearestTarget(grid, state.reserved, eye, color, from);
+  const blocked = state.clamCells.size > 0 ? unshootableClams(state) : NO_CELLS;
+  return pickNearestTarget(grid, state.reserved, blocked, eye, color, from);
 }
+
+const NO_CELLS: ReadonlySet<number> = new Set();
 
 /** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */
 function shotsInPlay(state: GameState, color: ColorId): number {
@@ -1916,6 +1999,11 @@ export function step(state: GameState): void {
     }
   }
   state.angle = shapeAngle(state, 0);
+  if (state.clamCells.size > 0) {
+    const opened: number[] = [];
+    for (const idx of state.clamCells) if (clamBeat(idx, state.tick) === 0) opened.push(idx);
+    if (opened.length > 0) state.events.push({ type: 'clamOpen', cells: opened });
+  }
   const colorsBefore = remainingColorCount(activeColorCounts(state));
 
   // 1. Land projectiles. A shot destroys its reserved target unless an explosion got there first.

@@ -221,6 +221,18 @@ export const BALANCE = {
     maxDepth: 1,
   },
 
+  /** Muschel tuning: surface cubes in clams that open and close on a fixed beat (phase from the cell index). */
+  clams: {
+    /** About one clam per this many cubes. */
+    cubesPerClam: 25,
+    /** Minimum and maximum clams per level (fewer when the surface has fewer candidates). */
+    min: 6,
+    max: 18,
+    /** Seconds a clam stays open, then closed; one beat = open + closed (coprime-enough to rotation period). */
+    openSeconds: 3.5,
+    closedSeconds: 3.5,
+  },
+
   /** R2 lock stone tuning (colorless gray stone cubes with a colored lock; vanish when keyColor reaches 0). */
   lockStones: {
     /** Minimum visible outer-surface lock stones (added as a top crown when core shell alone has fewer). */

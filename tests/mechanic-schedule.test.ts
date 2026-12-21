@@ -21,6 +21,7 @@ const EXPECTED_INTRO: Readonly<Record<number, string>> = {
   64: 'hidden-back-row',
   77: 'drill',
   81: 'chain-rockets',
+  103: 'clam',
 };
 
 /** Mechanik-Ids je Level. `bonus-coins` ist die Rahmenkarte der Bonus-Art und zählt nicht, `puzzle` und `sixth-color` haben keine Karte. */

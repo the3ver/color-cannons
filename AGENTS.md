@@ -44,7 +44,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/core/level.ts`: `validateLevelFormat` (strukturelle Invarianten).
 - `src/core/palette.ts`: 6 Farben, `ColorId` = Index. `WORLD_PALETTES` / `paletteHex(worldId?)` / `colorHex(id, worldId?)`: Darstellungsfarben je Welt aus `WORLDS`, ohne Welt die Standardpalette.
 - `src/core/camera.ts`, `src/core/visibility.ts`: Kamera-Geometrie und Sichtbarkeit.
-- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau `LEVEL_COUNT` (`src/core/types.ts`, = Welten · `WORLD_SIZE`, derzeit 100), `id` 1..`LEVEL_COUNT`, steigende Schwierigkeit. Welten: `WORLD_NAMES` in `src/levels/worlds.ts`, je 25 Level. ID-Bereiche: Spezial-Level 201+, Tutorial 301..303, Bonus-Demo 901.
+- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau `LEVEL_COUNT` (`src/core/types.ts`, = Welten · `WORLD_SIZE`, derzeit 125), `id` 1..`LEVEL_COUNT`, steigende Schwierigkeit. Welten: `WORLD_NAMES` in `src/levels/worlds.ts`, je 25 Level. ID-Bereiche: Spezial-Level 201+, Tutorial 301..303, Bonus-Demo 901.
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.

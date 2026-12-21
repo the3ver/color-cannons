@@ -16,7 +16,7 @@ export interface WorldGroup<T extends { id: number }> {
 
 export const WORLD_SIZE = 25;
 
-export const WORLD_NAMES: readonly string[] = ['Blumenwiese', 'Wüste', 'Eiswelt', 'Vulkanwelt'];
+export const WORLD_NAMES: readonly string[] = ['Blumenwiese', 'Wüste', 'Eiswelt', 'Vulkanwelt', 'Korallenriff'];
 
 export const WORLDS: readonly WorldDef[] = WORLD_NAMES.map((name, i) => ({
   id: i + 1,

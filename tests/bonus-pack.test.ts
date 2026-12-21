@@ -16,7 +16,7 @@ import {
 import { type VoxelGrid, voxelDepths } from '../src/core/grid';
 import type { ColorId, Level, LevelMechanics, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
-import { worldForLevel } from '../src/levels/worlds';
+import { WORLDS, worldForLevel } from '../src/levels/worlds';
 
 function makeBonusCube(n = 9, mechanics?: LevelMechanics): Level {
   const voxels: Voxel[] = [];
@@ -261,7 +261,7 @@ describe('B4: treasure core', () => {
 });
 
 describe('shipped bonus levels (L15, 26, 39, 49, 61, 73, 81, 96)', () => {
-  const BONUS_IDS = [15, 26, 39, 49, 61, 73, 81, 96];
+  const BONUS_IDS = [15, 26, 39, 49, 61, 73, 81, 96, 107, 119];
 
   it('distributes B1-B4 across the 8 bonus levels (L15 only the coin chain, then >= 2 per world from world 2) and never all 4 at once', () => {
     const specs = LEVEL_SPECS.filter((s) => s.kind === 'bonus');
@@ -305,8 +305,8 @@ describe('shipped bonus levels (L15, 26, 39, 49, 61, 73, 81, 96)', () => {
 
     expect(allSeen).toEqual(new Set(['B1', 'B2', 'B3', 'B4']));
     expect(byWorld.get(1)).toEqual(new Set(['B1']));
-    for (const w of [2, 3, 4]) {
-      expect(byWorld.get(w)?.size, `World ${w} has >= 2 bonus mechanics`).toBeGreaterThanOrEqual(2);
+    for (const w of WORLDS.filter((world) => world.id >= 2)) {
+      expect(byWorld.get(w.id)?.size, `World ${w.id} has >= 2 bonus mechanics`).toBeGreaterThanOrEqual(2);
     }
   });
 });

@@ -4,6 +4,8 @@ import type { GameEvent } from '../core/game';
 export interface MechanicToast {
   readonly key: string;
   readonly text: string;
+  /** Minimum ticks before this key may show again; default TOAST_KEY_GAP_TICKS. */
+  readonly keyGapTicks?: number;
 }
 
 /**
@@ -20,6 +22,8 @@ export function toastForEvent(e: GameEvent): MechanicToast | null {
       return { key: 'ice', text: 'Eis gebrochen' };
     case 'unlock':
       return { key: 'unlock', text: 'Aufgeschlossen!' };
+    case 'clamOpen':
+      return { key: 'clam', text: 'Muschel offen!', keyGapTicks: CLAM_TOAST_GAP_TICKS };
     case 'columnUnlock':
       return { key: 'column', text: 'Spalte frei!' };
     case 'colorCombo':
@@ -42,15 +46,18 @@ export const TOAST_GAP_TICKS = 48;
 /** Minimum ticks before the same key may show again. */
 export const TOAST_KEY_GAP_TICKS = 180;
 
+/** Clams open every few seconds somewhere on the shape: their toast repeats much more rarely. */
+export const CLAM_TOAST_GAP_TICKS = 20 * 60;
+
 /** Decides whether a toast may show now (simulation ticks, so pause and speed factors behave). */
 export class ToastThrottle {
   private lastAny = -Infinity;
   private readonly lastByKey = new Map<string, number>();
 
-  allow(key: string, tick: number): boolean {
+  allow(key: string, tick: number, keyGapTicks = TOAST_KEY_GAP_TICKS): boolean {
     if (tick < this.lastAny + TOAST_GAP_TICKS) return false;
     const last = this.lastByKey.get(key);
-    if (last !== undefined && tick < last + TOAST_KEY_GAP_TICKS) return false;
+    if (last !== undefined && tick < last + keyGapTicks) return false;
     this.lastAny = tick;
     this.lastByKey.set(key, tick);
     return true;

@@ -4,7 +4,7 @@ import type { Level } from '../src/core/types';
 import { LEVEL_SPECS, getLevel } from '../src/levels/index';
 import { SPECIAL_LEVEL_SPECS, getSpecialLevel } from '../src/levels/special';
 import { MECHANICS, mechanicById, mechanicsOf, newMechanics } from '../src/ui/mechanics';
-import { TOAST_GAP_TICKS, TOAST_KEY_GAP_TICKS, ToastThrottle, toastForEvent } from '../src/ui/mechanic-toast';
+import { CLAM_TOAST_GAP_TICKS, TOAST_GAP_TICKS, TOAST_KEY_GAP_TICKS, ToastThrottle, toastForEvent } from '../src/ui/mechanic-toast';
 import { SEEN_ALL, SEEN_KEY, loadSeen, markSeen } from '../src/ui/seen';
 
 function memStorage(initial?: string) {
@@ -31,6 +31,12 @@ function allLevels(): { label: string; level: Level; mode: GameMode }[] {
   return out;
 }
 
+/**
+ * Mechanics whose levels are not in LEVELS yet. `clam` (Muschel, world 5) gets its levels 101..125 with
+ * PR C2; that PR adds `clams` to the schedule and removes the entry here (the test above turns red otherwise).
+ */
+const PENDING_LEVELS: ReadonlySet<string> = new Set(['clam']);
+
 describe('mechanic registry', () => {
   it('ids unique, texts and icons not empty', () => {
     expect(new Set(MECHANICS.map((m) => m.id)).size).toBe(MECHANICS.length);
@@ -42,9 +48,23 @@ describe('mechanic registry', () => {
     }
   });
 
+  it('Regeltexte nutzen deutsches Dezimalkomma statt Punkt zwischen Ziffern', () => {
+    for (const m of MECHANICS) {
+      expect(m.text, m.id).not.toMatch(/\d\.\d/);
+    }
+  });
+
   it('every mechanic is used by at least one level', () => {
     const levels = allLevels();
     for (const m of MECHANICS) {
+      if (PENDING_LEVELS.has(m.id)) {
+        // Interim exception: once a level uses it, this entry must go.
+        expect(
+          levels.some(({ level, mode }) => m.appliesTo(level, mode)),
+          `${m.id}: remove from PENDING_LEVELS`,
+        ).toBe(false);
+        continue;
+      }
       expect(
         levels.some(({ level, mode }) => m.appliesTo(level, mode)),
         m.id,
@@ -63,6 +83,7 @@ describe('mechanic registry', () => {
       chainRockets: 'chain-rockets',
       tilt: 'niche-tilt',
       hiddenBackRow: 'hidden-back-row',
+      clams: 'clam',
     };
     const markCards: Record<string, string> = {
       resonance: 'resonance',
@@ -99,6 +120,17 @@ describe('mechanic registry', () => {
     expect(ids(13)).toContain('pinata');
     expect(ids(64)).toContain('hidden-back-row');
     expect(ids(1)).toEqual([]);
+  });
+
+  it('clam card: level with clams (Kunstlevel until PR C2) shows it and pulses the clam cells', async () => {
+    const { createGame } = await import('../src/core/game');
+    const base = getLevel(20)!;
+    const level: Level = { ...base, mechanics: { ...base.mechanics, clams: true } };
+    expect(mechanicsOf(level, 'normal').map((m) => m.id)).toContain('clam');
+    expect(mechanicsOf(base, 'normal').map((m) => m.id)).not.toContain('clam');
+    const state = createGame(level);
+    expect(mechanicById('clam')!.cellsOf(state).sort()).toEqual([...state.clamCells].sort());
+    expect(mechanicById('clam')!.text).toContain('3,5 Sekunden');
   });
 
   it('newMechanics skips seen ids and honours the all-seen marker', () => {
@@ -149,6 +181,7 @@ describe('mechanic toasts', () => {
     expect(t({ type: 'iceBreak', voxel: vox })).toBe('Eis gebrochen');
     expect(t({ type: 'unlock', keyColor: 0, removed: [] })).toBe('Aufgeschlossen!');
     expect(t({ type: 'columnUnlock', column: 1, keyColor: 0 })).toBe('Spalte frei!');
+    expect(t({ type: 'clamOpen', cells: [3] })).toBe('Muschel offen!');
     expect(t({ type: 'colorCombo', color: 0, count: 2, multiplier: 1.35 })).toBe('Combo ×2');
     expect(t({ type: 'coinFound', voxel: vox, value: 2, multiplier: 1, treasure: true })).toBe('Schatz!');
     expect(t({ type: 'coinFound', voxel: vox, value: 2, multiplier: 2 })).toBe('Kette ×2!');
@@ -169,6 +202,15 @@ describe('mechanic toasts', () => {
     expect(th.allow('a', TOAST_KEY_GAP_TICKS + TOAST_GAP_TICKS)).toBe(true);
     th.reset();
     expect(th.allow('a', 0)).toBe(true);
+  });
+
+  it('clam toast repeats only after its long key gap', () => {
+    const th = new ToastThrottle();
+    const gap = toastForEvent({ type: 'clamOpen', cells: [1] })!.keyGapTicks;
+    expect(gap).toBe(CLAM_TOAST_GAP_TICKS);
+    expect(th.allow('clam', 0, gap)).toBe(true);
+    expect(th.allow('clam', TOAST_KEY_GAP_TICKS * 2, gap)).toBe(false);
+    expect(th.allow('clam', CLAM_TOAST_GAP_TICKS, gap)).toBe(true);
   });
 });
 

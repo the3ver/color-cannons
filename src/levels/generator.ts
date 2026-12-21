@@ -35,7 +35,10 @@ export type ShapeKind =
   | 'volcano'
   | 'atrium'
   | 'chalice'
-  | 'pavilion';
+  | 'pavilion'
+  | 'coral'
+  | 'jellyfish'
+  | 'nautilus';
 export type PatternKind =
   | 'stripes'
   | 'checker'
@@ -68,6 +71,231 @@ const MAX_SEED_ATTEMPTS = 64;
 const ALL_COLORS: readonly ColorId[] = PALETTE.map((entry) => entry.id);
 const PHI = (1 + Math.sqrt(5)) / 2;
 const INV_PHI = 1 / PHI;
+
+/** Distance from point (px, py, pz) to segment a-b, all in voxel units. */
+function segmentDistance(px: number, py: number, pz: number, a: readonly number[], b: readonly number[]): number {
+  const dx = b[0]! - a[0]!;
+  const dy = b[1]! - a[1]!;
+  const dz = b[2]! - a[2]!;
+  const len2 = dx * dx + dy * dy + dz * dz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - a[0]!) * dx + (py - a[1]!) * dy + (pz - a[2]!) * dz) / len2)) : 0;
+  return Math.hypot(px - a[0]! - t * dx, py - a[1]! - t * dy, pz - a[2]! - t * dz);
+}
+
+const CORAL_BASE_TOP = 0.12;
+
+/**
+ * Staghorn coral branches as segments in normalized coordinates (nx, ny, nz) with nx/nz in -1..1
+ * and ny in 0..1. Group: 0 = trunk, 1..3 = the three main limbs with their forks.
+ */
+const CORAL_SEGMENTS: readonly { a: readonly number[]; b: readonly number[]; group: number }[] = [
+  { a: [0, 0.06, 0], b: [0, 0.4, 0], group: 0 },
+  { a: [0, 0.4, 0], b: [-0.5, 0.62, 0.18], group: 1 },
+  { a: [-0.5, 0.62, 0.18], b: [-0.78, 0.9, 0.42], group: 1 },
+  { a: [-0.5, 0.62, 0.18], b: [-0.42, 0.96, -0.1], group: 1 },
+  { a: [-0.62, 0.75, 0.29], b: [-0.92, 0.78, 0.0], group: 1 },
+  { a: [0, 0.4, 0], b: [0.5, 0.6, -0.26], group: 2 },
+  { a: [0.5, 0.6, -0.26], b: [0.84, 0.88, -0.08], group: 2 },
+  { a: [0.5, 0.6, -0.26], b: [0.38, 0.92, -0.7], group: 2 },
+  { a: [0.66, 0.73, -0.17], b: [0.92, 0.7, -0.5], group: 2 },
+  { a: [0, 0.28, 0], b: [0.14, 0.56, 0.56], group: 3 },
+  { a: [0.14, 0.56, 0.56], b: [0.02, 0.98, 0.42], group: 3 },
+  { a: [0.14, 0.56, 0.56], b: [0.5, 0.84, 0.8], group: 3 },
+  { a: [0.08, 0.76, 0.49], b: [-0.3, 0.84, 0.86], group: 3 },
+];
+
+/** Branch radius in voxels: at least 1.5 so every cross-section stays >= 2 cubes thick. */
+function coralRadius(size: Size3): number {
+  return Math.max(1.5, 0.09 * Math.min(size.x, size.z));
+}
+
+/** Coral group (0..3) of the branch containing cell (x, y, z), or -1 when the cell is not on a branch. */
+function coralGroup(x: number, y: number, z: number, size: Size3): number {
+  const cx = size.x / 2;
+  const cz = size.z / 2;
+  const px = x + 0.5;
+  const py = y + 0.5;
+  const pz = z + 0.5;
+  const rad = coralRadius(size);
+  // Leave headroom so the rounded branch tips stay inside the grid.
+  const hy = size.y - rad;
+  let best = -1;
+  let bestD = Infinity;
+  for (const seg of CORAL_SEGMENTS) {
+    const a = [cx + seg.a[0]! * (cx - rad), seg.a[1]! * hy, cz + seg.a[2]! * (cz - rad)];
+    const b = [cx + seg.b[0]! * (cx - rad), seg.b[1]! * hy, cz + seg.b[2]! * (cz - rad)];
+    const d = segmentDistance(px, py, pz, a, b);
+    if (d <= rad && d < bestD) {
+      bestD = d;
+      best = seg.group;
+    }
+  }
+  return best;
+}
+
+const JELLY_TENTACLES = 6;
+const JELLY_BELL_BOTTOM = 0.52;
+
+/** Tentacle index (0..5) containing cell (x, y, z), 6 for the central oral arms, -1 otherwise. */
+function jellyTentacle(x: number, y: number, z: number, size: Size3): number {
+  const cx = size.x / 2;
+  const cz = size.z / 2;
+  const ny = (y + 0.5) / size.y;
+  if (ny > JELLY_BELL_BOTTOM + 0.06) return -1;
+  const px = x + 0.5 - cx;
+  const pz = z + 0.5 - cz;
+  // Thick wavy tentacles: radius >= 1.8 voxels keeps every slice at least 2x2 and the sway connected.
+  const rad = Math.max(1.8, 0.075 * Math.min(size.x, size.z));
+  const ring = 0.62 * Math.min(cx, cz);
+  for (let k = 0; k < JELLY_TENTACLES; k++) {
+    // All tentacles sway in phase so neighbours keep their gap.
+    const angle = (k * 2 * Math.PI) / JELLY_TENTACLES + 0.28 * Math.sin(ny * 9);
+    // Tentacles splay slightly outward toward their tips.
+    const reach = ring * (1 + 0.25 * (JELLY_BELL_BOTTOM - ny));
+    if (Math.hypot(px - reach * Math.cos(angle), pz - reach * Math.sin(angle)) <= rad) return k;
+  }
+  // Central frilled oral arms hanging from the bell.
+  if (ny >= 0.16 && Math.hypot(px, pz) <= Math.max(1.8, 0.1 * Math.min(size.x, size.z))) return JELLY_TENTACLES;
+  return -1;
+}
+
+const NAUTILUS_GROWTH = 2.2; // radius factor per full turn
+const NAUTILUS_TURNS = 2.25;
+// Whorl half-width relative to its radius so neighbouring whorls just touch (classic involute shell).
+const NAUTILUS_HALF = (NAUTILUS_GROWTH - 1) / (NAUTILUS_GROWTH + 1);
+const NAUTILUS_B = Math.log(NAUTILUS_GROWTH) / (2 * Math.PI);
+const NAUTILUS_THETA_MAX = NAUTILUS_TURNS * 2 * Math.PI;
+
+/** Spiral frame for a grid size: origin, scale `a` (radius at theta 0) and core radius, all in voxels. */
+interface NautilusFrame {
+  ox: number;
+  oy: number;
+  a: number;
+  coreR: number;
+}
+const nautilusFrames = new Map<string, NautilusFrame>();
+
+function nautilusFrame(size: Size3): NautilusFrame {
+  const key = `${size.x},${size.y},${size.z}`;
+  const cached = nautilusFrames.get(key);
+  if (cached) return cached;
+  // Bounding box of the outer shell edge for a = 1, then scale and centre it into the x-y face.
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i <= 256; i++) {
+    const theta = NAUTILUS_THETA_MAX - (2 * Math.PI * i) / 256;
+    const r = Math.exp(NAUTILUS_B * theta) * (1 + NAUTILUS_HALF);
+    const phi = nautilusPhi(theta);
+    minX = Math.min(minX, r * Math.cos(phi));
+    maxX = Math.max(maxX, r * Math.cos(phi));
+    minY = Math.min(minY, r * Math.sin(phi));
+    maxY = Math.max(maxY, r * Math.sin(phi));
+  }
+  const a = Math.min((size.x - 0.6) / (maxX - minX), (size.y - 0.6) / (maxY - minY));
+  const frame: NautilusFrame = {
+    ox: size.x / 2 - (a * (minX + maxX)) / 2,
+    oy: size.y / 2 - (a * (minY + maxY)) / 2,
+    a,
+    coreR: Math.max(2.2, a * Math.exp(NAUTILUS_B * 2 * Math.PI) * 0.9),
+  };
+  nautilusFrames.set(key, frame);
+  return frame;
+}
+
+/** Polar angle of the spiral at parameter theta: the shell coils clockwise, aperture opening downward. */
+function nautilusPhi(theta: number): number {
+  return Math.PI * 0.75 - theta;
+}
+
+/**
+ * Nautilus shell standing upright in the x-y plane: a logarithmic spiral of touching whorls that
+ * inflate in z toward the aperture, so the sutures between whorls show as grooves. Returns the
+ * spiral parameter 0..1 (0 = core, 1 = aperture) of the whorl containing the cell, or -1 outside.
+ */
+function nautilusWhorl(x: number, y: number, z: number, size: Size3): number {
+  const { ox, oy, a, coreR } = nautilusFrame(size);
+  const px = x + 0.5 - ox;
+  const py = y + 0.5 - oy;
+  const rho = Math.hypot(px, py);
+  const zOff = Math.abs(z + 0.5 - size.z / 2);
+  const halfZMax = Math.max(1.5, 0.3 * size.z);
+  // Solid umbilical core so the innermost turns never thin out below 2 cubes.
+  if (rho <= coreR) return zOff <= Math.max(1.5, 0.42 * halfZMax) ? 0 : -1;
+  const phi = Math.atan2(py, px);
+  let best = -1;
+  for (let k = -1; k <= Math.ceil(NAUTILUS_TURNS) + 1; k++) {
+    const theta = nautilusPhi(0) - phi + 2 * Math.PI * k;
+    if (theta < 0 || theta > NAUTILUS_THETA_MAX) continue;
+    const rk = a * Math.exp(NAUTILUS_B * theta);
+    const half = NAUTILUS_HALF * rk;
+    const d = (rho - rk) / half;
+    if (Math.abs(d) > 1) continue;
+    const t = theta / NAUTILUS_THETA_MAX;
+    // Round tube profile in z: thick at the whorl centre, thin at the sutures.
+    const halfZ = Math.max(1.5, halfZMax * (0.4 + 0.6 * t) * Math.sqrt(1 - 0.75 * d * d));
+    if (zOff <= halfZ && t > best) best = t;
+  }
+  return best;
+}
+
+function inCoral(x: number, y: number, z: number, size: Size3): boolean {
+  const ny = (y + 0.5) / size.y;
+  const r = Math.hypot((x + 0.5) / (size.x / 2) - 1, (z + 0.5) / (size.z / 2) - 1);
+  // Reef rock the coral grows from.
+  if (ny < CORAL_BASE_TOP && r <= 0.62 - 0.6 * ny) return true;
+  return coralGroup(x, y, z, size) >= 0;
+}
+
+function inJellyfish(x: number, y: number, z: number, size: Size3): boolean {
+  const ny = (y + 0.5) / size.y;
+  const nx = (x + 0.5) / (size.x / 2) - 1;
+  const nz = (z + 0.5) / (size.z / 2) - 1;
+  // Dome-shaped bell with a scalloped skirt.
+  if (ny >= JELLY_BELL_BOTTOM) {
+    const dy = (ny - JELLY_BELL_BOTTOM) / (1 - JELLY_BELL_BOTTOM);
+    const scallop = 0.86 + 0.07 * Math.cos(8 * Math.atan2(nz, nx));
+    if (Math.hypot(nx, nz) <= scallop * Math.sqrt(Math.max(0, 1 - dy * dy))) return true;
+  }
+  return jellyTentacle(x, y, z, size) >= 0;
+}
+
+function inNautilus(x: number, y: number, z: number, size: Size3): boolean {
+  return nautilusWhorl(x, y, z, size) >= 0;
+}
+
+/**
+ * Morphological opening with a 2x2x2 block: keeps a cell of `base` only if some fully occupied
+ * 2x2x2 block contains it. Guarantees a minimum thickness of 2 cubes along every axis.
+ */
+function inThickShape(
+  base: (x: number, y: number, z: number, size: Size3) => boolean,
+  x: number,
+  y: number,
+  z: number,
+  size: Size3,
+): boolean {
+  if (!base(x, y, z, size)) return false;
+  for (let ox = x - 1; ox <= x; ox++) {
+    if (ox < 0 || ox + 1 >= size.x) continue;
+    for (let oy = y - 1; oy <= y; oy++) {
+      if (oy < 0 || oy + 1 >= size.y) continue;
+      for (let oz = z - 1; oz <= z; oz++) {
+        if (oz < 0 || oz + 1 >= size.z) continue;
+        let full = true;
+        for (let i = 0; i < 8 && full; i++) {
+          const bx = ox + (i & 1);
+          const by = oy + ((i >> 1) & 1);
+          const bz = oz + ((i >> 2) & 1);
+          if ((bx !== x || by !== y || bz !== z) && !base(bx, by, bz, size)) full = false;
+        }
+        if (full) return true;
+      }
+    }
+  }
+  return false;
+}
 
 function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3): boolean {
   const { x: sx, y: sy, z: sz } = size;
@@ -420,6 +648,12 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       // Overhanging peristyle roof framing a wide central oculus open to the sky.
       return dx >= 0.54 || dz >= 0.54;
     }
+    case 'coral':
+      return inThickShape(inCoral, x, y, z, size);
+    case 'jellyfish':
+      return inThickShape(inJellyfish, x, y, z, size);
+    case 'nautilus':
+      return inThickShape(inNautilus, x, y, z, size);
   }
 }
 
@@ -805,6 +1039,31 @@ function makePatternColor(
           if (ny >= 0.72 && nx <= -0.5) return 5; // Abendpflaume blossom on left arm tip
           if (ny >= 0.8 && nx >= 0.5) return 4; // Oase blossom on right arm tip
           return 3; // Kaktus green trunk & arms
+        }
+        if (shape === 'coral') {
+          if (ny < CORAL_BASE_TOP && coralGroup(x, y, z, size) < 0) return ((x + z) & 1) === 0 ? 2 : 3; // sand + algae reef rock
+          const group = coralGroup(x, y, z, size);
+          const coralColors: readonly ColorId[] = [0, 1, 5, 4];
+          return coralColors[Math.max(0, group)]!; // red trunk, orange / violet / blue limbs
+        }
+        if (shape === 'jellyfish') {
+          const tentacle = jellyTentacle(x, y, z, size);
+          if (ny < JELLY_BELL_BOTTOM && tentacle >= 0) {
+            if (tentacle === JELLY_TENTACLES) return 0; // Rot oral arms
+            return ([2, 1, 3] as const)[tentacle % 3]!; // yellow / orange / green tentacles
+          }
+          if (ny < JELLY_BELL_BOTTOM + 0.1) return 0; // Rot skirt rim
+          return Math.floor(((angle + Math.PI) / (2 * Math.PI)) * 8) % 2 === 0 ? 5 : 4; // striped violet / blue bell
+        }
+        if (shape === 'nautilus') {
+          const t = nautilusWhorl(x, y, z, size);
+          if (t <= 0) return 0; // Rot umbilical core
+          const frame = nautilusFrame(size);
+          const spin = Math.atan2(y + 0.5 - frame.oy, x + 0.5 - frame.ox);
+          const stripe = Math.floor(((spin + Math.PI) / (2 * Math.PI)) * 16) % 2;
+          if (t >= 0.97) return 3; // green aperture lip
+          if (t >= 0.6) return stripe === 0 ? 1 : 2; // orange tiger stripes on the yellow outer whorl
+          return stripe === 0 ? 5 : 4; // violet / blue inner whorl
         }
         return palette[Math.floor((x + y + z) / 2) % n]!;
       };

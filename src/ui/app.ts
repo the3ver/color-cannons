@@ -41,7 +41,7 @@ import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type
 import { itemCard, itemSeenId } from './item-cards';
 import { itemUnlocked, unlockedItemIds } from './shop-unlock';
 import { paletteHex, PALETTE } from '../core/palette';
-import type { CellMarkId, ColorId, Level, SlotCount, Vec3 } from '../core/types';
+import type { CellMarkId, ColorId, Level, LevelMechanics, Vec3 } from '../core/types';
 import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
@@ -153,8 +153,8 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
-  /** Proof only: cannon slots for every normal level (`?slots=3`). */
-  slots?: SlotCount;
+  /** Proof only: mechanics merged into every normal level (`?slots=3`). */
+  mechanics?: LevelMechanics;
   /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
   bonusDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
@@ -1866,8 +1866,8 @@ export class App {
     this.pvpCountdownOverlay.hidden = true;
     if (tutorialStage === undefined) {
       this.tutorial = null;
-      const slots = this.opts.slots;
-      this.state = createGame(slots ? { ...level, mechanics: { ...level.mechanics, slots } } : level);
+      const extra = this.opts.mechanics;
+      this.state = createGame(extra ? { ...level, mechanics: { ...level.mechanics, ...extra } } : level);
       this.bonusFirstClear = loadProgress(localStorage).stars[level.id] === undefined;
       if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
       this.state.inventory = this.opts.items

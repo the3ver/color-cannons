@@ -96,8 +96,12 @@ describe('special level specs', () => {
     expect(JSON.parse(JSON.stringify(level))).toEqual(level);
   });
 
+  /** Worlds whose special level ships in a follow-up PR. */
+  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set();
+
   it('assigns every world exactly one special level, LEVEL_COUNT + WORLDS.length total levels, and wires themeWorldId', () => {
     const validWorldIds = new Set(WORLDS.map((w) => w.id));
+    const expectedWorlds = WORLDS.filter((w) => !PENDING_SPECIAL_WORLDS.has(w.id));
     const seenWorlds = new Set<number>();
     for (const spec of SPECIAL_LEVEL_SPECS) {
       expect(validWorldIds.has(spec.worldId)).toBe(true);
@@ -106,12 +110,15 @@ describe('special level specs', () => {
       expect(themeWorldId(spec.id)).toBe(spec.worldId);
       expect(getSpecialLevelsForWorld(spec.worldId)).toEqual([spec]);
     }
-    for (const world of WORLDS) {
+    for (const world of expectedWorlds) {
       expect(getSpecialLevelsForWorld(world.id).length).toBe(1);
     }
+    for (const worldId of PENDING_SPECIAL_WORLDS) {
+      expect(getSpecialLevelsForWorld(worldId).length, `world ${worldId}: remove from PENDING_SPECIAL_WORLDS`).toBe(0);
+    }
     expect(LEVELS.length).toBe(LEVEL_COUNT);
-    expect(SPECIAL_LEVEL_SPECS.length).toBe(WORLDS.length);
-    expect(LEVELS.length + SPECIAL_LEVEL_SPECS.length).toBeGreaterThanOrEqual(LEVEL_COUNT + WORLDS.length);
+    expect(SPECIAL_LEVEL_SPECS.length).toBe(expectedWorlds.length);
+    expect(LEVELS.length + SPECIAL_LEVEL_SPECS.length).toBeGreaterThanOrEqual(LEVEL_COUNT + expectedWorlds.length);
   });
 
   it('ships frost-armor (id 202) in world 3 (Eiswelt), unlocks after L55, has its own icon, and is bot-solvable', () => {

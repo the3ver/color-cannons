@@ -82,6 +82,8 @@ function segmentDistance(px: number, py: number, pz: number, a: readonly number[
   return Math.hypot(px - a[0]! - t * dx, py - a[1]! - t * dy, pz - a[2]! - t * dz);
 }
 
+const CORAL_BASE_TOP = 0.12;
+
 /**
  * Staghorn coral branches as segments in normalized coordinates (nx, ny, nz) with nx/nz in -1..1
  * and ny in 0..1. Group: 0 = trunk, 1..3 = the three main limbs with their forks.
@@ -242,7 +244,7 @@ function inCoral(x: number, y: number, z: number, size: Size3): boolean {
   const ny = (y + 0.5) / size.y;
   const r = Math.hypot((x + 0.5) / (size.x / 2) - 1, (z + 0.5) / (size.z / 2) - 1);
   // Reef rock the coral grows from.
-  if (ny < 0.12 && r <= 0.62 - 0.6 * ny) return true;
+  if (ny < CORAL_BASE_TOP && r <= 0.62 - 0.6 * ny) return true;
   return coralGroup(x, y, z, size) >= 0;
 }
 
@@ -1039,7 +1041,7 @@ function makePatternColor(
           return 3; // Kaktus green trunk & arms
         }
         if (shape === 'coral') {
-          if (ny < 0.12 && coralGroup(x, y, z, size) < 0) return ((x + z) & 1) === 0 ? 2 : 3; // sand + algae reef rock
+          if (ny < CORAL_BASE_TOP && coralGroup(x, y, z, size) < 0) return ((x + z) & 1) === 0 ? 2 : 3; // sand + algae reef rock
           const group = coralGroup(x, y, z, size);
           const coralColors: readonly ColorId[] = [0, 1, 5, 4];
           return coralColors[Math.max(0, group)]!; // red trunk, orange / violet / blue limbs

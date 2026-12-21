@@ -19,7 +19,7 @@ const level = generateLevel({
   seed: num('seed', 100),
 });
 const state = createGame(level);
-state.angle = num('angle', 0.6);
+state.dragAngle = num('angle', 0.6);
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const view = new GameView(canvas);
 view.setState(state);

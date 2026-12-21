@@ -21,8 +21,16 @@ try {
     const [shape, dims = '21,21,21', seed = '100', angle = '0.6'] = item.split(':');
     const [x, y, z] = dims.split(',');
     const url = `http://127.0.0.1:${port}/scripts/shape-preview.html?shape=${shape}&x=${x}&y=${y}&z=${z}&seed=${seed}&angle=${angle}`;
-    await page.goto(url);
-    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    let onError;
+    const pageError = new Promise((_, reject) => {
+      onError = (err) => reject(new Error(`pageerror on ${item}: ${err.message}`));
+      page.once('pageerror', onError);
+    });
+    try {
+      await Promise.race([page.goto(url).then(() => page.waitForSelector('body[data-ready="1"]', { timeout: 60000 })), pageError]);
+    } finally {
+      page.off('pageerror', onError);
+    }
     const file = `${outDir}/${shape}-${x}x${y}x${z}.png`;
     await page.screenshot({ path: file });
     console.log(file, await page.textContent('#label'));

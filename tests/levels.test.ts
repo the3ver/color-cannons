@@ -9,7 +9,7 @@ import { LEVEL_COUNT, MAX_COLORS, MAX_SIZE, MIN_COLORS, type ColorId, type Level
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
 import { getLevel, LEVEL_SPECS, LEVELS } from '../src/levels/index';
-import { worldForLevel } from '../src/levels/worlds';
+import { WORLDS, worldForLevel } from '../src/levels/worlds';
 
 function distinctColors(level: Level): number {
   return new Set(level.voxels.map((v) => v.color)).size;
@@ -51,6 +51,7 @@ describe('shipped LEVELS', () => {
       3: 6400,
       4: 7000,
     };
+    expect(Object.keys(WORLD_MAX_CUBES).map(Number), 'corridor cap per world').toEqual(WORLDS.map((w) => w.id));
 
     for (let i = 0; i < LEVELS.length; i++) {
       const curr = LEVELS[i]!;

@@ -128,7 +128,7 @@ export class CubeInstances {
   private readonly tmpColor = new THREE.Color();
   /** Hex per ColorId in the level's world theme. */
   private readonly palette: readonly number[];
-  /** World theme ID (1..4) of the running level, or undefined (tutorial). */
+  /** World theme ID (`WORLDS`) of the running level, or undefined (tutorial). */
   private readonly worldId: number | undefined;
   /** Optional per-instance color symbol attribute (`aSymbol`) on `cubes.geometry`. */
   private readonly symbolAttr: THREE.InstancedBufferAttribute | undefined;

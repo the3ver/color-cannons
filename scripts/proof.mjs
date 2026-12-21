@@ -31,6 +31,7 @@ async function loadProofLevels() {
     }
     const { BALANCE } = await vite.ssrLoadModule('/src/core/balance.ts');
     const { WORLDS } = await vite.ssrLoadModule('/src/levels/worlds.ts');
+    const { SPECIAL_LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/special.ts');
     // First level of each world that is not a bonus level (bonus levels skip the shop); Shop C unlocks follow WORLDS.
     const shopLevels = WORLDS.map((w) => LEVEL_SPECS.find((s) => s.id >= w.start && s.id <= w.end && s.kind !== 'bonus').id);
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
@@ -43,6 +44,9 @@ async function loadProofLevels() {
       storageVersion: STORAGE_VERSION,
       prices: BALANCE.items.prices,
       worldStarts: WORLDS.map((w) => w.start),
+      worlds: WORLDS.map(({ id, name, start, end }) => ({ id, name, start, end })),
+      levelCount: LEVEL_SPECS.length,
+      specialCount: SPECIAL_LEVEL_SPECS.length,
       shopLevels,
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
       pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
@@ -2879,23 +2883,19 @@ try {
   });
 
   section('27', 'world-themes', 'page', async () => {
-    // 27. Level worlds 1..4: own background (data-world, CSS) and cube/cannon palette per world.
+    // 27. Level worlds (WORLDS): own background (data-world, CSS) and cube/cannon palette per world.
     await page.setViewportSize(phone.viewport);
     await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: { stars: {} } });
     const listTitles = await page.$$eval('.world-title', (els) => els.map((e) => e.textContent));
-    for (const name of ['Blumenwiese', 'Wüste', 'Eiswelt', 'Vulkanwelt']) {
+    for (const { name } of PROOF_LEVELS.worlds) {
       if (!listTitles.some((t) => t?.includes(name))) throw new Error(`world title ${name} missing: ${listTitles}`);
     }
     const listWorld = await page.getAttribute('#app', 'data-world');
     if (listWorld !== null) throw new Error(`level list must not carry a world theme, got ${listWorld}`);
     await capture(page, { path: `${OUT}/27a-world-list.png` });
 
-    const worlds = [
-      [1, 1],
-      [2, 28],
-      [3, 51],
-      [4, 76],
-    ];
+    // First non-bonus level of each world (bonus levels run a different flow).
+    const worlds = PROOF_LEVELS.worlds.map((w, i) => [w.id, PROOF_LEVELS.shopLevels[i]]);
     for (const [world, level] of worlds) {
       await page.goto(`${BASE}?level=${level}&autoplay=1&speed=16`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
@@ -2919,27 +2919,27 @@ try {
       if (!look.bg.includes('svg') || !look.bg.includes('gradient'))
         throw new Error(`world ${world}: no themed background: ${look.bg.slice(0, 120)}`);
       if (look.cannons.length === 0) throw new Error(`world ${world}: no cannons on the board`);
-      await capture(page, { path: `${OUT}/27${'bcde'[world - 1]}-world${world}-level${level}.png` });
+      await capture(page, { path: `${OUT}/27${String.fromCharCode(97 + world)}-world${world}-level${level}.png` });
       console.log(`world-themes 27: world ${world} level ${level}: bg-top ${look.top}, cannons ${[...new Set(look.cannons)].join(' ')}`);
     }
     // Cannon colors come from the world palette (checked against src/core/palette.ts in tests/app.test.ts).
     await page.click('.game .hud-back');
     await page.waitForSelector('#app[data-screen="list"]');
     const backWorld = await page.getAttribute('#app', 'data-world');
-    if (backWorld !== null) throw new Error(`world theme sticks to the level list after leaving level 76: ${backWorld}`);
+    if (backWorld !== null) throw new Error(`world theme sticks to the level list after leaving level ${worlds.at(-1)[1]}: ${backWorld}`);
   });
 
   section('28', 'level-labels', 'page', async () => {
-    // 28. Level labels: every level card (1..100 + special) and in-game HUD shows exactly one
+    // 28. Level labels: every level card (1..LEVEL_COUNT + special) and in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
     const ctx = await browser.newContext(phone);
     await seedSeenAll(ctx);
     const lp = watch(await ctx.newPage());
     try {
-      // Levels 1..80 cleared: HUD labels are checked in all four worlds (themed backgrounds, data-world).
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, 3]));
-      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: stars80 } });
-      await lp.waitForSelector('.level-btn[data-level="100"]');
+      // Levels up to the 5th of the last world cleared: HUD labels are checked in every world (themed backgrounds, data-world).
+      const starsAll = Object.fromEntries(Array.from({ length: PROOF_LEVELS.worlds.at(-1).start + 4 }, (_, i) => [i + 1, 3]));
+      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: starsAll } });
+      await lp.waitForSelector(`.level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const listCheck = await lp.evaluate(() => {
         const levelBtns = [...document.querySelectorAll('.level-btn')];
@@ -2972,7 +2972,12 @@ try {
           labels: Object.fromEntries(bgs),
         };
       });
-      if (listCheck.levelCount !== 100 || listCheck.specialCount < 1 || listCheck.bad.length > 0 || listCheck.distinctBgs !== 4) {
+      if (
+        listCheck.levelCount !== PROOF_LEVELS.levelCount ||
+        listCheck.specialCount < 1 ||
+        listCheck.bad.length > 0 ||
+        listCheck.distinctBgs !== 4
+      ) {
         throw new Error(`level-labels list check failed: ${JSON.stringify(listCheck)}`);
       }
       // Scroll to top so Special + Welt 1 (Fun, Rätsel) are clearly visible.
@@ -3050,7 +3055,7 @@ try {
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
 
       console.log(
-        `level-labels 28: 100 levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
+        `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
           `HUD Bonus, Rätsel, Spezial + worlds 2-4 (Bonus, Fun, Rätsel) clean at 412px & 360px`,
       );
     } finally {
@@ -3059,27 +3064,26 @@ try {
   });
 
   section('29', 'world-list-themes', 'page', async () => {
-    // 29. Level list world themes: each .world-section carries data-world 1..4 with its themed
-    // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d)
-    // and tablet 768x1024 (29e).
+    // 29. Level list world themes: each .world-section carries its data-world (WORLDS) with its themed
+    // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d, then 29f..,
+    // letter e skipped) and tablet 768x1024 (29e, last world).
     const ctx = await browser.newContext(phone);
     await seedSeenAll(ctx);
     const wp = watch(await ctx.newPage());
     try {
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
-      const bestTimeMs = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, 18000 + i * 250]));
-      await seedStorage(wp, { wallet: { coins: 120, items: {} }, progress: { stars: stars80, bestTimeMs } });
-      await wp.waitForSelector('.world-section[data-world="4"] .level-btn[data-level="100"]');
+      // Stars up to the 5th level of the last world unlock every world section.
+      const lastWorld = PROOF_LEVELS.worlds.at(-1);
+      const starred = lastWorld.start + 4;
+      const stars = Object.fromEntries(Array.from({ length: starred }, (_, i) => [i + 1, (i % 3) + 1]));
+      const bestTimeMs = Object.fromEntries(Array.from({ length: starred }, (_, i) => [i + 1, 18000 + i * 250]));
+      await seedStorage(wp, { wallet: { coins: 120, items: {} }, progress: { stars, bestTimeMs } });
+      await wp.waitForSelector(`.world-section[data-world="${lastWorld.id}"] .level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const appWorld = await wp.getAttribute('#app', 'data-world');
       if (appWorld !== null) throw new Error(`world-list 29: #app must not have data-world on list, got ${appWorld}`);
 
-      const worlds = [
-        [1, 'Blumenwiese', '29a-world-list-w1.png'],
-        [2, 'Wüste', '29b-world-list-w2.png'],
-        [3, 'Eiswelt', '29c-world-list-w3.png'],
-        [4, 'Vulkanwelt', '29d-world-list-w4.png'],
-      ];
+      // 29e stays the tablet shot, so world files skip the letter e.
+      const worlds = PROOF_LEVELS.worlds.map((w, i) => [w.id, w.name, `29${'abcdfghijk'[i]}-world-list-w${w.id}.png`]);
       for (const [id, name, file] of worlds) {
         await wp.click(`.world-pill[data-world="${id}"]`);
         const info = await wp.evaluate((wid) => {
@@ -3122,8 +3126,8 @@ try {
       // 29e: Tablet portrait 768x1024 (3-column grid + themed world banners).
       await wp.setViewportSize({ width: 768, height: 1024 });
       await wp.waitForTimeout(100);
-      const tablet = await wp.evaluate(() => {
-        const sec = document.querySelector('.world-section[data-world="4"]');
+      const tablet = await wp.evaluate((wid) => {
+        const sec = document.querySelector(`.world-section[data-world="${wid}"]`);
         sec?.scrollIntoView({ behavior: 'instant', block: 'start' });
         const grid = sec?.querySelector('.level-grid');
         const header = sec?.querySelector('.world-header');
@@ -3134,12 +3138,12 @@ try {
           bgImage: header ? getComputedStyle(header).backgroundImage : '',
           fitsViewport: rect ? rect.left >= 0 && rect.right <= window.innerWidth : false,
         };
-      });
+      }, lastWorld.id);
       if (tablet.cols !== 3 || !tablet.bgImage.includes('svg') || !tablet.fitsViewport) {
         throw new Error(`world-list 29e tablet check failed: ${JSON.stringify(tablet)}`);
       }
       await capture(wp, { path: `${OUT}/29e-world-list-tablet.png` });
-      console.log('world-list 29: worlds 1-4 themed banners (SVG + gradient) + tablet 768x1024 (3 cols) ok');
+      console.log(`world-list 29: worlds 1-${lastWorld.id} themed banners (SVG + gradient) + tablet 768x1024 (3 cols) ok`);
     } finally {
       await ctx.close();
     }
@@ -3153,9 +3157,10 @@ try {
     await seedSeenAll(ctx);
     const jp = watch(await ctx.newPage());
     try {
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
-      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars: stars80, bestTimeMs: {} } });
-      await jp.waitForSelector('.world-section[data-world="4"] .level-btn[data-level="100"]');
+      const lastWorld = PROOF_LEVELS.worlds.at(-1);
+      const stars = Object.fromEntries(Array.from({ length: lastWorld.start + 4 }, (_, i) => [i + 1, (i % 3) + 1]));
+      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars, bestTimeMs: {} } });
+      await jp.waitForSelector(`.world-section[data-world="${lastWorld.id}"] .level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const checkCase = async (label, width, height, safeTopPx, shotWorld, shotFile) => {
         await jp.setViewportSize({ width, height });
@@ -3165,7 +3170,7 @@ try {
         await jp.waitForTimeout(100);
         const failures = [];
         const summary = [];
-        for (const wid of [1, 2, 3, 4]) {
+        for (const { id: wid } of PROOF_LEVELS.worlds) {
           await jp.click(`.world-pill[data-world="${wid}"]`);
           // Wait for layout & scroll to settle.
           await jp.evaluate(async () => {
@@ -4123,8 +4128,13 @@ try {
       regular: document.querySelectorAll('.level-btn').length,
       special: document.querySelectorAll('.special-btn').length,
     }));
-    if (counts.regular !== 100 || counts.special !== 4) {
-      throw new Error(`all-specials-4worlds 41: expected 100 regular + 4 special cards, got ${JSON.stringify(counts)}`);
+    if (counts.regular !== PROOF_LEVELS.levelCount || counts.special !== PROOF_LEVELS.specialCount) {
+      throw new Error(
+        `all-specials-4worlds 41: expected ${PROOF_LEVELS.levelCount} regular + ${PROOF_LEVELS.specialCount} special cards, got ${JSON.stringify(counts)}`,
+      );
+    }
+    if (specials.length !== PROOF_LEVELS.specialCount) {
+      throw new Error(`all-specials-4worlds 41: proof covers ${specials.length} of ${PROOF_LEVELS.specialCount} special levels`);
     }
     const summary = [];
     for (const sp of specials) {
@@ -4185,7 +4195,7 @@ try {
       summary.push(`W${sp.world}:${sp.slug}=${stars}*`);
     }
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
-    console.log(`all-specials-4worlds 41: 100 regular + 4 special (${summary.join(', ')}) ok`);
+    console.log(`all-specials-4worlds 41: ${counts.regular} regular + ${counts.special} special (${summary.join(', ')}) ok`);
   });
 
   // 42: R2 lock stones (first lockStones level): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.

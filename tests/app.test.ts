@@ -2003,8 +2003,8 @@ describe('App (jsdom)', () => {
       new App(root);
       const pills = root.querySelectorAll<HTMLButtonElement>('.world-pill');
       const sections = root.querySelectorAll<HTMLElement>('.world-section');
-      expect(pills).toHaveLength(4);
-      expect(sections).toHaveLength(4);
+      expect(pills).toHaveLength(WORLDS.length);
+      expect(sections).toHaveLength(WORLDS.length);
       expect(pills[0]!.classList.contains('active')).toBe(true);
       expect(pills[0]!.getAttribute('aria-current')).toBe('true');
 
@@ -2449,7 +2449,7 @@ describe('App (jsdom)', () => {
     it('renders exactly one level label with icon and text on every level card and special card', () => {
       new App(root);
       const levelBtns = [...root.querySelectorAll<HTMLElement>('.level-btn')];
-      expect(levelBtns.length).toBe(100);
+      expect(levelBtns.length).toBe(LEVEL_COUNT);
       for (const btn of levelBtns) {
         const badges = btn.querySelectorAll<HTMLElement>('.level-label');
         expect(badges.length, `level ${btn.dataset.level}`).toBe(1);

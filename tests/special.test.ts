@@ -32,6 +32,7 @@ import {
   getSpecialLevelsForWorld,
   SPECIAL_LEVEL_SPECS,
 } from '../src/levels/special';
+import { LEVEL_COUNT } from '../src/core/types';
 import { themeWorldId, WORLDS } from '../src/levels/worlds';
 import { specialIconSvg } from '../src/render/stage-fx';
 import { isSpecialUnlocked, UNLOCK_ALL_KEY } from '../src/ui/progress';
@@ -79,7 +80,7 @@ function greedyRocketClear(state: GameState): number {
 }
 
 describe('special level specs', () => {
-  it('ships rockets-only (id 201) in world 4 outside regular LEVELS (1..100) and passes checkLevel', () => {
+  it('ships rockets-only (id 201) in world 4 outside regular LEVELS (1..LEVEL_COUNT) and passes checkLevel', () => {
     expect(SPECIAL_LEVEL_SPECS.length).toBeGreaterThanOrEqual(1);
     const { spec, level } = getSpecialLevel('rockets-only');
     expect(spec.id).toBe(201);
@@ -95,7 +96,7 @@ describe('special level specs', () => {
     expect(JSON.parse(JSON.stringify(level))).toEqual(level);
   });
 
-  it('assigns every world (1..4) exactly one special level, >= 104 total levels, and wires themeWorldId', () => {
+  it('assigns every world exactly one special level, LEVEL_COUNT + WORLDS.length total levels, and wires themeWorldId', () => {
     const validWorldIds = new Set(WORLDS.map((w) => w.id));
     const seenWorlds = new Set<number>();
     for (const spec of SPECIAL_LEVEL_SPECS) {
@@ -108,9 +109,9 @@ describe('special level specs', () => {
     for (const world of WORLDS) {
       expect(getSpecialLevelsForWorld(world.id).length).toBe(1);
     }
-    expect(LEVELS.length).toBe(100);
-    expect(SPECIAL_LEVEL_SPECS.length).toBe(4);
-    expect(LEVELS.length + SPECIAL_LEVEL_SPECS.length).toBeGreaterThanOrEqual(104);
+    expect(LEVELS.length).toBe(LEVEL_COUNT);
+    expect(SPECIAL_LEVEL_SPECS.length).toBe(WORLDS.length);
+    expect(LEVELS.length + SPECIAL_LEVEL_SPECS.length).toBeGreaterThanOrEqual(LEVEL_COUNT + WORLDS.length);
   });
 
   it('ships frost-armor (id 202) in world 3 (Eiswelt), unlocks after L55, has its own icon, and is bot-solvable', () => {

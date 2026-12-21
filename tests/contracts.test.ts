@@ -5,13 +5,26 @@ import { Rng } from '../src/core/rng';
 import { LEVEL_COUNT, MAX_SIZE, type Level } from '../src/core/types';
 import { LEVEL_SPECS, LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
+import { BONUS_DEMO_SPEC } from '../src/levels/bonus-demo';
+import { SPECIAL_LEVEL_SPECS } from '../src/levels/special';
+import { TUTORIAL_LEVELS } from '../src/levels/tutorial';
+import { WORLD_SIZE, WORLDS } from '../src/levels/worlds';
 
 describe('level format', () => {
   it(`ships ${LEVEL_COUNT} levels with ids 1..${LEVEL_COUNT}`, () => {
     expect(LEVEL_COUNT).toBe(LEVEL_SPECS.length);
+    expect(LEVEL_COUNT).toBe(WORLDS.length * WORLD_SIZE);
     expect(MAX_SIZE).toBe(24);
     expect(LEVELS.map((l) => l.id)).toEqual(Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1));
   }, 60000);
+
+  it('special, tutorial and bonus-demo ids lie above all regular level ids and never collide', () => {
+    const extra = [...SPECIAL_LEVEL_SPECS.map((s) => s.id), ...TUTORIAL_LEVELS.map((t) => t.level.id), BONUS_DEMO_SPEC.id];
+    expect(TUTORIAL_LEVELS.map((t) => t.level.id)).toEqual([301, 302, 303]);
+    expect(BONUS_DEMO_SPEC.id).toBe(901);
+    expect(Math.min(...extra)).toBeGreaterThan(LEVEL_COUNT);
+    expect(new Set(extra).size).toBe(extra.length);
+  });
 
   it('every shipped level passes the checker', () => {
     for (const level of LEVELS) expect(checkLevel(level), level.name).toMatchObject({ ok: true, errors: [] });

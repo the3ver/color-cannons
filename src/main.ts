@@ -1,5 +1,6 @@
 import './style.css';
 import { parseInventory } from './core/items';
+import type { LevelMechanics } from './core/types';
 import { App, type AppOptions } from './ui/app';
 import { resetOldStorage } from './ui/storage-version';
 
@@ -27,8 +28,12 @@ if (special) opts.special = special;
 // Proof helper: start inventory for every level, e.g. ?items=rocket:3.
 const items = params.get('items');
 if (items) opts.items = parseInventory(items);
-// Proof helper: cannon slots for every level, e.g. ?slots=3.
+// Proof helper: mechanics for every level, e.g. ?slots=3.
+const mechanics: LevelMechanics = {};
 const slots = Number(params.get('slots'));
-if (slots === 3 || slots === 4) opts.slots = slots;
+if (slots === 3 || slots === 4) mechanics.slots = slots;
+// Proof helper: clams (Muschel) on every level, e.g. ?level=20&clams=1.
+if (params.get('clams') === '1') mechanics.clams = true;
+if (Object.keys(mechanics).length > 0) opts.mechanics = mechanics;
 
 new App(root, opts);

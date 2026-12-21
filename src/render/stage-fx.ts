@@ -507,3 +507,71 @@ export function specialIconSvg(icon: SpecialIconId): string {
   if (icon === 'spores') return sporesSvg();
   return rocketSvg();
 }
+
+/** Look of the Muschel shell (shared by the texture, the overlay and the tests). */
+export const CLAM_LOOK = {
+  /** Box edge: a bit larger than the cube (1), so a closed shell hides the cube's color completely. */
+  size: 1.12,
+  /** Height of each jaw of an open clam, in cube units. */
+  jaw: 0.3,
+  /** How far an open clam's upper jaw rises above the closed position. */
+  gape: 0.32,
+  light: '#fff6e4',
+  base: '#e9cfa3',
+  rib: '#8a5a32',
+  /** Dark outline, so the cream shell stands out against light and dark cubes alike. */
+  edge: '#3b2414',
+} as const;
+
+/** Face texture of a clam shell: cream scallop with brown ribs fanning out from the hinge and a dark rim. */
+export function clamShellTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  if (g) {
+    const { light, base, rib } = CLAM_LOOK;
+    const grad = g.createRadialGradient(size / 2, size, size * 0.1, size / 2, size, size * 1.1);
+    grad.addColorStop(0, light);
+    grad.addColorStop(1, base);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    g.strokeStyle = rib;
+    g.lineWidth = 6;
+    g.lineCap = 'round';
+    for (let k = 0; k <= 6; k++) {
+      const a = Math.PI * (0.12 + (0.76 * k) / 6);
+      g.beginPath();
+      g.moveTo(size / 2, size * 0.96);
+      g.lineTo(size / 2 - Math.cos(a) * size * 0.9, size * 0.96 - Math.sin(a) * size * 0.9);
+      g.stroke();
+    }
+    g.strokeStyle = CLAM_LOOK.edge;
+    g.lineWidth = size * 0.1;
+    g.strokeRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Instanced clam shells: a closed clam is one full shell box, an open one a lower and a raised upper jaw. One draw call. */
+export class ClamOverlay {
+  readonly geometry = new THREE.BoxGeometry(CLAM_LOOK.size, CLAM_LOOK.size, CLAM_LOOK.size);
+  readonly material = new THREE.MeshBasicMaterial({ map: clamShellTexture() });
+
+  /** `clams` = number of clam cells; an open clam needs two instances. */
+  create(clams: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, 2 * clams));
+    mesh.count = 0;
+    mesh.raycast = () => {}; // pickCube only targets the cube mesh
+    return mesh;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.map?.dispose();
+    this.material.dispose();
+  }
+}

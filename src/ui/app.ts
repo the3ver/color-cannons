@@ -5,6 +5,7 @@ import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/b
 import { cameraInGrid } from '../core/camera';
 import { bonusReward, levelReward } from '../core/coins';
 import {
+  countOpenClams,
   activeColorCombo,
   activeColorCounts,
   coinChainMultiplier,
@@ -41,7 +42,7 @@ import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type
 import { itemCard, itemSeenId } from './item-cards';
 import { itemUnlocked, unlockedItemIds } from './shop-unlock';
 import { paletteHex, PALETTE } from '../core/palette';
-import type { CellMarkId, ColorId, Level, SlotCount, Vec3 } from '../core/types';
+import type { CellMarkId, ColorId, Level, LevelMechanics, Vec3 } from '../core/types';
 import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
@@ -153,8 +154,8 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
-  /** Proof only: cannon slots for every normal level (`?slots=3`). */
-  slots?: SlotCount;
+  /** Proof only: mechanics merged into every normal level (`?slots=3`, `?clams=1`). */
+  mechanics?: LevelMechanics;
   /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
   bonusDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
@@ -768,6 +769,8 @@ export class App {
     this.root.dataset.iceBreaks = '';
     this.root.dataset.lockStonesLeft = '';
     this.root.dataset.lockStonesUnlocked = '';
+    this.root.dataset.clams = '';
+    this.root.dataset.clamsOpen = '';
     this.root.dataset.lockedColumn = '';
     this.root.dataset.lockedColumnColor = '';
     this.root.dataset.columnUnlocks = '';
@@ -1866,8 +1869,8 @@ export class App {
     this.pvpCountdownOverlay.hidden = true;
     if (tutorialStage === undefined) {
       this.tutorial = null;
-      const slots = this.opts.slots;
-      this.state = createGame(slots ? { ...level, mechanics: { ...level.mechanics, slots } } : level);
+      const extra = this.opts.mechanics;
+      this.state = createGame(extra ? { ...level, mechanics: { ...level.mechanics, ...extra } } : level);
       this.bonusFirstClear = loadProgress(localStorage).stars[level.id] === undefined;
       if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
       this.state.inventory = this.opts.items
@@ -2244,6 +2247,9 @@ export class App {
         this.syncSandstormView();
         this.audio.play('sandstorm');
         vibrate(HAPTICS.activate);
+        break;
+      case 'clamOpen':
+        // The clam overlay follows `isClamOpen` every frame; the toast comes from `toastForEvent`.
         break;
       case 'sandstormEnd':
         this.sandstormEnds++;
@@ -2666,6 +2672,8 @@ export class App {
     this.root.dataset.twoStageLeft = String(state.innerColors.size);
     this.root.dataset.iceLeft = String(state.iceCells.size);
     this.root.dataset.lockStonesLeft = String(state.lockStones.size);
+    this.root.dataset.clams = String(state.clamCells.size);
+    this.root.dataset.clamsOpen = String(countOpenClams(state));
     this.root.dataset.stageHits = String(this.stageHits);
     this.root.dataset.iceBreaks = String(this.iceBreaks);
     this.root.dataset.lockStonesUnlocked = String(this.lockStonesUnlocked);
@@ -3676,7 +3684,7 @@ export class App {
   private showMechanicToast(state: GameState, e: GameEvent): void {
     if (this.tutorial) return;
     const toast = toastForEvent(e);
-    if (!toast || !this.toastThrottle.allow(toast.key, state.tick)) return;
+    if (!toast || !this.toastThrottle.allow(toast.key, state.tick, toast.keyGapTicks)) return;
     this.mechToast.textContent = toast.text;
     this.mechToast.hidden = false;
     this.mechToast.classList.remove('show');

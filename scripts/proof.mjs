@@ -31,6 +31,7 @@ async function loadProofLevels() {
     }
     const { BALANCE } = await vite.ssrLoadModule('/src/core/balance.ts');
     const { WORLDS } = await vite.ssrLoadModule('/src/levels/worlds.ts');
+    const { SPECIAL_LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/special.ts');
     // First level of each world that is not a bonus level (bonus levels skip the shop); Shop C unlocks follow WORLDS.
     const shopLevels = WORLDS.map((w) => LEVEL_SPECS.find((s) => s.id >= w.start && s.id <= w.end && s.kind !== 'bonus').id);
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
@@ -45,6 +46,7 @@ async function loadProofLevels() {
       worldStarts: WORLDS.map((w) => w.start),
       worlds: WORLDS.map(({ id, name, start, end }) => ({ id, name, start, end })),
       levelCount: LEVEL_SPECS.length,
+      specialCount: SPECIAL_LEVEL_SPECS.length,
       shopLevels,
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
       pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
@@ -2928,16 +2930,16 @@ try {
   });
 
   section('28', 'level-labels', 'page', async () => {
-    // 28. Level labels: every level card (1..100 + special) and in-game HUD shows exactly one
+    // 28. Level labels: every level card (1..LEVEL_COUNT + special) and in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
     const ctx = await browser.newContext(phone);
     await seedSeenAll(ctx);
     const lp = watch(await ctx.newPage());
     try {
-      // Levels 1..80 cleared: HUD labels are checked in all four worlds (themed backgrounds, data-world).
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, 3]));
-      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: stars80 } });
-      await lp.waitForSelector('.level-btn[data-level="100"]');
+      // Levels up to the 5th of the last world cleared: HUD labels are checked in every world (themed backgrounds, data-world).
+      const starsAll = Object.fromEntries(Array.from({ length: PROOF_LEVELS.worlds.at(-1).start + 4 }, (_, i) => [i + 1, 3]));
+      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: starsAll } });
+      await lp.waitForSelector(`.level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const listCheck = await lp.evaluate(() => {
         const levelBtns = [...document.querySelectorAll('.level-btn')];
@@ -2970,7 +2972,12 @@ try {
           labels: Object.fromEntries(bgs),
         };
       });
-      if (listCheck.levelCount !== 100 || listCheck.specialCount < 1 || listCheck.bad.length > 0 || listCheck.distinctBgs !== 4) {
+      if (
+        listCheck.levelCount !== PROOF_LEVELS.levelCount ||
+        listCheck.specialCount < 1 ||
+        listCheck.bad.length > 0 ||
+        listCheck.distinctBgs !== 4
+      ) {
         throw new Error(`level-labels list check failed: ${JSON.stringify(listCheck)}`);
       }
       // Scroll to top so Special + Welt 1 (Fun, Rätsel) are clearly visible.
@@ -3048,7 +3055,7 @@ try {
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
 
       console.log(
-        `level-labels 28: 100 levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
+        `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
           `HUD Bonus, Rätsel, Spezial + worlds 2-4 (Bonus, Fun, Rätsel) clean at 412px & 360px`,
       );
     } finally {
@@ -3150,9 +3157,10 @@ try {
     await seedSeenAll(ctx);
     const jp = watch(await ctx.newPage());
     try {
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
-      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars: stars80, bestTimeMs: {} } });
-      await jp.waitForSelector('.world-section[data-world="4"] .level-btn[data-level="100"]');
+      const lastWorld = PROOF_LEVELS.worlds.at(-1);
+      const stars = Object.fromEntries(Array.from({ length: lastWorld.start + 4 }, (_, i) => [i + 1, (i % 3) + 1]));
+      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars, bestTimeMs: {} } });
+      await jp.waitForSelector(`.world-section[data-world="${lastWorld.id}"] .level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const checkCase = async (label, width, height, safeTopPx, shotWorld, shotFile) => {
         await jp.setViewportSize({ width, height });
@@ -3162,7 +3170,7 @@ try {
         await jp.waitForTimeout(100);
         const failures = [];
         const summary = [];
-        for (const wid of [1, 2, 3, 4]) {
+        for (const { id: wid } of PROOF_LEVELS.worlds) {
           await jp.click(`.world-pill[data-world="${wid}"]`);
           // Wait for layout & scroll to settle.
           await jp.evaluate(async () => {
@@ -4120,8 +4128,13 @@ try {
       regular: document.querySelectorAll('.level-btn').length,
       special: document.querySelectorAll('.special-btn').length,
     }));
-    if (counts.regular !== 100 || counts.special !== 4) {
-      throw new Error(`all-specials-4worlds 41: expected 100 regular + 4 special cards, got ${JSON.stringify(counts)}`);
+    if (counts.regular !== PROOF_LEVELS.levelCount || counts.special !== PROOF_LEVELS.specialCount) {
+      throw new Error(
+        `all-specials-4worlds 41: expected ${PROOF_LEVELS.levelCount} regular + ${PROOF_LEVELS.specialCount} special cards, got ${JSON.stringify(counts)}`,
+      );
+    }
+    if (specials.length !== PROOF_LEVELS.specialCount) {
+      throw new Error(`all-specials-4worlds 41: proof covers ${specials.length} of ${PROOF_LEVELS.specialCount} special levels`);
     }
     const summary = [];
     for (const sp of specials) {
@@ -4182,7 +4195,7 @@ try {
       summary.push(`W${sp.world}:${sp.slug}=${stars}*`);
     }
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
-    console.log(`all-specials-4worlds 41: 100 regular + 4 special (${summary.join(', ')}) ok`);
+    console.log(`all-specials-4worlds 41: ${counts.regular} regular + ${counts.special} special (${summary.join(', ')}) ok`);
   });
 
   // 42: R2 lock stones (first lockStones level): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.

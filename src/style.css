@@ -3213,7 +3213,7 @@ button {
    --bg-top / --bg-bottom (sky and ground; tests/world-palettes.test.ts checks every cube color of
    WORLD_PALETTES in src/core/palette.ts against both), --world-scenery / --world-sky (inline SVG,
    no downloads) and --world-bg (the full layered background). #app carries data-world while a
-   level of world 1..4 runs; .world-section in the level list carries it per section. */
+   level of each world runs; .world-section in the level list carries it per section. */
 
 #app[data-world] {
   background: var(--world-bg);

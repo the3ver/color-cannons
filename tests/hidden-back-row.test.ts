@@ -37,7 +37,7 @@ function hiddenTestLevel(): Level {
 }
 
 describe('Verdeckte Kanonen (hiddenBackRow)', () => {
-  it('in allen 100 Leveln ist die vordere Reihe nie verdeckt; in Mechanik-Leveln ist hinten verdeckt und wird beim Vorrücken aufgedeckt', () => {
+  it('in allen Leveln ist die vordere Reihe nie verdeckt; in Mechanik-Leveln ist hinten verdeckt und wird beim Vorrücken aufgedeckt', () => {
     const withHidden: number[] = [];
     for (const spec of LEVEL_SPECS) {
       const level = getLevel(spec.id)!;

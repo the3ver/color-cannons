@@ -1929,7 +1929,7 @@ export class App {
     fillLevelLabelEl(this.hudLabel, label);
   }
 
-  /** Background theme (`data-world`, CSS in style.css) of the running level (regular 1..100 and special levels); none for tutorial. */
+  /** Background theme (`data-world`, CSS in style.css) of the running level (regular 1..LEVEL_COUNT and special levels); none for tutorial. */
   private syncWorldTheme(): void {
     const world = this.state ? themeWorldId(this.state.level.id) : undefined;
     if (world === undefined) {

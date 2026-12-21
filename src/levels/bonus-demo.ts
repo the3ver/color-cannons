@@ -3,7 +3,7 @@ import { generateLevel, type LevelSpec } from './generator';
 
 /**
  * Proof-only bonus level activated via `?bonusdemo=1` (never listed in LEVEL_SPECS or SPECIAL_LEVEL_SPECS).
- * Uses ID 901 so progress/repeat-clear checks stay isolated from regular (1..100), tutorial (301..303),
+ * Uses ID 901 so progress/repeat-clear checks stay isolated from regular (1..LEVEL_COUNT), tutorial (301..303),
  * and special (201+) level IDs.
  */
 export const BONUS_DEMO_SPEC: LevelSpec = {

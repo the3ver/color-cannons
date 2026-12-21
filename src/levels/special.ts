@@ -14,7 +14,7 @@ export interface SpecialLevelSpec {
   readonly subtitle: string;
   /** Card icon identifier (rendered via `specialIconSvg`). */
   readonly icon: SpecialIconId;
-  /** World ID (1..4) this special level belongs to (list placement, palette & background theme). */
+  /** World ID (`WORLDS`) this special level belongs to (list placement, palette & background theme). */
   readonly worldId: number;
   readonly mode: GameMode;
   /** Normal level ID that must be cleared to unlock this special level (or unlock-all). */
@@ -29,7 +29,7 @@ export interface SpecialLevelSpec {
 }
 
 /**
- * Special levels outside the regular levels (`LEVELS`, IDs 1..100) and tutorials (IDs 301..303).
+ * Special levels outside the regular levels (`LEVELS`, IDs 1..LEVEL_COUNT) and tutorials (IDs 301..303).
  * Uses ID range 201+ so `progress.v1` can store stars without colliding with regular levels.
  */
 export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [

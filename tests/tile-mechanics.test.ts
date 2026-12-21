@@ -11,7 +11,7 @@ const spec = (id: number) => LEVEL_SPECS.find((s) => s.id === id)!;
 const modeOf = (kind?: string): GameMode => (kind === 'bonus' ? 'bonus' : 'normal');
 
 describe('previewLevel (cheap stand-in for the list)', () => {
-  it('yields the same mechanics as the generated level for levels 1..100 and special levels', () => {
+  it('yields the same mechanics as the generated level for levels 1..LEVEL_COUNT and special levels', () => {
     for (const s of LEVEL_SPECS) {
       const real = mechanicsOf(getLevel(s.id)!, modeOf(s.kind)).map((m) => m.id);
       const preview = mechanicsOf(previewLevel(s), modeOf(s.kind)).map((m) => m.id);

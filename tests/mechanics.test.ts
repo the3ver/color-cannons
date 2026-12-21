@@ -18,7 +18,7 @@ function memStorage(initial?: string) {
 
 const modeOf = (level: Level): GameMode => (level.kind === 'bonus' ? 'bonus' : 'normal');
 
-/** Every level the game can start: regular 1..100 (mode by kind) and special levels (mode from spec). */
+/** Every level the game can start: regular 1..LEVEL_COUNT (mode by kind) and special levels (mode from spec). */
 function allLevels(): { label: string; level: Level; mode: GameMode }[] {
   const out: { label: string; level: Level; mode: GameMode }[] = [];
   for (const s of LEVEL_SPECS) {
@@ -52,7 +52,7 @@ describe('mechanic registry', () => {
     }
   });
 
-  it('every mechanic switch of every level has a registry card (levels 1..100 and specials)', () => {
+  it('every mechanic switch of every level has a registry card (levels 1..LEVEL_COUNT and specials)', () => {
     const switches: Record<string, string> = {
       twoStage: 'two-stage',
       frostShell: 'frost-shell',

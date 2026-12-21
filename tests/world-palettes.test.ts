@@ -86,9 +86,7 @@ function worldBackground(worldId: number): number[] {
   });
 }
 
-// Transition until PR C2 adds world 5 ("Korallenriff") to WORLDS.
-const STAGED_WORLDS = [{ id: 5, name: 'Korallenriff' }] as const;
-const PALETTE_WORLDS = [...WORLDS, ...STAGED_WORLDS];
+const PALETTE_WORLDS = WORLDS;
 
 describe('world palettes', () => {
   it('color vision deficiency matrices keep white white (each row sums to 1)', () => {

@@ -50,6 +50,7 @@ describe('shipped LEVELS', () => {
       2: 5800,
       3: 6400,
       4: 7000,
+      5: 7000,
     };
     expect(Object.keys(WORLD_MAX_CUBES).map(Number), 'corridor cap per world').toEqual(WORLDS.map((w) => w.id));
 
@@ -115,6 +116,9 @@ describe('shipped LEVELS', () => {
         'atrium',
         'chalice',
         'pavilion',
+        'coral',
+        'jellyfish',
+        'nautilus',
       ]),
     );
     expect(patterns).toEqual(
@@ -138,7 +142,7 @@ describe('shipped LEVELS', () => {
   });
 
   it('keeps greedy win rate >= 95% over 20 seeds for all motif and pinata fun levels', () => {
-    const motifIds = [12, 13, 20, 34, 40, 44, 55, 58, 66, 79, 82, 93];
+    const motifIds = [12, 13, 20, 34, 40, 44, 55, 58, 66, 79, 82, 93, 102, 104, 106, 112, 124];
     const seeds = 20;
     for (const id of motifIds) {
       const level = getLevel(id)!;
@@ -266,6 +270,31 @@ describe('shipped LEVELS', () => {
       '98:cfcc260ee65f6bfe',
       '99:c71f8055ff2ff960',
       '100:d410f318d2d716c2',
+      '101:ca4c128be9577073',
+      '102:48d6ec43c5fdc8cc',
+      '103:3c9485aaa858a085',
+      '104:ff378d13df232958',
+      '105:279de77825af19a7',
+      '106:9cc752044cc5af30',
+      '107:226222e680371450',
+      '108:49eafb30c4b6fb1b',
+      '109:ed34e5239a35d1f6',
+      '110:93cf06f262325cc8',
+      '111:11ac8f20508bde57',
+      '112:1bf81b2bbe261f0c',
+      '113:34fc469a8547005b',
+      '114:0941564013d90cad',
+      '115:d9930fea08cd0c85',
+      '116:9cff8bb4dc34f674',
+      '117:5a3b1d3096e9597d',
+      '118:2ce8af1cdea9388f',
+      '119:6d61d44c8d0faebc',
+      '120:4d54240f2822e7f6',
+      '121:346b2f9178d55d7b',
+      '122:25b0fb4cec4e752f',
+      '123:2c321effbde88a9c',
+      '124:d7c23cf019966832',
+      '125:04c38008193ae48e',
     ]);
   });
 

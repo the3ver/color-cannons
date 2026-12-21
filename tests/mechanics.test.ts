@@ -31,11 +31,8 @@ function allLevels(): { label: string; level: Level; mode: GameMode }[] {
   return out;
 }
 
-/**
- * Mechanics whose levels are not in LEVELS yet. `clam` (Muschel, world 5) gets its levels 101..125 with
- * PR C2; that PR adds `clams` to the schedule and removes the entry here (the test above turns red otherwise).
- */
-const PENDING_LEVELS: ReadonlySet<string> = new Set(['clam']);
+/** Mechanics whose levels are not in LEVELS yet (empty when all shipped mechanics appear in LEVELS). */
+const PENDING_LEVELS: ReadonlySet<string> = new Set();
 
 describe('mechanic registry', () => {
   it('ids unique, texts and icons not empty', () => {

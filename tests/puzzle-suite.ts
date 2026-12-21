@@ -43,6 +43,11 @@ export const PUZZLE_CHUNKS: readonly PuzzleChunk[] = [
   { id: '86-90', start: 85, end: 90 },
   { id: '91-95', start: 90, end: 95 },
   { id: '96-100', start: 95, end: 100 },
+  { id: '101-105', start: 100, end: 105 },
+  { id: '106-110', start: 105, end: 110 },
+  { id: '111-115', start: 110, end: 115 },
+  { id: '116-120', start: 115, end: 120 },
+  { id: '121-125', start: 120, end: 125 },
 ];
 
 type ShippedSpec = (typeof LEVEL_SPECS)[number];

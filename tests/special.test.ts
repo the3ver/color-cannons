@@ -96,8 +96,8 @@ describe('special level specs', () => {
     expect(JSON.parse(JSON.stringify(level))).toEqual(level);
   });
 
-  /** Worlds whose special level ships in a follow-up PR. */
-  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set();
+  /** Worlds whose special level ships in a follow-up PR (world 5 "Netz-Fang" ships in PR G). */
+  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set([5]);
 
   it('assigns every world exactly one special level, LEVEL_COUNT + WORLDS.length total levels, and wires themeWorldId', () => {
     const validWorldIds = new Set(WORLDS.map((w) => w.id));

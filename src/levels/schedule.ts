@@ -45,4 +45,21 @@ export const LEVEL_MECHANICS: Readonly<Record<number, LevelMechanics>> = {
 
   99: { marks: ['rocket', 'resonance', 'drill'] },
   100: { lockedColumn: { column: 3, keyColor: 3 }, hiddenBackRow: true },
+  // Welt 5: Korallenriff (101–125)
+  103: { clams: true },
+  104: { colorCombo: true },
+  105: { lockStones: true, twoStage: true },
+  107: { marks: ['rocket', 'coin', 'time', 'treasure'], coinChain: true },
+  108: { clams: true, hiddenBackRow: true },
+  109: { slots: 3, hiddenBackRow: true },
+  111: { lockedColumn: { column: 3, keyColor: 2 }, lockStones: true },
+  113: { marks: ['rocket', 'resonance', 'drill'] },
+  115: { hiddenBackRow: true },
+  116: { clams: true, twoStage: true },
+  117: { colorCombo: true },
+  119: { marks: ['rocket', 'coin', 'treasure'], coinChain: true, chainRockets: true },
+  121: { lockedColumn: { column: 3, keyColor: 1 }, hiddenBackRow: true },
+  122: { clams: true, lockStones: true },
+  123: { marks: ['rocket', 'drill'] },
+  125: { twoStage: true, lockStones: true, hiddenBackRow: true, clams: true },
 };

@@ -1491,7 +1491,23 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
  * two-stage cubes lose their outer color and iced cubes their ice and stay, the rest leave via `destroyCubes` (cause 'net').
  * Lock stones carry no color and stop the net.
  */
+function maybeStartEndspurt(state: GameState, colorsBefore: number): void {
+  if (
+    !state.endspurt &&
+    state.allowEndspurt &&
+    !isItemOnlyMode(state.mode) &&
+    colorsBefore > 1 &&
+    remainingColorCount(activeColorCounts(state)) === 1
+  ) {
+    state.endspurt = true;
+    state.endspurtCubes = state.grid.count;
+    state.events.push({ type: 'endspurt' });
+  }
+}
+
 function castNet(state: GameState, origin: Voxel): void {
+  const beforeCount = state.grid.count;
+  const colorsBefore = remainingColorCount(activeColorCounts(state));
   const area = [origin, ...floodSameColor(state.grid, origin, origin.color, { limit: NET_MAX_CUBES - 1 })];
   const removed: Voxel[] = [];
   const staged: Voxel[] = [];
@@ -1502,6 +1518,10 @@ function castNet(state: GameState, origin: Voxel): void {
   }
   state.events.push({ type: 'net', center: origin, removed, staged });
   if (removed.length > 0) destroyCubes(state, removed, 'net');
+  if (state.deckDeferred && (state.grid.count < beforeCount || staged.length > 0) && state.deck.length > 0 && hasEmptyRowCell(state)) {
+    fillRows(state);
+  }
+  maybeStartEndspurt(state, colorsBefore);
 }
 
 /**
@@ -1944,17 +1964,7 @@ export function step(state: GameState): void {
   updateInfection(state);
   updateQuake(state);
 
-  if (
-    !state.endspurt &&
-    state.allowEndspurt &&
-    !isItemOnlyMode(state.mode) &&
-    colorsBefore > 1 &&
-    remainingColorCount(activeColorCounts(state)) === 1
-  ) {
-    state.endspurt = true;
-    state.endspurtCubes = state.grid.count;
-    state.events.push({ type: 'endspurt' });
-  }
+  maybeStartEndspurt(state, colorsBefore);
 
   // 2. Landing cannons activate automatically, then active cannons fire.
   const baseFireRate = state.endspurt

@@ -107,6 +107,12 @@ describe('centralized balance config', () => {
     expect(spores!.unlockAfterLevel).toBe(BALANCE.special.spores.unlockAfterLevel);
     expect(spores!.sporePar).toEqual(BALANCE.special.spores.sporePar);
     expect(spores!.rewardTier).toBe(BALANCE.special.spores.rewardTier);
+
+    const netCatch = getSpecialLevelBySlug('net-catch');
+    expect(netCatch).toBeDefined();
+    expect(netCatch!.unlockAfterLevel).toBe(BALANCE.special.netCatch.unlockAfterLevel);
+    expect(netCatch!.netPar).toEqual(BALANCE.special.netCatch.netPar);
+    expect(netCatch!.rewardTier).toBe(BALANCE.special.netCatch.rewardTier);
   });
 
   it('keeps balancing invariants valid', () => {
@@ -131,5 +137,7 @@ describe('centralized balance config', () => {
     expect(BALANCE.special.sandstorm.durationSeconds).toBe(6);
     expect(BALANCE.special.spores.unlockAfterLevel).toBe(5);
     expect(BALANCE.special.spores.sporePar[0]).toBeLessThan(BALANCE.special.spores.sporePar[1]);
+    expect(BALANCE.special.netCatch.unlockAfterLevel).toBe(105);
+    expect(BALANCE.special.netCatch.netPar[0]).toBeLessThan(BALANCE.special.netCatch.netPar[1]);
   });
 });

@@ -27,6 +27,8 @@ export const BALANCE = {
     rocketCooldownSeconds: 0.25,
     /** Minimum time between spore throws in spores-only mode in seconds. */
     sporeCooldownSeconds: 0.25,
+    /** Minimum time between net casts in nets-only mode in seconds. */
+    netCooldownSeconds: 0.25,
     /** Pause after releasing a shape drag before auto-rotation resumes, in seconds. */
     dragPauseSeconds: 2,
   },
@@ -210,6 +212,14 @@ export const BALANCE = {
       sporePar: [24, 36] as readonly [number, number],
       /** Effective level tier used for coin reward calculation. */
       rewardTier: 5,
+    },
+    netCatch: {
+      /** Regular level ID that must be cleared to unlock "Netz-Fang" (5th level of Korallenriff). */
+      unlockAfterLevel: 105,
+      /** Maximum nets cast for [3 stars, 2 stars]; above yields 1 star. */
+      netPar: [34, 46] as readonly [number, number],
+      /** Effective level tier used for coin reward calculation. */
+      rewardTier: 105,
     },
   },
 

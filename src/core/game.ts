@@ -43,6 +43,8 @@ export const ROCKET_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketFlightSeco
 export const ROCKET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketCooldownSeconds);
 /** Minimum ticks between spore throws in spores-only mode (0.25 s anti-spam cooldown). */
 export const SPORE_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.sporeCooldownSeconds);
+/** Minimum ticks between net casts in nets-only mode (0.25 s anti-spam cooldown). */
+export const NET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.netCooldownSeconds);
 /** Duration of the Turbo item in ticks (10 s of double fire rate). */
 export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
@@ -310,11 +312,11 @@ export function activeColorCombo(state: Pick<GameState, 'level' | 'slots'>): { c
   return { color: bestColor, count: bestCount, multiplier: colorComboMultiplier(bestCount) };
 }
 
-export type GameMode = 'normal' | 'rockets-only' | 'spores-only' | 'bonus';
+export type GameMode = 'normal' | 'rockets-only' | 'spores-only' | 'nets-only' | 'bonus';
 
 /** True for special modes with no cannon deck/board and one infinite item. */
 function isItemOnlyMode(mode: GameMode): boolean {
-  return mode === 'rockets-only' || mode === 'spores-only';
+  return mode === 'rockets-only' || mode === 'spores-only' || mode === 'nets-only';
 }
 
 /** Star rating in rockets-only mode based on rockets launched vs [3-star max, 2-star max]. */
@@ -327,6 +329,11 @@ export function starsForRockets(rocketsUsed: number, par: readonly [number, numb
 /** Star rating in spores-only mode based on spores thrown vs [3-star max, 2-star max]. */
 export function starsForSpores(sporesUsed: number, par: readonly [number, number]): number {
   return starsForRockets(sporesUsed, par);
+}
+
+/** Star rating in nets-only mode based on nets cast vs [3-star max, 2-star max]. */
+export function starsForNets(netsUsed: number, par: readonly [number, number]): number {
+  return starsForRockets(netsUsed, par);
 }
 
 /** Star rating in bonus mode based on cleared-cube share vs [3-star min, 2-star min]. */
@@ -349,6 +356,7 @@ export interface GameState {
   readonly mode: GameMode;
   readonly rocketPar: readonly [number, number] | null;
   readonly sporePar: readonly [number, number] | null;
+  readonly netPar: readonly [number, number] | null;
   tick: number;
   /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
@@ -428,6 +436,10 @@ export interface GameState {
   sporesUsed: number;
   /** Remaining anti-spam cooldown ticks before the next spore can launch in spores-only mode. */
   sporeCooldownTicks: number;
+  /** Total nets cast during this run. */
+  netsUsed: number;
+  /** Remaining anti-spam cooldown ticks before the next net can cast in nets-only mode. */
+  netCooldownTicks: number;
   projectiles: Projectile[];
   /** Grid indices targeted by projectiles in flight. */
   reserved: Set<number>;
@@ -726,12 +738,14 @@ export interface CreateGameOptions {
   fireShots?: number;
   /** Fixed deck of cannons dealt in exact order (no shuffle/reordering), e.g. for tutorial levels. */
   presetDeck?: readonly PresetCannonSpec[];
-  /** Game mode: 'normal' (default), 'rockets-only', 'spores-only', or 'bonus'. */
+  /** Game mode: 'normal' (default), 'rockets-only', 'spores-only', 'nets-only', or 'bonus'. */
   mode?: GameMode;
   /** Maximum rockets launched for [3 stars, 2 stars] in 'rockets-only' mode; above yields 1 star. */
   rocketPar?: readonly [number, number];
   /** Maximum spores thrown for [3 stars, 2 stars] in 'spores-only' mode; above yields 1 star. */
   sporePar?: readonly [number, number];
+  /** Maximum nets cast for [3 stars, 2 stars] in 'nets-only' mode; above yields 1 star. */
+  netPar?: readonly [number, number];
   /** Optional uint32 seed overriding level.seed for deck shuffling and rocket cubes (e.g. PvP match seed). */
   seed?: number;
   /** Enable automatic Endspurt turbo on the last remaining color (default true except rockets-only; false in PvP). */
@@ -1008,6 +1022,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const mode: GameMode = opts?.mode ?? (level.kind === 'bonus' ? 'bonus' : 'normal');
   const rocketPar = opts?.rocketPar ?? null;
   const sporePar = opts?.sporePar ?? null;
+  const netPar = opts?.netPar ?? null;
   if (isItemOnlyMode(mode) && opts?.presetDeck) {
     throw new RangeError(`presetDeck cannot be combined with ${mode} mode`);
   }
@@ -1038,6 +1053,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     mode,
     rocketPar,
     sporePar,
+    netPar,
     tick: 0,
     angle: 0,
     tilt: 0,
@@ -1090,6 +1106,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rocketCooldownTicks: 0,
     sporesUsed: 0,
     sporeCooldownTicks: 0,
+    netsUsed: 0,
+    netCooldownTicks: 0,
     projectiles: [],
     reserved: new Set(),
     stars: mode === 'bonus' ? 0 : START_STARS,
@@ -1444,9 +1462,11 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
 export function useItem(state: GameState, item: ItemId | SporeItemId, target?: Vec3): boolean {
   const infiniteRocket = state.mode === 'rockets-only' && item === 'rocket';
   const infiniteSpore = state.mode === 'spores-only' && item === 'decay';
+  const infiniteNet = state.mode === 'nets-only' && item === 'net';
   if (
     (state.mode === 'rockets-only' && item !== 'rocket') ||
     (state.mode === 'spores-only' && item !== 'decay') ||
+    (state.mode === 'nets-only' && item !== 'net') ||
     // Spores exist only in their special level.
     (item === 'decay' && !infiniteSpore)
   ) {
@@ -1470,7 +1490,7 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
       throw new Error(`useItem: unknown item ${String(unknown)}`);
     }
   }
-  if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && item !== 'decay' && state.inventory[item] <= 0)) {
+  if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && !infiniteNet && item !== 'decay' && state.inventory[item] <= 0)) {
     state.events.push({ type: 'blocked' });
     return false;
   }
@@ -1517,12 +1537,21 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     return true;
   }
   if (item === 'net') {
+    if (infiniteNet && state.netCooldownTicks > 0) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
     const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
     if (!target || color === undefined) {
       state.events.push({ type: 'blocked' });
       return false;
     }
-    state.inventory.net--;
+    if (!infiniteNet) state.inventory.net--;
+    state.netsUsed++;
+    if (infiniteNet) {
+      state.netCooldownTicks = NET_COOLDOWN_TICKS;
+      if (state.netPar) state.stars = starsForNets(state.netsUsed, state.netPar);
+    }
     castNet(state, { x: target.x, y: target.y, z: target.z, color });
     return true;
   }
@@ -2118,6 +2147,7 @@ export function step(state: GameState): void {
   if (state.turboTicks > 0) state.turboTicks--;
   if (state.rocketCooldownTicks > 0) state.rocketCooldownTicks--;
   if (state.sporeCooldownTicks > 0) state.sporeCooldownTicks--;
+  if (state.netCooldownTicks > 0) state.netCooldownTicks--;
   if (state.coinChainTicks > 0) {
     state.coinChainTicks--;
     if (state.coinChainTicks === 0) state.coinChainCount = 0;

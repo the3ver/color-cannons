@@ -1,5 +1,6 @@
 import { cameraInGrid, MAX_TILT } from './camera';
 import { tryTiltForVisibility } from './eval';
+import { floodSameColor } from './flood';
 import { isVisible, visibleColorMask } from './visibility';
 import {
   createGame,
@@ -8,6 +9,7 @@ import {
   firstFreeSlot,
   isBackRowHidden,
   isColumnLocked,
+  NET_MAX_CUBES,
   ROTATION_TICKS,
   SLOT_COUNT,
   step,
@@ -51,6 +53,10 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   if (state.status !== 'playing' || state.mode === 'rockets-only' || state.tick % THINK_TICKS !== 0) return;
   if (state.mode === 'spores-only') {
     botActSpores(state);
+    return;
+  }
+  if (state.mode === 'nets-only') {
+    botActNets(state);
     return;
   }
 
@@ -273,6 +279,38 @@ function botActSpores(state: GameState): void {
   });
 
   if (best) useItem(state, 'decay', best);
+}
+
+/**
+ * Nets-only bot: casts a net at the visible surface cube with the largest connected same-color cluster
+ * (up to `NET_MAX_CUBES`), matching `castNet`'s flood fill.
+ */
+function botActNets(state: GameState): void {
+  if (state.netCooldownTicks > 0) return;
+  const { grid } = state;
+  const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+  const visited = new Set<number>();
+  let best: Vec3 | null = null;
+  let bestScore = -1;
+  let bestIdx = Infinity;
+
+  grid.forEachSurfaceCell(null, (i, x, y, z, color) => {
+    if (visited.has(i)) return;
+    if (!isVisible(grid, x, y, z, eye)) return;
+    const area = floodSameColor(grid, { x, y, z }, color, { limit: NET_MAX_CUBES - 1 });
+    const score = 1 + area.length;
+    visited.add(i);
+    if (score < NET_MAX_CUBES) {
+      for (const v of area) visited.add(grid.index(v.x, v.y, v.z));
+    }
+    if (score > bestScore || (score === bestScore && i < bestIdx)) {
+      bestScore = score;
+      bestIdx = i;
+      best = { x, y, z };
+    }
+  });
+
+  if (best) useItem(state, 'net', best);
 }
 
 /** Shots of this color already sitting on slots. */

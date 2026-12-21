@@ -4,6 +4,8 @@ import {
   createGame,
   discard,
   EXPLOSION_RADIUS,
+  NET_COOLDOWN_TICKS,
+  NET_MAX_CUBES,
   ROCKET_COOLDOWN_TICKS,
   ROCKET_TICKS,
   SANDSTORM_DURATION_TICKS,
@@ -11,6 +13,7 @@ import {
   shotsNeeded,
   SLOT_COUNT,
   SPORE_COOLDOWN_TICKS,
+  starsForNets,
   starsForRockets,
   starsForSpores,
   step,
@@ -21,6 +24,7 @@ import {
   type GameState,
 } from '../src/core/game';
 import { validateLevelFormat } from '../src/core/level';
+import { floodSameColor } from '../src/core/flood';
 import { emptyInventory } from '../src/core/items';
 import { colorHex } from '../src/core/palette';
 import { LEVELS } from '../src/levels';
@@ -96,8 +100,8 @@ describe('special level specs', () => {
     expect(JSON.parse(JSON.stringify(level))).toEqual(level);
   });
 
-  /** Worlds whose special level ships in a follow-up PR (world 5 "Netz-Fang" ships in PR G). */
-  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set([5]);
+  /** Worlds whose special level ships in a follow-up PR (empty: every world has its special level). */
+  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set();
 
   it('assigns every world exactly one special level, LEVEL_COUNT + WORLDS.length total levels, and wires themeWorldId', () => {
     const validWorldIds = new Set(WORLDS.map((w) => w.id));
@@ -304,6 +308,141 @@ describe('special level specs', () => {
         expect(state.stars).toBe(3);
       }
     }
+  });
+
+  it('ships net-catch (id 205) in world 5 (Korallenriff), unlocks after L105, has its own icon, and wins via bot and greedy nets', () => {
+    const { spec, level } = getSpecialLevel('net-catch');
+    expect(spec.id).toBe(205);
+    expect(spec.worldId).toBe(5);
+    expect(spec.unlockAfterLevel).toBe(105);
+    expect(spec.icon).toBe('net');
+    expect(specialIconSvg('net')).not.toBe(specialIconSvg('rocket'));
+    expect(specialIconSvg('net')).not.toBe(specialIconSvg('ice'));
+    expect(specialIconSvg('net')).not.toBe(specialIconSvg('sandstorm'));
+    expect(specialIconSvg('net')).not.toBe(specialIconSvg('spores'));
+    expect(getSpecialLevelBySlug('net-catch')).toBe(spec);
+    expect(getSpecialLevelById(205)).toBe(spec);
+    expect(getSpecialLevelsForWorld(5)).toEqual([spec]);
+    expect(LEVELS.some((l) => l.id === spec.id)).toBe(false);
+
+    expect(validateLevelFormat(level)).toEqual([]);
+    expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
+    expect(JSON.parse(JSON.stringify(level))).toEqual(level);
+
+    // Bot wins within 3-star par without touching inventory.
+    const state = createGame(level, { mode: spec.mode, netPar: spec.netPar });
+    const mem = newBotMemory();
+    let netRemoved = 0;
+    for (let t = 0; t < 20 * 60 * TICK_HZ && state.status === 'playing'; t++) {
+      botAct(state, { allowDiscard: false }, mem);
+      step(state);
+      for (const e of state.events) {
+        if (e.type === 'net') netRemoved += e.removed.length;
+      }
+      state.events.length = 0;
+    }
+    expect(state.status).toBe('won');
+    expect(state.grid.count).toBe(0);
+    expect(netRemoved).toBe(level.voxels.length);
+    expect(state.inventory).toEqual(emptyInventory());
+    expect(state.netsUsed).toBeLessThanOrEqual(spec.netPar![0]);
+    expect(state.stars).toBe(3);
+
+    // Greedy surface net aiming also clears within 3-star par.
+    const greedy = createGame(level, { mode: spec.mode, netPar: spec.netPar });
+    while (greedy.status === 'playing' && greedy.netsUsed < 200) {
+      const visited = new Set<number>();
+      let best: { x: number; y: number; z: number } | null = null;
+      let bestScore = -1;
+      greedy.grid.forEachSurfaceCell(null, (i, x, y, z, color) => {
+        if (visited.has(i)) return;
+        const area = floodSameColor(greedy.grid, { x, y, z }, color, { limit: NET_MAX_CUBES - 1 });
+        const score = 1 + area.length;
+        visited.add(i);
+        if (score < NET_MAX_CUBES) for (const v of area) visited.add(greedy.grid.index(v.x, v.y, v.z));
+        if (score > bestScore) {
+          bestScore = score;
+          best = { x, y, z };
+        }
+      });
+      if (!best) break;
+      expect(useItem(greedy, 'net', best)).toBe(true);
+      const events = stepMany(greedy, NET_COOLDOWN_TICKS);
+      expect(events.some((e) => e.type === 'itemFound')).toBe(false);
+      expect(events.some((e) => e.type === 'refill')).toBe(false);
+    }
+    expect(greedy.status).toBe('won');
+    expect(greedy.grid.count).toBe(0);
+    expect(greedy.netsUsed).toBeLessThanOrEqual(spec.netPar![0]);
+    expect(greedy.stars).toBe(3);
+  });
+});
+
+describe('nets-only core mode', () => {
+  it('starts with empty deck, rows, slots, and rocketCells and never refills cannons or triggers endspurt', () => {
+    const { spec, level } = getSpecialLevel('net-catch');
+    const state = createGame(level, { mode: spec.mode, netPar: spec.netPar });
+    expect(state.mode).toBe('nets-only');
+    expect(state.deck).toEqual([]);
+    expect(state.rows[0].every((c) => c === null)).toBe(true);
+    expect(state.rows[1].every((c) => c === null)).toBe(true);
+    expect(state.slots.every((s) => s === null)).toBe(true);
+    expect(state.rocketCells.size).toBe(0);
+    expect(state.allowEndspurt).toBe(false);
+    expect(state.inventory).toEqual(emptyInventory());
+    expect(() => createGame(level, { mode: 'nets-only', presetDeck: [{ color: 0, shots: 5 }] })).toThrow(RangeError);
+
+    const events = stepMany(state, 120);
+    expect(events.some((e) => e.type === 'refill')).toBe(false);
+    expect(state.deck).toEqual([]);
+  });
+
+  it('allows infinite nets without touching inventory, enforces cooldown, blocks other items, and scores par stars', () => {
+    const { spec, level } = getSpecialLevel('net-catch');
+    const state = createGame(level, { mode: spec.mode, netPar: [2, 4] });
+    const target = level.voxels[0]!;
+
+    expect(state.inventory.net).toBe(0);
+    expect(useItem(state, 'rocket', target)).toBe(false);
+    expect(useItem(state, 'turbo')).toBe(false);
+    expect(useItem(state, 'joker')).toBe(false);
+    expect(useItem(state, 'decay', target)).toBe(false);
+    expect(tapFront(state, 0)).toBe(false);
+    expect(discard(state, 0)).toBe(false);
+    state.events.length = 0;
+
+    // First net succeeds with 0 inventory.
+    expect(useItem(state, 'net', target)).toBe(true);
+    expect(state.inventory.net).toBe(0);
+    expect(state.netsUsed).toBe(1);
+    expect(state.stars).toBe(3);
+    expect(state.netCooldownTicks).toBe(NET_COOLDOWN_TICKS);
+
+    // Immediate second net is blocked by cooldown.
+    const nextVoxel = level.voxels.find((v) => state.grid.has(v.x, v.y, v.z))!;
+    expect(useItem(state, 'net', nextVoxel)).toBe(false);
+    expect(state.netsUsed).toBe(1);
+
+    // After cooldown expires, another net casts cleanly.
+    stepMany(state, NET_COOLDOWN_TICKS);
+    expect(state.netCooldownTicks).toBe(0);
+    expect(useItem(state, 'net', nextVoxel)).toBe(true);
+    expect(state.inventory.net).toBe(0);
+    expect(state.netsUsed).toBe(2);
+    expect(state.stars).toBe(3);
+
+    // Passing par[0] drops to 2 stars, passing par[1] drops to 1 star (never 0).
+    for (let i = 0; i < 3; i++) {
+      stepMany(state, NET_COOLDOWN_TICKS);
+      const anyVoxel = level.voxels.find((v) => state.grid.has(v.x, v.y, v.z));
+      if (!anyVoxel) break;
+      expect(useItem(state, 'net', anyVoxel)).toBe(true);
+    }
+    expect(state.netsUsed).toBe(5);
+    expect(state.stars).toBe(1);
+    expect(starsForNets(2, [2, 4])).toBe(3);
+    expect(starsForNets(3, [2, 4])).toBe(2);
+    expect(starsForNets(5, [2, 4])).toBe(1);
   });
 });
 

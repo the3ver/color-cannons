@@ -2,6 +2,7 @@ import { LOCK_GLYPHS } from './lock-glyphs';
 import * as THREE from 'three';
 import type { SpecialIconId } from '../levels/special';
 import { MarkerBase } from './marker-base';
+import { netSvg } from './net-icon';
 import { rocketSvg } from './rocket-icon';
 
 /** Look of the R1 two-stage cube: glass shell in color A around a visibly smaller core in color B. */
@@ -505,6 +506,7 @@ export function specialIconSvg(icon: SpecialIconId): string {
   if (icon === 'ice') return iceSvg();
   if (icon === 'sandstorm') return sandstormSvg();
   if (icon === 'spores') return sporesSvg();
+  if (icon === 'net') return netSvg();
   return rocketSvg();
 }
 

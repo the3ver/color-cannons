@@ -1240,24 +1240,27 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
   }
 }
 
+/** Outcome of one hit on a cube (`strikeCube`). */
+type StrikeResult = 'ice' | 'stage' | 'destroy';
+
 /**
- * A cannon shot lands on a cube that is still there.
- * - Frost-Panzer: an iced cube loses its ice shell and stays in the grid.
- * - R1 two-stage: a cube with an inner color recolors to it and stays in the grid.
- * - Otherwise: the cube is destroyed.
- * Returns true if the grid's colors or occupancy changed (so deferred decks can draw newly visible colors).
+ * One hit on a cube that is still there (cannon shot, Fischernetz).
+ * - Frost-Panzer: an iced cube loses its ice shell and stays in the grid (`'ice'`).
+ * - R1 two-stage: a cube with an inner color recolors to it and stays in the grid (`'stage'`).
+ * - Otherwise `'destroy'`: the caller removes the cube via `destroyCubes`.
+ * Returns null for an empty cell or a lock stone.
  */
-function hitCube(state: GameState, voxel: Voxel): boolean {
+function strikeCube(state: GameState, voxel: Vec3): StrikeResult | null {
   const { grid } = state;
   const liveColor = grid.color(voxel.x, voxel.y, voxel.z);
-  if (liveColor === undefined) return false;
+  if (liveColor === undefined) return null;
   const liveVoxel: Voxel = { x: voxel.x, y: voxel.y, z: voxel.z, color: liveColor };
   const idx = grid.index(voxel.x, voxel.y, voxel.z);
 
   if (state.iceCells.has(idx)) {
     state.iceCells.delete(idx);
     state.events.push({ type: 'iceBreak', voxel: liveVoxel });
-    return false;
+    return 'ice';
   }
 
   const inner = state.innerColors.get(idx);
@@ -1274,9 +1277,21 @@ function hitCube(state: GameState, voxel: Voxel): boolean {
       unlockStonesForColor(state, liveColor);
       unlockColumnForColor(state, liveColor);
     }
-    return true;
+    return 'stage';
   }
+  return 'destroy';
+}
 
+/**
+ * A cannon shot lands on a cube that is still there (`strikeCube`); a cube that does not stay is destroyed.
+ * Returns true if the grid's colors or occupancy changed (so deferred decks can draw newly visible colors).
+ */
+function hitCube(state: GameState, voxel: Voxel): boolean {
+  const liveColor = state.grid.color(voxel.x, voxel.y, voxel.z);
+  const result = strikeCube(state, voxel);
+  if (result === null || result === 'ice') return false;
+  if (result === 'stage') return true;
+  const liveVoxel: Voxel = { x: voxel.x, y: voxel.y, z: voxel.z, color: liveColor! };
   state.events.push({ type: 'hit', voxel: liveVoxel });
   destroyCubes(state, [liveVoxel]);
   return true;

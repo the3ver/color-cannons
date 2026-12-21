@@ -171,7 +171,7 @@ describe('Fischernetz (net)', () => {
     const s = withNet(level(voxels, { x: 3, y: 3, z: 3 }));
     s.rows[0].fill(null);
     s.rows[1].fill(null);
-    s.deck = [{ color: 1, shots: 1 }];
+    s.deck = [{ kind: 'cannon', id: 99, color: 1, shots: 1 }];
     s.deckDeferred = true;
 
     expect(useItem(s, 'net', { x: 0, y: 0, z: 0 })).toBe(true);

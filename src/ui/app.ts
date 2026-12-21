@@ -5,6 +5,7 @@ import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/b
 import { cameraInGrid } from '../core/camera';
 import { bonusReward, levelReward } from '../core/coins';
 import {
+  countOpenClams,
   activeColorCombo,
   activeColorCounts,
   coinChainMultiplier,
@@ -153,7 +154,7 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
-  /** Proof only: mechanics merged into every normal level (`?slots=3`). */
+  /** Proof only: mechanics merged into every normal level (`?slots=3`, `?clams=1`). */
   mechanics?: LevelMechanics;
   /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
   bonusDemo?: boolean;
@@ -768,6 +769,8 @@ export class App {
     this.root.dataset.iceBreaks = '';
     this.root.dataset.lockStonesLeft = '';
     this.root.dataset.lockStonesUnlocked = '';
+    this.root.dataset.clams = '';
+    this.root.dataset.clamsOpen = '';
     this.root.dataset.lockedColumn = '';
     this.root.dataset.lockedColumnColor = '';
     this.root.dataset.columnUnlocks = '';
@@ -2245,6 +2248,9 @@ export class App {
         this.audio.play('sandstorm');
         vibrate(HAPTICS.activate);
         break;
+      case 'clamOpen':
+        // The clam overlay follows `isClamOpen` every frame; the toast comes from `toastForEvent`.
+        break;
       case 'sandstormEnd':
         this.sandstormEnds++;
         this.syncSandstormView();
@@ -2666,6 +2672,8 @@ export class App {
     this.root.dataset.twoStageLeft = String(state.innerColors.size);
     this.root.dataset.iceLeft = String(state.iceCells.size);
     this.root.dataset.lockStonesLeft = String(state.lockStones.size);
+    this.root.dataset.clams = String(state.clamCells.size);
+    this.root.dataset.clamsOpen = String(countOpenClams(state));
     this.root.dataset.stageHits = String(this.stageHits);
     this.root.dataset.iceBreaks = String(this.iceBreaks);
     this.root.dataset.lockStonesUnlocked = String(this.lockStonesUnlocked);
@@ -3676,7 +3684,7 @@ export class App {
   private showMechanicToast(state: GameState, e: GameEvent): void {
     if (this.tutorial) return;
     const toast = toastForEvent(e);
-    if (!toast || !this.toastThrottle.allow(toast.key, state.tick)) return;
+    if (!toast || !this.toastThrottle.allow(toast.key, state.tick, toast.keyGapTicks)) return;
     this.mechToast.textContent = toast.text;
     this.mechToast.hidden = false;
     this.mechToast.classList.remove('show');

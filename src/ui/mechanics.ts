@@ -42,6 +42,7 @@ function hasRocketCubes(level: Level, mode: GameMode): boolean {
 const { coinChainWindowSeconds, coinChainMultipliers, timeCubeSeconds, maxTimeSeconds } = BALANCE.bonus;
 const { resonanceRadius, colorComboMultipliers } = BALANCE.fun;
 const fmt = (n: number): string => String(n).replace('.', ',');
+const { openSeconds: clamOpen, closedSeconds: clamClosed } = BALANCE.clams;
 
 /** Registry order = order of cards when a level introduces several mechanics at once (level rule first, general item rule last). */
 export const MECHANICS: readonly MechanicDef[] = [
@@ -70,6 +71,16 @@ export const MECHANICS: readonly MechanicDef[] = [
     ),
     appliesTo: (level) => level.mechanics?.lockStones === true,
     cellsOf: (state) => [...state.lockStones.keys()],
+  },
+  {
+    id: 'clam',
+    name: 'Muschel',
+    text: `Manche Würfel sitzen in Muscheln. Eine Muschel ist abwechselnd ${clamOpen} Sekunden offen und ${clamClosed} Sekunden zu. Nur offene Muscheln kannst du abschießen, Raketen sprengen auch geschlossene.`,
+    icon: svg(
+      `<path d="M24 40L7 20a17 13 0 0134 0z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 40L13 12M24 40L19 8M24 40V7M24 40l5-32M24 40l11-28" stroke="#8a5a32" stroke-width="2"/><path d="M18 40h12l-6 4z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2" stroke-linejoin="round"/>`,
+    ),
+    appliesTo: (level) => level.mechanics?.clams === true,
+    cellsOf: (state) => [...state.clamCells],
   },
   {
     id: 'locked-column',

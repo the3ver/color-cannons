@@ -17,7 +17,7 @@ import { DrillEffects, Shockwave } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
-import { IceOverlay, LOCK_STONE_LOOK, LockStoneOverlay, LockSymbolMarkers, TwoStageOverlay } from './stage-fx';
+import { ClamOverlay, IceOverlay, LOCK_STONE_LOOK, LockStoneOverlay, LockSymbolMarkers, TwoStageOverlay } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
 export type ItemOrigins = Partial<Record<ItemId | SporeItemId, Vec3>>;
@@ -118,6 +118,7 @@ export class GameView {
   private readonly twoStageFx = new TwoStageOverlay();
   private readonly iceFx = new IceOverlay();
   private readonly lockStoneFx = new LockStoneOverlay();
+  private readonly clamFx = new ClamOverlay();
   private readonly lockSymbolFx = new LockSymbolMarkers();
   private stageOverlays: StageOverlays = {};
   private readonly rockets = new RocketMeshes();
@@ -298,7 +299,8 @@ export class GameView {
       }
       this.markerMeshes[id] = mesh;
     }
-    for (const old of [this.stageOverlays.twoStage, this.stageOverlays.ice, this.stageOverlays.lockStone, this.stageOverlays.lockSymbol]) {
+    const { twoStage, ice, lockStone, lockSymbol, clam } = this.stageOverlays;
+    for (const old of [twoStage, ice, lockStone, lockSymbol, clam]) {
       if (old) {
         this.pivot.remove(old);
         old.dispose();
@@ -324,7 +326,12 @@ export class GameView {
       lockSymbolMesh.position.copy(this.cubes.position);
       this.pivot.add(lockSymbolMesh);
     }
-    this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh, lockStone: lockStoneMesh, lockSymbol: lockSymbolMesh };
+    const clamMesh = state.clamCells.size > 0 ? this.clamFx.create(state.clamCells.size) : null;
+    if (clamMesh) {
+      clamMesh.position.copy(this.cubes.position);
+      this.pivot.add(clamMesh);
+    }
+    this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh, lockStone: lockStoneMesh, lockSymbol: lockSymbolMesh, clam: clamMesh };
     this.flashes.clear();
     this.shockwave.clear();
     this.drills.clear();
@@ -775,10 +782,12 @@ export class GameView {
     this.twoStageFx.dispose();
     this.iceFx.dispose();
     this.lockStoneFx.dispose();
+    this.clamFx.dispose();
     this.lockSymbolFx.dispose();
     this.stageOverlays.twoStage?.dispose();
     this.stageOverlays.ice?.dispose();
     this.stageOverlays.lockStone?.dispose();
+    this.stageOverlays.clam?.dispose();
     this.stageOverlays.lockSymbol?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();

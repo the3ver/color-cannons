@@ -37,6 +37,16 @@ async function loadProofLevels() {
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
     if (!twoStage) throw new Error('proof requires a twoStage level');
     const largeLevel = LEVEL_SPECS.find((s) => Math.max(s.size.x, s.size.y, s.size.z) >= 17)?.id;
+    // Muschel: first scheduled clam level; until its levels exist (PR C2) a plain level of about 800 cubes with `&clams=1`
+    // (cubes large enough to read the shells on 412 px).
+    const clamSpec = LEVEL_SPECS.find((s) => s.mechanics?.clams);
+    const { previewLevel } = await vite.ssrLoadModule('/src/levels/generator.ts');
+    const cubes = (s) => previewLevel(s).voxels.length;
+    const plain = LEVEL_SPECS.filter(
+      (s) => s.kind !== 'bonus' && !s.mechanics && s.pattern !== 'pinata' && s.pattern !== 'niche-shells',
+    ).sort((a, b) => Math.abs(cubes(a) - 800) - Math.abs(cubes(b) - 800) || a.id - b.id)[0];
+    const clam = clamSpec ? { id: clamSpec.id, query: '' } : { id: plain?.id, query: '&clams=1' };
+    if (!clam.id) throw new Error('proof requires a clam level or a plain level for ?clams=1');
     if (!largeLevel) throw new Error('proof requires a large level (>= 17 cubes edge)');
     return {
       ...pickProofLevels(LEVEL_SPECS),
@@ -52,6 +62,7 @@ async function loadProofLevels() {
       pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
       twoStage,
       largeLevel,
+      clam,
       bonusChainTime,
       bonusChainRocket,
       bonusTreasure,
@@ -5574,6 +5585,71 @@ try {
       assertState(after, `L${id} after advance`);
       await capture(p, { path: `${OUT}/58b-hidden-back-row-revealed.png` });
       console.log(`hidden-back-row 58: L${id} front=${before.front.length} visible, back=${before.back.length} "?", advance reveals front`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  section('59', 'clam', 'page', async () => {
+    const ctx = await browser.newContext({ ...phone });
+    // Only the clam card is new (rocket cubes already known).
+    await ctx.addInitScript((v) => {
+      localStorage.setItem('color-cannons.storage', String(v));
+      localStorage.setItem('color-cannons.seen.v1', '["rocket-cube"]');
+      localStorage.setItem('color-cannons.tutorial.v1', 'done');
+    }, PROOF_LEVELS.storageVersion);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`clam pageerror: ${e.message}`));
+    p.on('console', (m) => m.type() === 'error' && errors.push(`clam console: ${m.text()}`));
+    const must = (cond, msg) => {
+      if (!cond) throw new Error(`clam 59: ${msg}`);
+    };
+    const data = () =>
+      p.evaluate(() => {
+        const d = document.getElementById('app')?.dataset ?? {};
+        return { tick: Number(d.tick), clams: Number(d.clams), open: Number(d.clamsOpen), paused: d.paused, toast: d.mechToast ?? '' };
+      });
+    try {
+      const { id, query } = PROOF_LEVELS.clam;
+      await p.goto(`${BASE}?level=${id}${query}`);
+      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="clam"]');
+      await p.waitForTimeout(400);
+      const d0 = await data();
+      await p.waitForTimeout(500);
+      const d1 = await data();
+      must(d1.tick === d0.tick && d1.paused === 'true', `game must stand still behind the card (tick ${d0.tick} -> ${d1.tick})`);
+      const cards = await p.evaluate(() => [...document.querySelectorAll('.info-dialog .mech-card')].map((c) => c.dataset.mechanic));
+      must(cards.join() === 'clam', `cards ${cards}`);
+      await capture(p, { path: `${OUT}/59a-intro-clam.png` });
+      await p.click('.mech-ok');
+      await p.waitForSelector('.info-dialog', { state: 'detached' });
+      const seen = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
+      must(seen === '["rocket-cube","clam"]', `seen.v1 after card: ${seen}`);
+
+      // Spielbild after the intro pulse: some clams open, some closed at the same moment.
+      await p.waitForSelector('.pulse-layer', { state: 'hidden', timeout: 10000 });
+      await p.waitForFunction(
+        () => {
+          const d = document.getElementById('app')?.dataset ?? {};
+          const open = Number(d.clamsOpen);
+          return Number(d.clams) > 0 && open > 0 && open < Number(d.clams) && Number(d.tick) > 30;
+        },
+        null,
+        { timeout: 15000 },
+      );
+      const a = await data();
+      await capture(p, { path: `${OUT}/59b-clams-open-closed.png` });
+      // The beat moves on: the open count changes within one beat, without any shot needed.
+      await p.waitForFunction((n) => Number(document.getElementById('app')?.dataset.clamsOpen) !== n, a.open, { timeout: 8000 });
+      await p.waitForFunction(() => document.getElementById('app')?.dataset.mechToast === 'Muschel offen!', null, { timeout: 8000 });
+      const b = await data();
+      await capture(p, { path: `${OUT}/59c-clams-later.png` });
+      console.log(
+        `clam 59: L${id}${query} card pauses, seen ok; clams=${a.clams} open ${a.open} -> ${b.open} (tick ${a.tick} -> ${b.tick}), toast "${b.toast}"`,
+      );
+    } catch (e) {
+      console.error(`clam 59 failed: ${e.message}`, await data().catch(() => null));
+      throw e;
     } finally {
       await ctx.close();
     }

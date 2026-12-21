@@ -10,6 +10,7 @@ import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
+import { SEAM_COLOR, SeamInstances } from './cube-seams';
 import { attachCubeSymbolAttribute, createCubeSymbolMaterial, CUBE_SYMBOL_MIN_PX, cubeScreenPx } from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
@@ -112,6 +113,10 @@ export class GameView {
   private readonly shadowGeometry = new THREE.BoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
+  /** Dark unlit plates in the seams between adjacent cubes so inner cube colours never peek through. */
+  private readonly seamGeometry = new THREE.PlaneGeometry(1, 1);
+  private readonly seamMaterial = new THREE.MeshBasicMaterial({ color: SEAM_COLOR, side: THREE.DoubleSide });
+  private seamMesh: THREE.InstancedMesh | null = null;
   /** Marker look per cell-mark kind and the meshes of the current level. */
   private readonly markerFx = Object.fromEntries(MARK_IDS.map((id) => [id, MARK_FX[id]()])) as Record<CellMarkId, MarkerFx>;
   private markerMeshes: MarkerMeshes = {};
@@ -256,6 +261,10 @@ export class GameView {
       this.pivot.remove(this.shadowCubes);
       this.shadowCubes.dispose();
     }
+    if (this.seamMesh) {
+      this.pivot.remove(this.seamMesh);
+      this.seamMesh.dispose();
+    }
     this.cubeGeometry?.dispose();
     const capacity = Math.max(1, state.level.voxels.length);
     this.cubeGeometry = new RoundedBoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE, cubeSegments(state.level.voxels.length), 0.16);
@@ -272,6 +281,9 @@ export class GameView {
     this.shadowCubes.layers.set(SHADOW_LAYER);
     this.shadowCubes.position.copy(this.cubes.position);
     this.pivot.add(this.shadowCubes);
+    this.seamMesh = SeamInstances.createMesh(state.grid, this.seamGeometry, this.seamMaterial);
+    this.seamMesh.position.copy(this.cubes.position);
+    this.pivot.add(this.seamMesh);
     if (this.pulseGlow) {
       this.pivot.remove(this.pulseGlow);
       this.pulseGlow.dispose();
@@ -332,7 +344,7 @@ export class GameView {
     this.crumbs.clear();
     this.setAim(null);
     this.pivot.rotation.set(state.tilt, state.angle, 0);
-    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMeshes, this.stageOverlays);
+    this.instances = new CubeInstances(state, this.cubes, this.shadowCubes, this.markerMeshes, this.stageOverlays, this.seamMesh);
     // A new level starts at full resolution; the adaptive ratio is not carried over.
     this.pixelRatio = initialPixelRatio(this.maxPixelRatio);
     this.renderer.setPixelRatio(this.pixelRatio.ratio);
@@ -792,6 +804,9 @@ export class GameView {
     this.cubeSymbols.dispose();
     this.cubes?.dispose();
     this.shadowCubes?.dispose();
+    this.seamMesh?.dispose();
+    this.seamGeometry.dispose();
+    this.seamMaterial.dispose();
     this.renderer.dispose();
   }
 }

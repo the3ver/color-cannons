@@ -5569,6 +5569,51 @@ try {
     }
   });
 
+  section('59', 'cube-seams', 'page', async () => {
+    // 59: dark seam occluder plates between adjacent cubes prevent inner cube colours from peeking through gaps.
+    const ctx = await browser.newContext(phone);
+    await ctx.addInitScript((v) => {
+      localStorage.setItem('color-cannons.storage', String(v));
+      localStorage.setItem('color-cannons.seen.v1', '["*"]');
+      localStorage.setItem('color-cannons.tutorial.v1', 'done');
+    }, PROOF_LEVELS.storageVersion);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`cube-seams pageerror: ${e.message}`));
+    p.on('console', (m) => m.type() === 'error' && errors.push(`cube-seams console: ${m.text()}`));
+    try {
+      const id = PROOF_LEVELS.intro;
+      await p.goto(`${BASE}?level=${id}&perf=1`);
+      await p.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
+      await p.waitForTimeout(400);
+      const fullPath = `${OUT}/59a-cube-seams.png`;
+      const zoomPath = `${OUT}/59b-cube-seams-zoom.png`;
+      await capture(p, { path: fullPath });
+      const zoom = spawnSync(
+        'python3',
+        [
+          '-c',
+          `import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert('RGB')
+w, h = im.size
+crop = im.crop((int(w * 0.24), int(h * 0.29), int(w * 0.76), int(h * 0.52)))
+dark = sum(1 for r, g, b in crop.getdata() if r < 50 and g < 50 and b < 55)
+share = dark / (crop.width * crop.height)
+if share < 0.04:
+    raise SystemExit(f'cube-seams 59: expected dark seam pixels >= 4%, got {share:.3f}')
+crop.resize((crop.width * 2, crop.height * 2), Image.Resampling.NEAREST).save(sys.argv[2])
+print(f'cube-seams 59: dark seam share={share:.3f}')`,
+          fullPath,
+          zoomPath,
+        ],
+        { stdio: 'inherit' },
+      );
+      if (zoom.status !== 0) throw new Error('cube-seams 59 zoom/check failed');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only)
     console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);

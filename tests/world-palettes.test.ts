@@ -86,6 +86,10 @@ function worldBackground(worldId: number): number[] {
   });
 }
 
+const PALETTE_WORLD_IDS = Object.keys(WORLD_PALETTES)
+  .map(Number)
+  .sort((a, b) => a - b);
+
 describe('world palettes', () => {
   it('color vision deficiency matrices keep white white (each row sums to 1)', () => {
     for (const m of [DEUTERANOPIA, PROTANOPIA]) {
@@ -93,11 +97,14 @@ describe('world palettes', () => {
     }
   });
 
-  it('every world in WORLDS has its own 6-color palette; other ids use the default', () => {
-    expect(Object.keys(WORLD_PALETTES).map(Number)).toEqual(WORLDS.map((w) => w.id));
+  it('every world in WORLDS (and staged world 5) has its own 6-color palette; other ids use the default', () => {
     for (const w of WORLDS) {
-      expect(WORLD_PALETTES[w.id]).toHaveLength(PALETTE.length);
-      expect(paletteHex(w.id)).not.toEqual(paletteHex());
+      expect(WORLD_PALETTES[w.id], `missing palette for world ${w.id}`).toBeDefined();
+    }
+    expect(WORLD_PALETTES[5], 'missing staged palette for world 5').toBeDefined();
+    for (const id of PALETTE_WORLD_IDS) {
+      expect(WORLD_PALETTES[id]).toHaveLength(PALETTE.length);
+      expect(paletteHex(id)).not.toEqual(paletteHex());
     }
     expect(paletteHex()).toEqual(PALETTE.map((e) => e.hex));
     expect(paletteHex(99)).toEqual(paletteHex());
@@ -105,9 +112,10 @@ describe('world palettes', () => {
     expect(colorHex(3, 2)).toBe(WORLD_PALETTES[2]![3]);
   });
 
-  for (const w of WORLDS) {
-    describe(`world ${w.id} (${w.name})`, () => {
-      const pal = paletteHex(w.id);
+  for (const worldId of PALETTE_WORLD_IDS) {
+    const worldName = WORLDS.find((w) => w.id === worldId)?.name ?? (worldId === 5 ? 'Korallenriff' : `Welt ${worldId}`);
+    describe(`world ${worldId} (${worldName})`, () => {
+      const pal = paletteHex(worldId);
 
       it(`colors are pairwise distinct (OKLab >= ${MIN_PAIR})`, () => {
         expect(minPairDistance(pal, null)).toBeGreaterThanOrEqual(MIN_PAIR);
@@ -120,13 +128,13 @@ describe('world palettes', () => {
 
       it('defines its full background (--world-bg) with scenery SVG and gradient, shared by game and level list', () => {
         const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-        const block = css.match(new RegExp(`\\[data-world='${w.id}'\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+        const block = css.match(new RegExp(`\\[data-world='${worldId}'\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
         expect(block).toMatch(/--world-bg:[^;]*var\(--world-scenery\)[^;]*linear-gradient/s);
         expect(css).toMatch(/#app\[data-world\]\s*\{\s*background:\s*var\(--world-bg\)/);
       });
 
       it(`colors stand out from the sky and ground (OKLab >= ${MIN_BACKGROUND})`, () => {
-        for (const bg of worldBackground(w.id)) {
+        for (const bg of worldBackground(worldId)) {
           for (const c of pal) expect(distance(c, bg)).toBeGreaterThanOrEqual(MIN_BACKGROUND);
         }
       });
@@ -169,11 +177,11 @@ describe('world palettes', () => {
       const pct = Number(cardMix![1]) / 100;
       const base = parseInt(cardMix![2]!, 16);
 
-      for (const w of WORLDS) {
-        const [, bgBottom] = worldBackground(w.id);
+      for (const worldId of PALETTE_WORLD_IDS) {
+        const [, bgBottom] = worldBackground(worldId);
         const cardBg = mixHex(bgBottom!, base, pct);
-        expect(contrastRatio(ink, cardBg), `world ${w.id} ink`).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(time, cardBg), `world ${w.id} time`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(ink, cardBg), `world ${worldId} ink`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(time, cardBg), `world ${worldId} time`).toBeGreaterThanOrEqual(4.5);
       }
     });
   });

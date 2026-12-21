@@ -115,6 +115,7 @@ export const BALANCE = {
       rocket: 180,
       joker: 220,
       recolor: 250,
+      net: 400,
       quake: 2000,
     } as const,
     /** World whose first level must be open before the shop sells the item (`WORLDS`). */
@@ -124,7 +125,12 @@ export const BALANCE = {
       turbo: 2,
       recolor: 2,
       quake: 3,
+      net: 5,
     } as const,
+    net: {
+      /** The Fischernetz removes at most this many connected same-color cubes (target included). */
+      maxCubes: 40,
+    },
     quake: {
       /** The Farb-Beben shatters all cubes of the chosen color, outside to inside, within this time. */
       durationSeconds: 1.2,

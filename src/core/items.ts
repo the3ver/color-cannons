@@ -1,7 +1,7 @@
 import { BALANCE } from './balance';
 
 /** Extra weapons the player holds outside the lanes (item bar). Pure data, no Three.js/DOM. */
-export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'quake';
+export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'net' | 'quake';
 
 /**
  * The Blüten-Sporen special level throws spores with the decay mechanic. Not a shop item and never
@@ -63,6 +63,14 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     effect: 'Tippe eine wartende Kanone an und wähle eine neue Farbe. Die Schüsse bleiben.',
     targeting: 'cannon',
     unlockWorld: BALANCE.items.unlockWorld.recolor,
+  },
+  net: {
+    id: 'net',
+    name: 'Fischernetz',
+    price: BALANCE.items.prices.net,
+    effect: `Fängt bis zu ${BALANCE.items.net.maxCubes} zusammenhängende Würfel in der Farbe des gewählten Würfels.`,
+    targeting: 'cube',
+    unlockWorld: BALANCE.items.unlockWorld.net,
   },
   quake: {
     id: 'quake',

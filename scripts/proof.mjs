@@ -53,6 +53,7 @@ async function loadProofLevels() {
       ...pickMechanicLevels(LEVEL_SPECS),
       storageVersion: STORAGE_VERSION,
       prices: BALANCE.items.prices,
+      netMax: BALANCE.items.net.maxCubes,
       worldStarts: WORLDS.map((w) => w.start),
       worlds: WORLDS.map(({ id, name, start, end }) => ({ id, name, start, end })),
       levelCount: LEVEL_SPECS.length,
@@ -727,7 +728,8 @@ try {
     await until(() => !document.querySelector('.found-icon'), 'found icon gone');
     const found = Number(await ds('found'));
     const inv = await ds('items');
-    if (inv !== `turbo:0,rocket:${found},joker:0,recolor:0,quake:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
+    if (inv !== `turbo:0,rocket:${found},joker:0,recolor:0,net:0,quake:0`)
+      throw new Error(`found ${found} rockets but inventory is ${inv}`);
     if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
     if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
     if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found))
@@ -762,7 +764,7 @@ try {
     const cubesBefore = Number(await ds('cubes'));
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,quake:0`)
+    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,net:0,quake:0`)
       throw new Error(`release did not use a rocket: ${await ds('items')}`);
     const frames = [];
     let boomAt = -1;
@@ -800,7 +802,7 @@ try {
     await gp.mouse.up();
     await run(800);
     if (
-      (await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,quake:0' ||
+      (await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,net:0,quake:0' ||
       (await ds('explosions')) !== '0' ||
       (await ds('projectiles')) !== '0'
     ) {
@@ -823,7 +825,7 @@ try {
     if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,quake:0')
+    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,net:0,quake:0')
       throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
     console.log('lost pointer capture on the item slot ends aiming, next aim fires');
   });
@@ -839,7 +841,7 @@ try {
     ];
     for (const tc of itemBarCases) {
       await gp.setViewportSize({ width: tc.width, height: tc.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:1,quake:1`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:1,net:1,quake:1`);
       await gp.evaluate((px) => {
         document.documentElement.style.setProperty('--safe-top', `${px}px`);
       }, tc.safeTop);
@@ -863,7 +865,7 @@ try {
         };
       });
       if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
-      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 5 || !overlap.slotsInBar) {
+      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 6 || !overlap.slotsInBar) {
         throw new Error(
           `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
         );
@@ -1213,14 +1215,14 @@ try {
 
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:1,rocket:1,joker:0,recolor:0,quake:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:1,rocket:1,joker:0,recolor:0,net:0,quake:0');
     await capture(page, { path: `${OUT}/13c-shop-in-level.png` });
 
     // Use turbo in level: consumption writes back to wallet.v1.items.
     await page.click('.item-slot[data-item="turbo"]');
     await page.waitForFunction(
       () =>
-        document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0' &&
+        document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0' &&
         Number(document.getElementById('app').dataset.turbo) > 0,
     );
 
@@ -1234,7 +1236,7 @@ try {
     }
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
     await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
     console.log(
       `shop W1: rocket+joker only, bought rocket(${PRICES.rocket}) -> ${left} coins, joker(${PRICES.joker}) rejected, held turbo used, reload + ${left} coins skips shop with persisted items`,
@@ -1266,7 +1268,7 @@ try {
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.click('.win-card .btn:not(.secondary)');
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
     await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
     console.log(
       `next-level shop: win (${PRICES.rocket} coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items`,
@@ -1838,6 +1840,83 @@ try {
     }
     await shot({ path: `${OUT}/55c-quake-after.png` });
     console.log(`quake 55: color ${color} (${counts[color]} cubes) shattered, shockwave seen mid-wave, its cannons gone, item used`);
+  });
+
+  section('60', 'net', 'game', async () => {
+    // 60. Fischernetz: drag from the net slot onto a cube, release: the connected cubes of that color (max 40) vanish at once.
+    await load(`?level=${PROOF_LEVELS.fun}&items=net:1`);
+    const NET_SLOT = '.item-slot[data-item="net"]';
+    if (await gp.$(`${NET_SLOT}.empty`)) throw new Error('net slot greyed out with net:1');
+    const cubesBefore = Number(await ds('cubes'));
+    await pressRocket(NET_SLOT);
+    const target = await findAimPoint();
+    await gp.mouse.move(target.x, target.y, { steps: 8 });
+    await run(50);
+    await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
+      timeout: 5000,
+      polling: 25,
+    });
+    const aimed = await ds('aim');
+    if (!(await gp.$('.crosshair.on-target:not([hidden])'))) throw new Error('crosshair not shown on target');
+    await shot({ path: `${OUT}/60a-net-aim.png` });
+    await gp.mouse.up();
+    await run(50);
+    const after = await gp.evaluate(() => {
+      const d = document.getElementById('app').dataset;
+      return { nets: Number(d.nets), caught: Number(d.netCubes), cubes: Number(d.cubes), items: d.items };
+    });
+    if (after.nets !== 1 || after.caught < 2 || after.caught > PROOF_LEVELS.netMax || !after.items.includes('net:0'))
+      throw new Error(`net result ${JSON.stringify(after)}`);
+    if (cubesBefore - after.cubes !== after.caught)
+      throw new Error(`net caught ${after.caught} but cubes went ${cubesBefore} -> ${after.cubes}`);
+    await run(600);
+    await shot({ path: `${OUT}/60b-net-after.png` });
+    console.log(`net 60: aimed at ${aimed}, caught ${after.caught} cubes (${cubesBefore} -> ${after.cubes}), item used`);
+  });
+
+  section('61', 'shop-world5', 'page', async () => {
+    // 61. Shop world 5: the Fischernetz unlock card and shop card, price PRICES.net (400). Needs world 5 in WORLDS.
+    const w5 = PROOF_LEVELS.worldStarts.length >= 5;
+    if (!w5) {
+      console.log('shop 61: skipped, world 5 not in WORLDS yet (Fischernetz stays locked)');
+      return;
+    }
+    const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
+    const page = watch(await ctx.newPage());
+    try {
+      const lvl = PROOF_LEVELS.shopLevels[4];
+      if (PROOF_LEVELS.worldStarts[4] > lvl) throw new Error('shop level outside world 5');
+      await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
+      await page.evaluate(() =>
+        localStorage.setItem(
+          'color-cannons.seen.v1',
+          JSON.stringify(['item:rocket', 'item:joker', 'item:turbo', 'item:recolor', 'item:quake']),
+        ),
+      );
+      await page.reload();
+      await page.waitForSelector('.level-btn');
+      await page.click(`.level-btn[data-level="${lvl}"]`);
+      await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
+      await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:net"]');
+      const cards = await page.$$eval('.mech-intro .mech-card', (els) => els.map((e) => e.dataset.mechanic));
+      if (cards.join(',') !== 'item:net') throw new Error(`world 5 unlock cards: ${cards}`);
+      if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.net)))
+        throw new Error('unlock card shows no net price');
+      await capture(page, { path: `${OUT}/61a-shop-w5-card.png` });
+      await page.click('.mech-ok');
+      await page.waitForSelector('.mech-intro', { state: 'detached' });
+      const ids = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
+      if (ids.join(',') !== 'turbo,rocket,joker,recolor,net,quake') throw new Error(`world 5 shop order: ${ids}`);
+      const net = page.locator('.shop-item[data-item="net"]');
+      await net.scrollIntoViewIfNeeded();
+      const price = await net.locator('.shop-buy-price').textContent();
+      if (price !== '400' || PRICES.net !== 400) throw new Error(`shop world 5: net price ${price} (PRICES ${PRICES.net}), expected 400`);
+      await capture(page, { path: `${OUT}/61b-shop-w5.png` });
+      console.log(`shop 61: world 5 shop (level ${lvl}) with Fischernetz card, price ${price}, order ${ids}`);
+    } finally {
+      await ctx.close();
+    }
   });
 
   section('19', 'pvp', 'page', async () => {

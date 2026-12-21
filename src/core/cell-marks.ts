@@ -9,12 +9,13 @@ import {
   type GameMode,
   type GameState,
 } from './game';
+import { floodSameColor, SIX_DIRS } from './flood';
 import { voxelDepths, type VoxelGrid } from './grid';
 import { Rng } from './rng';
 import type { CellMarkId, Level, Vec3, Voxel } from './types';
 
 /** What destroyed a cube (lets marks react specifically to explosions, e.g. B3 chain rockets). */
-export type DestroyCause = 'shot' | 'explosion' | 'decay' | 'resonance' | 'drill' | 'unlock' | 'quake';
+export type DestroyCause = 'shot' | 'explosion' | 'decay' | 'resonance' | 'drill' | 'unlock' | 'quake' | 'net';
 
 /** Per-`destroyCubes` batch state shared across marks removed in the same call. */
 export interface DestroyBatch {
@@ -61,15 +62,6 @@ function collectBonusCoin(state: GameState, voxel: Voxel, baseValue: number, bat
   state.bonusCoinsCollected += value;
   state.events.push({ type: 'coinFound', voxel, value, multiplier, treasure: baseValue > 1 });
 }
-
-const SIX_DIRS: readonly (readonly [number, number, number])[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
 
 /** Rocket cubes: normal mode uses min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), bonus mode spawns more for chains. */
 const rocketMark: CellMarkDef = {
@@ -277,29 +269,7 @@ const resonanceMark: CellMarkDef = {
     return pickSpreadCells(level, grid, taken, target, new Rng((seed ^ 0x7e50) >>> 0));
   },
   onDestroy(state, voxel) {
-    const radius = BALANCE.fun.resonanceRadius;
-    const { grid } = state;
-    const originIdx = grid.index(voxel.x, voxel.y, voxel.z);
-    const visited = new Set<number>([originIdx]);
-    const queue: Vec3[] = [{ x: voxel.x, y: voxel.y, z: voxel.z }];
-    const removed: Voxel[] = [];
-    let head = 0;
-    while (head < queue.length) {
-      const cur = queue[head++]!;
-      for (const [dx, dy, dz] of SIX_DIRS) {
-        const nx = cur.x + dx;
-        const ny = cur.y + dy;
-        const nz = cur.z + dz;
-        if (!grid.inBounds(nx, ny, nz)) continue;
-        if (Math.abs(nx - voxel.x) + Math.abs(ny - voxel.y) + Math.abs(nz - voxel.z) > radius) continue;
-        const nIdx = grid.index(nx, ny, nz);
-        if (visited.has(nIdx)) continue;
-        if (grid.color(nx, ny, nz) !== voxel.color) continue;
-        visited.add(nIdx);
-        queue.push({ x: nx, y: ny, z: nz });
-        removed.push({ x: nx, y: ny, z: nz, color: voxel.color });
-      }
-    }
+    const removed = floodSameColor(state.grid, voxel, voxel.color, { radius: BALANCE.fun.resonanceRadius });
     state.events.push({ type: 'resonance', center: voxel, removed });
     if (removed.length > 0) destroyCubes(state, removed, 'resonance');
   },

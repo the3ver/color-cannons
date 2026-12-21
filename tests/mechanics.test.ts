@@ -48,6 +48,12 @@ describe('mechanic registry', () => {
     }
   });
 
+  it('Regeltexte nutzen deutsches Dezimalkomma statt Punkt zwischen Ziffern', () => {
+    for (const m of MECHANICS) {
+      expect(m.text, m.id).not.toMatch(/\d\.\d/);
+    }
+  });
+
   it('every mechanic is used by at least one level', () => {
     const levels = allLevels();
     for (const m of MECHANICS) {
@@ -124,7 +130,7 @@ describe('mechanic registry', () => {
     expect(mechanicsOf(base, 'normal').map((m) => m.id)).not.toContain('clam');
     const state = createGame(level);
     expect(mechanicById('clam')!.cellsOf(state).sort()).toEqual([...state.clamCells].sort());
-    expect(mechanicById('clam')!.text).toContain('3 Sekunden');
+    expect(mechanicById('clam')!.text).toContain('3,5 Sekunden');
   });
 
   it('newMechanics skips seen ids and honours the all-seen marker', () => {

@@ -75,7 +75,7 @@ export const MECHANICS: readonly MechanicDef[] = [
   {
     id: 'clam',
     name: 'Muschel',
-    text: `Manche Würfel sitzen in Muscheln. Eine Muschel ist abwechselnd ${clamOpen} Sekunden offen und ${clamClosed} Sekunden zu. Nur offene Muscheln kannst du abschießen, Raketen sprengen auch geschlossene.`,
+    text: `Manche Würfel sitzen in Muscheln. Eine Muschel ist abwechselnd ${fmt(clamOpen)} Sekunden offen und ${fmt(clamClosed)} Sekunden zu. Nur offene Muscheln kannst du abschießen, Raketen sprengen auch geschlossene.`,
     icon: svg(
       `<path d="M24 40L7 20a17 13 0 0134 0z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 40L13 12M24 40L19 8M24 40V7M24 40l5-32M24 40l11-28" stroke="#8a5a32" stroke-width="2"/><path d="M18 40h12l-6 4z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2" stroke-linejoin="round"/>`,
     ),

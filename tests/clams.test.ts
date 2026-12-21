@@ -11,6 +11,7 @@ import {
   isClamOpen,
   PLACE_TICKS,
   PROJECTILE_TICKS,
+  ROTATION_TICKS,
   step,
   tapFront,
   TICK_HZ,
@@ -38,7 +39,7 @@ function nextClosedTick(state: GameState, idx: number, from: number): number {
 }
 
 describe('Muschel: Takt', () => {
-  it('3 s offen, 3 s zu, Phase nur aus dem Zellindex', () => {
+  it('fester Takt aus BALANCE, Phase nur aus dem Zellindex', () => {
     expect(CLAM_OPEN_TICKS).toBe(BALANCE.clams.openSeconds * TICK_HZ);
     expect(CLAM_CYCLE_TICKS).toBe((BALANCE.clams.openSeconds + BALANCE.clams.closedSeconds) * TICK_HZ);
     const state = createGame(withClams(20));
@@ -54,6 +55,11 @@ describe('Muschel: Takt', () => {
     // Same cell, same phase, in any game.
     expect(clamPhase(idx!)).toBe(clamPhase(idx!));
     expect(isClamOpen(createGame(withClams(20)), idx!, 123)).toBe(isClamOpen(state, idx!, 123));
+  });
+
+  it('Takt und Karussell-Rotation sind phasenentkoppelt (kein periodisches Vorbeilaufen im geschlossenen Zustand)', () => {
+    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+    expect(gcd(ROTATION_TICKS, CLAM_CYCLE_TICKS)).toBeLessThanOrEqual(CLAM_OPEN_TICKS - PROJECTILE_TICKS);
   });
 
   it('meldet clamOpen genau beim Öffnen', () => {

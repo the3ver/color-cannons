@@ -222,9 +222,9 @@ export const BALANCE = {
     /** Minimum and maximum clams per level (fewer when the surface has fewer candidates). */
     min: 6,
     max: 18,
-    /** Seconds a clam stays open, then closed; one beat = open + closed. */
-    openSeconds: 3,
-    closedSeconds: 3,
+    /** Seconds a clam stays open, then closed; one beat = open + closed (coprime-enough to rotation period). */
+    openSeconds: 3.5,
+    closedSeconds: 3.5,
   },
 
   /** R2 lock stone tuning (colorless gray stone cubes with a colored lock; vanish when keyColor reaches 0). */

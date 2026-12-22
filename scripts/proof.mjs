@@ -1087,6 +1087,9 @@ try {
     await resetStorageTutorialSeen(page);
     await page.waitForSelector('.level-btn');
     const lastLevel = await page.locator('.level-btn').count();
+    if (lastLevel !== PROOF_LEVELS.levelCount) {
+      throw new Error(`list-2 10: expected ${PROOF_LEVELS.levelCount} levels, got ${lastLevel}`);
+    }
     const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
     await page.waitForSelector(`${lastBtn}.locked`);
     await page.locator(lastBtn).scrollIntoViewIfNeeded();
@@ -1095,6 +1098,7 @@ try {
     }
     await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
     await capture(page, { path: `${OUT}/10-unlocked.png` });
+    console.log(`list-2 10: unlocked all ${lastLevel} levels (last L${lastLevel}) ok`);
   });
 
   section('12', 'coins', 'page', async () => {
@@ -2121,12 +2125,43 @@ try {
   });
 
   section('20', 'worlds', 'page', async () => {
-    // 20. Issue #37 (PR 1): Level list worlds, jump pills, and auto-scroll for returning players.
+    // 20. Level list worlds, 5 jump pills (.world-nav, --world-nav-h), and auto-scroll for returning players.
     await page.setViewportSize(phone.viewport);
     await resetStorageTutorialSeen(page);
     await page.waitForSelector('.world-nav .world-pill');
+    const navCheck = await page.evaluate((expectedWorlds) => {
+      const list = document.querySelector('.screen.list');
+      const nav = document.querySelector('.world-nav');
+      const pills = document.querySelectorAll('.world-nav .world-pill');
+      const navH = nav ? Math.round(nav.getBoundingClientRect().height) : 0;
+      const cssVar = list ? Number.parseFloat(getComputedStyle(list).getPropertyValue('--world-nav-h')) : Number.NaN;
+      return {
+        pillCount: pills.length,
+        expectedWorlds,
+        navH,
+        cssVar,
+      };
+    }, PROOF_LEVELS.worldStarts.length);
+    if (
+      navCheck.pillCount !== navCheck.expectedWorlds ||
+      navCheck.navH <= 0 ||
+      !Number.isFinite(navCheck.cssVar) ||
+      Math.abs(navCheck.cssVar - navCheck.navH) > 2
+    ) {
+      throw new Error(`world-nav check failed: ${JSON.stringify(navCheck)}`);
+    }
+
     await page.click('.world-pill[data-world="2"]');
-    await page.waitForTimeout(350);
+    await page.waitForFunction(
+      () => {
+        const section = document.querySelector('.world-section[data-world="2"]');
+        const rect = section?.getBoundingClientRect();
+        return Boolean(rect && rect.top < window.innerHeight && rect.bottom > 0);
+      },
+      null,
+      { timeout: 5000 },
+    );
+    await page.waitForTimeout(250);
     const world2Jump = await page.evaluate(() => {
       const pill = document.querySelector('.world-pill[data-world="2"]');
       const section = document.querySelector('.world-section[data-world="2"]');
@@ -2138,9 +2173,41 @@ try {
       };
     });
     if (!world2Jump.active || world2Jump.ariaCurrent !== 'true' || !world2Jump.inView) {
-      throw new Error(`world pill jump failed: ${JSON.stringify(world2Jump)}`);
+      throw new Error(`world pill jump (W2) failed: ${JSON.stringify(world2Jump)}`);
     }
     await capture(page, { path: `${OUT}/20a-worlds-jump.png` });
+
+    // Jump to last world (Welt 5) and verify section is visible below .world-nav.
+    const lastWorld = PROOF_LEVELS.worldStarts.length;
+    await page.click(`.world-pill[data-world="${lastWorld}"]`);
+    await page.waitForFunction(
+      (w) => {
+        const section = document.querySelector(`.world-section[data-world="${w}"]`);
+        const nav = document.querySelector('.world-nav');
+        const rect = section?.getBoundingClientRect();
+        const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
+        return Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom);
+      },
+      lastWorld,
+      { timeout: 5000 },
+    );
+    await page.waitForTimeout(250);
+    const lastWorldJump = await page.evaluate((w) => {
+      const pill = document.querySelector(`.world-pill[data-world="${w}"]`);
+      const section = document.querySelector(`.world-section[data-world="${w}"]`);
+      const nav = document.querySelector('.world-nav');
+      const rect = section?.getBoundingClientRect();
+      const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
+      return {
+        active: pill?.classList.contains('active') ?? false,
+        ariaCurrent: pill?.getAttribute('aria-current'),
+        inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom),
+      };
+    }, lastWorld);
+    if (!lastWorldJump.active || lastWorldJump.ariaCurrent !== 'true' || !lastWorldJump.inView) {
+      throw new Error(`world pill jump (W${lastWorld}) failed: ${JSON.stringify(lastWorldJump)}`);
+    }
+    await capture(page, { path: `${OUT}/20c-worlds-jump-w5.png` });
 
     // 20b: Returning player with L1..26 cleared auto-scrolls to L27 in Welt 2.
     await page.evaluate(() => {
@@ -2165,7 +2232,9 @@ try {
       throw new Error(`world auto-scroll failed: ${JSON.stringify(autoScrollCheck)}`);
     }
     await capture(page, { path: `${OUT}/20b-worlds-autoscroll.png` });
-    console.log('worlds 20a-20b: jump pills + returning-player auto-scroll to L27 ok');
+    console.log(
+      `worlds 20a-20c: ${navCheck.pillCount} pills (--world-nav-h=${navCheck.cssVar}px, nav=${navCheck.navH}px) + jump W2/W${lastWorld} + auto-scroll L27 ok`,
+    );
   });
 
   section('21', 'bonus', 'page', async () => {

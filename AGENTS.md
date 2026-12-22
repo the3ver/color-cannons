@@ -10,7 +10,7 @@ Android-Spiel für Handy (Hochformat) und Tablet (Hoch- und Querformat). Eine Vo
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915). `npm run proof -- --only 17,18` läuft nur diese Abschnitte. Nur ein Proof gleichzeitig (Sperrdatei). Details: `docs/befehle-proof-bench.md`.
-- `npm run bench`: Build, Core- und Browser-Messung für Level 1, 20, 30. `npm run bench:puzzles`: bewertet alle Level gegen gierig, zufällig und Bot. Details: `docs/befehle-proof-bench.md`.
+- `npm run bench`: Build, Core- und Browser-Messung für Level 1, 20, 30, 125. `npm run bench:puzzles`: bewertet alle Level gegen gierig, zufällig und Bot. Details: `docs/befehle-proof-bench.md`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau

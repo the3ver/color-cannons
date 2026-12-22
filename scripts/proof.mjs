@@ -577,8 +577,40 @@ try {
 
   section('35', 'three-slots', 'game', async () => {
     // 35. Level with mechanics.slots = 3 (proof param ?slots=3): 3 slots and 3 waiting columns,
-    // every lane fires and each projectile starts inside its cannon.
-    await load(`?level=${PROOF_LEVELS.fun}&slots=3`);
+    // every lane fires and each projectile starts inside its cannon. Cells keep the size and the
+    // outer columns keep the place they have with 4 lanes.
+    const lanePoses = () =>
+      gp.evaluate(() =>
+        ['.slot', '.row-front .cell', '.row-back .cell'].map((sel) =>
+          [...document.querySelectorAll(sel)].map((e) => ({ x: e.offsetLeft, w: e.offsetWidth, h: e.offsetHeight })),
+        ),
+      );
+    const sizes = [];
+    for (const [width, height] of [
+      [360, 640],
+      [412, 915],
+    ]) {
+      await gp.setViewportSize({ width, height });
+      await load(`?level=${PROOF_LEVELS.fun}`);
+      const four = await lanePoses();
+      await load(`?level=${PROOF_LEVELS.fun}&slots=3`);
+      const three = await lanePoses();
+      const near = (p, q) => Math.abs(p - q) <= 1;
+      const same = three.every((cells, r) => {
+        const ref = four[r];
+        return (
+          cells.length === 3 &&
+          ref.length === 4 &&
+          cells.every((c) => near(c.w, ref[0].w) && near(c.h, ref[0].h)) &&
+          near(cells[0].x, ref[0].x) &&
+          near(cells[2].x, ref[3].x) &&
+          near(cells[1].x - cells[0].x, cells[2].x - cells[1].x)
+        );
+      });
+      if (!same)
+        throw new Error(`three-slots size at ${width}x${height}: 4 lanes ${JSON.stringify(four)}, 3 lanes ${JSON.stringify(three)}`);
+      sizes.push(`${width}px: ${three[0][0].w}/${four[0][0].w}`);
+    }
     const counts = await gp.evaluate(() => ({
       slots: document.querySelectorAll('.slot').length,
       front: document.querySelectorAll('.row-front .cell').length,
@@ -599,7 +631,9 @@ try {
     });
     const outside = origins.filter((o) => !o.inside);
     if (origins.length !== 3 || outside.length) throw new Error(`three-slots origins: ${JSON.stringify(origins)}`);
-    console.log(`three-slots: ${JSON.stringify(counts)}, 3 projectile starts inside their cannons`);
+    console.log(
+      `three-slots: ${JSON.stringify(counts)}, 3 projectile starts inside their cannons, cell width 3/4 lanes ${sizes.join(', ')}`,
+    );
   });
 
   section('6', 'drag-gestures', 'game', async () => {

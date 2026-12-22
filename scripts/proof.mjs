@@ -144,7 +144,9 @@ const section = (id, name, ctx, fn, { after, setup } = {}) => sections.push({ id
 
 let browser;
 try {
-  browser = await timed('browser start', () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }));
+  browser = await timed('browser start', () =>
+    chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] }),
+  );
   browser.on('disconnected', () => exitGuard.onBrowserDisconnected());
   // Checks run at device pixel ratio 1 (a quarter of the pixels for SwiftShader); `capture` switches to 2 for each screenshot.
   const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };

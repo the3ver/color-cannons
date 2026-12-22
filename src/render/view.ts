@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
 import { shapeAngle, TICK_HZ } from '../core/game';
-import type { ItemId, SporeItemId } from '../core/items';
+import type { UsableItemId } from '../core/items';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
 import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
@@ -31,7 +31,7 @@ import {
 } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
-export type ItemOrigins = Partial<Record<ItemId | SporeItemId, Vec3>>;
+export type ItemOrigins = Partial<Record<UsableItemId, Vec3>>;
 
 const MAX_PROJECTILES = 128;
 

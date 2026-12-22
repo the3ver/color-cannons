@@ -19,7 +19,16 @@ import { DrillEffects, Shockwave } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
-import { ClamOverlay, IceOverlay, LOCK_STONE_LOOK, LockStoneOverlay, LockSymbolMarkers, TwoStageOverlay } from './stage-fx';
+import {
+  AntennaMarkers,
+  ClamOverlay,
+  IceOverlay,
+  LOCK_STONE_LOOK,
+  LockStoneOverlay,
+  LockSymbolMarkers,
+  ShieldOverlay,
+  TwoStageOverlay,
+} from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
 export type ItemOrigins = Partial<Record<ItemId | SporeItemId, Vec3>>;
@@ -126,6 +135,8 @@ export class GameView {
   private readonly iceFx = new IceOverlay();
   private readonly lockStoneFx = new LockStoneOverlay();
   private readonly clamFx = new ClamOverlay();
+  private readonly shieldFx = new ShieldOverlay();
+  private readonly antennaFx = new AntennaMarkers();
   private readonly lockSymbolFx = new LockSymbolMarkers();
   private stageOverlays: StageOverlays = {};
   private readonly rockets = new RocketMeshes();
@@ -313,8 +324,7 @@ export class GameView {
       }
       this.markerMeshes[id] = mesh;
     }
-    const { twoStage, ice, lockStone, lockSymbol, clam } = this.stageOverlays;
-    for (const old of [twoStage, ice, lockStone, lockSymbol, clam]) {
+    for (const old of Object.values(this.stageOverlays)) {
       if (old) {
         this.pivot.remove(old);
         old.dispose();
@@ -345,7 +355,23 @@ export class GameView {
       clamMesh.position.copy(this.cubes.position);
       this.pivot.add(clamMesh);
     }
-    this.stageOverlays = { twoStage: twoStageMesh, ice: iceMesh, lockStone: lockStoneMesh, lockSymbol: lockSymbolMesh, clam: clamMesh };
+    const shields = state.shieldGenerators.size;
+    const shieldMesh = shields > 0 ? this.shieldFx.create(shields) : null;
+    const antennaMesh = shields > 0 ? this.antennaFx.create(shields) : null;
+    for (const mesh of [shieldMesh, antennaMesh]) {
+      if (!mesh) continue;
+      mesh.position.copy(this.cubes.position);
+      this.pivot.add(mesh);
+    }
+    this.stageOverlays = {
+      twoStage: twoStageMesh,
+      ice: iceMesh,
+      lockStone: lockStoneMesh,
+      lockSymbol: lockSymbolMesh,
+      clam: clamMesh,
+      shield: shieldMesh,
+      antenna: antennaMesh,
+    };
     this.flashes.clear();
     this.shockwave.clear();
     this.drills.clear();
@@ -782,6 +808,7 @@ export class GameView {
     this.crumbs.update(dt);
     for (const id of MARK_IDS) if (this.markerMeshes[id]) this.markerFx[id].update(dt);
     if (this.stageOverlays.lockSymbol) this.lockSymbolFx.update(dt);
+    if (this.stageOverlays.antenna) this.antennaFx.update(dt);
     this.flashes.update(dt);
     this.shockwave.update(dt, this.camera);
     this.pivot.getWorldQuaternion(this.tmpQuat).invert();
@@ -844,11 +871,15 @@ export class GameView {
     this.iceFx.dispose();
     this.lockStoneFx.dispose();
     this.clamFx.dispose();
+    this.shieldFx.dispose();
+    this.antennaFx.dispose();
     this.lockSymbolFx.dispose();
     this.stageOverlays.twoStage?.dispose();
     this.stageOverlays.ice?.dispose();
     this.stageOverlays.lockStone?.dispose();
     this.stageOverlays.clam?.dispose();
+    this.stageOverlays.shield?.dispose();
+    this.stageOverlays.antenna?.dispose();
     this.stageOverlays.lockSymbol?.dispose();
     this.rockets.dispose();
     this.flashes.dispose();

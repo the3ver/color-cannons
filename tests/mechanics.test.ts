@@ -32,7 +32,7 @@ function allLevels(): { label: string; level: Level; mode: GameMode }[] {
 }
 
 /** Mechanics whose levels are not in LEVELS yet (empty when all shipped mechanics appear in LEVELS). */
-const PENDING_LEVELS: ReadonlySet<string> = new Set();
+const PENDING_LEVELS: ReadonlySet<string> = new Set(['shield']);
 
 describe('mechanic registry', () => {
   it('ids unique, texts and icons not empty', () => {
@@ -81,6 +81,7 @@ describe('mechanic registry', () => {
       tilt: 'niche-tilt',
       hiddenBackRow: 'hidden-back-row',
       clams: 'clam',
+      shields: 'shield',
     };
     const markCards: Record<string, string> = {
       resonance: 'resonance',
@@ -180,6 +181,7 @@ describe('mechanic toasts', () => {
     expect(t({ type: 'unlock', keyColor: 0, removed: [] })).toBe('Aufgeschlossen!');
     expect(t({ type: 'columnUnlock', column: 1, keyColor: 0 })).toBe('Spalte frei!');
     expect(t({ type: 'clamOpen', cells: [3] })).toBe('Muschel offen!');
+    expect(t({ type: 'shieldDown', generator: vox, cells: [3] })).toBe('Kraftfeld aus!');
     expect(t({ type: 'colorCombo', color: 0, count: 2, multiplier: 1.35 })).toBe('Combo ×2');
     expect(t({ type: 'coinFound', voxel: vox, value: 2, multiplier: 1, treasure: true })).toBe('Schatz!');
     expect(t({ type: 'coinFound', voxel: vox, value: 2, multiplier: 2 })).toBe('Kette ×2!');

@@ -231,6 +231,19 @@ export const BALANCE = {
     maxDepth: 1,
   },
 
+  /** Kraftfeld tuning: surface generators that shield the cubes within `radius` around them from cannons. */
+  shields: {
+    /** About one generator per this many cubes. */
+    cubesPerGenerator: 900,
+    /** Minimum and maximum generators per level (fewer when the fields do not fit without overlapping a generator). */
+    min: 3,
+    max: 5,
+    /** Field radius in cubes (centre distance); generators are more than twice this apart. */
+    radius: 3,
+    /** A generator cube must be visible from at least this many of the 32 camera angles (tilt 0). */
+    minVisibleAngles: 6,
+  },
+
   /** Muschel tuning: surface cubes in clams that open and close on a fixed beat (phase from the cell index). */
   clams: {
     /** About one clam per this many cubes. */

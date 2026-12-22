@@ -23,6 +23,16 @@ describe('stageRect', () => {
 
   it('phone: none (legacy framing)', () => {
     expect(stageRect('phone', 412, 915, edges)).toBeUndefined();
+    expect(stageRect('phone', 360, 640, { hudBottom: 56, barRight: 52, boardLeft: 0, boardTop: 392, twoColBar: false })).toBeUndefined();
+  });
+
+  it('phone with two-column item bar: area to the right of the bar between HUD and board', () => {
+    expect(stageRect('phone', 360, 640, { hudBottom: 56, barRight: 100, boardLeft: 0, boardTop: 392, twoColBar: true })).toEqual({
+      x: 100,
+      y: 56,
+      width: 260,
+      height: 336,
+    });
   });
 
   it('portrait: full width between HUD and board', () => {

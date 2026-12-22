@@ -58,6 +58,7 @@ async function loadProofLevels() {
       worlds: WORLDS.map(({ id, name, start, end }) => ({ id, name, start, end })),
       levelCount: LEVEL_SPECS.length,
       specialCount: SPECIAL_LEVEL_SPECS.length,
+      specials: SPECIAL_LEVEL_SPECS.map(({ slug, worldId }) => ({ slug, worldId: String(worldId) })),
       shopLevels,
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
       pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
@@ -3238,14 +3239,121 @@ try {
 
       await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '28b-labels-game-bonus.png', '1');
       await checkGameLabel('.level-btn[data-level="4"]', 'puzzle', 'Rätsel', '28c-labels-game-puzzle.png', '1');
-      await checkGameLabel('.special-btn[data-special="rockets-only"]', 'special', 'Spezial', '28d-labels-game-special.png', '4');
       await checkGameLabel('.level-btn[data-level="26"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
       await checkGameLabel('.level-btn[data-level="53"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
 
+      // Verify all special levels for HUD text clipping and board bottom fit on compact viewports.
+      const specialViewports = [
+        { width: 360, height: 640 },
+        { width: 360, height: 700 },
+        { width: 412, height: 732 },
+      ];
+      const specialFailures = [];
+      const specialMeasurements = [];
+      for (const { slug, worldId } of PROOF_LEVELS.specials) {
+        const selector = `.special-btn[data-special="${slug}"]`;
+        await lp.setViewportSize({ width: 412, height: 915 });
+        await lp.locator(selector).scrollIntoViewIfNeeded();
+        await lp.click(selector);
+        await lp.waitForSelector('#app[data-screen="game"]');
+        await lp.waitForTimeout(200);
+        const world = await lp.getAttribute('#app', 'data-world');
+        if (world !== worldId) {
+          throw new Error(`level-labels: ${selector} expected world ${worldId}, got ${world}`);
+        }
+        if (slug === 'rockets-only') {
+          await capture(lp, { path: `${OUT}/28d-labels-game-special.png` });
+        }
+        for (const vp of specialViewports) {
+          await lp.setViewportSize(vp);
+          await lp.waitForTimeout(100);
+          const m = await lp.evaluate(() => {
+            const hud = document.querySelector('.hud').getBoundingClientRect();
+            const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+            const starsEl = document.querySelector('.hud-stars');
+            const stars = starsEl.getBoundingClientRect();
+            const gear = document.querySelector('.game .settings-btn').getBoundingClientRect();
+            const badge = document.querySelector('.hud .hud-label');
+            const badgeRect = badge.getBoundingClientRect();
+            const left = document.querySelector('.hud .hud-left');
+            const itemBar = document.querySelector('.item-bar')?.getBoundingClientRect();
+            const boardEl = document.querySelector('.board');
+            const visibleCells =
+              boardEl && !boardEl.hidden
+                ? [...document.querySelectorAll('.board .cell')].filter((c) => {
+                    const r = c.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                  })
+                : [];
+            const maxCellBottom = visibleCells.reduce((acc, c) => Math.max(acc, c.getBoundingClientRect().bottom), 0);
+            const touchTargets = [
+              ...document.querySelectorAll('.hud button:not([hidden])'),
+              ...document.querySelectorAll('.item-bar .item-slot:not([hidden])'),
+            ].map((el) => {
+              const r = el.getBoundingClientRect();
+              return { cls: el.className, w: Math.round(r.width), h: Math.round(r.height) };
+            });
+            const minTouch = touchTargets.reduce((acc, t) => Math.min(acc, t.w, t.h), Infinity);
+            return {
+              innerHeight: window.innerHeight,
+              hudHeight: Math.round(hud.height),
+              hudBottom: Math.round(hud.bottom),
+              itemBarTop: itemBar ? Math.round(itemBar.top) : null,
+              badgeHidden: badge.hidden,
+              badgeId: badge.dataset.levelLabel ?? null,
+              hasSvg: Boolean(badge.querySelector('.level-label-icon svg')),
+              badgeClipped: badge.scrollWidth > badge.clientWidth + 1,
+              badgeInsideMid: badgeRect.right <= mid.right + 1,
+              leftText: left?.textContent?.trim() ?? '',
+              leftScrollWidth: left?.scrollWidth ?? 0,
+              leftClientWidth: left?.clientWidth ?? 0,
+              leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
+              starsClipped: starsEl.scrollWidth > starsEl.clientWidth + 1,
+              starsRight: Math.round(stars.right),
+              gearLeft: Math.round(gear.left),
+              cellCount: visibleCells.length,
+              maxCellBottom: Math.round(maxCellBottom),
+              minTouch,
+            };
+          });
+          if (slug === 'sandstorm' && vp.width === 360 && vp.height === 640) {
+            await capture(lp, { path: `${OUT}/28h-special-sandstorm-360x640.png` });
+          } else if (slug === 'sandstorm' && vp.width === 412 && vp.height === 732) {
+            await capture(lp, { path: `${OUT}/28i-special-sandstorm-412x732.png` });
+          }
+          const hudOverlapsBar = m.itemBarTop !== null && m.hudBottom > m.itemBarTop + 1;
+          const cellOverflow = m.cellCount > 0 && m.maxCellBottom > m.innerHeight + 1;
+          specialMeasurements.push(
+            `${slug}@${vp.width}x${vp.height}:hud=${m.hudHeight},bottom=${m.maxCellBottom}/${m.innerHeight},left=${m.leftScrollWidth}/${m.leftClientWidth},touch>=${m.minTouch}`,
+          );
+          if (
+            m.badgeHidden ||
+            m.badgeId !== 'special' ||
+            !m.hasSvg ||
+            m.badgeClipped ||
+            !m.badgeInsideMid ||
+            m.leftClipped ||
+            m.starsClipped ||
+            m.starsRight > m.gearLeft + 1 ||
+            hudOverlapsBar ||
+            cellOverflow ||
+            m.minTouch < 44
+          ) {
+            specialFailures.push({ slug, vp: `${vp.width}x${vp.height}`, ...m, hudOverlapsBar, cellOverflow });
+          }
+        }
+        await lp.click('.hud-back');
+        await lp.waitForSelector('#app[data-screen="list"]');
+      }
+      if (specialFailures.length > 0) {
+        throw new Error(`special-level HUD/board check failed:\n${specialFailures.map((f) => JSON.stringify(f)).join('\n')}`);
+      }
+
       console.log(
         `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
-          `HUD Bonus, Rätsel, Spezial + worlds 2-4 (Bonus, Fun, Rätsel) clean at 412px & 360px`,
+          `HUD Bonus, Rätsel, ${PROOF_LEVELS.specials.length} Spezial-Level (360x640/360x700/412x732) + worlds 2-4 clean\n` +
+          `  special metrics: ${specialMeasurements.join(' | ')}`,
       );
     } finally {
       await ctx.close();

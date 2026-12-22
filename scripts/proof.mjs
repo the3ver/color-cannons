@@ -31,23 +31,39 @@ async function loadProofLevels() {
     }
     const { BALANCE } = await vite.ssrLoadModule('/src/core/balance.ts');
     const { WORLDS } = await vite.ssrLoadModule('/src/levels/worlds.ts');
+    const { SPECIAL_LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/special.ts');
     // First level of each world that is not a bonus level (bonus levels skip the shop); Shop C unlocks follow WORLDS.
     const shopLevels = WORLDS.map((w) => LEVEL_SPECS.find((s) => s.id >= w.start && s.id <= w.end && s.kind !== 'bonus').id);
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
     if (!twoStage) throw new Error('proof requires a twoStage level');
     const largeLevel = LEVEL_SPECS.find((s) => Math.max(s.size.x, s.size.y, s.size.z) >= 17)?.id;
+    // Muschel: first scheduled clam level; until its levels exist (PR C2) a plain level of about 800 cubes with `&clams=1`
+    // (cubes large enough to read the shells on 412 px).
+    const clamSpec = LEVEL_SPECS.find((s) => s.mechanics?.clams);
+    const { previewLevel } = await vite.ssrLoadModule('/src/levels/generator.ts');
+    const cubes = (s) => previewLevel(s).voxels.length;
+    const plain = LEVEL_SPECS.filter(
+      (s) => s.kind !== 'bonus' && !s.mechanics && s.pattern !== 'pinata' && s.pattern !== 'niche-shells',
+    ).sort((a, b) => Math.abs(cubes(a) - 800) - Math.abs(cubes(b) - 800) || a.id - b.id)[0];
+    const clam = clamSpec ? { id: clamSpec.id, query: '' } : { id: plain?.id, query: '&clams=1' };
+    if (!clam.id) throw new Error('proof requires a clam level or a plain level for ?clams=1');
     if (!largeLevel) throw new Error('proof requires a large level (>= 17 cubes edge)');
     return {
       ...pickProofLevels(LEVEL_SPECS),
       ...pickMechanicLevels(LEVEL_SPECS),
       storageVersion: STORAGE_VERSION,
       prices: BALANCE.items.prices,
+      netMax: BALANCE.items.net.maxCubes,
       worldStarts: WORLDS.map((w) => w.start),
+      worlds: WORLDS.map(({ id, name, start, end }) => ({ id, name, start, end })),
+      levelCount: LEVEL_SPECS.length,
+      specialCount: SPECIAL_LEVEL_SPECS.length,
       shopLevels,
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
       pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
       twoStage,
       largeLevel,
+      clam,
       bonusChainTime,
       bonusChainRocket,
       bonusTreasure,
@@ -714,7 +730,8 @@ try {
     await until(() => !document.querySelector('.found-icon'), 'found icon gone');
     const found = Number(await ds('found'));
     const inv = await ds('items');
-    if (inv !== `turbo:0,rocket:${found},joker:0,recolor:0,quake:0`) throw new Error(`found ${found} rockets but inventory is ${inv}`);
+    if (inv !== `turbo:0,rocket:${found},joker:0,recolor:0,net:0,quake:0`)
+      throw new Error(`found ${found} rockets but inventory is ${inv}`);
     if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
     if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
     if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found))
@@ -749,7 +766,7 @@ try {
     const cubesBefore = Number(await ds('cubes'));
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,quake:0`)
+    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,net:0,quake:0`)
       throw new Error(`release did not use a rocket: ${await ds('items')}`);
     const frames = [];
     let boomAt = -1;
@@ -787,7 +804,7 @@ try {
     await gp.mouse.up();
     await run(800);
     if (
-      (await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,quake:0' ||
+      (await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,net:0,quake:0' ||
       (await ds('explosions')) !== '0' ||
       (await ds('projectiles')) !== '0'
     ) {
@@ -810,7 +827,7 @@ try {
     if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,quake:0')
+    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,net:0,quake:0')
       throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
     console.log('lost pointer capture on the item slot ends aiming, next aim fires');
   });
@@ -826,7 +843,7 @@ try {
     ];
     for (const tc of itemBarCases) {
       await gp.setViewportSize({ width: tc.width, height: tc.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:1,quake:1`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:1,net:1,quake:1`);
       await gp.evaluate((px) => {
         document.documentElement.style.setProperty('--safe-top', `${px}px`);
       }, tc.safeTop);
@@ -850,7 +867,7 @@ try {
         };
       });
       if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
-      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 5 || !overlap.slotsInBar) {
+      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 6 || !overlap.slotsInBar) {
         throw new Error(
           `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
         );
@@ -1072,6 +1089,9 @@ try {
     await resetStorageTutorialSeen(page);
     await page.waitForSelector('.level-btn');
     const lastLevel = await page.locator('.level-btn').count();
+    if (lastLevel !== PROOF_LEVELS.levelCount) {
+      throw new Error(`list-2 10: expected ${PROOF_LEVELS.levelCount} levels, got ${lastLevel}`);
+    }
     const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
     await page.waitForSelector(`${lastBtn}.locked`);
     await page.locator(lastBtn).scrollIntoViewIfNeeded();
@@ -1079,7 +1099,23 @@ try {
       await page.tap(lastBtn, { force: true });
     }
     await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
+    await page.waitForSelector(`${lastBtn}:not(.locked)`);
+    await page.locator(lastBtn).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    const lastCheck = await page.evaluate((sel) => {
+      const btn = document.querySelector(sel);
+      const rect = btn?.getBoundingClientRect();
+      return {
+        exists: Boolean(btn),
+        locked: btn?.classList.contains('locked') ?? true,
+        inView: Boolean(rect && rect.top >= 0 && rect.bottom <= window.innerHeight),
+      };
+    }, lastBtn);
+    if (!lastCheck.exists || lastCheck.locked || !lastCheck.inView) {
+      throw new Error(`list-2 10: L${lastLevel} not unlocked/visible: ${JSON.stringify(lastCheck)}`);
+    }
     await capture(page, { path: `${OUT}/10-unlocked.png` });
+    console.log(`list-2 10: unlocked all ${lastLevel} levels (last L${lastLevel}) ok`);
   });
 
   section('12', 'coins', 'page', async () => {
@@ -1200,14 +1236,14 @@ try {
 
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:1,rocket:1,joker:0,recolor:0,quake:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:1,rocket:1,joker:0,recolor:0,net:0,quake:0');
     await capture(page, { path: `${OUT}/13c-shop-in-level.png` });
 
     // Use turbo in level: consumption writes back to wallet.v1.items.
     await page.click('.item-slot[data-item="turbo"]');
     await page.waitForFunction(
       () =>
-        document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0' &&
+        document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0' &&
         Number(document.getElementById('app').dataset.turbo) > 0,
     );
 
@@ -1221,7 +1257,7 @@ try {
     }
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
     await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
     console.log(
       `shop W1: rocket+joker only, bought rocket(${PRICES.rocket}) -> ${left} coins, joker(${PRICES.joker}) rejected, held turbo used, reload + ${left} coins skips shop with persisted items`,
@@ -1253,7 +1289,7 @@ try {
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.click('.win-card .btn:not(.secondary)');
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,quake:0');
+    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
     await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
     console.log(
       `next-level shop: win (${PRICES.rocket} coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items`,
@@ -1827,6 +1863,83 @@ try {
     console.log(`quake 55: color ${color} (${counts[color]} cubes) shattered, shockwave seen mid-wave, its cannons gone, item used`);
   });
 
+  section('60', 'net', 'game', async () => {
+    // 60. Fischernetz: drag from the net slot onto a cube, release: the connected cubes of that color (max 40) vanish at once.
+    await load(`?level=${PROOF_LEVELS.fun}&items=net:1`);
+    const NET_SLOT = '.item-slot[data-item="net"]';
+    if (await gp.$(`${NET_SLOT}.empty`)) throw new Error('net slot greyed out with net:1');
+    const cubesBefore = Number(await ds('cubes'));
+    await pressRocket(NET_SLOT);
+    const target = await findAimPoint();
+    await gp.mouse.move(target.x, target.y, { steps: 8 });
+    await run(50);
+    await gp.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, {
+      timeout: 5000,
+      polling: 25,
+    });
+    const aimed = await ds('aim');
+    if (!(await gp.$('.crosshair.on-target:not([hidden])'))) throw new Error('crosshair not shown on target');
+    await shot({ path: `${OUT}/60a-net-aim.png` });
+    await gp.mouse.up();
+    await run(50);
+    const after = await gp.evaluate(() => {
+      const d = document.getElementById('app').dataset;
+      return { nets: Number(d.nets), caught: Number(d.netCubes), cubes: Number(d.cubes), items: d.items };
+    });
+    if (after.nets !== 1 || after.caught < 2 || after.caught > PROOF_LEVELS.netMax || !after.items.includes('net:0'))
+      throw new Error(`net result ${JSON.stringify(after)}`);
+    if (cubesBefore - after.cubes !== after.caught)
+      throw new Error(`net caught ${after.caught} but cubes went ${cubesBefore} -> ${after.cubes}`);
+    await run(600);
+    await shot({ path: `${OUT}/60b-net-after.png` });
+    console.log(`net 60: aimed at ${aimed}, caught ${after.caught} cubes (${cubesBefore} -> ${after.cubes}), item used`);
+  });
+
+  section('61', 'shop-world5', 'page', async () => {
+    // 61. Shop world 5: the Fischernetz unlock card and shop card, price PRICES.net (400). Needs world 5 in WORLDS.
+    const w5 = PROOF_LEVELS.worldStarts.length >= 5;
+    if (!w5) {
+      console.log('shop 61: skipped, world 5 not in WORLDS yet (Fischernetz stays locked)');
+      return;
+    }
+    const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
+    const page = watch(await ctx.newPage());
+    try {
+      const lvl = PROOF_LEVELS.shopLevels[4];
+      if (PROOF_LEVELS.worldStarts[4] > lvl) throw new Error('shop level outside world 5');
+      await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
+      await page.evaluate(() =>
+        localStorage.setItem(
+          'color-cannons.seen.v1',
+          JSON.stringify(['item:rocket', 'item:joker', 'item:turbo', 'item:recolor', 'item:quake']),
+        ),
+      );
+      await page.reload();
+      await page.waitForSelector('.level-btn');
+      await page.click(`.level-btn[data-level="${lvl}"]`);
+      await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
+      await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:net"]');
+      const cards = await page.$$eval('.mech-intro .mech-card', (els) => els.map((e) => e.dataset.mechanic));
+      if (cards.join(',') !== 'item:net') throw new Error(`world 5 unlock cards: ${cards}`);
+      if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.net)))
+        throw new Error('unlock card shows no net price');
+      await capture(page, { path: `${OUT}/61a-shop-w5-card.png` });
+      await page.click('.mech-ok');
+      await page.waitForSelector('.mech-intro', { state: 'detached' });
+      const ids = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
+      if (ids.join(',') !== 'turbo,rocket,joker,recolor,net,quake') throw new Error(`world 5 shop order: ${ids}`);
+      const net = page.locator('.shop-item[data-item="net"]');
+      await net.scrollIntoViewIfNeeded();
+      const price = await net.locator('.shop-buy-price').textContent();
+      if (price !== '400' || PRICES.net !== 400) throw new Error(`shop world 5: net price ${price} (PRICES ${PRICES.net}), expected 400`);
+      await capture(page, { path: `${OUT}/61b-shop-w5.png` });
+      console.log(`shop 61: world 5 shop (level ${lvl}) with Fischernetz card, price ${price}, order ${ids}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   section('19', 'pvp', 'page', async () => {
     // 19. Issue #19: Online PvP two-browser proof via ?pvpTransport=broadcast.
     const pvpWallet = JSON.stringify({ coins: 175, items: { rocket: 2, turbo: 1, joker: 0 } });
@@ -2029,26 +2142,69 @@ try {
   });
 
   section('20', 'worlds', 'page', async () => {
-    // 20. Issue #37 (PR 1): Level list worlds, jump pills, and auto-scroll for returning players.
+    // 20. Level list worlds, 5 jump pills (.world-nav, --world-nav-h), and auto-scroll for returning players.
     await page.setViewportSize(phone.viewport);
     await resetStorageTutorialSeen(page);
     await page.waitForSelector('.world-nav .world-pill');
-    await page.click('.world-pill[data-world="2"]');
-    await page.waitForTimeout(350);
-    const world2Jump = await page.evaluate(() => {
-      const pill = document.querySelector('.world-pill[data-world="2"]');
-      const section = document.querySelector('.world-section[data-world="2"]');
-      const rect = section?.getBoundingClientRect();
+    const navCheck = await page.evaluate((expectedWorlds) => {
+      const list = document.querySelector('.screen.list');
+      const nav = document.querySelector('.world-nav');
+      const pills = document.querySelectorAll('.world-nav .world-pill');
+      const navH = nav ? Math.round(nav.getBoundingClientRect().height) : 0;
+      const cssVar = list ? Number.parseFloat(getComputedStyle(list).getPropertyValue('--world-nav-h')) : Number.NaN;
       return {
-        active: pill?.classList.contains('active') ?? false,
-        ariaCurrent: pill?.getAttribute('aria-current'),
-        inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > 0),
+        pillCount: pills.length,
+        expectedWorlds,
+        navH,
+        cssVar,
       };
-    });
-    if (!world2Jump.active || world2Jump.ariaCurrent !== 'true' || !world2Jump.inView) {
-      throw new Error(`world pill jump failed: ${JSON.stringify(world2Jump)}`);
+    }, PROOF_LEVELS.worldStarts.length);
+    if (
+      navCheck.pillCount !== navCheck.expectedWorlds ||
+      navCheck.navH <= 0 ||
+      !Number.isFinite(navCheck.cssVar) ||
+      Math.abs(navCheck.cssVar - navCheck.navH) > 2
+    ) {
+      throw new Error(`world-nav check failed: ${JSON.stringify(navCheck)}`);
     }
-    await capture(page, { path: `${OUT}/20a-worlds-jump.png` });
+
+    const verifyWorldJump = async (worldId, screenshotPath) => {
+      await page.click(`.world-pill[data-world="${worldId}"]`);
+      await page.waitForFunction(
+        (w) => {
+          const section = document.querySelector(`.world-section[data-world="${w}"]`);
+          const nav = document.querySelector('.world-nav');
+          const rect = section?.getBoundingClientRect();
+          const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
+          return Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom);
+        },
+        worldId,
+        { timeout: 5000 },
+      );
+      await page.waitForTimeout(250);
+      const jump = await page.evaluate((w) => {
+        const pill = document.querySelector(`.world-pill[data-world="${w}"]`);
+        const section = document.querySelector(`.world-section[data-world="${w}"]`);
+        const nav = document.querySelector('.world-nav');
+        const rect = section?.getBoundingClientRect();
+        const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
+        return {
+          active: pill?.classList.contains('active') ?? false,
+          ariaCurrent: pill?.getAttribute('aria-current'),
+          inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom),
+        };
+      }, worldId);
+      if (!jump.active || jump.ariaCurrent !== 'true' || !jump.inView) {
+        throw new Error(`world pill jump (W${worldId}) failed: ${JSON.stringify(jump)}`);
+      }
+      await capture(page, { path: screenshotPath });
+    };
+
+    await verifyWorldJump(2, `${OUT}/20a-worlds-jump.png`);
+
+    // Jump to last world (Welt 5) and verify section is visible below .world-nav.
+    const lastWorld = PROOF_LEVELS.worldStarts.length;
+    await verifyWorldJump(lastWorld, `${OUT}/20c-worlds-jump-w5.png`);
 
     // 20b: Returning player with L1..26 cleared auto-scrolls to L27 in Welt 2.
     await page.evaluate(() => {
@@ -2073,7 +2229,9 @@ try {
       throw new Error(`world auto-scroll failed: ${JSON.stringify(autoScrollCheck)}`);
     }
     await capture(page, { path: `${OUT}/20b-worlds-autoscroll.png` });
-    console.log('worlds 20a-20b: jump pills + returning-player auto-scroll to L27 ok');
+    console.log(
+      `worlds 20a-20c: ${navCheck.pillCount} pills (--world-nav-h=${navCheck.cssVar}px, nav=${navCheck.navH}px) + jump W2/W${lastWorld} + auto-scroll L27 ok`,
+    );
   });
 
   section('21', 'bonus', 'page', async () => {
@@ -2881,23 +3039,19 @@ try {
   });
 
   section('27', 'world-themes', 'page', async () => {
-    // 27. Level worlds 1..4: own background (data-world, CSS) and cube/cannon palette per world.
+    // 27. Level worlds (WORLDS): own background (data-world, CSS) and cube/cannon palette per world.
     await page.setViewportSize(phone.viewport);
     await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: { stars: {} } });
     const listTitles = await page.$$eval('.world-title', (els) => els.map((e) => e.textContent));
-    for (const name of ['Blumenwiese', 'Wüste', 'Eiswelt', 'Vulkanwelt']) {
+    for (const { name } of PROOF_LEVELS.worlds) {
       if (!listTitles.some((t) => t?.includes(name))) throw new Error(`world title ${name} missing: ${listTitles}`);
     }
     const listWorld = await page.getAttribute('#app', 'data-world');
     if (listWorld !== null) throw new Error(`level list must not carry a world theme, got ${listWorld}`);
     await capture(page, { path: `${OUT}/27a-world-list.png` });
 
-    const worlds = [
-      [1, 1],
-      [2, 28],
-      [3, 51],
-      [4, 76],
-    ];
+    // First non-bonus level of each world (bonus levels run a different flow).
+    const worlds = PROOF_LEVELS.worlds.map((w, i) => [w.id, PROOF_LEVELS.shopLevels[i]]);
     for (const [world, level] of worlds) {
       await page.goto(`${BASE}?level=${level}&autoplay=1&speed=16`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
@@ -2921,27 +3075,27 @@ try {
       if (!look.bg.includes('svg') || !look.bg.includes('gradient'))
         throw new Error(`world ${world}: no themed background: ${look.bg.slice(0, 120)}`);
       if (look.cannons.length === 0) throw new Error(`world ${world}: no cannons on the board`);
-      await capture(page, { path: `${OUT}/27${'bcde'[world - 1]}-world${world}-level${level}.png` });
+      await capture(page, { path: `${OUT}/27${String.fromCharCode(97 + world)}-world${world}-level${level}.png` });
       console.log(`world-themes 27: world ${world} level ${level}: bg-top ${look.top}, cannons ${[...new Set(look.cannons)].join(' ')}`);
     }
     // Cannon colors come from the world palette (checked against src/core/palette.ts in tests/app.test.ts).
     await page.click('.game .hud-back');
     await page.waitForSelector('#app[data-screen="list"]');
     const backWorld = await page.getAttribute('#app', 'data-world');
-    if (backWorld !== null) throw new Error(`world theme sticks to the level list after leaving level 76: ${backWorld}`);
+    if (backWorld !== null) throw new Error(`world theme sticks to the level list after leaving level ${worlds.at(-1)[1]}: ${backWorld}`);
   });
 
   section('28', 'level-labels', 'page', async () => {
-    // 28. Level labels: every level card (1..100 + special) and in-game HUD shows exactly one
+    // 28. Level labels: every level card (1..LEVEL_COUNT + special) and in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
     const ctx = await browser.newContext(phone);
     await seedSeenAll(ctx);
     const lp = watch(await ctx.newPage());
     try {
-      // Levels 1..80 cleared: HUD labels are checked in all four worlds (themed backgrounds, data-world).
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, 3]));
-      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: stars80 } });
-      await lp.waitForSelector('.level-btn[data-level="100"]');
+      // Levels up to the 5th of the last world cleared: HUD labels are checked in every world (themed backgrounds, data-world).
+      const starsAll = Object.fromEntries(Array.from({ length: PROOF_LEVELS.worlds.at(-1).start + 4 }, (_, i) => [i + 1, 3]));
+      await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: starsAll } });
+      await lp.waitForSelector(`.level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const listCheck = await lp.evaluate(() => {
         const levelBtns = [...document.querySelectorAll('.level-btn')];
@@ -2974,7 +3128,12 @@ try {
           labels: Object.fromEntries(bgs),
         };
       });
-      if (listCheck.levelCount !== 100 || listCheck.specialCount < 1 || listCheck.bad.length > 0 || listCheck.distinctBgs !== 4) {
+      if (
+        listCheck.levelCount !== PROOF_LEVELS.levelCount ||
+        listCheck.specialCount < 1 ||
+        listCheck.bad.length > 0 ||
+        listCheck.distinctBgs !== 4
+      ) {
         throw new Error(`level-labels list check failed: ${JSON.stringify(listCheck)}`);
       }
       // Scroll to top so Special + Welt 1 (Fun, Rätsel) are clearly visible.
@@ -3052,7 +3211,7 @@ try {
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
 
       console.log(
-        `level-labels 28: 100 levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
+        `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
           `HUD Bonus, Rätsel, Spezial + worlds 2-4 (Bonus, Fun, Rätsel) clean at 412px & 360px`,
       );
     } finally {
@@ -3061,27 +3220,26 @@ try {
   });
 
   section('29', 'world-list-themes', 'page', async () => {
-    // 29. Level list world themes: each .world-section carries data-world 1..4 with its themed
-    // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d)
-    // and tablet 768x1024 (29e).
+    // 29. Level list world themes: each .world-section carries its data-world (WORLDS) with its themed
+    // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d, then 29f..,
+    // letter e skipped) and tablet 768x1024 (29e, last world).
     const ctx = await browser.newContext(phone);
     await seedSeenAll(ctx);
     const wp = watch(await ctx.newPage());
     try {
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
-      const bestTimeMs = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, 18000 + i * 250]));
-      await seedStorage(wp, { wallet: { coins: 120, items: {} }, progress: { stars: stars80, bestTimeMs } });
-      await wp.waitForSelector('.world-section[data-world="4"] .level-btn[data-level="100"]');
+      // Stars up to the 5th level of the last world unlock every world section.
+      const lastWorld = PROOF_LEVELS.worlds.at(-1);
+      const starred = lastWorld.start + 4;
+      const stars = Object.fromEntries(Array.from({ length: starred }, (_, i) => [i + 1, (i % 3) + 1]));
+      const bestTimeMs = Object.fromEntries(Array.from({ length: starred }, (_, i) => [i + 1, 18000 + i * 250]));
+      await seedStorage(wp, { wallet: { coins: 120, items: {} }, progress: { stars, bestTimeMs } });
+      await wp.waitForSelector(`.world-section[data-world="${lastWorld.id}"] .level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const appWorld = await wp.getAttribute('#app', 'data-world');
       if (appWorld !== null) throw new Error(`world-list 29: #app must not have data-world on list, got ${appWorld}`);
 
-      const worlds = [
-        [1, 'Blumenwiese', '29a-world-list-w1.png'],
-        [2, 'Wüste', '29b-world-list-w2.png'],
-        [3, 'Eiswelt', '29c-world-list-w3.png'],
-        [4, 'Vulkanwelt', '29d-world-list-w4.png'],
-      ];
+      // 29e stays the tablet shot, so world files skip the letter e.
+      const worlds = PROOF_LEVELS.worlds.map((w, i) => [w.id, w.name, `29${'abcdfghijk'[i]}-world-list-w${w.id}.png`]);
       for (const [id, name, file] of worlds) {
         await wp.click(`.world-pill[data-world="${id}"]`);
         const info = await wp.evaluate((wid) => {
@@ -3124,8 +3282,8 @@ try {
       // 29e: Tablet portrait 768x1024 (3-column grid + themed world banners).
       await wp.setViewportSize({ width: 768, height: 1024 });
       await wp.waitForTimeout(100);
-      const tablet = await wp.evaluate(() => {
-        const sec = document.querySelector('.world-section[data-world="4"]');
+      const tablet = await wp.evaluate((wid) => {
+        const sec = document.querySelector(`.world-section[data-world="${wid}"]`);
         sec?.scrollIntoView({ behavior: 'instant', block: 'start' });
         const grid = sec?.querySelector('.level-grid');
         const header = sec?.querySelector('.world-header');
@@ -3136,12 +3294,12 @@ try {
           bgImage: header ? getComputedStyle(header).backgroundImage : '',
           fitsViewport: rect ? rect.left >= 0 && rect.right <= window.innerWidth : false,
         };
-      });
+      }, lastWorld.id);
       if (tablet.cols !== 3 || !tablet.bgImage.includes('svg') || !tablet.fitsViewport) {
         throw new Error(`world-list 29e tablet check failed: ${JSON.stringify(tablet)}`);
       }
       await capture(wp, { path: `${OUT}/29e-world-list-tablet.png` });
-      console.log('world-list 29: worlds 1-4 themed banners (SVG + gradient) + tablet 768x1024 (3 cols) ok');
+      console.log(`world-list 29: worlds 1-${lastWorld.id} themed banners (SVG + gradient) + tablet 768x1024 (3 cols) ok`);
     } finally {
       await ctx.close();
     }
@@ -3155,9 +3313,10 @@ try {
     await seedSeenAll(ctx);
     const jp = watch(await ctx.newPage());
     try {
-      const stars80 = Object.fromEntries(Array.from({ length: 80 }, (_, i) => [i + 1, (i % 3) + 1]));
-      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars: stars80, bestTimeMs: {} } });
-      await jp.waitForSelector('.world-section[data-world="4"] .level-btn[data-level="100"]');
+      const lastWorld = PROOF_LEVELS.worlds.at(-1);
+      const stars = Object.fromEntries(Array.from({ length: lastWorld.start + 4 }, (_, i) => [i + 1, (i % 3) + 1]));
+      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars, bestTimeMs: {} } });
+      await jp.waitForSelector(`.world-section[data-world="${lastWorld.id}"] .level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
       const checkCase = async (label, width, height, safeTopPx, shotWorld, shotFile) => {
         await jp.setViewportSize({ width, height });
@@ -3167,7 +3326,7 @@ try {
         await jp.waitForTimeout(100);
         const failures = [];
         const summary = [];
-        for (const wid of [1, 2, 3, 4]) {
+        for (const { id: wid } of PROOF_LEVELS.worlds) {
           await jp.click(`.world-pill[data-world="${wid}"]`);
           // Wait for layout & scroll to settle.
           await jp.evaluate(async () => {
@@ -4118,6 +4277,7 @@ try {
       { world: 2, id: 203, slug: 'sandstorm', mode: 'normal', auto: 'bot' },
       { world: 3, id: 202, slug: 'frost-armor', mode: 'normal', auto: 'bot' },
       { world: 4, id: 201, slug: 'rockets-only', mode: 'rockets-only', auto: 'rockets' },
+      { world: 5, id: 205, slug: 'net-catch', mode: 'nets-only', auto: 'bot' },
     ];
     await page.goto(BASE);
     await page.waitForSelector('#app[data-screen="list"]');
@@ -4125,8 +4285,13 @@ try {
       regular: document.querySelectorAll('.level-btn').length,
       special: document.querySelectorAll('.special-btn').length,
     }));
-    if (counts.regular !== 100 || counts.special !== 4) {
-      throw new Error(`all-specials-4worlds 41: expected 100 regular + 4 special cards, got ${JSON.stringify(counts)}`);
+    if (counts.regular !== PROOF_LEVELS.levelCount || counts.special !== PROOF_LEVELS.specialCount) {
+      throw new Error(
+        `all-specials-4worlds 41: expected ${PROOF_LEVELS.levelCount} regular + ${PROOF_LEVELS.specialCount} special cards, got ${JSON.stringify(counts)}`,
+      );
+    }
+    if (specials.length !== PROOF_LEVELS.specialCount) {
+      throw new Error(`all-specials-4worlds 41: proof covers ${specials.length} of ${PROOF_LEVELS.specialCount} special levels`);
     }
     const summary = [];
     for (const sp of specials) {
@@ -4187,7 +4352,7 @@ try {
       summary.push(`W${sp.world}:${sp.slug}=${stars}*`);
     }
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
-    console.log(`all-specials-4worlds 41: 100 regular + 4 special (${summary.join(', ')}) ok`);
+    console.log(`all-specials-4worlds 41: ${counts.regular} regular + ${counts.special} special (${summary.join(', ')}) ok`);
   });
 
   // 42: R2 lock stones (first lockStones level): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.
@@ -5571,8 +5736,177 @@ try {
     }
   });
 
-  section('59', 'cube-seams', 'page', async () => {
-    // 59: CUBE_EDGE = 1.0 + 4-way edge plugs seal all seams and corner channels with 0 see-through background pixels.
+  section('59', 'clam', 'page', async () => {
+    const ctx = await browser.newContext({ ...phone });
+    // Only the clam card is new (rocket cubes already known).
+    await ctx.addInitScript((v) => {
+      localStorage.setItem('color-cannons.storage', String(v));
+      localStorage.setItem('color-cannons.seen.v1', '["rocket-cube"]');
+      localStorage.setItem('color-cannons.tutorial.v1', 'done');
+    }, PROOF_LEVELS.storageVersion);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`clam pageerror: ${e.message}`));
+    p.on('console', (m) => m.type() === 'error' && errors.push(`clam console: ${m.text()}`));
+    const must = (cond, msg) => {
+      if (!cond) throw new Error(`clam 59: ${msg}`);
+    };
+    const data = () =>
+      p.evaluate(() => {
+        const d = document.getElementById('app')?.dataset ?? {};
+        return { tick: Number(d.tick), clams: Number(d.clams), open: Number(d.clamsOpen), paused: d.paused, toast: d.mechToast ?? '' };
+      });
+    try {
+      const { id, query } = PROOF_LEVELS.clam;
+      await p.goto(`${BASE}?level=${id}${query}`);
+      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="clam"]');
+      await p.waitForTimeout(400);
+      const d0 = await data();
+      await p.waitForTimeout(500);
+      const d1 = await data();
+      must(d1.tick === d0.tick && d1.paused === 'true', `game must stand still behind the card (tick ${d0.tick} -> ${d1.tick})`);
+      const cards = await p.evaluate(() => [...document.querySelectorAll('.info-dialog .mech-card')].map((c) => c.dataset.mechanic));
+      must(cards.join() === 'clam', `cards ${cards}`);
+      await capture(p, { path: `${OUT}/59a-intro-clam.png` });
+      await p.click('.mech-ok');
+      await p.waitForSelector('.info-dialog', { state: 'detached' });
+      const seen = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
+      must(seen === '["rocket-cube","clam"]', `seen.v1 after card: ${seen}`);
+
+      // Spielbild after the intro pulse: some clams open, some closed at the same moment.
+      await p.waitForSelector('.pulse-layer', { state: 'hidden', timeout: 10000 });
+      await p.waitForFunction(
+        () => {
+          const d = document.getElementById('app')?.dataset ?? {};
+          const open = Number(d.clamsOpen);
+          return Number(d.clams) > 0 && open > 0 && open < Number(d.clams) && Number(d.tick) > 30;
+        },
+        null,
+        { timeout: 15000 },
+      );
+      const a = await data();
+      await capture(p, { path: `${OUT}/59b-clams-open-closed.png` });
+      // The beat moves on: the open count changes within one beat, without any shot needed.
+      await p.waitForFunction((n) => Number(document.getElementById('app')?.dataset.clamsOpen) !== n, a.open, { timeout: 8000 });
+      await p.waitForFunction(() => document.getElementById('app')?.dataset.mechToast === 'Muschel offen!', null, { timeout: 8000 });
+      const b = await data();
+      await capture(p, { path: `${OUT}/59c-clams-later.png` });
+      console.log(
+        `clam 59: L${id}${query} card pauses, seen ok; clams=${a.clams} open ${a.open} -> ${b.open} (tick ${a.tick} -> ${b.tick}), toast "${b.toast}"`,
+      );
+    } catch (e) {
+      console.error(`clam 59 failed: ${e.message}`, await data().catch(() => null));
+      throw e;
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // 62: World 5 special level "Netz-Fang" (id 205, slug net-catch, mode nets-only): list card, before/after net cast, autoplay win + stars.
+  section('62', 'special-net-catch', 'page', async () => {
+    await resetStorageTutorialSeen(page);
+    await page.setViewportSize(phone.viewport);
+    // Locked before L105.
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 104: 3 }, bestTimeMs: {} }));
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const lockedCount = await page.locator('.world-section[data-world="5"] .special-btn[data-special="net-catch"].locked').count();
+    if (lockedCount !== 1) throw new Error(`special-net-catch 62a: expected locked card before L105, got ${lockedCount}`);
+
+    // Unlocked at L105 + seeded wallet to verify wallet.v1.items stays untouched.
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 105: 3 }, bestTimeMs: {} }));
+      localStorage.setItem(
+        'color-cannons.wallet.v1',
+        JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, net: 2, quake: 1 } }),
+      );
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const openCard = page.locator('.world-section[data-world="5"] .special-btn[data-special="net-catch"]:not(.locked)');
+    if ((await openCard.count()) !== 1) throw new Error('special-net-catch 62a: expected unlocked card at L105');
+    await openCard.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/62a-net-catch-list.png` });
+
+    // Click card -> skips shop, opens level 205 in World 5 nets-only mode.
+    await openCard.click();
+    await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
+    await page.waitForTimeout(250);
+    const before = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const board = document.querySelector('.board');
+      const visibleItems = [...document.querySelectorAll('.item-slot')]
+        .filter((el) => !el.hidden)
+        .map((el) => `${el.dataset.item}:${el.querySelector('.item-count')?.textContent?.trim()}`);
+      return {
+        cubes: Number(app?.dataset.cubes ?? 0),
+        netsUsed: Number(app?.dataset.netsUsed ?? -1),
+        boardHidden: Boolean(board?.hidden),
+        visibleItems,
+      };
+    });
+    if (!before.boardHidden || before.cubes <= 0 || before.netsUsed !== 0 || before.visibleItems.join(',') !== 'net:∞') {
+      throw new Error(`special-net-catch 62b: unexpected initial UI: ${JSON.stringify(before)}`);
+    }
+    await capture(page, { path: `${OUT}/62b-net-catch-before.png` });
+
+    // Drag net from item slot onto a visible cube.
+    const netSlot = await (await page.$('.item-slot[data-item="net"]')).boundingBox();
+    const target = await page.evaluate(() => window.__pickableCubeScreen?.());
+    if (!netSlot || !target) throw new Error(`special-net-catch 62c: missing net slot or pickable cube`);
+    await page.mouse.move(netSlot.x + netSlot.width / 2, netSlot.y + netSlot.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y + 48, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.netsUsed ?? 0) >= 1, null, { timeout: 10000 });
+    await page.waitForTimeout(150);
+    const after = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        cubes: Number(app?.dataset.cubes ?? 0),
+        netsUsed: Number(app?.dataset.netsUsed ?? 0),
+      };
+    });
+    if (after.netsUsed < 1 || after.cubes >= before.cubes) {
+      throw new Error(`special-net-catch 62c: net cast did not remove cubes: before=${before.cubes}, after=${JSON.stringify(after)}`);
+    }
+    await capture(page, { path: `${OUT}/62c-net-catch-after.png` });
+
+    // Autoplay win at speed=8 -> .win-nets, progress.v1[205] stars saved, wallet.v1.items untouched.
+    await page.goto(`${BASE}?special=net-catch&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    await page.waitForTimeout(150);
+    const winInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
+      const wallet = JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}');
+      return {
+        netsUsed: Number(app?.dataset.netsUsed ?? 0),
+        winNetsText: document.querySelector('.win-card .win-nets')?.textContent?.trim() ?? '',
+        stars205: progress.stars?.[205] ?? 0,
+        walletNet: wallet.items?.net ?? -1,
+      };
+    });
+    if (winInfo.netsUsed < 1 || !winInfo.winNetsText.includes('Netze') || winInfo.stars205 < 1 || winInfo.walletNet !== 2) {
+      throw new Error(`special-net-catch 62d: unexpected win state: ${JSON.stringify(winInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/62d-net-catch-win.png` });
+    console.log(
+      `special-net-catch 62a-62d: W5 locked<L105 / open>=L105 ok, skips shop, ∞ net, cast ${before.cubes}->${after.cubes} cubes, autoplay win (${winInfo.netsUsed} nets, ${winInfo.stars205}*, .win-nets, wallet items untouched) ok`,
+    );
+  });
+
+  section('63', 'cube-seams', 'page', async () => {
+    // 63: CUBE_EDGE = 1.0 + 4-way edge plugs seal all seams and corner channels with 0 see-through background pixels.
     const ctx = await browser.newContext(phone);
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
@@ -5587,9 +5921,9 @@ try {
       await p.goto(`${BASE}?level=${id}&perf=1`);
       await p.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
       await p.waitForTimeout(400);
-      const fullPath = `${OUT}/59a-cube-seams.png`;
-      const zoomPath = `${OUT}/59b-cube-seams-zoom.png`;
-      const cornerZoomPath = `${OUT}/59c-cube-seams-corner-zoom.png`;
+      const fullPath = `${OUT}/63a-cube-seams.png`;
+      const zoomPath = `${OUT}/63b-cube-seams-zoom.png`;
+      const cornerZoomPath = `${OUT}/63c-cube-seams-corner-zoom.png`;
       await capture(p, { path: fullPath });
       const crop = spawnSync(
         'python3',
@@ -5609,7 +5943,7 @@ corner.resize((corner.width * 4, corner.height * 4), Image.Resampling.NEAREST).s
         ],
         { stdio: 'inherit' },
       );
-      if (crop.status !== 0) throw new Error('cube-seams 59 zoom crop failed');
+      if (crop.status !== 0) throw new Error('cube-seams 63 zoom crop failed');
 
       // See-through check across 5 angles (including straight and oblique views onto 4-way seam intersections).
       const angles = [
@@ -5623,7 +5957,7 @@ corner.resize((corner.width * 4, corner.height * 4), Image.Resampling.NEAREST).s
       const summary = [];
       for (const a of angles) {
         await p.evaluate(({ angle, tilt }) => window.__seamInspect?.({ cubeHex: 0x20a0ff, bgHex: 0xff00ff, angle, tilt }), a);
-        const inspectPath = `${OUT}/59-inspect-${a.name}.png`;
+        const inspectPath = `${OUT}/63-inspect-${a.name}.png`;
         await canvas.screenshot({ path: inspectPath });
         const check = spawnSync(
           'python3',
@@ -5649,7 +5983,7 @@ for y in range(h):
             bg_total += 1
 fg = w * h - bg_total
 if fg < 5000:
-    raise SystemExit(f'cube-seams 59 ({sys.argv[2]}): shape too small (fg={fg})')
+    raise SystemExit(f'cube-seams 63 ({sys.argv[2]}): shape too small (fg={fg})')
 # Flood-fill exterior background from image border; any remaining bg pixel is an interior see-through hole.
 vis = [[False] * w for _ in range(h)]
 q = deque()
@@ -5675,7 +6009,7 @@ while q:
             q.append((nx, ny))
 holes = sum(1 for y in range(h) for x in range(w) if bg[y][x] and not vis[y][x])
 if holes > 0:
-    raise SystemExit(f'cube-seams 59 ({sys.argv[2]}): found {holes} interior see-through pixels (fg={fg})')
+    raise SystemExit(f'cube-seams 63 ({sys.argv[2]}): found {holes} interior see-through pixels (fg={fg})')
 print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
             inspectPath,
             a.name,
@@ -5683,17 +6017,16 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
           { encoding: 'utf8' },
         );
         if (check.status !== 0) {
-          throw new Error((check.stderr || check.stdout || `cube-seams 59 (${a.name}) failed`).trim());
+          throw new Error((check.stderr || check.stdout || `cube-seams 63 (${a.name}) failed`).trim());
         }
         summary.push(check.stdout.trim());
       }
       await p.evaluate(() => window.__seamInspect?.(null));
-      console.log(`cube-seams 59: ${summary.join(', ')}`);
+      console.log(`cube-seams 63: ${summary.join(', ')}`);
     } finally {
       await ctx.close();
     }
   });
-
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only)
     console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);

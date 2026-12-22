@@ -212,6 +212,16 @@ describe('createProofExitGuard & installProofExitGuard', () => {
     expect(r.stderr).toContain('21 simulated-crash');
   });
 
+  it('proof.mjs leitet Levelzahl und Welten ab (kein festes 100, [1, 2, 3, 4], 4 Spezial-Level)', () => {
+    const src = readFileSync(resolve(process.cwd(), 'scripts/proof.mjs'), 'utf8');
+    expect(src).not.toMatch(/data-level="100"/);
+    expect(src).not.toMatch(/\[1, 2, 3, 4\]/);
+    expect(src).not.toMatch(/(levelCount|regular) !== 100\b/);
+    expect(src).not.toMatch(/special !== 4\b/);
+    expect(src).not.toMatch(/length: 80\b/);
+    expect(src).not.toMatch(/'Blumenwiese', 'Wüste'/);
+  });
+
   it('proof.mjs has no throw inside finally (noUnsafeFinally)', () => {
     const src = readFileSync(resolve(process.cwd(), 'scripts/proof.mjs'), 'utf8');
     // The DPR restore check in captureNow must happen outside the finally block.

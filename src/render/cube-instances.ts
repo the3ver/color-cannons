@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import type { GameState } from '../core/game';
+import { isClamOpen, type GameState } from '../core/game';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
 import type { ColorId, Vec3 } from '../core/types';
 import { MARK_IDS, type MarkerMeshes } from './mark-fx';
 import { CUBE_SYMBOL_ATTR, CUBE_SYMBOL_NONE, cubeSymbolForCell } from './cube-symbols';
 import { SeamInstances } from './cube-seams';
+import { CLAM_LOOK } from './stage-fx';
 
 /** Decay item: infected cubes turn this dark green (worlds 2..4 / default)... */
 export const DECAY_TINT = 0x2e6b0f;
@@ -58,6 +59,40 @@ export interface StageOverlays {
   lockStone?: THREE.InstancedMesh | null;
   /** Floating key-colored padlock billboard per lock stone. */
   lockSymbol?: THREE.InstancedMesh | null;
+  /** Muschel shells: closed = shell box, open = lower jaw + raised upper jaw. */
+  clam?: THREE.InstancedMesh | null;
+}
+
+/** One surface clam and whether it is open right now. */
+export interface ClamLook {
+  cell: number;
+  x: number;
+  y: number;
+  z: number;
+  open: boolean;
+}
+
+/** Surface clams in state order with their open state at the current tick. Destroyed clams are gone from `state.clamCells`. */
+export function clamLooks(state: GameState): ClamLook[] {
+  const { grid, clamCells } = state;
+  const sx = grid.size.x;
+  const sxz = sx * grid.size.z;
+  const out: ClamLook[] = [];
+  for (const i of clamCells) {
+    if (!grid.isSurfaceIndex(i)) continue;
+    const y = Math.floor(i / sxz);
+    const rest = i - y * sxz;
+    const z = Math.floor(rest / sx);
+    out.push({ cell: i, x: rest - z * sx, y, z, open: isClamOpen(state, i) });
+  }
+  return out;
+}
+
+/** Open/closed pattern of all clams as one number; changes when any clam opens or closes. */
+function clamSignature(state: GameState): number {
+  let h = state.clamCells.size;
+  for (const i of state.clamCells) h = (Math.imul(h, 31) + (isClamOpen(state, i) ? i + 1 : 0)) | 0;
+  return h;
 }
 
 /** One lock stone that shows the stone look and a padlock symbol: cell and display color of the symbol (key color, gray in a sandstorm). */
@@ -110,6 +145,7 @@ const NEIGHBOURS: readonly (readonly [number, number, number])[] = [
 export class CubeInstances {
   private full = true;
   private lastSandstorm = false;
+  private lastClams = 0;
   /** Cells whose surface state may have changed since the last update. */
   private readonly pending: number[] = [];
   private markersDirty = false;
@@ -127,9 +163,12 @@ export class CubeInstances {
   private readonly held = new Map<number, ColorId>();
   private readonly tmpMatrix = new THREE.Matrix4();
   private readonly tmpColor = new THREE.Color();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpScale = new THREE.Vector3();
   /** Hex per ColorId in the level's world theme. */
   private readonly palette: readonly number[];
-  /** World theme ID (1..4) of the running level, or undefined (tutorial). */
+  /** World theme ID (`WORLDS`) of the running level, or undefined (tutorial). */
   private readonly worldId: number | undefined;
   /** Optional per-instance color symbol attribute (`aSymbol`) on `cubes.geometry`. */
   private readonly symbolAttr: THREE.InstancedBufferAttribute | undefined;
@@ -195,6 +234,13 @@ export class CubeInstances {
   update(): boolean {
     if (this.state.sandstormActive !== this.lastSandstorm) {
       this.full = true;
+    }
+    if (this.overlays.clam) {
+      const sig = clamSignature(this.state);
+      if (sig !== this.lastClams) {
+        this.lastClams = sig;
+        this.markersDirty = true;
+      }
     }
     if (this.full) {
       this.rebuild();
@@ -389,6 +435,36 @@ export class CubeInstances {
     this.writeTwoStage(this.overlays.twoStage ?? null);
     this.writeMarkers(this.overlays.ice ?? null, this.state.iceCells);
     this.writeLockStones(this.overlays.lockStone ?? null, this.overlays.lockSymbol ?? null);
+    this.writeClams(this.overlays.clam ?? null);
+  }
+
+  /** Closed clam: shell box around the cube. Open clam: lower and upper jaw, the upper one raised, cube color visible between them. */
+  private writeClams(mesh: THREE.InstancedMesh | null): void {
+    if (!mesh) return;
+    const { size, jaw, gape } = CLAM_LOOK;
+    const pos = this.tmpPos;
+    const scale = this.tmpScale;
+    this.tmpQuat.identity();
+    let m = 0;
+    for (const c of clamLooks(this.state)) {
+      if (m + 2 > mesh.instanceMatrix.count) break;
+      const cx = c.x + 0.5;
+      const cy = c.y + 0.5;
+      const cz = c.z + 0.5;
+      if (!c.open) {
+        this.tmpMatrix.makeTranslation(cx, cy, cz);
+        mesh.setMatrixAt(m++, this.tmpMatrix);
+        continue;
+      }
+      scale.set(1, jaw / size, 1);
+      const low = cy - size / 2 + jaw / 2;
+      pos.set(cx, low, cz);
+      mesh.setMatrixAt(m++, this.tmpMatrix.compose(pos, this.tmpQuat, scale));
+      pos.set(cx, cy + size / 2 - jaw / 2 + gape, cz);
+      mesh.setMatrixAt(m++, this.tmpMatrix.compose(pos, this.tmpQuat, scale));
+    }
+    mesh.count = m;
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   /** Stone bodies (cracked block) and key-colored padlock symbols over the surface lock stones; both vanish with the stone. */

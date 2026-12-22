@@ -11,7 +11,7 @@ const spec = (id: number) => LEVEL_SPECS.find((s) => s.id === id)!;
 const modeOf = (kind?: string): GameMode => (kind === 'bonus' ? 'bonus' : 'normal');
 
 describe('previewLevel (cheap stand-in for the list)', () => {
-  it('yields the same mechanics as the generated level for levels 1..100 and special levels', () => {
+  it('yields the same mechanics as the generated level for levels 1..LEVEL_COUNT and special levels', () => {
     for (const s of LEVEL_SPECS) {
       const real = mechanicsOf(getLevel(s.id)!, modeOf(s.kind)).map((m) => m.id);
       const preview = mechanicsOf(previewLevel(s), modeOf(s.kind)).map((m) => m.id);
@@ -46,6 +46,12 @@ describe('tileMechanics', () => {
     const all = mechanicsOf(previewLevel(spec(81)), 'bonus');
     const newOnes = all.filter((m) => isHighlighted(m, new Set(['bonus-coins', 'coin-chain'])));
     expect(r.shown.filter((t) => t.isNew).map((t) => t.def.id)).toEqual(newOnes.slice(0, TILE_MAX_ICONS).map((m) => m.id));
+  });
+
+  it('a level with clams shows the clam symbol as new (Kunstlevel until PR C2)', () => {
+    const s = spec(40);
+    const r = tileMechanics({ ...s, mechanics: { ...s.mechanics, clams: true } }, 'normal', new Set());
+    expect(r.shown.find((t) => t.def.id === 'clam')?.isNew).toBe(true);
   });
 
   it('rocket-cube is never highlighted (registry flag), the other mechanics are', () => {

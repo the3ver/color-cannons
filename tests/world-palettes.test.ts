@@ -86,6 +86,8 @@ function worldBackground(worldId: number): number[] {
   });
 }
 
+const PALETTE_WORLDS = WORLDS;
+
 describe('world palettes', () => {
   it('color vision deficiency matrices keep white white (each row sums to 1)', () => {
     for (const m of [DEUTERANOPIA, PROTANOPIA]) {
@@ -93,8 +95,9 @@ describe('world palettes', () => {
     }
   });
 
-  it('every world 1..4 has its own 6-color palette; other ids use the default', () => {
-    for (const w of WORLDS) {
+  it('every world in WORLDS has its own 6-color palette; other ids use the default', () => {
+    expect(Object.keys(WORLD_PALETTES).map(Number)).toEqual(PALETTE_WORLDS.map((w) => w.id));
+    for (const w of PALETTE_WORLDS) {
       expect(WORLD_PALETTES[w.id]).toHaveLength(PALETTE.length);
       expect(paletteHex(w.id)).not.toEqual(paletteHex());
     }
@@ -104,7 +107,7 @@ describe('world palettes', () => {
     expect(colorHex(3, 2)).toBe(WORLD_PALETTES[2]![3]);
   });
 
-  for (const w of WORLDS) {
+  for (const w of PALETTE_WORLDS) {
     describe(`world ${w.id} (${w.name})`, () => {
       const pal = paletteHex(w.id);
 
@@ -168,7 +171,7 @@ describe('world palettes', () => {
       const pct = Number(cardMix![1]) / 100;
       const base = parseInt(cardMix![2]!, 16);
 
-      for (const w of WORLDS) {
+      for (const w of PALETTE_WORLDS) {
         const [, bgBottom] = worldBackground(w.id);
         const cardBg = mixHex(bgBottom!, base, pct);
         expect(contrastRatio(ink, cardBg), `world ${w.id} ink`).toBeGreaterThanOrEqual(4.5);

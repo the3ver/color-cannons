@@ -1,4 +1,5 @@
 import { BALANCE } from './balance';
+import { floodSameColor } from './flood';
 import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, type DestroyCause } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { voxelDepths, VoxelGrid } from './grid';
@@ -42,12 +43,16 @@ export const ROCKET_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketFlightSeco
 export const ROCKET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketCooldownSeconds);
 /** Minimum ticks between spore throws in spores-only mode (0.25 s anti-spam cooldown). */
 export const SPORE_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.sporeCooldownSeconds);
+/** Minimum ticks between net casts in nets-only mode (0.25 s anti-spam cooldown). */
+export const NET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.netCooldownSeconds);
 /** Duration of the Turbo item in ticks (10 s of double fire rate). */
 export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
 export const JOKER_SHOTS = BALANCE.items.joker.shots;
 /** Farb-Beben: all cubes of the chosen color shatter within this many ticks. */
 export const QUAKE_TICKS = Math.round(TICK_HZ * BALANCE.items.quake.durationSeconds);
+/** Fischernetz: at most this many cubes per cast (target included). */
+export const NET_MAX_CUBES = BALANCE.items.net.maxCubes;
 /** Decay item: an infected cube crumbles this many ticks after its own infection (1.5 s). */
 export const DECAY_TICKS = Math.round(TICK_HZ * BALANCE.items.decay.crumbleSeconds);
 /** Decay item: every this many ticks after its infection (0.5 s), an infected cube may infect its neighbours. */
@@ -76,6 +81,45 @@ export const SANDSTORM_INTERVAL_TICKS = Math.round(BALANCE.special.sandstorm.int
 /** Sandsturm: duration of each storm in ticks (6 s = 360 ticks). */
 export const SANDSTORM_DURATION_TICKS = Math.round(BALANCE.special.sandstorm.durationSeconds * TICK_HZ);
 /** Base fire rate of a level in shots per `FIRE_PERIOD_TICKS`: grows linearly with the cube count. */
+/** Muschel: ticks a clam stays open per beat. */
+export const CLAM_OPEN_TICKS = Math.round(BALANCE.clams.openSeconds * TICK_HZ);
+/** Muschel: ticks of one full beat (open + closed). */
+export const CLAM_CYCLE_TICKS = CLAM_OPEN_TICKS + Math.round(BALANCE.clams.closedSeconds * TICK_HZ);
+
+/** Muschel: beat offset of the clam at grid index `idx` (derived from the index only, no state). */
+export function clamPhase(idx: number): number {
+  return (Math.imul(idx + 1, 0x9e3779b1) >>> 0) % CLAM_CYCLE_TICKS;
+}
+
+/** Muschel: position of the clam at `idx` inside its beat at `tick`; open while below CLAM_OPEN_TICKS. */
+function clamBeat(idx: number, tick: number): number {
+  return (tick + clamPhase(idx)) % CLAM_CYCLE_TICKS;
+}
+
+/** Muschel: true when the clam at grid index `idx` is open at `tick` (or `idx` holds no clam). */
+export function isClamOpen(state: Pick<GameState, 'clamCells' | 'tick'>, idx: number, tick = state.tick): boolean {
+  return !state.clamCells.has(idx) || clamBeat(idx, tick) < CLAM_OPEN_TICKS;
+}
+
+/** Muschel: clams open at the current tick. */
+export function countOpenClams(state: Pick<GameState, 'clamCells' | 'tick'>): number {
+  let n = 0;
+  for (const idx of state.clamCells) if (isClamOpen(state, idx)) n++;
+  return n;
+}
+
+/**
+ * Muschel: clam cells a cannon must not target now: closed, or closing before a shot fired now
+ * lands (PROJECTILE_TICKS later). So a shot never hits a closed clam.
+ */
+export function unshootableClams(state: Pick<GameState, 'clamCells' | 'tick'>): Set<number> {
+  const out = new Set<number>();
+  for (const idx of state.clamCells) {
+    if (clamBeat(idx, state.tick) + PROJECTILE_TICKS >= CLAM_OPEN_TICKS) out.add(idx);
+  }
+  return out;
+}
+
 export function fireShotsFor(level: Pick<Level, 'voxels'>): number {
   return Math.round(FIRE_SHOTS * (1 + level.voxels.length / BALANCE.timing.fireCubesRef));
 }
@@ -162,6 +206,8 @@ export type GameEvent =
   | { type: 'iceBreak'; voxel: Voxel }
   /** R2: lock stones for `keyColor` unlocked and vanished after the last cube of `keyColor` was cleared. */
   | { type: 'unlock'; keyColor: ColorId; removed: Voxel[] }
+  /** Muschel: these clam cells opened this tick (they can be shot again). */
+  | { type: 'clamOpen'; cells: number[] }
   /** R3: locked waiting column opened after the last cube of `keyColor` was cleared. */
   | { type: 'columnUnlock'; column: number; keyColor: ColorId }
   | { type: 'empty'; slot: number }
@@ -187,6 +233,8 @@ export type GameEvent =
   | { type: 'recolor'; row: 0 | 1; column: number; from: ColorId; to: ColorId }
   /** Farb-Beben started: `count` cubes of `color` shatter over `ticks` ticks. */
   | { type: 'quakeStart'; color: ColorId; ticks: number; count: number }
+  /** Fischernetz: connected `color` cubes from `center`; `removed` left the grid, `staged` took the hit and stayed (two-stage, ice). */
+  | { type: 'net'; center: Voxel; removed: Voxel[]; staged: Voxel[] }
   /** Farb-Beben: this tick's share of shattered cubes (outside in). */
   | { type: 'quake'; color: ColorId; removed: Voxel[] }
   /** Cubes caught the decay infection; they crumble DECAY_TICKS later. */
@@ -264,11 +312,11 @@ export function activeColorCombo(state: Pick<GameState, 'level' | 'slots'>): { c
   return { color: bestColor, count: bestCount, multiplier: colorComboMultiplier(bestCount) };
 }
 
-export type GameMode = 'normal' | 'rockets-only' | 'spores-only' | 'bonus';
+export type GameMode = 'normal' | 'rockets-only' | 'spores-only' | 'nets-only' | 'bonus';
 
 /** True for special modes with no cannon deck/board and one infinite item. */
 function isItemOnlyMode(mode: GameMode): boolean {
-  return mode === 'rockets-only' || mode === 'spores-only';
+  return mode === 'rockets-only' || mode === 'spores-only' || mode === 'nets-only';
 }
 
 /** Star rating in rockets-only mode based on rockets launched vs [3-star max, 2-star max]. */
@@ -281,6 +329,11 @@ export function starsForRockets(rocketsUsed: number, par: readonly [number, numb
 /** Star rating in spores-only mode based on spores thrown vs [3-star max, 2-star max]. */
 export function starsForSpores(sporesUsed: number, par: readonly [number, number]): number {
   return starsForRockets(sporesUsed, par);
+}
+
+/** Star rating in nets-only mode based on nets cast vs [3-star max, 2-star max]. */
+export function starsForNets(netsUsed: number, par: readonly [number, number]): number {
+  return starsForRockets(netsUsed, par);
 }
 
 /** Star rating in bonus mode based on cleared-cube share vs [3-star min, 2-star min]. */
@@ -303,6 +356,7 @@ export interface GameState {
   readonly mode: GameMode;
   readonly rocketPar: readonly [number, number] | null;
   readonly sporePar: readonly [number, number] | null;
+  readonly netPar: readonly [number, number] | null;
   tick: number;
   /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
@@ -340,6 +394,8 @@ export interface GameState {
   iceCells: Set<number>;
   /** R2: grid index -> key ColorId for colorless lock stones (vanish when all cubes of keyColor are gone). */
   lockStones: Map<number, ColorId>;
+  /** Muschel: grid indices of cubes sitting in clams (open/closed by `isClamOpen`). */
+  clamCells: Set<number>;
   /** R3: currently locked waiting column (null when none or already unlocked). */
   lockedColumn: LockedColumnSpec | null;
   /** Alias for `marks.rocket`: cubes that release a rocket when destroyed. */
@@ -380,6 +436,10 @@ export interface GameState {
   sporesUsed: number;
   /** Remaining anti-spam cooldown ticks before the next spore can launch in spores-only mode. */
   sporeCooldownTicks: number;
+  /** Total nets cast during this run. */
+  netsUsed: number;
+  /** Remaining anti-spam cooldown ticks before the next net can cast in nets-only mode. */
+  netCooldownTicks: number;
   projectiles: Projectile[];
   /** Grid indices targeted by projectiles in flight. */
   reserved: Set<number>;
@@ -678,12 +738,14 @@ export interface CreateGameOptions {
   fireShots?: number;
   /** Fixed deck of cannons dealt in exact order (no shuffle/reordering), e.g. for tutorial levels. */
   presetDeck?: readonly PresetCannonSpec[];
-  /** Game mode: 'normal' (default), 'rockets-only', 'spores-only', or 'bonus'. */
+  /** Game mode: 'normal' (default), 'rockets-only', 'spores-only', 'nets-only', or 'bonus'. */
   mode?: GameMode;
   /** Maximum rockets launched for [3 stars, 2 stars] in 'rockets-only' mode; above yields 1 star. */
   rocketPar?: readonly [number, number];
   /** Maximum spores thrown for [3 stars, 2 stars] in 'spores-only' mode; above yields 1 star. */
   sporePar?: readonly [number, number];
+  /** Maximum nets cast for [3 stars, 2 stars] in 'nets-only' mode; above yields 1 star. */
+  netPar?: readonly [number, number];
   /** Optional uint32 seed overriding level.seed for deck shuffling and rocket cubes (e.g. PvP match seed). */
   seed?: number;
   /** Enable automatic Endspurt turbo on the last remaining color (default true except rockets-only; false in PvP). */
@@ -932,10 +994,35 @@ function pickLockStones(level: Level, grid: VoxelGrid, remaining: number[]): Map
   return stones;
 }
 
+/**
+ * Muschel: picks surface cubes (never lock stones) that sit in clams, deterministically via `Rng`
+ * from the level seed. About one clam per `BALANCE.clams.cubesPerClam` cubes, clamped to min..max.
+ */
+function pickClamCells(level: Level, grid: VoxelGrid, seed: number): Set<number> {
+  const out = new Set<number>();
+  if (!level.mechanics?.clams) return out;
+  const candidates: number[] = [];
+  const { x: sx, y: sy, z: sz } = grid.size;
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (grid.color(x, y, z) !== undefined && grid.isExposed(x, y, z)) candidates.push(grid.index(x, y, z));
+      }
+    }
+  }
+  const { cubesPerClam, min, max } = BALANCE.clams;
+  const want = Math.min(candidates.length, max, Math.max(min, Math.round(grid.count / cubesPerClam)));
+  const rng = new Rng((seed ^ 0xc1a3c1a3) >>> 0);
+  rng.shuffle(candidates);
+  for (let k = 0; k < want; k++) out.add(candidates[k]!);
+  return out;
+}
+
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const mode: GameMode = opts?.mode ?? (level.kind === 'bonus' ? 'bonus' : 'normal');
   const rocketPar = opts?.rocketPar ?? null;
   const sporePar = opts?.sporePar ?? null;
+  const netPar = opts?.netPar ?? null;
   if (isItemOnlyMode(mode) && opts?.presetDeck) {
     throw new RangeError(`presetDeck cannot be combined with ${mode} mode`);
   }
@@ -950,6 +1037,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const marks = pickCellMarks(level, grid, seed, mode, lockStones.size > 0 ? new Set(lockStones.keys()) : undefined);
   const innerColors = pickInnerColors(level, grid, seed);
   const iceCells = pickIceCells(level, grid);
+  const clamCells = pickClamCells(level, grid, seed);
   const lanes = lanesFor(level);
   const lockedSpec = level.mechanics?.lockedColumn;
   if (lockedSpec && (!Number.isInteger(lockedSpec.column) || lockedSpec.column < 0 || lockedSpec.column >= lanes.length)) {
@@ -965,6 +1053,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     mode,
     rocketPar,
     sporePar,
+    netPar,
     tick: 0,
     angle: 0,
     tilt: 0,
@@ -986,6 +1075,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     innerColors,
     iceCells,
     lockStones,
+    clamCells,
     lockedColumn,
     get rocketCells() {
       return this.marks.rocket;
@@ -1016,6 +1106,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rocketCooldownTicks: 0,
     sporesUsed: 0,
     sporeCooldownTicks: 0,
+    netsUsed: 0,
+    netCooldownTicks: 0,
     projectiles: [],
     reserved: new Set(),
     stars: mode === 'bonus' ? 0 : START_STARS,
@@ -1231,6 +1323,7 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
       touchedColors.add(inner);
     }
     state.iceCells.delete(idx);
+    state.clamCells.delete(idx);
     triggerCellMarks(state, idx, { x: v.x, y: v.y, z: v.z, color: liveColor }, cause, batch);
   }
   syncBonusStars(state);
@@ -1240,24 +1333,27 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
   }
 }
 
+/** Outcome of one hit on a cube (`strikeCube`). */
+type StrikeResult = 'ice' | 'stage' | 'destroy';
+
 /**
- * A cannon shot lands on a cube that is still there.
- * - Frost-Panzer: an iced cube loses its ice shell and stays in the grid.
- * - R1 two-stage: a cube with an inner color recolors to it and stays in the grid.
- * - Otherwise: the cube is destroyed.
- * Returns true if the grid's colors or occupancy changed (so deferred decks can draw newly visible colors).
+ * One hit on a cube that is still there (cannon shot, Fischernetz).
+ * - Frost-Panzer: an iced cube loses its ice shell and stays in the grid (`'ice'`).
+ * - R1 two-stage: a cube with an inner color recolors to it and stays in the grid (`'stage'`).
+ * - Otherwise `'destroy'`: the caller removes the cube via `destroyCubes`.
+ * Returns null for an empty cell or a lock stone.
  */
-function hitCube(state: GameState, voxel: Voxel): boolean {
+function strikeCube(state: GameState, voxel: Vec3): StrikeResult | null {
   const { grid } = state;
   const liveColor = grid.color(voxel.x, voxel.y, voxel.z);
-  if (liveColor === undefined) return false;
+  if (liveColor === undefined) return null;
   const liveVoxel: Voxel = { x: voxel.x, y: voxel.y, z: voxel.z, color: liveColor };
   const idx = grid.index(voxel.x, voxel.y, voxel.z);
 
   if (state.iceCells.has(idx)) {
     state.iceCells.delete(idx);
     state.events.push({ type: 'iceBreak', voxel: liveVoxel });
-    return false;
+    return 'ice';
   }
 
   const inner = state.innerColors.get(idx);
@@ -1274,9 +1370,21 @@ function hitCube(state: GameState, voxel: Voxel): boolean {
       unlockStonesForColor(state, liveColor);
       unlockColumnForColor(state, liveColor);
     }
-    return true;
+    return 'stage';
   }
+  return 'destroy';
+}
 
+/**
+ * A cannon shot lands on a cube that is still there (`strikeCube`); a cube that does not stay is destroyed.
+ * Returns true if the grid's colors or occupancy changed (so deferred decks can draw newly visible colors).
+ */
+function hitCube(state: GameState, voxel: Voxel): boolean {
+  const liveColor = state.grid.color(voxel.x, voxel.y, voxel.z);
+  const result = strikeCube(state, voxel);
+  if (result === null || result === 'ice') return false;
+  if (result === 'stage') return true;
+  const liveVoxel: Voxel = { x: voxel.x, y: voxel.y, z: voxel.z, color: liveColor! };
   state.events.push({ type: 'hit', voxel: liveVoxel });
   destroyCubes(state, [liveVoxel]);
   return true;
@@ -1343,19 +1451,24 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
 /**
  * Uses an item from the inventory.
  * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
- * - `decay` (spores-only mode only, never in the inventory): flies to the cube at `target` and infects it (see `updateInfection`).
  *   In `rockets-only` mode, rockets are infinite (inventory untouched) with a short anti-spam cooldown.
+ * - `decay` (spores-only mode only, never in the inventory): flies to the cube at `target` and infects it (see `updateInfection`).
  * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
- * Rejected (`blocked`) without stock, outside play, on an empty cell (rocket, decay), when all slots are full (joker),
- * or for non-rocket items (turbo, joker, decay), for `recolor`/`quake` (own inputs `recolorCannon`, `colorQuake`) / during rocket cooldown in `rockets-only` mode.
+ * - `net`: at once catches the connected cubes of the target's color (`castNet`).
+ *   In `nets-only` mode, nets are infinite (inventory untouched) with a short anti-spam cooldown.
+ * Rejected (`blocked`) without stock, outside play, on an empty cell or lock stone (rocket, net, decay), when all slots are full (joker),
+ * for `recolor`/`quake` (own inputs `recolorCannon`, `colorQuake`), or in item-only modes (`rockets-only`, `spores-only`, `nets-only`)
+ * for any other item or during that mode's cooldown.
  */
 export function useItem(state: GameState, item: ItemId | SporeItemId, target?: Vec3): boolean {
   const infiniteRocket = state.mode === 'rockets-only' && item === 'rocket';
   const infiniteSpore = state.mode === 'spores-only' && item === 'decay';
+  const infiniteNet = state.mode === 'nets-only' && item === 'net';
   if (
     (state.mode === 'rockets-only' && item !== 'rocket') ||
     (state.mode === 'spores-only' && item !== 'decay') ||
+    (state.mode === 'nets-only' && item !== 'net') ||
     // Spores exist only in their special level.
     (item === 'decay' && !infiniteSpore)
   ) {
@@ -1371,6 +1484,7 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     case 'rocket':
     case 'turbo':
     case 'joker':
+    case 'net':
     case 'decay':
       break;
     default: {
@@ -1378,7 +1492,7 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
       throw new Error(`useItem: unknown item ${String(unknown)}`);
     }
   }
-  if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && item !== 'decay' && state.inventory[item] <= 0)) {
+  if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && !infiniteNet && item !== 'decay' && state.inventory[item] <= 0)) {
     state.events.push({ type: 'blocked' });
     return false;
   }
@@ -1424,6 +1538,25 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     state.events.push({ type: 'rocketLaunch', projectile });
     return true;
   }
+  if (item === 'net') {
+    if (infiniteNet && state.netCooldownTicks > 0) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
+    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+    if (!target || color === undefined) {
+      state.events.push({ type: 'blocked' });
+      return false;
+    }
+    if (!infiniteNet) state.inventory.net--;
+    state.netsUsed++;
+    if (infiniteNet) {
+      state.netCooldownTicks = NET_COOLDOWN_TICKS;
+      if (state.netPar) state.stars = starsForNets(state.netsUsed, state.netPar);
+    }
+    castNet(state, { x: target.x, y: target.y, z: target.z, color });
+    return true;
+  }
   if (item === 'turbo') {
     state.inventory.turbo--;
     state.turboTicks += TURBO_TICKS;
@@ -1451,6 +1584,53 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     return true;
   }
   throw new Error(`useItem: unhandled item ${item}`);
+}
+
+/**
+ * Fischernetz: breadth-first from `origin` (`floodSameColor`, fixed neighbour order) over connected cubes
+ * of its color, at most NET_MAX_CUBES including `origin`. Each caught cube takes one hit (`netStrike`):
+ * two-stage cubes lose their outer color and iced cubes their ice and stay, the rest leave via `destroyCubes` (cause 'net').
+ * Lock stones carry no color and stop the net.
+ */
+function maybeStartEndspurt(state: GameState, colorsBefore: number): void {
+  if (
+    !state.endspurt &&
+    state.allowEndspurt &&
+    !isItemOnlyMode(state.mode) &&
+    colorsBefore > 1 &&
+    remainingColorCount(activeColorCounts(state)) === 1
+  ) {
+    state.endspurt = true;
+    state.endspurtCubes = state.grid.count;
+    state.events.push({ type: 'endspurt' });
+  }
+}
+
+function castNet(state: GameState, origin: Voxel): void {
+  const beforeCount = state.grid.count;
+  const colorsBefore = remainingColorCount(activeColorCounts(state));
+  const area = [origin, ...floodSameColor(state.grid, origin, origin.color, { limit: NET_MAX_CUBES - 1 })];
+  const removed: Voxel[] = [];
+  const staged: Voxel[] = [];
+  for (const v of area) {
+    const result = netStrike(state, v);
+    if (result === 'destroy') removed.push(v);
+    else if (result !== null) staged.push(v);
+  }
+  state.events.push({ type: 'net', center: origin, removed, staged });
+  if (removed.length > 0) destroyCubes(state, removed, 'net');
+  if (state.deckDeferred && (state.grid.count < beforeCount || staged.length > 0) && state.deck.length > 0 && hasEmptyRowCell(state)) {
+    fillRows(state);
+  }
+  maybeStartEndspurt(state, colorsBefore);
+}
+
+/**
+ * One cube caught by the net counts as one hit (`strikeCube`). Hook for cube states a net treats
+ * differently from a cannon shot (e.g. closed shells).
+ */
+function netStrike(state: GameState, v: Voxel): StrikeResult | null {
+  return strikeCube(state, v);
 }
 
 /** Position of a waiting cannon: `row` 0 = front (tappable), 1 = back. */
@@ -1586,8 +1766,15 @@ export function discard(state: GameState, slot: number): boolean {
   return true;
 }
 
-/** Nearest visible, unreserved cube of `color` (or any color if `null`) to `from` (ties: lower grid index). */
-function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: Vec3, color: ColorId | null, from: Vec3): Voxel | null {
+/** Nearest visible, unreserved, unblocked cube of `color` (or any color if `null`) to `from` (ties: lower grid index). */
+function pickNearestTarget(
+  grid: VoxelGrid,
+  reserved: ReadonlySet<number>,
+  blocked: ReadonlySet<number>,
+  eye: Vec3,
+  color: ColorId | null,
+  from: Vec3,
+): Voxel | null {
   let bestD = Infinity;
   let bestIndex = Infinity;
   let bestX = 0;
@@ -1600,6 +1787,7 @@ function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: 
   const fromY = from.y;
   const fromZ = from.z;
   const hasReserved = reserved.size > 0;
+  const hasBlocked = blocked.size > 0;
   const cFrom = color === null ? 0 : color;
   const cTo = color === null ? 5 : color;
   for (let c = cFrom; c <= cTo; c++) {
@@ -1617,6 +1805,7 @@ function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: 
       const d = dy * dy + dz * dz + dx * dx;
       if (d > bestD || (d === bestD && i > bestIndex)) continue;
       if (hasReserved && reserved.has(i)) continue;
+      if (hasBlocked && blocked.has(i)) continue;
       if (!isVisible(grid, x, y, z, eye)) continue;
       bestD = d;
       bestIndex = i;
@@ -1631,7 +1820,8 @@ function pickNearestTarget(grid: VoxelGrid, reserved: ReadonlySet<number>, eye: 
 
 /**
  * Visible, unreserved cube of `color` (or any color for a joker cannon when `null`)
- * nearest to the slot's cannon at the current rotation, or null.
+ * nearest to the slot's cannon at the current rotation, or null. Skips clams that are closed
+ * or close before the shot lands.
  */
 export function findTarget(state: GameState, slot: number, color: ColorId | null): Voxel | null {
   const { grid, level } = state;
@@ -1639,8 +1829,11 @@ export function findTarget(state: GameState, slot: number, color: ColorId | null
   const center = shapeCenter(level.size);
   const off = worldToGridOffset(slotWorldPosition(level, slot, state.lanes), state.angle, state.tilt);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
-  return pickNearestTarget(grid, state.reserved, eye, color, from);
+  const blocked = state.clamCells.size > 0 ? unshootableClams(state) : NO_CELLS;
+  return pickNearestTarget(grid, state.reserved, blocked, eye, color, from);
 }
+
+const NO_CELLS: ReadonlySet<number> = new Set();
 
 /** Shots still available for a color outside the deck: slots, waiting rows, projectiles in flight. */
 function shotsInPlay(state: GameState, color: ColorId): number {
@@ -1837,6 +2030,11 @@ export function step(state: GameState): void {
     }
   }
   state.angle = shapeAngle(state, 0);
+  if (state.clamCells.size > 0) {
+    const opened: number[] = [];
+    for (const idx of state.clamCells) if (clamBeat(idx, state.tick) === 0) opened.push(idx);
+    if (opened.length > 0) state.events.push({ type: 'clamOpen', cells: opened });
+  }
   const colorsBefore = remainingColorCount(activeColorCounts(state));
 
   // 1. Land projectiles. A shot destroys its reserved target unless an explosion got there first.
@@ -1885,17 +2083,7 @@ export function step(state: GameState): void {
   updateInfection(state);
   updateQuake(state);
 
-  if (
-    !state.endspurt &&
-    state.allowEndspurt &&
-    !isItemOnlyMode(state.mode) &&
-    colorsBefore > 1 &&
-    remainingColorCount(activeColorCounts(state)) === 1
-  ) {
-    state.endspurt = true;
-    state.endspurtCubes = state.grid.count;
-    state.events.push({ type: 'endspurt' });
-  }
+  maybeStartEndspurt(state, colorsBefore);
 
   // 2. Landing cannons activate automatically, then active cannons fire.
   const baseFireRate = state.endspurt
@@ -1961,6 +2149,7 @@ export function step(state: GameState): void {
   if (state.turboTicks > 0) state.turboTicks--;
   if (state.rocketCooldownTicks > 0) state.rocketCooldownTicks--;
   if (state.sporeCooldownTicks > 0) state.sporeCooldownTicks--;
+  if (state.netCooldownTicks > 0) state.netCooldownTicks--;
   if (state.coinChainTicks > 0) {
     state.coinChainTicks--;
     if (state.coinChainTicks === 0) state.coinChainCount = 0;

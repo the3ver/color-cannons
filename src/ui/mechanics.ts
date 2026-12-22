@@ -2,6 +2,7 @@ import { BALANCE } from '../core/balance';
 import type { GameMode, GameState } from '../core/game';
 import type { CellMarkId, Level } from '../core/types';
 import { LEVEL_SPECS } from '../levels/index';
+import { netSvg } from '../render/net-icon';
 
 /** Rule cards for every block/rule mechanic (intro card, HUD info, lexicon). Pure data, no DOM. */
 export interface MechanicDef {
@@ -42,6 +43,7 @@ function hasRocketCubes(level: Level, mode: GameMode): boolean {
 const { coinChainWindowSeconds, coinChainMultipliers, timeCubeSeconds, maxTimeSeconds } = BALANCE.bonus;
 const { resonanceRadius, colorComboMultipliers } = BALANCE.fun;
 const fmt = (n: number): string => String(n).replace('.', ',');
+const { openSeconds: clamOpen, closedSeconds: clamClosed } = BALANCE.clams;
 
 /** Registry order = order of cards when a level introduces several mechanics at once (level rule first, general item rule last). */
 export const MECHANICS: readonly MechanicDef[] = [
@@ -70,6 +72,16 @@ export const MECHANICS: readonly MechanicDef[] = [
     ),
     appliesTo: (level) => level.mechanics?.lockStones === true,
     cellsOf: (state) => [...state.lockStones.keys()],
+  },
+  {
+    id: 'clam',
+    name: 'Muschel',
+    text: `Manche Würfel sitzen in Muscheln. Eine Muschel ist abwechselnd ${fmt(clamOpen)} Sekunden offen und ${fmt(clamClosed)} Sekunden zu. Nur offene Muscheln kannst du abschießen, Raketen sprengen auch geschlossene.`,
+    icon: svg(
+      `<path d="M24 40L7 20a17 13 0 0134 0z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 40L13 12M24 40L19 8M24 40V7M24 40l5-32M24 40l11-28" stroke="#8a5a32" stroke-width="2"/><path d="M18 40h12l-6 4z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2" stroke-linejoin="round"/>`,
+    ),
+    appliesTo: (level) => level.mechanics?.clams === true,
+    cellsOf: (state) => [...state.clamCells],
   },
   {
     id: 'locked-column',
@@ -217,6 +229,14 @@ export const MECHANICS: readonly MechanicDef[] = [
       `<circle cx="24" cy="24" r="6" fill="#ffd43b"/><circle cx="24" cy="10" r="6" fill="#f783ac"/><circle cx="38" cy="24" r="6" fill="#f783ac"/><circle cx="24" cy="38" r="6" fill="#f783ac"/><circle cx="10" cy="24" r="6" fill="#f783ac"/>`,
     ),
     appliesTo: (_level, mode) => mode === 'spores-only',
+    cellsOf: () => [],
+  },
+  {
+    id: 'net-catch',
+    name: 'Netz-Fang',
+    text: `Keine Kanonen. Du hast unendlich Fischernetze mit kurzer Abklingzeit. Jedes Netz fängt bis zu ${BALANCE.items.net.maxCubes} verbundene Würfel gleicher Farbe. Je weniger Netze, desto mehr Sterne.`,
+    icon: netSvg(),
+    appliesTo: (_level, mode) => mode === 'nets-only',
     cellsOf: () => [],
   },
   {

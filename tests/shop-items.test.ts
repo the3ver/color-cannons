@@ -15,7 +15,7 @@ import {
 import { ITEM_IDS, ITEMS, canAffordAnyItem, minItemPrice } from '../src/core/items';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { WORLDS } from '../src/levels/worlds';
-import { itemUnlocked, unlockedItemIds, unlockWorldStart } from '../src/ui/shop-unlock';
+import { itemUnlocked, itemWorldExists, unlockedItemIds, unlockWorldStart } from '../src/ui/shop-unlock';
 
 function level(voxels: Voxel[], size = { x: 6, y: 6, z: 6 }, kind: Level['kind'] = 'fun'): Level {
   return { format: 1, id: 1, name: 'shop', size, voxels, seed: 11, kind };
@@ -45,7 +45,7 @@ function cannonsOf(s: GameState, color: ColorId): number {
 
 describe('shop prices and unlocks (data)', () => {
   it('prices follow the Shop C table and the shop lists items by price', () => {
-    expect(BALANCE.items.prices).toEqual({ turbo: 150, rocket: 180, joker: 220, recolor: 250, quake: 2000 });
+    expect(BALANCE.items.prices).toEqual({ turbo: 150, rocket: 180, joker: 220, recolor: 250, net: 400, quake: 2000 });
     const prices = ITEM_IDS.map((id) => ITEMS[id].price);
     expect(prices).toEqual([...prices].sort((a, b) => a - b));
   });
@@ -56,9 +56,26 @@ describe('shop prices and unlocks (data)', () => {
       ['rocket', 1],
       ['joker', 1],
       ['recolor', 2],
+      ['net', 5],
       ['quake', 3],
     ]);
-    for (const id of ITEM_IDS) expect(unlockWorldStart(id)).toBe(WORLDS[ITEMS[id].unlockWorld - 1]!.start);
+    for (const id of ITEM_IDS) {
+      if (itemWorldExists(id)) expect(unlockWorldStart(id)).toBe(WORLDS[ITEMS[id].unlockWorld - 1]!.start);
+    }
+  });
+
+  it('Fischernetz unlocks with the first level of world 5 (101), never before the world exists', () => {
+    const open = (upTo: number) => (id: number) => id <= upTo;
+    if (itemWorldExists('net')) {
+      expect(unlockWorldStart('net')).toBe(101);
+      expect(itemUnlocked('net', open(100))).toBe(false);
+      expect(itemUnlocked('net', open(101))).toBe(true);
+      expect(unlockedItemIds(open(101))).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'net', 'quake']);
+    } else {
+      // Until world 5 (Korallenriff) is in WORLDS the net stays out of the shop, whatever is open.
+      expect(itemUnlocked('net', () => true)).toBe(false);
+      expect(unlockedItemIds(() => true)).not.toContain('net');
+    }
   });
 
   it('world 1 sells rocket and joker, world 2 adds turbo and recolor, world 3 adds quake', () => {

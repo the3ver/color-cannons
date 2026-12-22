@@ -34,7 +34,7 @@ export const TUTORIAL_LEVELS: readonly TutorialLevelSpec[] = [
     stage: 1,
     level: {
       format: 1,
-      id: 101,
+      id: 301,
       name: 'Farben & Kanonen',
       size: { x: 3, y: 2, z: 3 },
       voxels: buildBox({ x: 3, y: 2, z: 3 }, (x) => (x === 0 ? RED : x === 1 ? BLUE : YELLOW)),
@@ -51,7 +51,7 @@ export const TUTORIAL_LEVELS: readonly TutorialLevelSpec[] = [
     stage: 2,
     level: {
       format: 1,
-      id: 102,
+      id: 302,
       name: 'Form drehen',
       size: { x: 4, y: 2, z: 4 },
       voxels: buildBox({ x: 4, y: 2, z: 4 }, (x, _y, z) => (z < 2 ? BLUE : x < 2 ? RED : YELLOW)),
@@ -69,7 +69,7 @@ export const TUTORIAL_LEVELS: readonly TutorialLevelSpec[] = [
     stage: 3,
     level: {
       format: 1,
-      id: 103,
+      id: 303,
       name: 'Raketen',
       size: { x: 4, y: 3, z: 4 },
       voxels: buildBox({ x: 4, y: 3, z: 4 }, (_x, y) => (y === 2 ? RED : y === 1 ? YELLOW : BLUE)),

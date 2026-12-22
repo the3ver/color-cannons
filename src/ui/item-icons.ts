@@ -1,4 +1,5 @@
 import type { ItemId } from '../core/items';
+import { netSvg } from '../render/net-icon';
 import { rocketSvg } from '../render/rocket-icon';
 
 /** Item symbols (48x48 viewBox) for the item bar, the shop and the unlock cards. */
@@ -12,6 +13,8 @@ export function itemSvg(id: ItemId): string {
       return jokerSvg();
     case 'recolor':
       return recolorSvg();
+    case 'net':
+      return netSvg();
     case 'quake':
       return quakeSvg();
   }

@@ -27,6 +27,8 @@ export const BALANCE = {
     rocketCooldownSeconds: 0.25,
     /** Minimum time between spore throws in spores-only mode in seconds. */
     sporeCooldownSeconds: 0.25,
+    /** Minimum time between net casts in nets-only mode in seconds. */
+    netCooldownSeconds: 0.25,
     /** Pause after releasing a shape drag before auto-rotation resumes, in seconds. */
     dragPauseSeconds: 2,
   },
@@ -115,6 +117,7 @@ export const BALANCE = {
       rocket: 180,
       joker: 220,
       recolor: 250,
+      net: 400,
       quake: 2000,
     } as const,
     /** World whose first level must be open before the shop sells the item (`WORLDS`). */
@@ -124,7 +127,12 @@ export const BALANCE = {
       turbo: 2,
       recolor: 2,
       quake: 3,
+      net: 5,
     } as const,
+    net: {
+      /** The Fischernetz removes at most this many connected same-color cubes (target included). */
+      maxCubes: 40,
+    },
     quake: {
       /** The Farb-Beben shatters all cubes of the chosen color, outside to inside, within this time. */
       durationSeconds: 1.2,
@@ -205,6 +213,14 @@ export const BALANCE = {
       /** Effective level tier used for coin reward calculation. */
       rewardTier: 5,
     },
+    netCatch: {
+      /** Regular level ID that must be cleared to unlock "Netz-Fang" (5th level of Korallenriff). */
+      unlockAfterLevel: 105,
+      /** Maximum nets cast for [3 stars, 2 stars]; above yields 1 star. */
+      netPar: [22, 28] as readonly [number, number],
+      /** Effective level tier used for coin reward calculation. */
+      rewardTier: 105,
+    },
   },
 
   /** R1 two-stage cube tuning (outer color A -> inner color B on first hit). */
@@ -213,6 +229,18 @@ export const BALANCE = {
     ratio: 0.25,
     /** Maximum BFS surface depth (inclusive) for two-stage cubes (0 = outer shell, 1 = second shell). */
     maxDepth: 1,
+  },
+
+  /** Muschel tuning: surface cubes in clams that open and close on a fixed beat (phase from the cell index). */
+  clams: {
+    /** About one clam per this many cubes. */
+    cubesPerClam: 25,
+    /** Minimum and maximum clams per level (fewer when the surface has fewer candidates). */
+    min: 6,
+    max: 18,
+    /** Seconds a clam stays open, then closed; one beat = open + closed (coprime-enough to rotation period). */
+    openSeconds: 3.5,
+    closedSeconds: 3.5,
   },
 
   /** R2 lock stone tuning (colorless gray stone cubes with a colored lock; vanish when keyColor reaches 0). */

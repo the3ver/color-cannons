@@ -105,9 +105,10 @@ describe('shipped LEVELS puzzle/fun/bonus classification', () => {
     const puzzles = LEVEL_SPECS.filter((s) => s.kind === 'puzzle');
     const funs = LEVEL_SPECS.filter((s) => s.kind === 'fun');
     const bonuses = LEVEL_SPECS.filter((s) => s.kind === 'bonus');
-    expect(puzzles).toHaveLength(62);
-    expect(funs).toHaveLength(30);
-    expect(bonuses).toHaveLength(8);
+    // W1-4: 62/30/8 + W5: 15/8/2 = 77/38/10
+    expect(puzzles).toHaveLength(77);
+    expect(funs).toHaveLength(38);
+    expect(bonuses).toHaveLength(10);
     expect(LEVEL_SPECS.slice(0, 3).every((s) => s.kind === 'fun')).toBe(true);
   });
 

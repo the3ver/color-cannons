@@ -6,11 +6,11 @@ Android-Spiel für Handy (Hochformat) und Tablet (Hoch- und Querformat). Eine Vo
 - `npm run dev`: Dev-Server
 - `npm run check`: stiller Schnell-Check (`biome check` + `tsc --noEmit` + `test:fast`, 1 Zeile bei Grün, nur Fehler bei Rot, mit Cache). `npm run check:full`: inkl. voller Suite. Details: `docs/befehle-proof-bench.md`.
 - `npm run lint`: Biome-Check (Linter + Formatter, `biome.json`, Warnungen sind Fehler). `npm run format`: formatiert in-place.
-- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle 100 Level)
+- `npm test`: vitest (Logik, Level, Verträge, Autoplay-Bot über alle Level)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915). `npm run proof -- --only 17,18` läuft nur diese Abschnitte. Nur ein Proof gleichzeitig (Sperrdatei). Details: `docs/befehle-proof-bench.md`.
-- `npm run bench`: Build, Core- und Browser-Messung für Level 1, 20, 30. `npm run bench:puzzles`: bewertet alle Level gegen gierig, zufällig und Bot. Details: `docs/befehle-proof-bench.md`.
+- `npm run bench`: Build, Core- und Browser-Messung für Level 1, 20, 30, 125. `npm run bench:puzzles`: bewertet alle Level gegen gierig, zufällig und Bot. Details: `docs/befehle-proof-bench.md`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau
@@ -42,9 +42,9 @@ tests/       vitest
 Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimmt. Änderungen vorher über die agent-bridge melden (`~/github/home/rules/agent-bridge.md`).
 - `src/core/types.ts`: `Level` (JSON-Format 1, ohne `bufferPct` seit v0.3.5), `Voxel`, `ColorId`, Grenzen.
 - `src/core/level.ts`: `validateLevelFormat` (strukturelle Invarianten).
-- `src/core/palette.ts`: 6 Farben, `ColorId` = Index. `WORLD_PALETTES` / `paletteHex(worldId?)` / `colorHex(id, worldId?)`: Darstellungsfarben je Welt 1..4, ohne Welt die Standardpalette.
+- `src/core/palette.ts`: 6 Farben, `ColorId` = Index. `WORLD_PALETTES` / `paletteHex(worldId?)` / `colorHex(id, worldId?)`: Darstellungsfarben je Welt aus `WORLDS`, ohne Welt die Standardpalette.
 - `src/core/camera.ts`, `src/core/visibility.ts`: Kamera-Geometrie und Sichtbarkeit.
-- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau 100, `id` 1..100, steigende Schwierigkeit.
+- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau `LEVEL_COUNT` (`src/core/types.ts`, = Welten · `WORLD_SIZE`, derzeit 125), `id` 1..`LEVEL_COUNT`, steigende Schwierigkeit. Welten: `WORLD_NAMES` in `src/levels/worlds.ts`, je 25 Level. ID-Bereiche: Spezial-Level 201+, Tutorial 301..303, Bonus-Demo 901.
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.

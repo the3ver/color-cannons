@@ -3,6 +3,7 @@ import { playLevel } from '../src/core/bot';
 import { createGame, exposedColorMask, firstFreeSlot, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import { checkLevel } from '../src/levels/check';
+import type { Level } from '../src/core/types';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
 
 const NEW_SHAPES: readonly ShapeKind[] = [
@@ -214,6 +215,146 @@ describe('new patterns', () => {
           }
         }
       }
+    }
+  });
+});
+
+// World 5 (coral reef) shapes: geometry, thickness >= 2, connectivity, determinism, checkLevel + bot.
+const REEF_SHAPES: readonly ShapeKind[] = ['coral', 'jellyfish', 'nautilus'];
+const REEF_SIZES = [
+  { x: 18, y: 18, z: 18 },
+  { x: 21, y: 22, z: 21 },
+  { x: 24, y: 24, z: 24 },
+] as const;
+
+function reefLevel(shape: ShapeKind, size: { x: number; y: number; z: number }, seed = 5100 + size.x * 13): Level {
+  return generateLevel({ id: 950, name: `Riff-${shape}`, kind: 'fun', shape, pattern: 'motif', size, colors: 6, seed });
+}
+
+function cellSet(level: Level): Set<string> {
+  return new Set(level.voxels.map((v) => `${v.x},${v.y},${v.z}`));
+}
+
+/** Voxels not covered by any fully occupied 2x2x2 block (i.e. thinner than 2 cubes somewhere). */
+function thinVoxels(level: Level): number {
+  const cells = cellSet(level);
+  let thin = 0;
+  for (const v of level.voxels) {
+    let covered = false;
+    for (let o = 0; o < 8 && !covered; o++) {
+      const ox = v.x - (o & 1);
+      const oy = v.y - ((o >> 1) & 1);
+      const oz = v.z - ((o >> 2) & 1);
+      covered = true;
+      for (let i = 0; i < 8 && covered; i++) {
+        if (!cells.has(`${ox + (i & 1)},${oy + ((i >> 1) & 1)},${oz + ((i >> 2) & 1)}`)) covered = false;
+      }
+    }
+    if (!covered) thin++;
+  }
+  return thin;
+}
+
+/** Number of 6-connected components among `cells` (keys "x,y,z"). */
+function components(cells: Set<string>, neighbors: readonly (readonly number[])[]): number {
+  const seen = new Set<string>();
+  let count = 0;
+  for (const start of cells) {
+    if (seen.has(start)) continue;
+    count++;
+    const stack = [start];
+    seen.add(start);
+    while (stack.length > 0) {
+      const [x, y, z] = stack.pop()!.split(',').map(Number) as [number, number, number];
+      for (const [dx, dy, dz] of neighbors) {
+        const key = `${x + dx!},${y + dy!},${z + dz!}`;
+        if (cells.has(key) && !seen.has(key)) {
+          seen.add(key);
+          stack.push(key);
+        }
+      }
+    }
+  }
+  return count;
+}
+
+const N6 = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+] as const;
+
+/** Connected components in the horizontal slice at height y. */
+function sliceComponents(level: Level, y: number): number {
+  return components(new Set(level.voxels.filter((v) => v.y === y).map((v) => `${v.x},${v.y},${v.z}`)), N6);
+}
+
+describe('reef shapes (world 5)', () => {
+  for (const shape of REEF_SHAPES) {
+    for (const size of REEF_SIZES) {
+      const label = `${shape} ${size.x}x${size.y}x${size.z}`;
+
+      it(`${label}: every cube sits in a full 2x2x2 block and the shape is one piece`, () => {
+        const level = reefLevel(shape, size);
+        expect(thinVoxels(level), label).toBe(0);
+        expect(components(cellSet(level), N6), label).toBe(1);
+      });
+
+      it(`${label}: uses all 6 colors, passes checkLevel, and the bot wins without discarding`, () => {
+        const level = reefLevel(shape, size);
+        expect(new Set(level.voxels.map((v) => v.color)).size).toBe(6);
+        expect(level.voxels.length).toBeLessThan(5200);
+        expect(checkLevel(level)).toEqual({ ok: true, errors: [], unreachable: [] });
+        const res = playLevel(level, { allowDiscard: false });
+        expect(res.won, `${label} bot win`).toBe(true);
+        expect(res.discards).toBe(0);
+      });
+    }
+
+    it(`${shape} is deterministic per spec and seed`, () => {
+      const size = { x: 20, y: 21, z: 19 };
+      expect(reefLevel(shape, size, 77)).toEqual(reefLevel(shape, size, 77));
+    });
+  }
+
+  it('coral forks into at least 3 separate branch tips near the top', () => {
+    for (const size of REEF_SIZES) {
+      const level = reefLevel('coral', size);
+      expect(sliceComponents(level, Math.floor(size.y * 0.85)), `size ${size.x}`).toBeGreaterThanOrEqual(3);
+      // Single trunk above the reef rock.
+      expect(sliceComponents(level, Math.floor(size.y * 0.2)), `size ${size.x}`).toBe(1);
+    }
+  });
+
+  it('jellyfish has a wide bell over 6 tentacles and the central oral arms', () => {
+    for (const size of REEF_SIZES) {
+      const level = reefLevel('jellyfish', size);
+      expect(sliceComponents(level, Math.floor(size.y * 0.3)), `size ${size.x}`).toBe(7);
+      const bellY = Math.floor(size.y * 0.6);
+      expect(sliceComponents(level, bellY)).toBe(1);
+      const bellXs = level.voxels.filter((v) => v.y === bellY).map((v) => v.x);
+      expect(Math.max(...bellXs) - Math.min(...bellXs) + 1).toBeGreaterThan(0.7 * size.x);
+    }
+  });
+
+  it('nautilus is a flat upright spiral: wide in x and y, slim in z, solid core', () => {
+    for (const size of REEF_SIZES) {
+      const level = reefLevel('nautilus', size);
+      const extent = (axis: 'x' | 'y' | 'z') => {
+        const vals = level.voxels.map((v) => v[axis]);
+        return Math.max(...vals) - Math.min(...vals) + 1;
+      };
+      // The spiral's bounding box is not square: the tighter axis fills the grid, the other >= 80 %.
+      expect(Math.max(extent('x') / size.x, extent('y') / size.y)).toBeGreaterThanOrEqual(0.9);
+      expect(Math.min(extent('x') / size.x, extent('y') / size.y)).toBeGreaterThanOrEqual(0.8);
+      expect(extent('z')).toBeLessThanOrEqual(Math.ceil(0.65 * size.z));
+      // Outer whorl (yellow/orange stripes) dominates the surface; the red core is buried inside.
+      const colors = new Map<number, number>();
+      for (const v of level.voxels) colors.set(v.color, (colors.get(v.color) ?? 0) + 1);
+      expect((colors.get(1) ?? 0) + (colors.get(2) ?? 0)).toBeGreaterThan(level.voxels.length / 3);
     }
   });
 });

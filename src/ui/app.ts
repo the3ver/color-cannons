@@ -5,6 +5,7 @@ import { botAct, newBotMemory, type BotMemory, type BotOptions } from '../core/b
 import { cameraInGrid } from '../core/camera';
 import { bonusReward, levelReward } from '../core/coins';
 import {
+  countOpenClams,
   activeColorCombo,
   activeColorCounts,
   coinChainMultiplier,
@@ -41,7 +42,7 @@ import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type
 import { itemCard, itemSeenId } from './item-cards';
 import { itemUnlocked, unlockedItemIds } from './shop-unlock';
 import { paletteHex, PALETTE } from '../core/palette';
-import type { CellMarkId, ColorId, Level, SlotCount, Vec3 } from '../core/types';
+import type { CellMarkId, ColorId, Level, LevelMechanics, Vec3 } from '../core/types';
 import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
@@ -153,8 +154,8 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
-  /** Proof only: cannon slots for every normal level (`?slots=3`). */
-  slots?: SlotCount;
+  /** Proof only: mechanics merged into every normal level (`?slots=3`, `?clams=1`). */
+  mechanics?: LevelMechanics;
   /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
   bonusDemo?: boolean;
   /** Show the frame-time overlay (`?perf=1`). */
@@ -295,6 +296,9 @@ export class App {
   private recolors = 0;
   private quakes = 0;
   private quakeCubes = 0;
+  /** Proof hooks: Fischernetz casts and cubes caught in this level. */
+  private nets = 0;
+  private netCubes = 0;
   private lastShotTickBySlot: (number | null)[] = Array<number | null>(SLOT_COUNT).fill(null);
   private normalShotGaps = 0;
   private normalShotGapSum = 0;
@@ -774,6 +778,8 @@ export class App {
     this.root.dataset.iceBreaks = '';
     this.root.dataset.lockStonesLeft = '';
     this.root.dataset.lockStonesUnlocked = '';
+    this.root.dataset.clams = '';
+    this.root.dataset.clamsOpen = '';
     this.root.dataset.lockedColumn = '';
     this.root.dataset.lockedColumnColor = '';
     this.root.dataset.columnUnlocks = '';
@@ -1552,7 +1558,9 @@ export class App {
         return;
       }
       const hasStock =
-        (state.mode === 'rockets-only' && item === 'rocket') || (state.mode === 'spores-only' && item === 'decay')
+        (state.mode === 'rockets-only' && item === 'rocket') ||
+        (state.mode === 'spores-only' && item === 'decay') ||
+        (state.mode === 'nets-only' && item === 'net')
           ? true
           : item !== 'decay' && state.inventory[item] > 0;
       if (!hasStock) {
@@ -1697,14 +1705,17 @@ export class App {
   private syncItemBarMode(mode: GameMode): void {
     const rocketsOnly = mode === 'rockets-only';
     const sporesOnly = mode === 'spores-only';
+    const netsOnly = mode === 'nets-only';
     const bonus = mode === 'bonus';
-    this.boardEl.hidden = rocketsOnly || sporesOnly;
+    this.boardEl.hidden = rocketsOnly || sporesOnly || netsOnly;
     for (const [id, { slot, count }] of this.itemEls) {
       const stock = id === 'decay' ? 0 : (this.state?.inventory[id] ?? 0);
       if (rocketsOnly) {
         slot.hidden = id !== 'rocket';
       } else if (sporesOnly) {
         slot.hidden = id !== 'decay';
+      } else if (netsOnly) {
+        slot.hidden = id !== 'net';
       } else if (id === 'decay') {
         slot.hidden = true;
       } else if (bonus && !this.opts.items) {
@@ -1720,6 +1731,10 @@ export class App {
       if (id === 'decay') {
         slot.setAttribute('aria-label', SPORE_ITEM_DEF.name + (sporesOnly ? ' (unendlich)' : ''));
         count.classList.toggle('infinite', sporesOnly);
+      }
+      if (id === 'net') {
+        slot.setAttribute('aria-label', netsOnly ? 'Fischernetz (unendlich)' : ITEMS.net.name);
+        count.classList.toggle('infinite', netsOnly);
       }
     }
   }
@@ -1872,8 +1887,8 @@ export class App {
     this.pvpCountdownOverlay.hidden = true;
     if (tutorialStage === undefined) {
       this.tutorial = null;
-      const slots = this.opts.slots;
-      this.state = createGame(slots ? { ...level, mechanics: { ...level.mechanics, slots } } : level);
+      const extra = this.opts.mechanics;
+      this.state = createGame(extra ? { ...level, mechanics: { ...level.mechanics, ...extra } } : level);
       this.bonusFirstClear = loadProgress(localStorage).stars[level.id] === undefined;
       if (this.opts.rocketDemo) this.state.rocketCells = rocketDemoCells(this.state);
       this.state.inventory = this.opts.items
@@ -1935,7 +1950,7 @@ export class App {
     fillLevelLabelEl(this.hudLabel, label);
   }
 
-  /** Background theme (`data-world`, CSS in style.css) of the running level (regular 1..100 and special levels); none for tutorial. */
+  /** Background theme (`data-world`, CSS in style.css) of the running level (regular 1..LEVEL_COUNT and special levels); none for tutorial. */
   private syncWorldTheme(): void {
     const world = this.state ? themeWorldId(this.state.level.id) : undefined;
     if (world === undefined) {
@@ -1967,6 +1982,8 @@ export class App {
     this.recolors = 0;
     this.quakes = 0;
     this.quakeCubes = 0;
+    this.nets = 0;
+    this.netCubes = 0;
     this.endPick();
     this.lastShotTickBySlot.fill(null);
     this.normalShotGaps = 0;
@@ -2001,10 +2018,10 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
-    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar, sporePar: spec.sporePar });
+    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar, sporePar: spec.sporePar, netPar: spec.netPar });
     this.state.inventory = this.opts.items
       ? { ...emptyInventory(), ...this.opts.items }
-      : spec.mode === 'rockets-only' || spec.mode === 'spores-only'
+      : spec.mode === 'rockets-only' || spec.mode === 'spores-only' || spec.mode === 'nets-only'
         ? emptyInventory()
         : walletInventory(loadWallet(localStorage));
     this.syncItemBarMode(spec.mode);
@@ -2213,6 +2230,14 @@ export class App {
         this.audio.play('hit', e.color);
         this.view.quake(e.removed, state.angle, state.tilt);
         break;
+      case 'net':
+        this.nets++;
+        this.netCubes += e.removed.length;
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'net', -1);
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
+        this.view.resonance(e.center, e.removed, state.angle, state.tilt);
+        break;
       case 'turboStart':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
@@ -2250,6 +2275,9 @@ export class App {
         this.syncSandstormView();
         this.audio.play('sandstorm');
         vibrate(HAPTICS.activate);
+        break;
+      case 'clamOpen':
+        // The clam overlay follows `isClamOpen` every frame; the toast comes from `toastForEvent`.
         break;
       case 'sandstormEnd':
         this.sandstormEnds++;
@@ -2403,6 +2431,8 @@ export class App {
       card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
     } else if (state.mode === 'spores-only') {
       card.append(el('div', 'win-spores', `${state.sporesUsed} Sporen`));
+    } else if (state.mode === 'nets-only') {
+      card.append(el('div', 'win-nets', `${state.netsUsed} Netze`));
     } else if (isBonus) {
       const total = state.level.voxels.length;
       const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
@@ -2547,10 +2577,13 @@ export class App {
         ? `${state.grid.count} Würfel · ${state.rocketsUsed} Raketen`
         : state.mode === 'spores-only'
           ? `${state.grid.count} Würfel · ${state.sporesUsed} Sporen`
-          : `${state.grid.count} Würfel`;
+          : state.mode === 'nets-only'
+            ? `${state.grid.count} Würfel · ${state.netsUsed} Netze`
+            : `${state.grid.count} Würfel`;
     this.root.dataset.mode = state.mode;
     this.root.dataset.rocketsUsed = String(state.rocketsUsed);
     this.root.dataset.sporesUsed = String(state.sporesUsed);
+    this.root.dataset.netsUsed = String(state.netsUsed);
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
@@ -2572,10 +2605,12 @@ export class App {
     this.root.dataset.recolors = String(this.recolors);
     this.root.dataset.quakes = String(this.quakes);
     this.root.dataset.quakeCubes = String(this.quakeCubes);
+    this.root.dataset.nets = String(this.nets);
+    this.root.dataset.netCubes = String(this.netCubes);
     this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {
-      const inf = state.mode === 'rockets-only' && id === 'rocket';
+      const inf = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'nets-only' && id === 'net');
       return `${id}:${inf ? 'inf' : state.inventory[id]}`;
     }).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
@@ -2672,6 +2707,8 @@ export class App {
     this.root.dataset.twoStageLeft = String(state.innerColors.size);
     this.root.dataset.iceLeft = String(state.iceCells.size);
     this.root.dataset.lockStonesLeft = String(state.lockStones.size);
+    this.root.dataset.clams = String(state.clamCells.size);
+    this.root.dataset.clamsOpen = String(countOpenClams(state));
     this.root.dataset.stageHits = String(this.stageHits);
     this.root.dataset.iceBreaks = String(this.iceBreaks);
     this.root.dataset.lockStonesUnlocked = String(this.lockStonesUnlocked);
@@ -2701,7 +2738,10 @@ export class App {
       this.root.dataset.cubeColors = '';
     }
     for (const [id, { slot, count, timer }] of this.itemEls) {
-      const infinite = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'spores-only' && id === 'decay');
+      const infinite =
+        (state.mode === 'rockets-only' && id === 'rocket') ||
+        (state.mode === 'spores-only' && id === 'decay') ||
+        (state.mode === 'nets-only' && id === 'net');
       const n = id === 'decay' ? 0 : state.inventory[id];
       const label = infinite ? '∞' : String(n);
       if (count.textContent !== label) count.textContent = label;
@@ -3682,7 +3722,7 @@ export class App {
   private showMechanicToast(state: GameState, e: GameEvent): void {
     if (this.tutorial) return;
     const toast = toastForEvent(e);
-    if (!toast || !this.toastThrottle.allow(toast.key, state.tick)) return;
+    if (!toast || !this.toastThrottle.allow(toast.key, state.tick, toast.keyGapTicks)) return;
     this.mechToast.textContent = toast.text;
     this.mechToast.hidden = false;
     this.mechToast.classList.remove('show');

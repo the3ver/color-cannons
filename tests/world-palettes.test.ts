@@ -141,6 +141,23 @@ describe('world palettes', () => {
     });
   }
 
+  // Side scenery sits next to the shape and behind the cannons: muted colors only.
+  for (const worldId of [5, 6]) {
+    it(`world ${worldId} side scenery uses no color close to a cube color (OKLab >= ${MIN_BACKGROUND})`, () => {
+      const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+      const block = css.match(new RegExp(`\\[data-world='${worldId}'\\]\\s*\\{\\n([^}]*--bg-top[^}]*)\\}`))?.[1] ?? '';
+      for (const side of ['left', 'right']) {
+        const svg = block.match(new RegExp(`--world-edge-${side}:\\s*url\\("([^"]*)"\\)`))?.[1];
+        expect(svg, `--world-edge-${side}`).toBeDefined();
+        const colors = [...svg!.matchAll(/%23([0-9a-f]{6})(?![0-9a-z])/gi)].map((m) => parseInt(m[1]!, 16));
+        expect(colors.length).toBeGreaterThan(3);
+        for (const color of new Set(colors)) {
+          for (const c of paletteHex(worldId)) expect(distance(c, color), `#${color.toString(16)}`).toBeGreaterThanOrEqual(MIN_BACKGROUND);
+        }
+      }
+    });
+  }
+
   describe('level list theme and WCAG contrast', () => {
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
 

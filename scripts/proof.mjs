@@ -3,7 +3,7 @@
 // and writes screenshots to proof/.
 import { spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { acquireLock, installProofExitGuard, parseOnly, pickMechanicLevels, pickProofLevels, planSections } from './proof-lib.ts';
@@ -7183,6 +7183,105 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       throw new Error(`single-col framing changed on 360x640: ${JSON.stringify(single)}`);
     }
     await gp.setViewportSize(phone.viewport);
+  });
+
+  // 70: side scenery of Korallenriff and Weltraum stays visible during play (phones and tablet); middle stays calm.
+  section('70', 'side-scenery', 'page', async () => {
+    const sizes = [
+      [360, 640],
+      [360, 700],
+      [412, 732],
+      [412, 915],
+      [800, 1280],
+      [1280, 800],
+    ];
+    const results = [];
+    for (const world of PROOF_LEVELS.worlds.filter((w) => w.id === 5 || w.id === 6)) {
+      // One page per world (loading a level under SwiftShader is the slow part); only the viewport changes.
+      const ctx = await browser.newContext(phone);
+      await seedSeenAll(ctx);
+      await ctx.addInitScript(() => {
+        localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
+        localStorage.setItem('color-cannons.unlock-all.v1', '1');
+      });
+      const p = watch(await ctx.newPage());
+      try {
+        await p.goto(`${BASE}?level=${world.start}`);
+        await p.waitForSelector(`#app[data-screen="game"][data-world="${world.id}"]`);
+        for (const [width, height] of sizes) {
+          const label = `${world.id}-${width}x${height}`;
+          await p.setViewportSize({ width, height });
+          await p.waitForTimeout(300);
+          await capture(p, { path: `${OUT}/70-w${world.id}-${width}x${height}.png`, dpr: 1 });
+          // The shape keeps turning and overlays animate: hide canvas and game UI (their boxes stay and count as covered),
+          // then compare the background with and without the side layers.
+          await p.evaluate(() => {
+            for (const el of document.querySelectorAll('#app > *, #app .game *')) el.style.visibility = 'hidden';
+          });
+          const shot = async () => {
+            const path = `${OUT}/70-diff.png`;
+            await capture(p, { path, dpr: 1 });
+            return readFileSync(path).toString('base64');
+          };
+          const withLayers = await shot();
+          await p.evaluate(() => {
+            const app = document.getElementById('app');
+            app.style.setProperty('--world-edge-left', 'none');
+            app.style.setProperty('--world-edge-right', 'none');
+          });
+          const without = await shot();
+          const res = await p.evaluate(
+            async ([a, b]) => {
+              const pixels = async (data) => {
+                const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+                const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+                c.drawImage(img, 0, 0);
+                return c.getImageData(0, 0, img.width, img.height);
+              };
+              const [on, off] = [await pixels(a), await pixels(b)];
+              const rects = ['.hud', '.item-bar', '.board'].map((s) => document.querySelector(s).getBoundingClientRect());
+              const [hud, , board] = rects;
+              // Free area: below the HUD, outside item bar and board; on portrait screens only above the board.
+              const bottom = board.left > innerWidth / 2 ? innerHeight : board.top;
+              const covered = (x, y) => rects.some((r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
+              const side = { left: [0, 0], right: [0, 0] };
+              let middle = 0;
+              for (let y = Math.ceil(hud.bottom); y < bottom; y++) {
+                for (let x = 0; x < on.width; x++) {
+                  if (covered(x, y)) continue;
+                  const i = (y * on.width + x) * 4;
+                  const changed = [0, 1, 2].some((k) => Math.abs(on.data[i + k] - off.data[i + k]) > 24);
+                  if (x >= on.width * 0.3 && x < on.width * 0.7) middle += changed;
+                  else {
+                    const s = x < on.width / 2 ? side.left : side.right;
+                    s[0] += changed;
+                    s[1]++;
+                  }
+                }
+              }
+              return { left: side.left[0] / side.left[1], right: side.right[0] / side.right[1], middle };
+            },
+            [withLayers, without],
+          );
+          const pct = (v) => `${(v * 100).toFixed(1)}%`;
+          results.push(`${label} L${pct(res.left)} R${pct(res.right)} M${res.middle}px`);
+          // Middle: a few pixels of the existing 1 px stars rasterize differently between two screenshots.
+          if (res.left < 0.02 || res.right < 0.02 || res.middle > 50) {
+            throw new Error(`side-scenery 70 ${label}: ${JSON.stringify(res)} (need left/right >= 2% of the free side area, middle <= 50)`);
+          }
+          await p.evaluate(() => {
+            for (const el of document.querySelectorAll('#app > *, #app .game *')) el.style.visibility = '';
+            const app = document.getElementById('app');
+            app.style.removeProperty('--world-edge-left');
+            app.style.removeProperty('--world-edge-right');
+          });
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+    rmSync(`${OUT}/70-diff.png`);
+    console.log(`side-scenery 70: ${results.join(', ')}`);
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

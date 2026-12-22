@@ -414,7 +414,7 @@ export class App {
     // since resizing clears the canvas.
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(() => this.redraw());
-      for (const e of [this.root, this.gameScreen, this.boardEl]) ro.observe(e);
+      for (const e of [this.root, this.gameScreen, this.boardEl, this.itemBar]) ro.observe(e);
     }
     window.addEventListener('pagehide', () => this.pvpSession?.leave());
     this.resize();
@@ -473,6 +473,12 @@ export class App {
     };
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
+    // Proof helper: projected 2D screen bounding box (CSS px) of the shape at the given or current rotation.
+    (
+      window as unknown as {
+        __shapeScreenBox?: (angle?: number, tilt?: number) => { left: number; top: number; right: number; bottom: number } | null;
+      }
+    ).__shapeScreenBox = (angle?: number, tilt?: number) => this.view.shapeScreenBox(angle, tilt);
     // Proof helper: skip WebGL draw calls while fast-forwarding on the fake clock; simulation, DOM and effects still advance.
     (window as unknown as { __setSkipRender?: (skip: boolean) => void }).__setSkipRender = (skip: boolean) => {
       this.skipRender = skip;
@@ -720,10 +726,12 @@ export class App {
     this.syncTutorialUi();
   }
 
-  /** Free area for the shape in tablet layouts, measured from HUD, item bar and board; undefined on phones and off the game screen. */
+  /** Free area for the shape in tablet layouts or phones with a two-column item bar; undefined otherwise. */
   private measureStage(w: number, h: number): StageRect | undefined {
+    if (this.root.dataset.screen !== 'game') return undefined;
     const layout = screenLayout(w, h);
-    if (layout === 'phone' || this.root.dataset.screen !== 'game') return undefined;
+    const twoColBar = layout === 'phone' && this.itemBar.classList.contains('two-col') && getComputedStyle(this.itemBar).display === 'grid';
+    if (layout === 'phone' && !twoColBar) return undefined;
     let hudBottom = 0;
     for (const e of this.gameScreen.querySelectorAll<HTMLElement>('.hud, .pvp-hud, .bonus-hud')) {
       const r = e.getBoundingClientRect();
@@ -739,7 +747,7 @@ export class App {
       boardLeft = Math.min(boardLeft, r.left);
       boardTop = Math.min(boardTop, r.top);
     }
-    return stageRect(layout, w, h, { hudBottom, barRight: bar.width > 0 ? bar.right : 0, boardLeft, boardTop });
+    return stageRect(layout, w, h, { hudBottom, barRight: bar.width > 0 ? bar.right : 0, boardLeft, boardTop, twoColBar });
   }
 
   private updateSlotOrigins(): void {
@@ -1997,8 +2005,7 @@ export class App {
     this.acc = 0;
     this.last = performance.now();
     requestAnimationFrame(() => {
-      this.updateSlotOrigins();
-      this.syncTutorialUi();
+      this.resize();
     });
     this.introduceMechanics(tutorialStage !== undefined);
   }
@@ -2127,8 +2134,7 @@ export class App {
     this.acc = 0;
     this.last = performance.now();
     requestAnimationFrame(() => {
-      this.updateSlotOrigins();
-      this.syncTutorialUi();
+      this.resize();
     });
     this.introduceMechanics(false);
   }
@@ -3355,8 +3361,7 @@ export class App {
     this.acc = 0;
     this.last = performance.now();
     requestAnimationFrame(() => {
-      this.updateSlotOrigins();
-      this.syncTutorialUi();
+      this.resize();
     });
   }
 

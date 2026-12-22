@@ -6644,17 +6644,32 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         await capture(p, { path: `${OUT}/64b-shields-on${suffix}.png` });
 
         // Autoplay shoots a generator sooner or later: its field and antenna vanish with a toast.
+        // Measure the toast rect inside the same waitForFunction: at speed=8 it stays only ~0.18 s.
         await p.goto(`${BASE}?level=${id}${query}&autoplay=1&speed=8`);
-        await p.waitForFunction(
+        const toastHandle = await p.waitForFunction(
           (n) => {
             const d = document.getElementById('app')?.dataset ?? {};
-            return Number(d.shields) < n && d.mechToast === 'Kraftfeld aus!';
+            if (!(Number(d.shields) < n && d.mechToast === 'Kraftfeld aus!')) return false;
+            const el = document.querySelector('.mech-toast');
+            const r = el?.getBoundingClientRect();
+            const bad = [];
+            if (!r || r.width === 0 || r.height === 0) bad.push('.mech-toast missing');
+            else if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5)
+              bad.push(`.mech-toast outside ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`);
+            else if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) bad.push('.mech-toast overflows');
+            return {
+              shields: Number(d.shields),
+              cells: Number(d.shieldCells),
+              toast: d.mechToast ?? '',
+              toastBad: bad,
+            };
           },
           on.shields,
           { timeout: 240000, polling: 'raf' },
         );
-        const off = await data();
-        await fits(['.board', '.mech-toast']);
+        const off = await toastHandle.jsonValue();
+        must(off.toastBad.length === 0, `layout ${size.width}x${size.height}: ${off.toastBad.join(', ')}`);
+        await fits(['.board']);
         await capture(p, { path: `${OUT}/64c-shield-down${suffix}.png` });
         must(off.shields < on.shields && off.cells < on.cells, `field still up: ${JSON.stringify(off)}`);
         console.log(
@@ -7035,6 +7050,91 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     } finally {
       await ctx.close();
     }
+  });
+
+  section('69', 'two-col-framing', 'game', async () => {
+    // 69. Two-column item bar (7 slots) on short phones (360x640, 360x700) must not overlap the
+    // projected bounding box of the shape (L147, L150) across a full rotation; slots stay >= 44 px,
+    // lanes stay unchanged, and 6-slot / tall-phone layouts keep centred framing.
+    const w6 = PROOF_LEVELS.worlds.find((w) => w.id === 6);
+    if (!w6) throw new Error('two-col 69: world 6 missing in WORLDS');
+    const prismId = w6.end - 3; // L147
+    const lastId = w6.end; // L150
+    const allItemsQuery = itemsText(Object.fromEntries(PROOF_LEVELS.itemIds.map((id) => [id, id === 'rocket' ? 2 : 1])));
+    const sixIds = PROOF_LEVELS.itemIds.filter((id) => id !== 'tractor');
+    const sixItemsQuery = itemsText(Object.fromEntries(sixIds.map((id) => [id, id === 'rocket' ? 2 : 1])));
+    const cases = [
+      { level: prismId, width: 360, height: 640, safeTop: 0, shotName: '69a-l147-360x640.png' },
+      { level: prismId, width: 360, height: 700, safeTop: 0, shotName: '69b-l147-360x700.png' },
+      { level: lastId, width: 360, height: 640, safeTop: 0, shotName: '69c-l150-360x640.png' },
+      { level: lastId, width: 360, height: 700, safeTop: 24 },
+    ];
+    for (const tc of cases) {
+      await gp.setViewportSize({ width: tc.width, height: tc.height });
+      await load(`?level=${tc.level}&items=${allItemsQuery}`);
+      await gp.evaluate((px) => {
+        document.documentElement.style.setProperty('--safe-top', `${px}px`);
+        window.__redraw?.();
+      }, tc.safeTop);
+      await run(100);
+      const res = await gp.evaluate(() => {
+        const bar = document.querySelector('.item-bar').getBoundingClientRect();
+        const hud = document.querySelector('.hud').getBoundingClientRect();
+        const slots = [...document.querySelectorAll('.item-bar .item-slot:not([hidden])')].map((e) => e.getBoundingClientRect());
+        const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
+        const boardTop = Math.min(...lanes.map((r) => r.top));
+        const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const minSlotPx = Math.min(...slots.map((r) => Math.min(r.width, r.height)));
+        const cols = new Set(slots.map((r) => Math.round(r.left))).size;
+        const boxes = [window.__shapeScreenBox?.()];
+        for (let k = 0; k < 8; k++) boxes.push(window.__shapeScreenBox?.((k * Math.PI) / 4, 0));
+        const valid = boxes.filter(Boolean);
+        const worstLeft = Math.min(...valid.map((b) => b.left));
+        const worstRight = Math.max(...valid.map((b) => b.right));
+        const worstTop = Math.min(...valid.map((b) => b.top));
+        const worstBottom = Math.max(...valid.map((b) => b.bottom));
+        return {
+          cols,
+          minSlotPx: Math.round(minSlotPx),
+          barRight: Math.round(bar.right),
+          barLanes: lanes.some((l) => hit(bar, l)),
+          hudBottom: Math.round(hud.bottom),
+          boardTop: Math.round(boardTop),
+          shape: {
+            left: Math.round(worstLeft),
+            top: Math.round(worstTop),
+            right: Math.round(worstRight),
+            bottom: Math.round(worstBottom),
+          },
+          overlapsBar: valid.some((b) => hit(bar, b)),
+          outOfBounds: worstRight > innerWidth + 0.5 || worstTop < hud.bottom - 0.5 || worstBottom > boardTop + 0.5,
+        };
+      });
+      if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
+      if (res.cols !== 2 || res.minSlotPx < 44 || res.barLanes || res.overlapsBar || res.outOfBounds) {
+        throw new Error(`two-col framing failed L${tc.level} ${tc.width}x${tc.height} safe-top=${tc.safeTop}: ${JSON.stringify(res)}`);
+      }
+      console.log(
+        `two-col 69: L${tc.level} ${tc.width}x${tc.height} safe-top=${tc.safeTop}px barRight=${res.barRight} shape=${JSON.stringify(res.shape)} ok`,
+      );
+    }
+    // Single-column bar (6 items on 360x640) keeps centred phone framing.
+    await gp.setViewportSize({ width: 360, height: 640 });
+    await load(`?level=${prismId}&items=${sixItemsQuery}`);
+    await gp.evaluate(() => {
+      document.documentElement.style.removeProperty('--safe-top');
+      window.__redraw?.();
+    });
+    await run(100);
+    const single = await gp.evaluate(() => {
+      const slots = [...document.querySelectorAll('.item-bar .item-slot:not([hidden])')].map((e) => e.getBoundingClientRect());
+      const center = JSON.parse(document.getElementById('app').dataset.shapeCenter || '[0,0]');
+      return { cols: new Set(slots.map((r) => Math.round(r.left))).size, centerX: center[0] };
+    });
+    if (single.cols !== 1 || Math.abs(single.centerX - 180) > 2) {
+      throw new Error(`single-col framing changed on 360x640: ${JSON.stringify(single)}`);
+    }
+    await gp.setViewportSize(phone.viewport);
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

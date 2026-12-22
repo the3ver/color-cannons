@@ -22,6 +22,8 @@ export interface GameEdges {
   /** Left and top edge of the cannon board including its lifted and tilted lanes. */
   boardLeft: number;
   boardTop: number;
+  /** True when the phone item bar wraps into two columns and would overlap the centred shape. */
+  twoColBar?: boolean;
 }
 
 /** Smallest stage side; below this the phone framing stays. */
@@ -29,7 +31,8 @@ const MIN_STAGE_PX = 120;
 
 /**
  * Free area for the shape. Portrait tablet: full width between HUD and board. Landscape tablet:
- * between item bar and board, below the HUD. Phone (or a degenerate area): undefined.
+ * between item bar and board, below the HUD. Phone with a two-column item bar: to the right of
+ * the bar, between HUD and board. Standard phone (or a degenerate area): undefined.
  */
 export function stageRect(layout: ScreenLayout, width: number, height: number, e: GameEdges): StageRect | undefined {
   const r =
@@ -37,6 +40,8 @@ export function stageRect(layout: ScreenLayout, width: number, height: number, e
       ? { x: 0, y: e.hudBottom, width, height: e.boardTop - e.hudBottom }
       : layout === 'tablet-landscape'
         ? { x: e.barRight, y: e.hudBottom, width: e.boardLeft - e.barRight, height: height - e.hudBottom }
-        : undefined;
+        : e.twoColBar && e.barRight > 0
+          ? { x: e.barRight, y: e.hudBottom, width: width - e.barRight, height: e.boardTop - e.hudBottom }
+          : undefined;
   return r && r.width >= MIN_STAGE_PX && r.height >= MIN_STAGE_PX ? r : undefined;
 }

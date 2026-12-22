@@ -84,6 +84,16 @@ export const MECHANICS: readonly MechanicDef[] = [
     cellsOf: (state) => [...state.clamCells],
   },
   {
+    id: 'shield',
+    name: 'Kraftfeld',
+    text: 'Ein Kraftfeld schützt die Würfel rund um seinen Generator. Kanonen treffen sie erst, wenn der Generator mit der Antenne weg ist. Raketen gehen hindurch.',
+    icon: svg(
+      `<path d="M4 40a20 20 0 0140 0z" fill="#8fdcff" fill-opacity=".35" stroke="#8fdcff" stroke-width="3" stroke-linejoin="round"/><path d="M11 27l5 3v6M37 27l-5 3v6M19 21l5 3 5-3" fill="none" stroke="#e3f7ff" stroke-width="1.8" stroke-linecap="round"/><rect x="18" y="32" width="12" height="10" rx="2" fill="#ffd43b" stroke="#fff" stroke-width="2"/><path d="M24 32V13" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="10" r="4" fill="#ff6b6b" stroke="#fff" stroke-width="2"/>`,
+    ),
+    appliesTo: (level) => level.mechanics?.shields === true,
+    cellsOf: (state) => [...state.shieldGenerators],
+  },
+  {
     id: 'locked-column',
     name: 'Gesperrte Warte-Spalte',
     text: 'Eine Warte-Spalte ist verschlossen. Sie öffnet sich, sobald alle Würfel ihrer Schlüsselfarbe abgeräumt sind.',

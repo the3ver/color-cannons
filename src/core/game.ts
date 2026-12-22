@@ -6,7 +6,7 @@ import { voxelDepths, VoxelGrid } from './grid';
 import { emptyInventory, type Inventory, type ItemId, type SporeItemId } from './items';
 import { Rng } from './rng';
 import type { ColorId, Level, LockedColumnSpec, Vec3, Voxel } from './types';
-import { isVisible, visibleColorMask } from './visibility';
+import { isVisible, VISIBILITY_ANGLES, visibleColorMask } from './visibility';
 
 export const TICK_HZ = BALANCE.timing.tickHz;
 /**
@@ -208,6 +208,8 @@ export type GameEvent =
   | { type: 'unlock'; keyColor: ColorId; removed: Voxel[] }
   /** Muschel: these clam cells opened this tick (they can be shot again). */
   | { type: 'clamOpen'; cells: number[] }
+  /** Kraftfeld: the generator at `generator` was destroyed, the cubes at `cells` can be shot again. */
+  | { type: 'shieldDown'; generator: Voxel; cells: number[] }
   /** R3: locked waiting column opened after the last cube of `keyColor` was cleared. */
   | { type: 'columnUnlock'; column: number; keyColor: ColorId }
   | { type: 'empty'; slot: number }
@@ -396,6 +398,10 @@ export interface GameState {
   lockStones: Map<number, ColorId>;
   /** Muschel: grid indices of cubes sitting in clams (open/closed by `isClamOpen`). */
   clamCells: Set<number>;
+  /** Kraftfeld: grid index of each shielded cube -> grid index of its generator. Cannons never target these cells. */
+  shieldOf: Map<number, number>;
+  /** Kraftfeld: grid indices of the generators still standing. */
+  shieldGenerators: Set<number>;
   /** R3: currently locked waiting column (null when none or already unlocked). */
   lockedColumn: LockedColumnSpec | null;
   /** Alias for `marks.rocket`: cubes that release a rocket when destroyed. */
@@ -521,8 +527,8 @@ function deckColorMask(deck: readonly Cannon[]): number {
  * have been dealt to expose them, preventing lanes from clogging before the core is reachable.
  * Leaves decks untouched when every color in the deck is already visible.
  */
-function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[], tilt = 0): Cannon[] {
-  const visible = visibleColorMask(grid, deckColorMask(deck), tilt);
+function orderDeckBySurface(grid: VoxelGrid, deck: Cannon[], tilt: number, shielded: ReadonlyMap<number, number>): Cannon[] {
+  const visible = visibleColorMask(grid, deckColorMask(deck), tilt, shielded);
   const outer: Cannon[] = [];
   const hidden: Cannon[] = [];
   for (const c of deck) {
@@ -1018,6 +1024,63 @@ function pickClamCells(level: Level, grid: VoxelGrid, seed: number): Set<number>
   return out;
 }
 
+/**
+ * Kraftfeld: picks the generators and their fields, deterministically via `Rng` from the level seed.
+ * Candidates are plain surface cubes (no lock stone, mark, clam, ice or second stage) visible from
+ * enough camera angles; shuffled, then taken in order while more than two radii apart, so no generator
+ * ever sits in another field. The field holds every cube within the radius of its generator.
+ */
+function pickShields(
+  level: Level,
+  grid: VoxelGrid,
+  seed: number,
+  taken: readonly { has(i: number): boolean }[],
+): { shieldOf: Map<number, number>; shieldGenerators: Set<number> } {
+  const shieldOf = new Map<number, number>();
+  const shieldGenerators = new Set<number>();
+  if (!level.mechanics?.shields) return { shieldOf, shieldGenerators };
+  const { cubesPerGenerator, min, max, radius, minVisibleAngles } = BALANCE.shields;
+  const eyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) => cameraInGrid(grid.size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, 0));
+  const visibleEnough = (x: number, y: number, z: number): boolean => {
+    let n = 0;
+    for (const eye of eyes) if (isVisible(grid, x, y, z, eye) && ++n >= minVisibleAngles) return true;
+    return false;
+  };
+  const candidates: Vec3[] = [];
+  const { x: sx, y: sy, z: sz } = grid.size;
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (grid.color(x, y, z) === undefined || !grid.isExposed(x, y, z)) continue;
+        const i = grid.index(x, y, z);
+        if (!taken.some((t) => t.has(i)) && visibleEnough(x, y, z)) candidates.push({ x, y, z });
+      }
+    }
+  }
+  new Rng((seed ^ 0x5f1e1d) >>> 0).shuffle(candidates);
+  const want = Math.min(max, Math.max(min, Math.round(grid.count / cubesPerGenerator)));
+  const chosen: Vec3[] = [];
+  for (const c of candidates) {
+    if (chosen.length >= want) break;
+    if (chosen.every((o) => (o.x - c.x) ** 2 + (o.y - c.y) ** 2 + (o.z - c.z) ** 2 > (2 * radius) ** 2)) chosen.push(c);
+  }
+  for (const g of chosen) {
+    const generator = grid.index(g.x, g.y, g.z);
+    shieldGenerators.add(generator);
+    for (let y = g.y - radius; y <= g.y + radius; y++) {
+      for (let z = g.z - radius; z <= g.z + radius; z++) {
+        for (let x = g.x - radius; x <= g.x + radius; x++) {
+          const d = (x - g.x) ** 2 + (y - g.y) ** 2 + (z - g.z) ** 2;
+          // `color` is undefined outside the grid, on empty cells and on lock stones.
+          if (d === 0 || d > radius * radius || grid.color(x, y, z) === undefined) continue;
+          shieldOf.set(grid.index(x, y, z), generator);
+        }
+      }
+    }
+  }
+  return { shieldOf, shieldGenerators };
+}
+
 export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const mode: GameMode = opts?.mode ?? (level.kind === 'bonus' ? 'bonus' : 'normal');
   const rocketPar = opts?.rocketPar ?? null;
@@ -1038,6 +1101,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const innerColors = pickInnerColors(level, grid, seed);
   const iceCells = pickIceCells(level, grid);
   const clamCells = pickClamCells(level, grid, seed);
+  const { shieldOf, shieldGenerators } = pickShields(level, grid, seed, [...Object.values(marks), clamCells, iceCells, innerColors]);
   const lanes = lanesFor(level);
   const lockedSpec = level.mechanics?.lockedColumn;
   if (lockedSpec && (!Number.isInteger(lockedSpec.column) || lockedSpec.column < 0 || lockedSpec.column >= lanes.length)) {
@@ -1076,6 +1140,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     iceCells,
     lockStones,
     clamCells,
+    shieldOf,
+    shieldGenerators,
     lockedColumn,
     get rocketCells() {
       return this.marks.rocket;
@@ -1132,7 +1198,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   } else {
     // Exactly one shot per cube (issue #42); discarded shots come back via refillIfNeeded.
     const rawDeck = makeCannons(state, shotsNeeded(state));
-    state.deck = level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck, lanes.length, lockedColumn) : orderDeckBySurface(grid, rawDeck);
+    state.deck =
+      level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck, lanes.length, lockedColumn) : orderDeckBySurface(grid, rawDeck, 0, shieldOf);
   }
   fillRows(state);
   return state;
@@ -1221,8 +1288,8 @@ function drawVisibleCannon(state: GameState, knownVisibleMask?: number, column?:
     }
     const bit = 1 << c.color;
     if (visible < 0) {
-      if (visibleColorMask(state.grid, bit, state.tilt) !== 0) return state.deck.shift()!;
-      visible = visibleColorMask(state.grid, deckColorMask(state.deck) & ~bit, state.tilt);
+      if (visibleColorMask(state.grid, bit, state.tilt, state.shieldOf) !== 0) return state.deck.shift()!;
+      visible = visibleColorMask(state.grid, deckColorMask(state.deck) & ~bit, state.tilt, state.shieldOf);
     }
     if ((visible & bit) !== 0) return state.deck.shift()!;
     state.deck.push(state.deck.shift()!);
@@ -1241,7 +1308,9 @@ function hasEmptyRowCell(state: GameState): boolean {
 /** Fill gaps from the deck: front row left to right first, then the back row. */
 function fillRows(state: GameState, skipLocked = false): void {
   const mask =
-    state.level.kind !== 'puzzle' && state.deck.length > 0 ? visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) : 0;
+    state.level.kind !== 'puzzle' && state.deck.length > 0
+      ? visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt, state.shieldOf)
+      : 0;
   for (const row of state.rows) {
     for (let c = 0; c < row.length; c++) {
       if (skipLocked && isColumnLocked(state, c)) continue;
@@ -1324,6 +1393,7 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
     }
     state.iceCells.delete(idx);
     state.clamCells.delete(idx);
+    releaseShield(state, idx, { x: v.x, y: v.y, z: v.z, color: liveColor });
     triggerCellMarks(state, idx, { x: v.x, y: v.y, z: v.z, color: liveColor }, cause, batch);
   }
   syncBonusStars(state);
@@ -1331,6 +1401,18 @@ export function destroyCubes(state: GameState, voxels: readonly Voxel[], cause: 
   for (const c of touchedColors) {
     if (need[c] === 0) finishColor(state, c);
   }
+}
+
+/** Kraftfeld: a destroyed generator takes its whole field with it, a destroyed field cube only its own entry. */
+function releaseShield(state: GameState, idx: number, voxel: Voxel): void {
+  if (!state.shieldGenerators.delete(idx)) {
+    state.shieldOf.delete(idx);
+    return;
+  }
+  const cells: number[] = [];
+  for (const [cell, generator] of state.shieldOf) if (generator === idx) cells.push(cell);
+  for (const cell of cells) state.shieldOf.delete(cell);
+  state.events.push({ type: 'shieldDown', generator: voxel, cells });
 }
 
 /** Outcome of one hit on a cube (`strikeCube`). */
@@ -1770,7 +1852,7 @@ export function discard(state: GameState, slot: number): boolean {
 function pickNearestTarget(
   grid: VoxelGrid,
   reserved: ReadonlySet<number>,
-  blocked: ReadonlySet<number>,
+  blocked: CellLookup,
   eye: Vec3,
   color: ColorId | null,
   from: Vec3,
@@ -1818,9 +1900,20 @@ function pickNearestTarget(
   return bestIndex === Infinity ? null : { x: bestX, y: bestY, z: bestZ, color: bestColor };
 }
 
-/** Cells a cannon must not target now (grid indices): closed or closing clams. */
-export function blockedCells(state: Pick<GameState, 'clamCells' | 'tick'>): ReadonlySet<number> {
-  return state.clamCells.size > 0 ? unshootableClams(state) : NO_CELLS;
+/** Read access to a set of grid indices (a `Set`, the keys of a `Map`, or a union). */
+export interface CellLookup {
+  readonly size: number;
+  has(idx: number): boolean;
+}
+
+/** Cells a cannon must not target now (grid indices): closed or closing clams and shielded cubes. */
+export function blockedCells(state: Pick<GameState, 'clamCells' | 'shieldOf' | 'tick'>): CellLookup {
+  const clams = state.clamCells.size > 0 ? unshootableClams(state) : NO_CELLS;
+  const shields = state.shieldOf;
+  if (shields.size === 0) return clams;
+  if (clams.size === 0) return shields;
+  // Union view without copying; `size` only says whether anything is blocked.
+  return { size: clams.size + shields.size, has: (idx) => clams.has(idx) || shields.has(idx) };
 }
 
 /**
@@ -1861,13 +1954,17 @@ function shotsInDeck(state: GameState, color: ColorId): number {
  */
 function refillIfNeeded(state: GameState): void {
   if (isItemOnlyMode(state.mode)) return;
-  if (state.deck.length > 0 && (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt) !== 0)) return;
+  if (
+    state.deck.length > 0 &&
+    (!state.deckDeferred || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt, state.shieldOf) !== 0)
+  )
+    return;
   const need = shotsNeeded(state).map((n, color) =>
     Math.max(0, n - shotsInPlay(state, color as ColorId) - shotsInDeck(state, color as ColorId)),
   );
   if (need.every((n) => n === 0)) return;
   const raw = makeCannons(state, need);
-  const cannons = orderDeckBySurface(state.grid, raw, state.tilt);
+  const cannons = orderDeckBySurface(state.grid, raw, state.tilt, state.shieldOf);
   state.deck.push(...cannons);
   state.events.push({ type: 'refill', cannons });
   fillRows(state, true);

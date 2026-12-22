@@ -61,6 +61,9 @@ export interface StageOverlays {
   lockSymbol?: THREE.InstancedMesh | null;
   /** Muschel shells: closed = shell box, open = lower jaw + raised upper jaw. */
   clam?: THREE.InstancedMesh | null;
+  /** Kraftfeld: bubble and antenna per standing generator. */
+  shield?: THREE.InstancedMesh | null;
+  antenna?: THREE.InstancedMesh | null;
 }
 
 /** One surface clam and whether it is open right now. */
@@ -436,6 +439,8 @@ export class CubeInstances {
     this.writeMarkers(this.overlays.ice ?? null, this.state.iceCells);
     this.writeLockStones(this.overlays.lockStone ?? null, this.overlays.lockSymbol ?? null);
     this.writeClams(this.overlays.clam ?? null);
+    this.writeMarkers(this.overlays.shield ?? null, this.state.shieldGenerators);
+    this.writeMarkers(this.overlays.antenna ?? null, this.state.shieldGenerators);
   }
 
   /** Closed clam: shell box around the cube. Open clam: lower and upper jaw, the upper one raised, cube color visible between them. */

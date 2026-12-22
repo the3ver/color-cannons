@@ -47,6 +47,17 @@ async function loadProofLevels() {
     ).sort((a, b) => Math.abs(cubes(a) - 800) - Math.abs(cubes(b) - 800) || a.id - b.id)[0];
     const clam = clamSpec ? { id: clamSpec.id, query: '' } : { id: plain?.id, query: '&clams=1' };
     if (!clam.id) throw new Error('proof requires a clam level or a plain level for ?clams=1');
+    // Kraftfeld: first scheduled shield level; until its levels exist a plain level of about 2700 cubes with `&shields=1`.
+    const shieldSpec = LEVEL_SPECS.find((s) => s.mechanics?.shields);
+    const shield = shieldSpec
+      ? { id: shieldSpec.id, query: '' }
+      : {
+          id: LEVEL_SPECS.filter((s) => s.kind !== 'bonus' && !s.mechanics && s.pattern !== 'pinata' && s.pattern !== 'niche-shells').sort(
+            (a, b) => Math.abs(cubes(a) - 2700) - Math.abs(cubes(b) - 2700) || a.id - b.id,
+          )[0]?.id,
+          query: '&shields=1',
+        };
+    if (!shield.id) throw new Error('proof requires a shield level or a plain level for ?shields=1');
     if (!largeLevel) throw new Error('proof requires a large level (>= 17 cubes edge)');
     return {
       ...pickProofLevels(LEVEL_SPECS),
@@ -66,6 +77,7 @@ async function loadProofLevels() {
       twoStage,
       largeLevel,
       clam,
+      shield,
       bonusChainTime,
       bonusChainRocket,
       bonusTreasure,
@@ -6490,6 +6502,91 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       await ctx.close();
     }
   });
+  // 64: Kraftfeld: intro card, bubbles with antennas, then a destroyed generator takes its field down (412x915 and 360x640).
+  section('64', 'shield', 'page', async () => {
+    const must = (cond, msg) => {
+      if (!cond) throw new Error(`shield 64: ${msg}`);
+    };
+    const { id, query } = PROOF_LEVELS.shield;
+    for (const [size, suffix] of [
+      [phone.viewport, ''],
+      [{ width: 360, height: 640 }, '-360'],
+    ]) {
+      const ctx = await browser.newContext({ ...phone, viewport: size });
+      // Only the shield card is new (rocket cubes already known).
+      await ctx.addInitScript((v) => {
+        localStorage.setItem('color-cannons.storage', String(v));
+        localStorage.setItem('color-cannons.seen.v1', '["rocket-cube"]');
+        localStorage.setItem('color-cannons.tutorial.v1', 'done');
+      }, PROOF_LEVELS.storageVersion);
+      const p = await ctx.newPage();
+      p.on('pageerror', (e) => errors.push(`shield pageerror: ${e.message}`));
+      p.on('console', (m) => m.type() === 'error' && errors.push(`shield console: ${m.text()}`));
+      // Layout: the listed elements exist, lie inside the viewport, and their text is not clipped sideways.
+      const fits = async (selectors) => {
+        const bad = await p.evaluate((list) => {
+          const out = [];
+          for (const sel of list) {
+            const el = document.querySelector(sel);
+            const r = el?.getBoundingClientRect();
+            if (!r || r.width === 0 || r.height === 0) out.push(`${sel} missing`);
+            else if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5)
+              out.push(`${sel} outside ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`);
+            else if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0) out.push(`${sel} overflows`);
+          }
+          if (document.documentElement.scrollWidth > innerWidth) out.push('page scrolls sideways');
+          return out;
+        }, selectors);
+        must(bad.length === 0, `layout ${size.width}x${size.height}: ${bad.join(', ')}`);
+      };
+      const data = () =>
+        p.evaluate(() => {
+          const d = document.getElementById('app')?.dataset ?? {};
+          return { shields: Number(d.shields), cells: Number(d.shieldCells), toast: d.mechToast ?? '' };
+        });
+      try {
+        await p.goto(`${BASE}?level=${id}${query}`);
+        await p.waitForSelector('.info-dialog .mech-card[data-mechanic="shield"]');
+        await p.waitForTimeout(400);
+        const cards = await p.evaluate(() => [...document.querySelectorAll('.info-dialog .mech-card')].map((c) => c.dataset.mechanic));
+        must(cards.join() === 'shield', `cards ${cards}`);
+        await fits(['.info-dialog .mech-card[data-mechanic="shield"]', '.mech-ok']);
+        await capture(p, { path: `${OUT}/64a-intro-shield${suffix}.png` });
+        await p.click('.mech-ok');
+        await p.waitForSelector('.info-dialog', { state: 'detached' });
+        await p.waitForSelector('.pulse-layer', { state: 'hidden', timeout: 10000 });
+        await p.waitForTimeout(300);
+        const on = await data();
+        must(on.shields >= 3 && on.cells > 0, `fields missing: ${JSON.stringify(on)}`);
+        await fits(['.board']);
+        await capture(p, { path: `${OUT}/64b-shields-on${suffix}.png` });
+
+        // Autoplay shoots a generator sooner or later: its field and antenna vanish with a toast.
+        await p.goto(`${BASE}?level=${id}${query}&autoplay=1&speed=8`);
+        await p.waitForFunction(
+          (n) => {
+            const d = document.getElementById('app')?.dataset ?? {};
+            return Number(d.shields) < n && d.mechToast === 'Kraftfeld aus!';
+          },
+          on.shields,
+          { timeout: 240000, polling: 'raf' },
+        );
+        const off = await data();
+        await fits(['.board', '.mech-toast']);
+        await capture(p, { path: `${OUT}/64c-shield-down${suffix}.png` });
+        must(off.shields < on.shields && off.cells < on.cells, `field still up: ${JSON.stringify(off)}`);
+        console.log(
+          `shield 64${suffix}: L${id}${query} generators ${on.shields} -> ${off.shields}, shielded cubes ${on.cells} -> ${off.cells}`,
+        );
+      } catch (e) {
+        console.error(`shield 64 failed: ${e.message}`, await data().catch(() => null));
+        throw e;
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only)
     console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);

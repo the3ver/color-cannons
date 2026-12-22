@@ -80,6 +80,8 @@ export interface LevelMechanics {
   hiddenBackRow?: boolean;
   /** Muschel: some surface cubes sit in clams that open and close on a fixed beat; a closed clam cannot be shot. */
   clams?: boolean;
+  /** Kraftfeld: a few surface generators shield the cubes around them; cannons cannot target a shielded cube until its generator is gone. */
+  shields?: boolean;
 }
 
 /** R3: locks one waiting column until all cubes of `keyColor` are cleared. */

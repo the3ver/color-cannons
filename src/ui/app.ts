@@ -154,7 +154,7 @@ export interface AppOptions {
   speed?: number;
   /** Proof mode: all surface cubes in the colour of lane 1's first cannon hold rockets. */
   rocketDemo?: boolean;
-  /** Proof only: mechanics merged into every normal level (`?slots=3`, `?clams=1`). */
+  /** Proof only: mechanics merged into every normal level (`?slots=3`, `?clams=1`, `?shields=1`). */
   mechanics?: LevelMechanics;
   /** Proof mode: start the hidden bonus-mode test level directly (`?bonusdemo=1`). */
   bonusDemo?: boolean;
@@ -781,6 +781,8 @@ export class App {
     this.root.dataset.lockStonesUnlocked = '';
     this.root.dataset.clams = '';
     this.root.dataset.clamsOpen = '';
+    this.root.dataset.shields = '';
+    this.root.dataset.shieldCells = '';
     this.root.dataset.lockedColumn = '';
     this.root.dataset.lockedColumnColor = '';
     this.root.dataset.columnUnlocks = '';
@@ -2290,6 +2292,11 @@ export class App {
       case 'clamOpen':
         // The clam overlay follows `isClamOpen` every frame; the toast comes from `toastForEvent`.
         break;
+      case 'shieldDown':
+        // The field and antenna vanish with the generator cube; the toast comes from `toastForEvent`.
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
+        break;
       case 'sandstormEnd':
         this.sandstormEnds++;
         this.syncSandstormView();
@@ -2720,6 +2727,8 @@ export class App {
     this.root.dataset.lockStonesLeft = String(state.lockStones.size);
     this.root.dataset.clams = String(state.clamCells.size);
     this.root.dataset.clamsOpen = String(countOpenClams(state));
+    this.root.dataset.shields = String(state.shieldGenerators.size);
+    this.root.dataset.shieldCells = String(state.shieldOf.size);
     this.root.dataset.stageHits = String(this.stageHits);
     this.root.dataset.iceBreaks = String(this.iceBreaks);
     this.root.dataset.lockStonesUnlocked = String(this.lockStonesUnlocked);

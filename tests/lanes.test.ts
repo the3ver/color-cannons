@@ -40,6 +40,16 @@ describe('lanes per level', () => {
     expect(laneGrid(LANES_3.map((l) => l.yaw)).columns).toEqual([1, 3, 5]);
   });
 
+  it('3 lanes keep the cell size of the 4-lane layout, spare width goes into the spacers', () => {
+    const g = laneGrid(
+      LANES_3.map((l) => l.yaw),
+      LANES.map((l) => l.yaw),
+    );
+    const cell = 'calc((100% - 2 * var(--side-gap) - 5 * var(--lane-gap)) / 4)';
+    const spacer = 'minmax(var(--side-gap), 1fr)';
+    expect(g).toEqual({ template: `${cell} ${spacer} ${cell} ${spacer} ${cell}`, columns: [1, 3, 5] });
+  });
+
   it('targets come from the 3-lane positions', () => {
     const s = createGame(withSlots(getLevel(1)!, 3));
     for (let slot = 0; slot < 3; slot++) {

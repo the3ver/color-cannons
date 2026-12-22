@@ -1339,7 +1339,10 @@ export class App {
   private buildLanes(lanes: readonly Lane[]): void {
     if (lanes === this.boardLanes) return;
     this.boardLanes = lanes;
-    const grid = laneGrid(lanes.map((l) => l.yaw));
+    const grid = laneGrid(
+      lanes.map((l) => l.yaw),
+      LANES.map((l) => l.yaw),
+    );
     const slots = this.slotsEl;
     slots.replaceChildren();
     this.slotEls.length = 0;

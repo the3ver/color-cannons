@@ -1146,7 +1146,7 @@ button {
     line-height: 1.25;
   }
 
-  .hud:has(.hud-stars:not([hidden])) .hud-name {
+  .hud.hud-has-stars .hud-name {
     margin-right: 46px;
   }
 
@@ -1191,10 +1191,48 @@ button {
     grid-column: 4;
     grid-row: 1;
   }
+
+  /* Key levels on phone widths (< 600 px): show badge as icon (with aria-label) and compact
+     key chips ("noch " hidden visually, kept in aria-label/textContent) so cube count, up to
+     two key chips, and badge fit inside the single-row 56 px HUD without clipping. */
+  .hud.hud-has-keys .hud-label {
+    padding: 2px 4px;
+  }
+
+  .hud.hud-has-keys .hud-label .level-label-text {
+    display: none;
+  }
+
+  .hud .key-hud {
+    gap: 2px;
+  }
+
+  .hud .key-chip {
+    gap: 2px;
+    padding: 1px 4px 1px 3px;
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
+  .hud .key-chip .key-dot {
+    width: 7px;
+    height: 7px;
+    box-shadow: 0 0 0 1px #fff;
+  }
+
+  .hud .key-chip .key-glyph {
+    width: 10px;
+    height: 10px;
+  }
+
+  .hud .key-chip .key-prefix {
+    display: none;
+  }
 }
 
 /* On narrow phones (< 400 px), show the special badge as its lightning icon so long counters
-   ("260 Würfel · 0 Raketen") fit beside it in the single-row 56 px HUD. */
+   ("260 Würfel · 0 Raketen") fit beside it in the single-row 56 px HUD, and tighten key-level
+   spacing so 4-digit cube counts + two key chips + badge icon fit within 360 px. */
 @media (max-width: 399px) {
   .hud.hud-special .hud-label {
     padding: 2px 5px;
@@ -1202,6 +1240,29 @@ button {
 
   .hud.hud-special .hud-label .level-label-text {
     display: none;
+  }
+
+  .hud.hud-has-keys {
+    padding: 12px 6px 0;
+    column-gap: 4px;
+  }
+
+  .hud.hud-has-keys .hud-mid,
+  #app[data-world] .hud.hud-has-keys .hud-mid {
+    padding: 4px 5px;
+  }
+
+  .hud.hud-has-keys .hud-sub {
+    gap: 3px;
+  }
+
+  .hud.hud-has-keys .hud-left {
+    font-size: 10.5px;
+  }
+
+  .hud.hud-has-keys .key-chip .key-dot {
+    width: 6px;
+    height: 6px;
   }
 }
 

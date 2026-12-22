@@ -60,6 +60,7 @@ async function loadProofLevels() {
       specialCount: SPECIAL_LEVEL_SPECS.length,
       specials: SPECIAL_LEVEL_SPECS.map(({ slug, worldId }) => ({ slug, worldId: String(worldId) })),
       shopLevels,
+      keyLevels: LEVEL_SPECS.filter((s) => s.mechanics?.lockStones || s.mechanics?.lockedColumn).map((s) => s.id),
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
       pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
       twoStage,
@@ -1652,6 +1653,8 @@ try {
     await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]');
     await page.waitForTimeout(150);
     const fastSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
+    let aimMisses = 0;
+    const MAX_AIM_MISSES = 5;
     for (let shot = 1; shot <= 50; shot++) {
       if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
       const target = await page.evaluate(() => window.__pickableCubeScreen?.());
@@ -1666,6 +1669,10 @@ try {
       const aim = await page.getAttribute('#app', 'data-aim');
       await page.mouse.up();
       if (!/^\d+,\d+,\d+$/.test(aim ?? '')) {
+        aimMisses++;
+        if (aimMisses > MAX_AIM_MISSES) {
+          throw new Error(`rockets-only speed=8: ${aimMisses} failed aim throws (limit ${MAX_AIM_MISSES}) at shot ${shot}`);
+        }
         await page.waitForTimeout(50);
         continue;
       }
@@ -3109,8 +3116,8 @@ try {
     await seedSeenAll(ctx);
     const lp = watch(await ctx.newPage());
     try {
-      // Levels up to the 5th of the last world cleared: HUD labels are checked in every world (themed backgrounds, data-world).
-      const starsAll = Object.fromEntries(Array.from({ length: PROOF_LEVELS.worlds.at(-1).start + 4 }, (_, i) => [i + 1, 3]));
+      // All levels cleared so every level 1..LEVEL_COUNT can be opened directly from the list.
+      const starsAll = Object.fromEntries(Array.from({ length: PROOF_LEVELS.levelCount }, (_, i) => [i + 1, 3]));
       await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: starsAll } });
       await lp.waitForSelector(`.level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
 
@@ -3291,6 +3298,120 @@ try {
       await checkGameLabel('.level-btn[data-level="53"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
       await checkGameLabel('.level-btn[data-level="103"]', 'puzzle', 'Rätsel', '28k-labels-world5-puzzle.png', '5');
+
+      // Check all key levels (lockStones / lockedColumn) in the same page context at 360x640 and 412x915
+      // (all 125 levels exceeded the ~60s budget due to 3D level generation; badge types & worlds are covered above).
+      // Verifies .hud-left not clipped, .key-hud chips fully visible inside .hud-mid, badge inside .hud-mid,
+      // no overlap with stars or buttons, HUD <= 56px, touch targets >= 44px.
+      const keyLevelsFailures = [];
+      const measureLevelHud = () =>
+        lp.evaluate(() => {
+          const hud = document.querySelector('.hud').getBoundingClientRect();
+          const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+          const nameEl = document.querySelector('.hud .hud-name');
+          const name = nameEl.getBoundingClientRect();
+          const sub = document.querySelector('.hud .hud-sub').getBoundingClientRect();
+          const left = document.querySelector('.hud .hud-left');
+          const keyHud = document.querySelector('.hud .key-hud');
+          const keyChips =
+            keyHud && !keyHud.hidden
+              ? [...keyHud.querySelectorAll('.key-chip')].map((c) => {
+                  const r = c.getBoundingClientRect();
+                  return {
+                    clipped: c.scrollWidth > c.clientWidth + 1,
+                    insideMid: r.left >= mid.left - 1 && r.right <= mid.right + 1 && r.top >= mid.top - 1 && r.bottom <= mid.bottom + 1,
+                    w: Math.round(r.width),
+                  };
+                })
+              : [];
+          const badge = document.querySelector('.hud .hud-label');
+          const badgeRect = badge.getBoundingClientRect();
+          const starsEl = document.querySelector('.hud-stars');
+          const stars = starsEl.getBoundingClientRect();
+          const buttons = [...document.querySelectorAll('.hud button:not([hidden])')].map((el) => el.getBoundingClientRect());
+          const overlaps = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+          const minTouch = buttons.reduce((acc, r) => Math.min(acc, Math.round(r.width), Math.round(r.height)), Infinity);
+          const nameOverlapsStars = !starsEl.hidden && overlaps(name, stars);
+          const subOverlapsStars = !starsEl.hidden && overlaps(sub, stars);
+          const badgeOverlapsButton = buttons.some((b) => overlaps(badgeRect, b));
+          const keyOverlapsButton = keyHud && !keyHud.hidden ? buttons.some((b) => overlaps(keyHud.getBoundingClientRect(), b)) : false;
+          return {
+            hudHeight: Math.round(hud.height),
+            leftText: left?.textContent?.trim() ?? '',
+            leftScrollWidth: left?.scrollWidth ?? 0,
+            leftClientWidth: left?.clientWidth ?? 0,
+            leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
+            keyCount: keyChips.length,
+            keyClipped: keyChips.some((c) => c.clipped),
+            keyOutsideMid: keyChips.some((c) => !c.insideMid),
+            keyOverlapsButton,
+            badgeHidden: badge.hidden,
+            badgeAria: badge.getAttribute('aria-label') ?? null,
+            badgeClipped: badge.scrollWidth > badge.clientWidth + 1,
+            badgeInsideMid: badgeRect.left >= mid.left - 1 && badgeRect.right <= mid.right + 1,
+            badgeOverlapsButton,
+            starsClipped: starsEl.scrollWidth > starsEl.clientWidth + 1,
+            nameOverlapsStars,
+            subOverlapsStars,
+            minTouch,
+          };
+        });
+      const vp360 = { width: 360, height: 640 };
+      const vp412 = { width: 412, height: 915 };
+      await lp.evaluate(() => window.__setSkipRender?.(true));
+      try {
+        await lp.setViewportSize(vp360);
+        for (let idx = 0; idx < PROOF_LEVELS.keyLevels.length; idx++) {
+          const id = PROOF_LEVELS.keyLevels[idx];
+          await lp.evaluate((n) => document.querySelector(`.level-btn[data-level="${n}"]`)?.click(), id);
+          await lp.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
+          await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+          const firstVp = idx % 2 === 0 ? vp360 : vp412;
+          const secondVp = idx % 2 === 0 ? vp412 : vp360;
+          const checkVp = async (vp) => {
+            const m = await measureLevelHud();
+            if (id === 111 && vp.width === 360) {
+              await lp.evaluate(() => window.__redraw?.());
+              await capture(lp, { path: `${OUT}/28m-key-l111-360x640.png` });
+            }
+            if (id === 121 && vp.width === 360) {
+              await lp.evaluate(() => window.__redraw?.());
+              await capture(lp, { path: `${OUT}/28n-key-l121-360x640.png` });
+            }
+            if (id === 111 && vp.width === 412) {
+              await lp.evaluate(() => window.__redraw?.());
+              await capture(lp, { path: `${OUT}/28o-key-l111-412x915.png` });
+            }
+            if (
+              m.hudHeight > 56 ||
+              m.leftClipped ||
+              m.keyCount === 0 ||
+              m.keyClipped ||
+              m.keyOutsideMid ||
+              m.keyOverlapsButton ||
+              m.badgeHidden ||
+              !m.badgeAria ||
+              m.badgeClipped ||
+              !m.badgeInsideMid ||
+              m.badgeOverlapsButton ||
+              m.starsClipped ||
+              m.nameOverlapsStars ||
+              m.subOverlapsStars ||
+              m.minTouch < 44
+            ) {
+              keyLevelsFailures.push({ level: id, vp: `${vp.width}x${vp.height}`, ...m });
+            }
+            return m;
+          };
+          await checkVp(firstVp);
+          await lp.setViewportSize(secondVp);
+          await checkVp(secondVp);
+          await lp.evaluate(() => document.querySelector('.hud .hud-back')?.click());
+          await lp.waitForSelector('#app[data-screen="list"]');
+        }
+      } finally {
+        await lp.evaluate(() => window.__setSkipRender?.(false));
+      }
 
       // Verify all special levels for HUD text clipping and board bottom fit on compact viewports.
       const specialViewports = [
@@ -3503,9 +3624,13 @@ try {
         await pvpGuest.close();
       }
 
-      if (hudCheckFailures.length > 0 || specialFailures.length > 0 || pvpFailures.length > 0) {
+      if (hudCheckFailures.length > 0 || keyLevelsFailures.length > 0 || specialFailures.length > 0 || pvpFailures.length > 0) {
         const parts = [];
         if (hudCheckFailures.length > 0) parts.push(`regular HUD:\n${hudCheckFailures.map((f) => JSON.stringify(f)).join('\n')}`);
+        if (keyLevelsFailures.length > 0)
+          parts.push(
+            `key-levels HUD (${keyLevelsFailures.length} failures):\n${keyLevelsFailures.map((f) => JSON.stringify(f)).join('\n')}`,
+          );
         if (specialFailures.length > 0) parts.push(`special HUD/board:\n${specialFailures.map((f) => JSON.stringify(f)).join('\n')}`);
         if (pvpFailures.length > 0) parts.push(`pvp HUD/board:\n${pvpFailures.map((f) => JSON.stringify(f)).join('\n')}`);
         throw new Error(`section 28 HUD/board checks failed:\n${parts.join('\n')}`);
@@ -3513,7 +3638,8 @@ try {
 
       console.log(
         `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
-          `HUD Fun/Bonus/Rätsel (W1-W5, 360/412px), ${PROOF_LEVELS.specials.length} Spezial-Level (360x640/360x700/412x700/412x732) + PvP clean\n` +
+          `HUD Fun/Bonus/Rätsel (W1-W5) + all ${PROOF_LEVELS.keyLevels.length} key levels (360x640 & 412x915), ` +
+          `${PROOF_LEVELS.specials.length} Spezial-Level (360x640/360x700/412x700/412x732) + PvP clean\n` +
           `  special metrics: ${specialMeasurements.join(' | ')}\n` +
           `  pvp metrics: ${pvpMeasurements.join(' | ')}`,
       );

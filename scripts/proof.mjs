@@ -37,7 +37,7 @@ async function loadProofLevels() {
     const shopLevels = WORLDS.map((w) => LEVEL_SPECS.find((s) => s.id >= w.start && s.id <= w.end && s.kind !== 'bonus').id);
     const twoStage = LEVEL_SPECS.find((s) => s.mechanics?.twoStage)?.id;
     if (!twoStage) throw new Error('proof requires a twoStage level');
-    const largeLevel = LEVEL_SPECS.find((s) => Math.max(s.size.x, s.size.y, s.size.z) >= 17)?.id;
+    const largeLevel = LEVEL_SPECS.find((s) => Math.max(s.size.x, s.size.y, s.size.z) >= 20)?.id;
     // Muschel: first scheduled clam level; until its levels exist (PR C2) a plain level of about 800 cubes with `&clams=1`
     // (cubes large enough to read the shells on 412 px).
     const clamSpec = LEVEL_SPECS.find((s) => s.mechanics?.clams);
@@ -59,7 +59,7 @@ async function loadProofLevels() {
           query: '&shields=1',
         };
     if (!shield.id) throw new Error('proof requires a shield level or a plain level for ?shields=1');
-    if (!largeLevel) throw new Error('proof requires a large level (>= 17 cubes edge)');
+    if (!largeLevel) throw new Error('proof requires a large level (>= 20 cubes edge)');
     return {
       ...pickProofLevels(LEVEL_SPECS),
       ...pickMechanicLevels(LEVEL_SPECS),
@@ -232,9 +232,13 @@ try {
       throw err;
     } finally {
       if (overrideDpr) {
-        // Clear instead of setting DPR 1: a leftover override keeps its size after a later setViewportSize,
-        // and the next navigation lays out at that stale size.
+        // Clear DPR override and re-sync Playwright if clearing reverted Chromium to a previous viewport.
         await cdp.send('Emulation.clearDeviceMetricsOverride');
+        const [iw, ih] = await p.evaluate(() => [window.innerWidth, window.innerHeight]);
+        if (iw !== width || ih !== height) {
+          await p.setViewportSize({ width, height: height + 1 });
+          await p.setViewportSize({ width, height });
+        }
         restoredDpr = await p.evaluate(() => {
           window.__redraw?.();
           return window.devicePixelRatio;
@@ -410,23 +414,39 @@ try {
     if (!gamePerfRect.inViewport) {
       throw new Error(`in-game perf overlay outside viewport: ${JSON.stringify(gamePerfRect)}`);
     }
-    // Check 360 px HUD layout (stars left of gear, no overlap) and pause/resume via settings dialog.
+    // Check 360 px phone HUD layout: on < 600 px `.hud-stars` sits in the top-right corner of `.hud-mid`,
+    // clear of `.hud-name` (right margin) and `.hud-sub` (second line), and the whole card stays clear of back and gear.
     await page.setViewportSize({ width: 360, height: 800 });
     const hudLayout = await page.evaluate(() => {
+      const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
+      const hud = document.querySelector('.hud').getBoundingClientRect();
+      const back = document.querySelector('.hud-back').getBoundingClientRect();
       const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+      const name = document.querySelector('.hud-name').getBoundingClientRect();
+      const sub = document.querySelector('.hud-sub').getBoundingClientRect();
       const stars = document.querySelector('.hud-stars').getBoundingClientRect();
       const gear = document.querySelector('.hud .settings-btn').getBoundingClientRect();
       return {
+        backRight: back.right,
+        midLeft: mid.left,
         midRight: mid.right,
         starsLeft: stars.left,
         starsRight: stars.right,
+        starsInMid:
+          stars.left >= mid.left - 1 && stars.right <= mid.right + 1 && stars.top >= hud.top - 1 && stars.bottom <= hud.bottom + 1,
+        nameHitsStars: overlaps(name, stars),
+        subHitsStars: overlaps(sub, stars),
         gearLeft: gear.left,
         gearRight: gear.right,
         w: window.innerWidth,
       };
     });
     if (
-      hudLayout.midRight > hudLayout.starsLeft + 1 ||
+      hudLayout.backRight > hudLayout.midLeft + 1 ||
+      !hudLayout.starsInMid ||
+      hudLayout.nameHitsStars ||
+      hudLayout.subHitsStars ||
+      hudLayout.midRight > hudLayout.gearLeft + 1 ||
       hudLayout.starsRight > hudLayout.gearLeft + 1 ||
       hudLayout.gearRight > hudLayout.w
     ) {
@@ -5122,16 +5142,43 @@ try {
 
   section('43', 'fun-color-combo', 'page', async () => {
     const comboLevelId = PROOF_LEVELS.colorCombo;
+    // Tap two same-color front-row cannons (picking the color pair with the most shots so the combo holds for seconds,
+    // avoiding a race against the bot's brief 0.4 s opening window on L8 under SwiftShader).
+    const tapSameColorPair = async (p) => {
+      const cols = await p.evaluate(() => {
+        const byColor = new Map();
+        for (const cell of document.querySelectorAll('.row-front .cell')) {
+          const cannon = cell.querySelector('.cannon[data-color]');
+          if (!cannon || cannon.dataset.color === '') continue;
+          const color = cannon.dataset.color;
+          const shots = Number(cannon.querySelector('.shots')?.textContent ?? 0);
+          const list = byColor.get(color) ?? [];
+          list.push({ col: cell.dataset.col, shots });
+          byColor.set(color, list);
+        }
+        let best = null;
+        for (const list of byColor.values()) {
+          if (list.length < 2) continue;
+          list.sort((a, b) => b.shots - a.shots);
+          const score = Math.min(list[0].shots, list[1].shots);
+          if (!best || score > best.score) best = { score, cols: [list[0].col, list[1].col] };
+        }
+        return best?.cols ?? null;
+      });
+      if (!cols) throw new Error(`fun-color-combo: no same-color pair in front row of L${comboLevelId}`);
+      for (const col of cols) await p.tap(`.row-front .cell[data-col="${col}"]`);
+    };
     await resetStorageTutorialSeen(page);
-    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
+    await page.goto(`${BASE}?level=${comboLevelId}`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await tapSameColorPair(page);
     await page.waitForFunction(
       () =>
         Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
         !document.querySelector('.combo-banner')?.hidden &&
         document.querySelectorAll('.slot.combo-fire').length >= 2,
       undefined,
-      { timeout: 25000 },
+      { timeout: 10000 },
     );
     const activeInfo = await page.evaluate(() => ({
       colorCombo: Number(document.getElementById('app')?.dataset.colorCombo ?? 0),
@@ -5148,12 +5195,13 @@ try {
     const p360 = watch(await context.newPage());
     try {
       await p360.setViewportSize({ width: 360, height: 780 });
-      await p360.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=2`);
+      await p360.goto(`${BASE}?level=${comboLevelId}`);
       await p360.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+      await tapSameColorPair(p360);
       await p360.waitForFunction(
         () => Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 && !document.querySelector('.combo-banner')?.hidden,
         undefined,
-        { timeout: 25000 },
+        { timeout: 10000 },
       );
       const layout360 = await p360.evaluate(() => {
         const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
@@ -5831,7 +5879,7 @@ try {
       ['768', { width: 768, height: 1024 }],
     ]) {
       // Item unlock cards are seen already, so only the level rules are new in the shop.
-      const itemsSeen = JSON.stringify(['turbo', 'rocket', 'joker', 'recolor', 'quake'].map((id) => `item:${id}`));
+      const itemsSeen = JSON.stringify(PROOF_LEVELS.itemIds.map((id) => `item:${id}`));
       const c = await open(viewport, itemsSeen);
       try {
         const p = c.p;
@@ -6211,7 +6259,7 @@ try {
       }
       await capture(p, { path: `${OUT}/56a-color-symbols-l1-on.png` });
 
-      // 56c: Large level (L89): cubes below threshold have no symbols, cannons still do.
+      // 56c: Large level (>= 20 cubes edge): cubes below threshold have no symbols, cannons still do.
       await p.goto(`${BASE}?level=${PROOF_LEVELS.largeLevel}`);
       await p.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.largeLevel}"]`);
       await p.waitForTimeout(300);

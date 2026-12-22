@@ -144,7 +144,9 @@ const section = (id, name, ctx, fn, { after, setup } = {}) => sections.push({ id
 
 let browser;
 try {
-  browser = await timed('browser start', () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }));
+  browser = await timed('browser start', () =>
+    chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] }),
+  );
   browser.on('disconnected', () => exitGuard.onBrowserDisconnected());
   // Checks run at device pixel ratio 1 (a quarter of the pixels for SwiftShader); `capture` switches to 2 for each screenshot.
   const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
@@ -4275,6 +4277,7 @@ try {
       { world: 2, id: 203, slug: 'sandstorm', mode: 'normal', auto: 'bot' },
       { world: 3, id: 202, slug: 'frost-armor', mode: 'normal', auto: 'bot' },
       { world: 4, id: 201, slug: 'rockets-only', mode: 'rockets-only', auto: 'rockets' },
+      { world: 5, id: 205, slug: 'net-catch', mode: 'nets-only', auto: 'bot' },
     ];
     await page.goto(BASE);
     await page.waitForSelector('#app[data-screen="list"]');
@@ -5796,6 +5799,110 @@ try {
     } finally {
       await ctx.close();
     }
+  });
+
+  // 62: World 5 special level "Netz-Fang" (id 205, slug net-catch, mode nets-only): list card, before/after net cast, autoplay win + stars.
+  section('62', 'special-net-catch', 'page', async () => {
+    await resetStorageTutorialSeen(page);
+    await page.setViewportSize(phone.viewport);
+    // Locked before L105.
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 104: 3 }, bestTimeMs: {} }));
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const lockedCount = await page.locator('.world-section[data-world="5"] .special-btn[data-special="net-catch"].locked').count();
+    if (lockedCount !== 1) throw new Error(`special-net-catch 62a: expected locked card before L105, got ${lockedCount}`);
+
+    // Unlocked at L105 + seeded wallet to verify wallet.v1.items stays untouched.
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 105: 3 }, bestTimeMs: {} }));
+      localStorage.setItem(
+        'color-cannons.wallet.v1',
+        JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, net: 2, quake: 1 } }),
+      );
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const openCard = page.locator('.world-section[data-world="5"] .special-btn[data-special="net-catch"]:not(.locked)');
+    if ((await openCard.count()) !== 1) throw new Error('special-net-catch 62a: expected unlocked card at L105');
+    await openCard.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/62a-net-catch-list.png` });
+
+    // Click card -> skips shop, opens level 205 in World 5 nets-only mode.
+    await openCard.click();
+    await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
+    await page.waitForTimeout(250);
+    const before = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const board = document.querySelector('.board');
+      const visibleItems = [...document.querySelectorAll('.item-slot')]
+        .filter((el) => !el.hidden)
+        .map((el) => `${el.dataset.item}:${el.querySelector('.item-count')?.textContent?.trim()}`);
+      return {
+        cubes: Number(app?.dataset.cubes ?? 0),
+        netsUsed: Number(app?.dataset.netsUsed ?? -1),
+        boardHidden: Boolean(board?.hidden),
+        visibleItems,
+      };
+    });
+    if (!before.boardHidden || before.cubes <= 0 || before.netsUsed !== 0 || before.visibleItems.join(',') !== 'net:∞') {
+      throw new Error(`special-net-catch 62b: unexpected initial UI: ${JSON.stringify(before)}`);
+    }
+    await capture(page, { path: `${OUT}/62b-net-catch-before.png` });
+
+    // Drag net from item slot onto a visible cube.
+    const netSlot = await (await page.$('.item-slot[data-item="net"]')).boundingBox();
+    const target = await page.evaluate(() => window.__pickableCubeScreen?.());
+    if (!netSlot || !target) throw new Error(`special-net-catch 62c: missing net slot or pickable cube`);
+    await page.mouse.move(netSlot.x + netSlot.width / 2, netSlot.y + netSlot.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y + 48, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.netsUsed ?? 0) >= 1, null, { timeout: 10000 });
+    await page.waitForTimeout(150);
+    const after = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        cubes: Number(app?.dataset.cubes ?? 0),
+        netsUsed: Number(app?.dataset.netsUsed ?? 0),
+      };
+    });
+    if (after.netsUsed < 1 || after.cubes >= before.cubes) {
+      throw new Error(`special-net-catch 62c: net cast did not remove cubes: before=${before.cubes}, after=${JSON.stringify(after)}`);
+    }
+    await capture(page, { path: `${OUT}/62c-net-catch-after.png` });
+
+    // Autoplay win at speed=8 -> .win-nets, progress.v1[205] stars saved, wallet.v1.items untouched.
+    await page.goto(`${BASE}?special=net-catch&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    await page.waitForTimeout(150);
+    const winInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
+      const wallet = JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}');
+      return {
+        netsUsed: Number(app?.dataset.netsUsed ?? 0),
+        winNetsText: document.querySelector('.win-card .win-nets')?.textContent?.trim() ?? '',
+        stars205: progress.stars?.[205] ?? 0,
+        walletNet: wallet.items?.net ?? -1,
+      };
+    });
+    if (winInfo.netsUsed < 1 || !winInfo.winNetsText.includes('Netze') || winInfo.stars205 < 1 || winInfo.walletNet !== 2) {
+      throw new Error(`special-net-catch 62d: unexpected win state: ${JSON.stringify(winInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/62d-net-catch-win.png` });
+    console.log(
+      `special-net-catch 62a-62d: W5 locked<L105 / open>=L105 ok, skips shop, ∞ net, cast ${before.cubes}->${after.cubes} cubes, autoplay win (${winInfo.netsUsed} nets, ${winInfo.stars205}*, .win-nets, wallet items untouched) ok`,
+    );
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);

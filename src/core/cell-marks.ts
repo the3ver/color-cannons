@@ -67,7 +67,7 @@ function collectBonusCoin(state: GameState, voxel: Voxel, baseValue: number, bat
 const rocketMark: CellMarkDef = {
   id: 'rocket',
   pick({ level, grid, seed, mode, taken }) {
-    if (mode === 'rockets-only' || mode === 'spores-only') return new Set();
+    if (mode === 'rockets-only' || mode === 'spores-only' || mode === 'nets-only') return new Set();
     const n = level.voxels.length;
     const { rocket } = BALANCE.items;
     const count =
@@ -85,7 +85,7 @@ const rocketMark: CellMarkDef = {
   },
   /** The rocket goes into the inventory; in B3 chain-rocket levels, an explosion triggers a delayed follow-up blast. */
   onDestroy(state, voxel, cause) {
-    if (state.mode === 'rockets-only' || state.mode === 'spores-only') return;
+    if (state.mode === 'rockets-only' || state.mode === 'spores-only' || state.mode === 'nets-only') return;
     state.inventory.rocket++;
     state.events.push({ type: 'itemFound', item: 'rocket', voxel });
     if (cause === 'explosion' && state.level.mechanics?.chainRockets) {

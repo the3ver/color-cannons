@@ -1552,7 +1552,9 @@ export class App {
         return;
       }
       const hasStock =
-        (state.mode === 'rockets-only' && item === 'rocket') || (state.mode === 'spores-only' && item === 'decay')
+        (state.mode === 'rockets-only' && item === 'rocket') ||
+        (state.mode === 'spores-only' && item === 'decay') ||
+        (state.mode === 'nets-only' && item === 'net')
           ? true
           : item !== 'decay' && state.inventory[item] > 0;
       if (!hasStock) {
@@ -1697,14 +1699,17 @@ export class App {
   private syncItemBarMode(mode: GameMode): void {
     const rocketsOnly = mode === 'rockets-only';
     const sporesOnly = mode === 'spores-only';
+    const netsOnly = mode === 'nets-only';
     const bonus = mode === 'bonus';
-    this.boardEl.hidden = rocketsOnly || sporesOnly;
+    this.boardEl.hidden = rocketsOnly || sporesOnly || netsOnly;
     for (const [id, { slot, count }] of this.itemEls) {
       const stock = id === 'decay' ? 0 : (this.state?.inventory[id] ?? 0);
       if (rocketsOnly) {
         slot.hidden = id !== 'rocket';
       } else if (sporesOnly) {
         slot.hidden = id !== 'decay';
+      } else if (netsOnly) {
+        slot.hidden = id !== 'net';
       } else if (id === 'decay') {
         slot.hidden = true;
       } else if (bonus && !this.opts.items) {
@@ -1720,6 +1725,10 @@ export class App {
       if (id === 'decay') {
         slot.setAttribute('aria-label', SPORE_ITEM_DEF.name + (sporesOnly ? ' (unendlich)' : ''));
         count.classList.toggle('infinite', sporesOnly);
+      }
+      if (id === 'net') {
+        slot.setAttribute('aria-label', netsOnly ? 'Fischernetz (unendlich)' : ITEMS.net.name);
+        count.classList.toggle('infinite', netsOnly);
       }
     }
   }
@@ -2003,10 +2012,10 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
-    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar, sporePar: spec.sporePar });
+    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar, sporePar: spec.sporePar, netPar: spec.netPar });
     this.state.inventory = this.opts.items
       ? { ...emptyInventory(), ...this.opts.items }
-      : spec.mode === 'rockets-only' || spec.mode === 'spores-only'
+      : spec.mode === 'rockets-only' || spec.mode === 'spores-only' || spec.mode === 'nets-only'
         ? emptyInventory()
         : walletInventory(loadWallet(localStorage));
     this.syncItemBarMode(spec.mode);
@@ -2416,6 +2425,8 @@ export class App {
       card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
     } else if (state.mode === 'spores-only') {
       card.append(el('div', 'win-spores', `${state.sporesUsed} Sporen`));
+    } else if (state.mode === 'nets-only') {
+      card.append(el('div', 'win-nets', `${state.netsUsed} Netze`));
     } else if (isBonus) {
       const total = state.level.voxels.length;
       const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
@@ -2560,10 +2571,13 @@ export class App {
         ? `${state.grid.count} Würfel · ${state.rocketsUsed} Raketen`
         : state.mode === 'spores-only'
           ? `${state.grid.count} Würfel · ${state.sporesUsed} Sporen`
-          : `${state.grid.count} Würfel`;
+          : state.mode === 'nets-only'
+            ? `${state.grid.count} Würfel · ${state.netsUsed} Netze`
+            : `${state.grid.count} Würfel`;
     this.root.dataset.mode = state.mode;
     this.root.dataset.rocketsUsed = String(state.rocketsUsed);
     this.root.dataset.sporesUsed = String(state.sporesUsed);
+    this.root.dataset.netsUsed = String(state.netsUsed);
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
@@ -2590,7 +2604,7 @@ export class App {
     this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {
-      const inf = state.mode === 'rockets-only' && id === 'rocket';
+      const inf = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'nets-only' && id === 'net');
       return `${id}:${inf ? 'inf' : state.inventory[id]}`;
     }).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
@@ -2718,7 +2732,10 @@ export class App {
       this.root.dataset.cubeColors = '';
     }
     for (const [id, { slot, count, timer }] of this.itemEls) {
-      const infinite = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'spores-only' && id === 'decay');
+      const infinite =
+        (state.mode === 'rockets-only' && id === 'rocket') ||
+        (state.mode === 'spores-only' && id === 'decay') ||
+        (state.mode === 'nets-only' && id === 'net');
       const n = id === 'decay' ? 0 : state.inventory[id];
       const label = infinite ? '∞' : String(n);
       if (count.textContent !== label) count.textContent = label;

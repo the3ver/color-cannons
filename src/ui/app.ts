@@ -439,6 +439,12 @@ export class App {
     (window as unknown as { __setSkipRender?: (skip: boolean) => void }).__setSkipRender = (skip: boolean) => {
       this.skipRender = skip;
     };
+    // Proof helper: inspect seam sealing from fixed angles with uniform cubes and high-contrast background.
+    (
+      window as unknown as {
+        __seamInspect?: (opts: { cubeHex: number; bgHex: number; angle: number; tilt: number; hidePlugs?: boolean } | null) => void;
+      }
+    ).__seamInspect = (opts) => this.view.setSeamInspect(opts);
 
     if (opts.tutorial) {
       this.startTutorial();

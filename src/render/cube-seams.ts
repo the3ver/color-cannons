@@ -1,27 +1,43 @@
 import * as THREE from 'three';
 import type { VoxelGrid } from '../core/grid';
-
-/** Dark unlit charcoal for seam occluder plates between adjacent cubes. */
-export const SEAM_COLOR = 0x1a1d26;
+import { CUBE_BEVEL_RADIUS, CUBE_EDGE } from './cube-metrics';
 
 /**
- * Inset (in grid units) applied to exterior (air-facing) edges of a seam plate so it stays
- * strictly inside the rounded cube silhouette (0.94 edge, 0.16 bevel radius). Interior edges
- * extend to 0 / 1 so 4-way cube intersections seal with zero gap.
+ * Neutral mid-grey for 4-way edge plugs; lit with MeshStandardMaterial so the recessed dot at each
+ * 4-cube intersection blends like natural groove shading without reading as black lines.
  */
-export const SEAM_INSET = 0.08;
+export const SEAM_COLOR = 0x767c8c;
 
-/** Axis perpendicular to a seam plate: 0 = +X, 1 = +Y, 2 = +Z. */
+/** Small recession beyond the bevel tangent so air-facing plug caps never z-fight or protrude. */
+const PLUG_END_MARGIN = 0.01;
+
+/** Cross-section width of a 4-cube edge plug: spans the full gap + both bevel radii. */
+export function plugCrossSection(cubeEdge: number, bevelRadius: number): number {
+  return 1 - cubeEdge + 2 * bevelRadius;
+}
+
+/** End inset applied to an air-facing end of an edge plug so it stays strictly inside the bevel. */
+export function plugEndInset(cubeEdge: number, bevelRadius: number): number {
+  return (1 - cubeEdge) / 2 + bevelRadius + PLUG_END_MARGIN;
+}
+
+/** Derived cross-section width for the active cube geometry. */
+export const SEAM_PLUG_WIDTH = plugCrossSection(CUBE_EDGE, CUBE_BEVEL_RADIUS);
+
+/** Derived end inset for air-facing plug ends for the active cube geometry. */
+export const SEAM_INSET = plugEndInset(CUBE_EDGE, CUBE_BEVEL_RADIUS);
+
+/** Axis parallel to a 4-cube edge plug: 0 = X, 1 = Y, 2 = Z. */
 export type SeamAxis = 0 | 1 | 2;
 
-/** One dark occluder plate in the gap between two adjacent occupied voxels. */
-export interface SeamPlate {
+/** One thin rod plugging the 4-way rounded-bevel channel shared by 4 occupied voxels. */
+export interface SeamPlug {
   axis: SeamAxis;
   x: number;
   y: number;
   z: number;
-  uSize: number;
-  vSize: number;
+  length: number;
+  width: number;
 }
 
 function occupied(grid: VoxelGrid, held: ReadonlyMap<number, unknown> | undefined, x: number, y: number, z: number): boolean {
@@ -36,59 +52,127 @@ function isSurfaceOrHeld(grid: VoxelGrid, held: ReadonlyMap<number, unknown> | u
   return held !== undefined && held.size > 0 && held.has(i);
 }
 
+/** True when all 4 voxels surrounding edge `(x, y, z, axis)` are occupied. */
+function quadOccupied(
+  grid: VoxelGrid,
+  held: ReadonlyMap<number, unknown> | undefined,
+  x: number,
+  y: number,
+  z: number,
+  axis: SeamAxis,
+): boolean {
+  if (axis === 0) {
+    return (
+      occupied(grid, held, x, y - 1, z - 1) &&
+      occupied(grid, held, x, y, z - 1) &&
+      occupied(grid, held, x, y - 1, z) &&
+      occupied(grid, held, x, y, z)
+    );
+  }
+  if (axis === 1) {
+    return (
+      occupied(grid, held, x - 1, y, z - 1) &&
+      occupied(grid, held, x, y, z - 1) &&
+      occupied(grid, held, x - 1, y, z) &&
+      occupied(grid, held, x, y, z)
+    );
+  }
+  return (
+    occupied(grid, held, x - 1, y - 1, z) &&
+    occupied(grid, held, x, y - 1, z) &&
+    occupied(grid, held, x - 1, y, z) &&
+    occupied(grid, held, x, y, z)
+  );
+}
+
+function quadHasSurface(
+  grid: VoxelGrid,
+  held: ReadonlyMap<number, unknown> | undefined,
+  x: number,
+  y: number,
+  z: number,
+  axis: SeamAxis,
+): boolean {
+  if (axis === 0) {
+    return (
+      isSurfaceOrHeld(grid, held, x, y - 1, z - 1) ||
+      isSurfaceOrHeld(grid, held, x, y, z - 1) ||
+      isSurfaceOrHeld(grid, held, x, y - 1, z) ||
+      isSurfaceOrHeld(grid, held, x, y, z)
+    );
+  }
+  if (axis === 1) {
+    return (
+      isSurfaceOrHeld(grid, held, x - 1, y, z - 1) ||
+      isSurfaceOrHeld(grid, held, x, y, z - 1) ||
+      isSurfaceOrHeld(grid, held, x - 1, y, z) ||
+      isSurfaceOrHeld(grid, held, x, y, z)
+    );
+  }
+  return (
+    isSurfaceOrHeld(grid, held, x - 1, y - 1, z) ||
+    isSurfaceOrHeld(grid, held, x, y - 1, z) ||
+    isSurfaceOrHeld(grid, held, x - 1, y, z) ||
+    isSurfaceOrHeld(grid, held, x, y, z)
+  );
+}
+
 /**
- * Pure: returns the seam plate between `(x, y, z)` and its `+axis` neighbour if both cells are
- * occupied and at least one is on the surface (or held), otherwise `null`.
+ * Pure: returns the edge plug for the 4-cube edge keyed by `(x, y, z, axis)` if all 4 surrounding
+ * cells are occupied and at least one is on the surface (or held), otherwise `null`.
+ *
+ * Key convention (always in bounds):
+ * - axis 0 (X): edge `x..x+1` at `(y, z)` shared by `(x, y-1..y, z-1..z)` (`y >= 1, z >= 1`)
+ * - axis 1 (Y): edge `y..y+1` at `(x, z)` shared by `(x-1..x, y, z-1..z)` (`x >= 1, z >= 1`)
+ * - axis 2 (Z): edge `z..z+1` at `(x, y)` shared by `(x-1..x, y-1..y, z)` (`x >= 1, y >= 1`)
  */
-export function seamPlateAt(
+export function seamPlugAt(
   grid: VoxelGrid,
   x: number,
   y: number,
   z: number,
   axis: SeamAxis,
   held?: ReadonlyMap<number, unknown>,
-): SeamPlate | null {
-  const ax = x + (axis === 0 ? 1 : 0);
-  const ay = y + (axis === 1 ? 1 : 0);
-  const az = z + (axis === 2 ? 1 : 0);
-  if (!occupied(grid, held, x, y, z) || !occupied(grid, held, ax, ay, az)) return null;
-  if (!isSurfaceOrHeld(grid, held, x, y, z) && !isSurfaceOrHeld(grid, held, ax, ay, az)) return null;
+): SeamPlug | null {
+  if (!quadOccupied(grid, held, x, y, z, axis)) return null;
+  if (!quadHasSurface(grid, held, x, y, z, axis)) return null;
 
-  const uDx = axis === 0 ? 0 : 1;
-  const uDy = axis === 0 ? 1 : 0;
-  const vDy = axis === 2 ? 1 : 0;
-  const vDz = axis === 2 ? 0 : 1;
+  const dx = axis === 0 ? 1 : 0;
+  const dy = axis === 1 ? 1 : 0;
+  const dz = axis === 2 ? 1 : 0;
 
-  const uNeg = occupied(grid, held, x - uDx, y - uDy, z) || occupied(grid, held, ax - uDx, ay - uDy, az);
-  const uPos = occupied(grid, held, x + uDx, y + uDy, z) || occupied(grid, held, ax + uDx, ay + uDy, az);
-  const vNeg = occupied(grid, held, x, y - vDy, z - vDz) || occupied(grid, held, ax, ay - vDy, az - vDz);
-  const vPos = occupied(grid, held, x, y + vDy, z + vDz) || occupied(grid, held, ax, ay + vDy, az + vDz);
+  const negClosed = quadOccupied(grid, held, x - dx, y - dy, z - dz, axis);
+  const posClosed = quadOccupied(grid, held, x + dx, y + dy, z + dz, axis);
 
-  const uMin = uNeg ? 0 : SEAM_INSET;
-  const uMax = uPos ? 1 : 1 - SEAM_INSET;
-  const vMin = vNeg ? 0 : SEAM_INSET;
-  const vMax = vPos ? 1 : 1 - SEAM_INSET;
-  const uMid = (uMin + uMax) * 0.5;
-  const vMid = (vMin + vMax) * 0.5;
-  const uSize = uMax - uMin;
-  const vSize = vMax - vMin;
+  const tMin = negClosed ? 0 : SEAM_INSET;
+  const tMax = posClosed ? 1 : 1 - SEAM_INSET;
+  const tMid = (tMin + tMax) * 0.5;
+  const length = tMax - tMin;
 
-  if (axis === 0) return { axis, x: x + 1, y: y + uMid, z: z + vMid, uSize, vSize };
-  if (axis === 1) return { axis, x: x + uMid, y: y + 1, z: z + vMid, uSize, vSize };
-  return { axis, x: x + uMid, y: y + vMid, z: z + 1, uSize, vSize };
+  if (axis === 0) return { axis, x: x + tMid, y, z, length, width: SEAM_PLUG_WIDTH };
+  if (axis === 1) return { axis, x, y: y + tMid, z, length, width: SEAM_PLUG_WIDTH };
+  return { axis, x, y, z: z + tMid, length, width: SEAM_PLUG_WIDTH };
 }
 
-/** Pure: all seam plates for the current grid (every surface-touching adjacent occupied pair). */
-export function computeSeamPlates(grid: VoxelGrid, held?: ReadonlyMap<number, unknown>): SeamPlate[] {
+/** Pure: all 4-cube edge plugs for the current grid (every surface-touching 4-voxel edge). */
+export function computeSeamPlugs(grid: VoxelGrid, held?: ReadonlyMap<number, unknown>): SeamPlug[] {
   const { x: sx, y: sy, z: sz } = grid.size;
-  const out: SeamPlate[] = [];
+  const out: SeamPlug[] = [];
   for (let y = 0; y < sy; y++) {
     for (let z = 0; z < sz; z++) {
       for (let x = 0; x < sx; x++) {
         if (!occupied(grid, held, x, y, z)) continue;
-        for (const axis of [0, 1, 2] as const) {
-          const plate = seamPlateAt(grid, x, y, z, axis, held);
-          if (plate) out.push(plate);
+        if (y > 0 && z > 0) {
+          const p = seamPlugAt(grid, x, y, z, 0, held);
+          if (p) out.push(p);
+        }
+        if (x > 0 && z > 0) {
+          const p = seamPlugAt(grid, x, y, z, 1, held);
+          if (p) out.push(p);
+        }
+        if (x > 0 && y > 0) {
+          const p = seamPlugAt(grid, x, y, z, 2, held);
+          if (p) out.push(p);
         }
       }
     }
@@ -96,7 +180,7 @@ export function computeSeamPlates(grid: VoxelGrid, held?: ReadonlyMap<number, un
   return out;
 }
 
-/** Total adjacent occupied pairs in the grid (exact upper bound for seam capacity over a level's lifetime). */
+/** Total occupied 4-cube edges in the grid (exact upper bound for plug capacity over a level's lifetime). */
 export function maxSeamCount(grid: VoxelGrid): number {
   const { x: sx, y: sy, z: sz } = grid.size;
   let total = 0;
@@ -104,29 +188,26 @@ export function maxSeamCount(grid: VoxelGrid): number {
     for (let z = 0; z < sz; z++) {
       for (let x = 0; x < sx; x++) {
         if (!grid.has(x, y, z)) continue;
-        if (x + 1 < sx && grid.has(x + 1, y, z)) total++;
-        if (y + 1 < sy && grid.has(x, y + 1, z)) total++;
-        if (z + 1 < sz && grid.has(x, y, z + 1)) total++;
+        if (y > 0 && z > 0 && grid.has(x, y - 1, z - 1) && grid.has(x, y, z - 1) && grid.has(x, y - 1, z)) total++;
+        if (x > 0 && z > 0 && grid.has(x - 1, y, z - 1) && grid.has(x, y, z - 1) && grid.has(x - 1, y, z)) total++;
+        if (x > 0 && y > 0 && grid.has(x - 1, y - 1, z) && grid.has(x, y - 1, z) && grid.has(x - 1, y, z)) total++;
       }
     }
   }
   return total;
 }
 
-/** Writes the transform of a `PlaneGeometry(1, 1)` (XY plane, normal +Z) for `plate` into `out`. */
-export function writeSeamMatrix(plate: SeamPlate, out: THREE.Matrix4): THREE.Matrix4 {
-  if (plate.axis === 0) {
-    return out.set(0, 0, 1, plate.x, plate.uSize, 0, 0, plate.y, 0, plate.vSize, 0, plate.z, 0, 0, 0, 1);
-  }
-  if (plate.axis === 1) {
-    return out.set(plate.uSize, 0, 0, plate.x, 0, 0, 1, plate.y, 0, plate.vSize, 0, plate.z, 0, 0, 0, 1);
-  }
-  return out.set(plate.uSize, 0, 0, plate.x, 0, plate.vSize, 0, plate.y, 0, 0, 1, plate.z, 0, 0, 0, 1);
+/** Writes the transform of a `BoxGeometry(1, 1, 1)` for `plug` into `out`. */
+export function writePlugMatrix(plug: SeamPlug, out: THREE.Matrix4): THREE.Matrix4 {
+  const { length: len, width: w } = plug;
+  if (plug.axis === 0) return out.set(len, 0, 0, plug.x, 0, w, 0, plug.y, 0, 0, w, plug.z, 0, 0, 0, 1);
+  if (plug.axis === 1) return out.set(w, 0, 0, plug.x, 0, len, 0, plug.y, 0, 0, w, plug.z, 0, 0, 0, 1);
+  return out.set(w, 0, 0, plug.x, 0, w, 0, plug.y, 0, 0, len, plug.z, 0, 0, 0, 1);
 }
 
 /**
- * Maintains the seam-plate InstancedMesh incrementally alongside `CubeInstances`.
- * Swap-removes vanished seams, appends newly exposed seams, and uploads only touched matrices.
+ * Maintains the edge-plug InstancedMesh incrementally alongside `CubeInstances`.
+ * Swap-removes vanished plugs, appends newly exposed plugs, and uploads only touched matrices.
  */
 export class SeamInstances {
   private readonly slotOf: Int32Array;
@@ -146,8 +227,8 @@ export class SeamInstances {
 
   /** Creates a sized InstancedMesh for `grid` using optional shared geometry and material. */
   static createMesh(grid: VoxelGrid, geometry?: THREE.BufferGeometry, material?: THREE.Material): THREE.InstancedMesh {
-    const geo = geometry ?? new THREE.PlaneGeometry(1, 1);
-    const mat = material ?? new THREE.MeshBasicMaterial({ color: SEAM_COLOR, side: THREE.DoubleSide });
+    const geo = geometry ?? new THREE.BoxGeometry(1, 1, 1);
+    const mat = material ?? new THREE.MeshStandardMaterial({ color: SEAM_COLOR, roughness: 0.72, metalness: 0 });
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, maxSeamCount(grid)));
     mesh.count = 0;
     mesh.castShadow = false;
@@ -167,11 +248,14 @@ export class SeamInstances {
           if (!occupied(grid, held, x, y, z)) continue;
           const cell = grid.index(x, y, z);
           for (const axis of [0, 1, 2] as const) {
-            const plate = seamPlateAt(grid, x, y, z, axis, held);
-            if (!plate) continue;
+            if ((axis === 0 && (y === 0 || z === 0)) || (axis === 1 && (x === 0 || z === 0)) || (axis === 2 && (x === 0 || y === 0))) {
+              continue;
+            }
+            const plug = seamPlugAt(grid, x, y, z, axis, held);
+            if (!plug) continue;
             const id = cell * 3 + axis;
             const slot = this.count++;
-            this.mesh.setMatrixAt(slot, writeSeamMatrix(plate, this.tmpMatrix));
+            this.mesh.setMatrixAt(slot, writePlugMatrix(plug, this.tmpMatrix));
             this.seamOf[slot] = id;
             this.slotOf[id] = slot;
           }
@@ -184,23 +268,41 @@ export class SeamInstances {
   }
 
   /**
-   * Refreshes all seams incident to any cell in `cells` (removed cells and their 6 face neighbours).
+   * Refreshes all 4-cube edge plugs whose incident cells or end-inset checks touch any cell in `cells`.
    */
   updateCells(grid: VoxelGrid, held: ReadonlyMap<number, unknown> | undefined, cells: readonly number[]): void {
-    const sx = grid.size.x;
-    const sxz = sx * grid.size.z;
+    const { x: sx, y: sy, z: sz } = grid.size;
+    const sxz = sx * sz;
     this.seen.clear();
     for (const i of cells) {
       const y = (i / sxz) | 0;
       const rest = i - y * sxz;
       const z = (rest / sx) | 0;
       const x = rest - z * sx;
-      this.refresh(grid, held, x, y, z, 0);
-      this.refresh(grid, held, x, y, z, 1);
-      this.refresh(grid, held, x, y, z, 2);
-      if (x > 0) this.refresh(grid, held, x - 1, y, z, 0);
-      if (y > 0) this.refresh(grid, held, x, y - 1, z, 1);
-      if (z > 0) this.refresh(grid, held, x, y, z - 1, 2);
+      // Axis 0 (X-edges): ex in [x-1..x+1], ey in [y..y+1], ez in [z..z+1]
+      for (let ex = Math.max(0, x - 1); ex <= Math.min(sx - 1, x + 1); ex++) {
+        for (let ey = Math.max(1, y); ey <= Math.min(sy - 1, y + 1); ey++) {
+          for (let ez = Math.max(1, z); ez <= Math.min(sz - 1, z + 1); ez++) {
+            this.refresh(grid, held, ex, ey, ez, 0);
+          }
+        }
+      }
+      // Axis 1 (Y-edges): ex in [x..x+1], ey in [y-1..y+1], ez in [z..z+1]
+      for (let ex = Math.max(1, x); ex <= Math.min(sx - 1, x + 1); ex++) {
+        for (let ey = Math.max(0, y - 1); ey <= Math.min(sy - 1, y + 1); ey++) {
+          for (let ez = Math.max(1, z); ez <= Math.min(sz - 1, z + 1); ez++) {
+            this.refresh(grid, held, ex, ey, ez, 1);
+          }
+        }
+      }
+      // Axis 2 (Z-edges): ex in [x..x+1], ey in [y..y+1], ez in [z-1..z+1]
+      for (let ex = Math.max(1, x); ex <= Math.min(sx - 1, x + 1); ex++) {
+        for (let ey = Math.max(1, y); ey <= Math.min(sy - 1, y + 1); ey++) {
+          for (let ez = Math.max(0, z - 1); ez <= Math.min(sz - 1, z + 1); ez++) {
+            this.refresh(grid, held, ex, ey, ez, 2);
+          }
+        }
+      }
     }
     this.mesh.count = this.count;
   }
@@ -209,13 +311,13 @@ export class SeamInstances {
     const id = grid.index(x, y, z) * 3 + axis;
     if (this.seen.has(id)) return;
     this.seen.add(id);
-    const plate = seamPlateAt(grid, x, y, z, axis, held);
+    const plug = seamPlugAt(grid, x, y, z, axis, held);
     const slot = this.slotOf[id]!;
-    if (!plate) {
+    if (!plug) {
       if (slot >= 0) this.drop(id);
       return;
     }
-    writeSeamMatrix(plate, this.tmpMatrix);
+    writePlugMatrix(plug, this.tmpMatrix);
     if (slot >= 0) {
       this.mesh.setMatrixAt(slot, this.tmpMatrix);
       this.touched(slot);

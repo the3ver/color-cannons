@@ -10,6 +10,7 @@ import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
 import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
+import { CUBE_BEVEL_RADIUS, CUBE_EDGE } from './cube-metrics';
 import { SEAM_COLOR, SeamInstances } from './cube-seams';
 import { attachCubeSymbolAttribute, createCubeSymbolMaterial, CUBE_SYMBOL_MIN_PX, cubeScreenPx } from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
@@ -52,8 +53,7 @@ export function applyShapeRotation(v: THREE.Vector3, angle: number, tilt = 0): T
   if (tilt !== 0) v.applyAxisAngle(X_AXIS, tilt);
   return v;
 }
-/** Edge length of one rounded cube in world units (1 unit = 1 grid cell). */
-export const CUBE_EDGE = 0.94;
+export { CUBE_BEVEL_RADIUS, CUBE_EDGE } from './cube-metrics';
 /** From this many cubes on, rounded edges use one segment (108 triangles per cube instead of 300). */
 export const LOW_DETAIL_CUBES = 1000;
 /** Most cells the mechanic pulse brightens at once (matches the ring cap in the app). */
@@ -113,10 +113,12 @@ export class GameView {
   private readonly shadowGeometry = new THREE.BoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
-  /** Dark unlit plates in the seams between adjacent cubes so inner cube colours never peek through. */
-  private readonly seamGeometry = new THREE.PlaneGeometry(1, 1);
-  private readonly seamMaterial = new THREE.MeshBasicMaterial({ color: SEAM_COLOR, side: THREE.DoubleSide });
+  /** Thin neutral rods plugging the 4-way rounded-bevel channels where 4 occupied cubes meet. */
+  private readonly seamGeometry = new THREE.BoxGeometry(1, 1, 1);
+  private readonly seamMaterial = new THREE.MeshStandardMaterial({ color: SEAM_COLOR, roughness: 0.72, metalness: 0 });
   private seamMesh: THREE.InstancedMesh | null = null;
+  /** Active proof inspection override (fixed angle/tilt, uniform cubes, high-contrast background). */
+  private seamInspect: { angle: number; tilt: number; core: THREE.Mesh | null } | null = null;
   /** Marker look per cell-mark kind and the meshes of the current level. */
   private readonly markerFx = Object.fromEntries(MARK_IDS.map((id) => [id, MARK_FX[id]()])) as Record<CellMarkId, MarkerFx>;
   private markerMeshes: MarkerMeshes = {};
@@ -267,7 +269,7 @@ export class GameView {
     }
     this.cubeGeometry?.dispose();
     const capacity = Math.max(1, state.level.voxels.length);
-    this.cubeGeometry = new RoundedBoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE, cubeSegments(state.level.voxels.length), 0.16);
+    this.cubeGeometry = new RoundedBoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE, cubeSegments(state.level.voxels.length), CUBE_BEVEL_RADIUS);
     attachCubeSymbolAttribute(this.cubeGeometry, capacity);
     this.cubes = new THREE.InstancedMesh(this.cubeGeometry, this.cubeSymbols.material, capacity);
     this.cubes.castShadow = false;
@@ -383,6 +385,53 @@ export class GameView {
     this.camera.updateProjectionMatrix();
     setMarkerViewport(this.height);
     this.syncCubeSymbolVisibility();
+  }
+
+  /**
+   * Proof helper: inspect seam sealing from an exact angle with uniform cube colours, a
+   * high-contrast clear colour, and an unlit core box occupying the buried inner cells (so any
+   * seam or 4-way corner leak reveals the core colour even when the back wall would occlude the
+   * background). Pass `null` to restore normal rendering.
+   */
+  setSeamInspect(opts: { cubeHex: number; bgHex: number; angle: number; tilt: number; hidePlugs?: boolean } | null): void {
+    if (!opts) {
+      if (this.seamInspect?.core) {
+        this.pivot.remove(this.seamInspect.core);
+        this.seamInspect.core.geometry.dispose();
+        (this.seamInspect.core.material as THREE.Material).dispose();
+      }
+      this.seamInspect = null;
+      this.renderer.setClearColor(0x000000, 0);
+      this.ground.visible = true;
+      if (this.seamMesh) this.seamMesh.visible = true;
+      this.syncCubeSymbolVisibility();
+      this.instances?.invalidate();
+      return;
+    }
+    let core = this.seamInspect?.core ?? null;
+    if (!core && this.state) {
+      const { x, y, z } = this.state.level.size;
+      if (x > 2 && y > 2 && z > 2) {
+        core = new THREE.Mesh(new THREE.BoxGeometry(x - 2, y - 2, z - 2), new THREE.MeshBasicMaterial({ color: opts.bgHex }));
+        this.pivot.add(core);
+      }
+    }
+    this.seamInspect = { angle: opts.angle, tilt: opts.tilt, core };
+    this.renderer.setClearColor(opts.bgHex, 1);
+    this.ground.visible = false;
+    this.cubeSymbols.setVisible(false);
+    if (this.seamMesh) this.seamMesh.visible = !opts.hidePlugs;
+    this.instances?.update();
+    if (this.cubes) {
+      this.tmpColor.setHex(opts.cubeHex);
+      for (let i = 0; i < this.cubes.count; i++) this.cubes.setColorAt(i, this.tmpColor);
+      if (this.cubes.instanceColor) {
+        this.cubes.instanceColor.clearUpdateRanges();
+        this.cubes.instanceColor.needsUpdate = true;
+      }
+    }
+    this.pivot.rotation.set(opts.tilt, opts.angle, 0);
+    this.renderer.render(this.scene, this.camera);
   }
 
   /** Toggle color symbols on cubes (takes effect on the next render). */
@@ -693,8 +742,8 @@ export class GameView {
     const playing = state.status === 'playing';
     const t = state.tick + (playing ? alpha : 0);
     this.twoStageFx.setTime(t / TICK_HZ);
-    const angle = shapeAngle(state, playing ? alpha : 0);
-    const tilt = state.tilt;
+    const angle = this.seamInspect ? this.seamInspect.angle : shapeAngle(state, playing ? alpha : 0);
+    const tilt = this.seamInspect ? this.seamInspect.tilt : state.tilt;
     this.pivot.rotation.set(tilt, angle, 0);
     if (tilt !== this.groundTilt) {
       this.groundTilt = tilt;

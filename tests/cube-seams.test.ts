@@ -5,7 +5,16 @@ import { createGame, step, useItem } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import { LEVELS } from '../src/levels';
 import { CubeInstances } from '../src/render/cube-instances';
-import { computeSeamPlates, SEAM_INSET, SeamInstances, type SeamPlate } from '../src/render/cube-seams';
+import {
+  computeSeamPlugs,
+  plugCrossSection,
+  plugEndInset,
+  SEAM_INSET,
+  SEAM_PLUG_WIDTH,
+  SeamInstances,
+  type SeamPlug,
+} from '../src/render/cube-seams';
+import { CUBE_BEVEL_RADIUS, CUBE_EDGE } from '../src/render/view';
 
 function solidGrid(nx: number, ny: number, nz: number): VoxelGrid {
   const grid = new VoxelGrid({ x: nx, y: ny, z: nz });
@@ -17,12 +26,12 @@ function solidGrid(nx: number, ny: number, nz: number): VoxelGrid {
   return grid;
 }
 
-function plateKey(p: SeamPlate): string {
+function plugKey(p: SeamPlug): string {
   const r = (n: number) => Math.round(n * 1000);
-  return `${p.axis}:${r(p.x)},${r(p.y)},${r(p.z)}:${r(p.uSize)}x${r(p.vSize)}`;
+  return `${p.axis}:${r(p.x)},${r(p.y)},${r(p.z)}:${r(p.length)}x${r(p.width)}`;
 }
 
-function meshPlateKeys(mesh: THREE.InstancedMesh): string[] {
+function meshPlugKeys(mesh: THREE.InstancedMesh): string[] {
   const m = new THREE.Matrix4();
   const out: string[] = [];
   const r = (n: number) => Math.round(n * 1000);
@@ -32,58 +41,75 @@ function meshPlateKeys(mesh: THREE.InstancedMesh): string[] {
     const x = e[12]!;
     const y = e[13]!;
     const z = e[14]!;
+    const sx = e[0]!;
+    const sy = e[5]!;
+    const sz = e[10]!;
     let axis: number;
-    let uSize: number;
-    let vSize: number;
-    if (e[8] === 1) {
+    let length: number;
+    let width: number;
+    if (sx > sy && sx > sz) {
       axis = 0;
-      uSize = e[1]!;
-      vSize = e[6]!;
-    } else if (e[9] === 1) {
+      length = sx;
+      width = sy;
+    } else if (sy > sx && sy > sz) {
       axis = 1;
-      uSize = e[0]!;
-      vSize = e[6]!;
+      length = sy;
+      width = sx;
     } else {
       axis = 2;
-      uSize = e[0]!;
-      vSize = e[5]!;
+      length = sz;
+      width = sx;
     }
-    out.push(`${axis}:${r(x)},${r(y)},${r(z)}:${r(uSize)}x${r(vSize)}`);
+    out.push(`${axis}:${r(x)},${r(y)},${r(z)}:${r(length)}x${r(width)}`);
   }
   return out.sort();
 }
 
-describe('cube seams', () => {
-  it('places one inset seam plate between two adjacent cubes so nothing pokes out of the silhouette', () => {
-    const grid = solidGrid(2, 1, 1);
-    const plates = computeSeamPlates(grid);
-    expect(plates).toHaveLength(1);
-    const p = plates[0]!;
-    expect(p.axis).toBe(0);
+describe('cube seams (4-cube edge plugs)', () => {
+  it('derives plug width and end inset from CUBE_EDGE and CUBE_BEVEL_RADIUS so plugs seal without protruding', () => {
+    expect(CUBE_EDGE).toBe(1.0);
+    expect(SEAM_PLUG_WIDTH).toBeCloseTo(plugCrossSection(CUBE_EDGE, CUBE_BEVEL_RADIUS), 6);
+    expect(SEAM_INSET).toBeCloseTo(plugEndInset(CUBE_EDGE, CUBE_BEVEL_RADIUS), 6);
+    // Air-facing ends must stay behind the outer cube face and its bevel.
+    expect(SEAM_INSET).toBeGreaterThanOrEqual((1 - CUBE_EDGE) / 2 + CUBE_BEVEL_RADIUS);
+    // Even on a 1-voxel-thick wall, the plug retains positive length.
+    expect(1 - 2 * SEAM_INSET).toBeGreaterThan(0.5);
+    // Cross-section covers the full 4-way rounded-bevel opening.
+    expect(SEAM_PLUG_WIDTH).toBeGreaterThanOrEqual(2 * CUBE_BEVEL_RADIUS);
+    // Scaling check for hypothetical smaller CUBE_EDGE: inset still clears the outer face gap.
+    expect(plugEndInset(0.8, 0.16)).toBeGreaterThanOrEqual((1 - 0.8) / 2 + 0.16);
+  });
+
+  it('places no plug for a 2-cube pair and one inset plug for a 2x2x1 quad', () => {
+    expect(computeSeamPlugs(solidGrid(2, 1, 1))).toHaveLength(0);
+
+    const plugs = computeSeamPlugs(solidGrid(2, 2, 1));
+    expect(plugs).toHaveLength(1);
+    const p = plugs[0]!;
+    expect(p.axis).toBe(2);
     expect(p.x).toBeCloseTo(1, 5);
-    expect(p.y).toBeCloseTo(0.5, 5);
+    expect(p.y).toBeCloseTo(1, 5);
     expect(p.z).toBeCloseTo(0.5, 5);
-    expect(p.uSize).toBeCloseTo(1 - 2 * SEAM_INSET, 5);
-    expect(p.vSize).toBeCloseTo(1 - 2 * SEAM_INSET, 5);
+    expect(p.length).toBeCloseTo(1 - 2 * SEAM_INSET, 5);
+    expect(p.width).toBeCloseTo(SEAM_PLUG_WIDTH, 5);
   });
 
-  it('covers every shared face touching a surface cube with full 1x1 inner plates and skips buried-only pairs', () => {
-    // 4x4x4 solid cube: 8 buried inner cubes (2x2x2) share 12 buried-to-buried faces that need no plates.
-    // Total adjacent pairs in 4x4x4 = 3 * 3 * 4 * 4 = 144. Surface-touching pairs = 144 - 12 = 132.
-    const grid = solidGrid(4, 4, 4);
-    const plates = computeSeamPlates(grid);
-    expect(plates).toHaveLength(132);
+  it('seals interior 8-way vertices with zero gap and skips buried-only 4-cube edges', () => {
+    // 2x2x2 solid block: 6 4-cube edges meeting at (1, 1, 1); each has 1 closed end (at 1) and 1 air-facing end.
+    const plugs2 = computeSeamPlugs(solidGrid(2, 2, 2));
+    expect(plugs2).toHaveLength(6);
+    for (const p of plugs2) {
+      expect(p.length).toBeCloseTo(1 - SEAM_INSET, 5);
+    }
 
-    // Every pair between a surface cube and an occupied neighbour must be present.
-    const byPos = new Map(plates.map((p) => [`${p.axis}:${Math.round(p.x * 2)},${Math.round(p.y * 2)},${Math.round(p.z * 2)}`, p]));
-    // Plate between front-center surface cube (1,1,3) and inner cube (1,1,2) sits at z=3, fully surrounded -> 1x1.
-    const innerFront = byPos.get('2:3,3,6');
-    expect(innerFront).toBeDefined();
-    expect(innerFront!.uSize).toBe(1);
-    expect(innerFront!.vSize).toBe(1);
+    // 4x4x4 solid cube: total 4-cube edges = 3 * (4 * 3 * 3) = 108.
+    // The 8 buried inner cubes (1..2, 1..2, 1..2) form a 2x2x2 core with 6 completely buried 4-cube edges.
+    // Surface-touching 4-cube edges = 108 - 6 = 102.
+    const plugs4 = computeSeamPlugs(solidGrid(4, 4, 4));
+    expect(plugs4).toHaveLength(102);
   });
 
-  it('SeamInstances stays equal to computeSeamPlates through hits and explosions in a full bot game', () => {
+  it('SeamInstances stays equal to computeSeamPlugs through hits and explosions in a full bot game', () => {
     const state = createGame(LEVELS[5]!);
     const geo = new THREE.BoxGeometry();
     const mat = new THREE.MeshBasicMaterial();
@@ -91,7 +117,7 @@ describe('cube seams', () => {
     const seamsMesh = SeamInstances.createMesh(state.grid);
     const inst = new CubeInstances(state, cubes, null, {}, {}, seamsMesh);
     expect(inst.update()).toBe(true);
-    expect(meshPlateKeys(seamsMesh)).toEqual(computeSeamPlates(state.grid).map(plateKey).sort());
+    expect(meshPlugKeys(seamsMesh)).toEqual(computeSeamPlugs(state.grid).map(plugKey).sort());
 
     const mem = newBotMemory();
     state.inventory.rocket = 2;
@@ -114,7 +140,7 @@ describe('cube seams', () => {
         expect(inst.update()).toBe(true);
         const uploaded = seamsMesh.instanceMatrix.updateRanges.reduce((n, r) => n + r.count, 0);
         if (uploaded > 0 && uploaded < seamsMesh.count * 16) partial++;
-        expect(meshPlateKeys(seamsMesh)).toEqual(computeSeamPlates(state.grid).map(plateKey).sort());
+        expect(meshPlugKeys(seamsMesh)).toEqual(computeSeamPlugs(state.grid).map(plugKey).sort());
         checks++;
       }
       state.events.length = 0;

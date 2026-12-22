@@ -128,7 +128,9 @@ const section = (id, name, ctx, fn, { after, setup } = {}) => sections.push({ id
 
 let browser;
 try {
-  browser = await timed('browser start', () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }));
+  browser = await timed('browser start', () =>
+    chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] }),
+  );
   browser.on('disconnected', () => exitGuard.onBrowserDisconnected());
   // Checks run at device pixel ratio 1 (a quarter of the pixels for SwiftShader); `capture` switches to 2 for each screenshot.
   const phone = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
@@ -5570,7 +5572,7 @@ try {
   });
 
   section('59', 'cube-seams', 'page', async () => {
-    // 59: dark seam occluder plates between adjacent cubes prevent inner cube colours from peeking through gaps.
+    // 59: CUBE_EDGE = 1.0 + 4-way edge plugs seal all seams and corner channels with 0 see-through background pixels.
     const ctx = await browser.newContext(phone);
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
@@ -5587,8 +5589,9 @@ try {
       await p.waitForTimeout(400);
       const fullPath = `${OUT}/59a-cube-seams.png`;
       const zoomPath = `${OUT}/59b-cube-seams-zoom.png`;
+      const cornerZoomPath = `${OUT}/59c-cube-seams-corner-zoom.png`;
       await capture(p, { path: fullPath });
-      const zoom = spawnSync(
+      const crop = spawnSync(
         'python3',
         [
           '-c',
@@ -5596,19 +5599,96 @@ try {
 from PIL import Image
 im = Image.open(sys.argv[1]).convert('RGB')
 w, h = im.size
-crop = im.crop((int(w * 0.24), int(h * 0.29), int(w * 0.76), int(h * 0.52)))
-dark = sum(1 for r, g, b in crop.getdata() if r < 50 and g < 50 and b < 55)
-share = dark / (crop.width * crop.height)
-if share < 0.04:
-    raise SystemExit(f'cube-seams 59: expected dark seam pixels >= 4%, got {share:.3f}')
-crop.resize((crop.width * 2, crop.height * 2), Image.Resampling.NEAREST).save(sys.argv[2])
-print(f'cube-seams 59: dark seam share={share:.3f}')`,
+mid = im.crop((int(w * 0.24), int(h * 0.29), int(w * 0.76), int(h * 0.52)))
+mid.resize((mid.width * 2, mid.height * 2), Image.Resampling.NEAREST).save(sys.argv[2])
+corner = im.crop((int(w * 0.36), int(h * 0.34), int(w * 0.60), int(h * 0.46)))
+corner.resize((corner.width * 4, corner.height * 4), Image.Resampling.NEAREST).save(sys.argv[3])`,
           fullPath,
           zoomPath,
+          cornerZoomPath,
         ],
         { stdio: 'inherit' },
       );
-      if (zoom.status !== 0) throw new Error('cube-seams 59 zoom/check failed');
+      if (crop.status !== 0) throw new Error('cube-seams 59 zoom crop failed');
+
+      // See-through check across 5 angles (including straight and oblique views onto 4-way seam intersections).
+      const angles = [
+        { name: 'straight-channel', angle: 0.0, tilt: -0.45 },
+        { name: 'slight-oblique', angle: 0.05, tilt: -0.4 },
+        { name: 'oblique-corner', angle: 0.35, tilt: 0.25 },
+        { name: 'diag-high', angle: 0.78, tilt: 0.35 },
+        { name: 'back-diag', angle: 2.35, tilt: -0.25 },
+      ];
+      const canvas = p.locator('canvas').first();
+      const summary = [];
+      for (const a of angles) {
+        await p.evaluate(({ angle, tilt }) => window.__seamInspect?.({ cubeHex: 0x20a0ff, bgHex: 0xff00ff, angle, tilt }), a);
+        const inspectPath = `${OUT}/59-inspect-${a.name}.png`;
+        await canvas.screenshot({ path: inspectPath });
+        const check = spawnSync(
+          'python3',
+          [
+            '-c',
+            `import sys
+from collections import deque
+from PIL import Image
+im = Image.open(sys.argv[1]).convert('RGB')
+fw, fh = im.size
+im = im.crop((0, int(fh * 0.14), fw, int(fh * 0.62)))
+w, h = im.size
+px = im.load()
+# Magenta background (including anti-aliased bleed-through in sub-pixel cracks)
+bg = [[False] * w for _ in range(h)]
+bg_total = 0
+for y in range(h):
+    row = bg[y]
+    for x in range(w):
+        r, g, b = px[x, y]
+        if r - g > 40 and b - g > 40:
+            row[x] = True
+            bg_total += 1
+fg = w * h - bg_total
+if fg < 5000:
+    raise SystemExit(f'cube-seams 59 ({sys.argv[2]}): shape too small (fg={fg})')
+# Flood-fill exterior background from image border; any remaining bg pixel is an interior see-through hole.
+vis = [[False] * w for _ in range(h)]
+q = deque()
+for x in range(w):
+    if bg[0][x]:
+        vis[0][x] = True
+        q.append((x, 0))
+    if bg[h - 1][x]:
+        vis[h - 1][x] = True
+        q.append((x, h - 1))
+for y in range(h):
+    if bg[y][0] and not vis[y][0]:
+        vis[y][0] = True
+        q.append((0, y))
+    if bg[y][w - 1] and not vis[y][w - 1]:
+        vis[y][w - 1] = True
+        q.append((w - 1, y))
+while q:
+    cx, cy = q.popleft()
+    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+        if 0 <= nx < w and 0 <= ny < h and bg[ny][nx] and not vis[ny][nx]:
+            vis[ny][nx] = True
+            q.append((nx, ny))
+holes = sum(1 for y in range(h) for x in range(w) if bg[y][x] and not vis[y][x])
+if holes > 0:
+    raise SystemExit(f'cube-seams 59 ({sys.argv[2]}): found {holes} interior see-through pixels (fg={fg})')
+print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
+            inspectPath,
+            a.name,
+          ],
+          { encoding: 'utf8' },
+        );
+        if (check.status !== 0) {
+          throw new Error((check.stderr || check.stdout || `cube-seams 59 (${a.name}) failed`).trim());
+        }
+        summary.push(check.stdout.trim());
+      }
+      await p.evaluate(() => window.__seamInspect?.(null));
+      console.log(`cube-seams 59: ${summary.join(', ')}`);
     } finally {
       await ctx.close();
     }

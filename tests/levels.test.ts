@@ -142,8 +142,12 @@ describe('shipped LEVELS', () => {
   });
 
   it('keeps greedy win rate >= 95% over 20 seeds for all motif and pinata fun levels', () => {
-    const motifIds = LEVEL_SPECS.filter((s) => s.kind === 'fun' && (s.pattern === 'motif' || s.pattern === 'pinata')).map((s) => s.id);
-    expect(motifIds.length).toBeGreaterThan(0);
+    // L12 (Blütenkrone) is a fun flower level with pattern 'sectors', not 'motif'/'pinata'; keep it included alongside derived motif/pinata fun levels.
+    const motifIds = [
+      12,
+      ...LEVEL_SPECS.filter((s) => s.kind === 'fun' && (s.pattern === 'motif' || s.pattern === 'pinata')).map((s) => s.id),
+    ];
+    expect(motifIds).toEqual(expect.arrayContaining([12, 13, 20, 34, 40, 44, 55, 58, 66, 79, 82, 93, 102, 104, 106, 112, 124]));
     const seeds = 20;
     for (const id of motifIds) {
       const level = getLevel(id)!;

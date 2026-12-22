@@ -5,6 +5,7 @@ import { themeWorldId } from '../levels/worlds';
 import type { ColorId, Vec3 } from '../core/types';
 import { MARK_IDS, type MarkerMeshes } from './mark-fx';
 import { CUBE_SYMBOL_ATTR, CUBE_SYMBOL_NONE, cubeSymbolForCell } from './cube-symbols';
+import { SeamInstances } from './cube-seams';
 import { CLAM_LOOK } from './stage-fx';
 
 /** Decay item: infected cubes turn this dark green (worlds 2..4 / default)... */
@@ -171,6 +172,8 @@ export class CubeInstances {
   private readonly worldId: number | undefined;
   /** Optional per-instance color symbol attribute (`aSymbol`) on `cubes.geometry`. */
   private readonly symbolAttr: THREE.InstancedBufferAttribute | undefined;
+  /** Optional seam occluder plates updated alongside cube instances. */
+  private readonly seams: SeamInstances | null;
 
   constructor(
     private readonly state: GameState,
@@ -178,6 +181,7 @@ export class CubeInstances {
     private readonly shadow: THREE.InstancedMesh | null,
     private readonly markers: MarkerMeshes = {},
     private readonly overlays: StageOverlays = {},
+    seamsMesh: THREE.InstancedMesh | null = null,
   ) {
     const { size } = state.grid;
     this.instanceOf = new Int32Array(size.x * size.y * size.z).fill(-1);
@@ -185,6 +189,7 @@ export class CubeInstances {
     this.worldId = themeWorldId(state.level.id);
     this.palette = paletteHex(this.worldId);
     this.symbolAttr = cubes.geometry.getAttribute(CUBE_SYMBOL_ATTR) as THREE.InstancedBufferAttribute | undefined;
+    this.seams = seamsMesh ? new SeamInstances(state.grid, seamsMesh) : null;
   }
 
   /** Keeps showing these cubes (already removed from the grid) through rebuilds and neighbour updates until `removed` gets them. */
@@ -298,6 +303,7 @@ export class CubeInstances {
       this.writeStone(this.count++, i, rest - z * sx, y, z);
     }
     this.setCount();
+    this.seams?.rebuild(this.state.grid, this.held);
     cubes.instanceMatrix.clearUpdateRanges();
     cubes.instanceMatrix.needsUpdate = true;
     if (cubes.instanceColor) {
@@ -333,6 +339,7 @@ export class CubeInstances {
       }
       this.touched(slot);
     }
+    this.seams?.updateCells(this.state.grid, this.held, pending);
     pending.length = 0;
     this.setCount();
   }

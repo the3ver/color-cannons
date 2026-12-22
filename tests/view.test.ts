@@ -2,11 +2,20 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MAX_TILT, MIN_TILT, worldToGridOffset } from '../src/core/camera';
-import { applyShapeRotation, burstSample, cubeSegments, groundY, LOW_DETAIL_CUBES, MAX_EXPLOSION_BURSTS } from '../src/render/view';
+import {
+  applyShapeRotation,
+  burstSample,
+  CUBE_BEVEL_RADIUS,
+  CUBE_EDGE,
+  cubeSegments,
+  groundY,
+  LOW_DETAIL_CUBES,
+  MAX_EXPLOSION_BURSTS,
+} from '../src/render/view';
 import { LEVELS } from '../src/levels';
 
 const triangles = (segments: number) => {
-  const g = new RoundedBoxGeometry(0.94, 0.94, 0.94, segments, 0.16);
+  const g = new RoundedBoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE, segments, CUBE_BEVEL_RADIUS);
   return (g.index?.count ?? g.attributes.position!.count) / 3;
 };
 

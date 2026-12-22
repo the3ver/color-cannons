@@ -1117,13 +1117,11 @@ button {
   text-shadow: 0 2px 4px rgba(255, 183, 3, 0.25);
 }
 
-/* Special-level HUD carries longer counter text ("228 Würfel · 0 Raketen") plus the "Spezial" badge:
-   on phone widths (< 600 px), keep the HUD within the existing single-row 56 px height by placing
+/* Phone widths (< 600 px): keep the HUD within the existing single-row 56 px height by placing
    .hud-stars inside the top-right corner of the .hud-mid card, freeing the full second line of
-   .hud-mid for .hud-left and .hud-label without pushing the item bar or board down. Regular levels
-   stay unchanged. */
+   .hud-mid for .hud-left and .hud-label without pushing the item bar or board down. */
 @media (max-width: 599px) {
-  .hud.hud-special {
+  .hud {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) auto 44px;
     align-items: center;
@@ -1131,39 +1129,42 @@ button {
     padding: 12px 8px 0;
   }
 
-  .hud.hud-special .hud-back {
+  .hud .hud-back {
     grid-column: 1;
     grid-row: 1;
   }
 
-  .hud.hud-special .hud-mid,
-  #app[data-world] .hud.hud-special .hud-mid {
+  .hud .hud-mid,
+  #app[data-world] .hud .hud-mid {
     grid-column: 2;
     grid-row: 1;
     padding: 4px 7px;
   }
 
-  .hud.hud-special .hud-name {
+  .hud .hud-name {
     font-size: 15px;
     line-height: 1.25;
-    padding-right: 46px;
   }
 
-  .hud.hud-special .hud-sub {
+  .hud.hud-has-stars .hud-name {
+    margin-right: 46px;
+  }
+
+  .hud .hud-sub {
     gap: 4px;
   }
 
-  .hud.hud-special .hud-left {
+  .hud .hud-left {
     font-size: 11.5px;
     line-height: 1.25;
   }
 
-  .hud.hud-special .hud-label {
+  .hud .hud-label {
     font-size: 9.5px;
     padding: 1px 4px;
   }
 
-  .hud.hud-special .hud-stars {
+  .hud .hud-stars {
     grid-column: 2;
     grid-row: 1;
     justify-self: end;
@@ -1176,20 +1177,62 @@ button {
     z-index: 1;
   }
 
-  .hud.hud-special .info-btn {
+  .hud .info-btn,
+  .hud .tutorial-skip-btn {
     grid-column: 3;
     grid-row: 1;
+  }
+
+  .hud .info-btn {
     width: 44px;
   }
 
-  .hud.hud-special .settings-btn {
+  .hud .settings-btn {
     grid-column: 4;
     grid-row: 1;
+  }
+
+  /* Key levels on phone widths (< 600 px): show badge as icon (with aria-label) and compact
+     key chips ("noch " hidden visually, kept in aria-label/textContent) so cube count, up to
+     two key chips, and badge fit inside the single-row 56 px HUD without clipping. */
+  .hud.hud-has-keys .hud-label {
+    padding: 2px 4px;
+  }
+
+  .hud.hud-has-keys .hud-label .level-label-text {
+    display: none;
+  }
+
+  .hud .key-hud {
+    gap: 2px;
+  }
+
+  .hud .key-chip {
+    gap: 2px;
+    padding: 1px 4px 1px 3px;
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
+  .hud .key-chip .key-dot {
+    width: 7px;
+    height: 7px;
+    box-shadow: 0 0 0 1px #fff;
+  }
+
+  .hud .key-chip .key-glyph {
+    width: 10px;
+    height: 10px;
+  }
+
+  .hud .key-chip .key-prefix {
+    display: none;
   }
 }
 
 /* On narrow phones (< 400 px), show the special badge as its lightning icon so long counters
-   ("260 Würfel · 0 Raketen") fit beside it in the single-row 56 px HUD. */
+   ("260 Würfel · 0 Raketen") fit beside it in the single-row 56 px HUD, and tighten key-level
+   spacing so 4-digit cube counts + two key chips + badge icon fit within 360 px. */
 @media (max-width: 399px) {
   .hud.hud-special .hud-label {
     padding: 2px 5px;
@@ -1197,6 +1240,29 @@ button {
 
   .hud.hud-special .hud-label .level-label-text {
     display: none;
+  }
+
+  .hud.hud-has-keys {
+    padding: 12px 6px 0;
+    column-gap: 4px;
+  }
+
+  .hud.hud-has-keys .hud-mid,
+  #app[data-world] .hud.hud-has-keys .hud-mid {
+    padding: 4px 5px;
+  }
+
+  .hud.hud-has-keys .hud-sub {
+    gap: 3px;
+  }
+
+  .hud.hud-has-keys .hud-left {
+    font-size: 10.5px;
+  }
+
+  .hud.hud-has-keys .key-chip .key-dot {
+    width: 6px;
+    height: 6px;
   }
 }
 
@@ -3732,9 +3798,10 @@ button {
   font-size: 13px;
 }
 
-/* Compact short phone viewports (e.g. 360x640): keep all 6 item slots >= 44 px and prevent the
-   back row of cannons from being pushed below the viewport. */
-@media (max-width: 599px) and (max-height: 690px) {
+/* Compact short phone viewports (up to 760 px tall, e.g. 360x640, 360x700, 412x700, 412x732):
+   keep all 6 item slots >= 44 px and prevent the back row of cannons from being pushed below
+   the viewport in sandstorm and PvP. Large phones (e.g. 412x915) stay unchanged. */
+@media (max-width: 599px) and (max-height: 760px) {
   .item-bar {
     margin-top: 6px;
     gap: 4px;
@@ -3748,6 +3815,12 @@ button {
 
   .sandstorm-hud {
     padding-top: 4px;
+  }
+
+  .pvp-hud {
+    margin-top: 4px;
+    padding: 4px 8px;
+    row-gap: 2px;
   }
 
   .board {

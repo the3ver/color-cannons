@@ -2544,7 +2544,9 @@ describe('App (jsdom)', () => {
         expect(hud.classList.contains('hud-special')).toBe(c.expectedId === 'special');
         expect(hudBadge.hidden).toBe(false);
         expect(hudBadge.dataset.levelLabel).toBe(c.expectedId);
+        expect(hudBadge.getAttribute('aria-label')).toBe(c.expectedText);
         expect(hudBadge.querySelector('.level-label-text')?.textContent).toBe(c.expectedText);
+        expect(hudBadge.querySelector('.level-label-icon')?.getAttribute('aria-hidden')).toBe('true');
         expect(hudBadge.querySelector('.level-label-icon svg')).not.toBeNull();
       }
 
@@ -2554,6 +2556,7 @@ describe('App (jsdom)', () => {
       const tutBadge = root.querySelector<HTMLElement>('.hud .hud-label')!;
       expect(root.querySelector<HTMLElement>('.hud')!.classList.contains('hud-special')).toBe(false);
       expect(tutBadge.hidden).toBe(true);
+      expect(tutBadge.getAttribute('aria-label')).toBeNull();
     });
   });
 
@@ -2641,6 +2644,45 @@ describe('App (jsdom)', () => {
       flushFrames(3000);
       expect(root.dataset.items).toContain('rocket:0');
       expect(root.dataset.items).toContain('net:0');
+    });
+  });
+
+  describe('CSS compatibility (WebView minSdk 24)', () => {
+    it('does not use :has() selector in src/style.css', () => {
+      const css = readFileSync('src/style.css', 'utf8');
+      expect(css.includes(':has(')).toBe(false);
+    });
+
+    it('toggles .hud-has-stars and .hud-has-keys classes on .hud and preserves key-chip aria-label', () => {
+      new App(root, { level: 111 });
+      flushFrames(1000);
+      const hud = root.querySelector<HTMLElement>('.hud')!;
+      expect(hud.classList.contains('hud-has-stars')).toBe(true);
+      expect(hud.classList.contains('hud-has-keys')).toBe(true);
+      const chips = [...root.querySelectorAll<HTMLElement>('.key-chip')];
+      expect(chips.length).toBe(2);
+      for (const chip of chips) {
+        expect(chip.textContent?.trim()).toBe(`noch ${chip.dataset.keyLeft}`);
+        expect(chip.getAttribute('aria-label')).toBe(`noch ${chip.dataset.keyLeft}`);
+        expect(chip.querySelector('.key-prefix')?.textContent).toBe('noch ');
+      }
+
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { level: 1 });
+      flushFrames(2000);
+      const hud1 = root.querySelector<HTMLElement>('.hud')!;
+      expect(hud1.classList.contains('hud-has-stars')).toBe(true);
+      expect(hud1.classList.contains('hud-has-keys')).toBe(false);
+
+      root.replaceChildren();
+      rafQueue = [];
+      localStorage.removeItem(TUTORIAL_KEY);
+      new App(root);
+      flushFrames(3000);
+      const hudTut = root.querySelector<HTMLElement>('.hud')!;
+      expect(hudTut.classList.contains('hud-has-stars')).toBe(false);
+      expect(hudTut.classList.contains('hud-has-keys')).toBe(false);
     });
   });
 });

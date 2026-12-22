@@ -1928,7 +1928,7 @@ export class App {
     this.setHudLabel(
       tutorialStage !== undefined ? undefined : (levelLabel(level.id) ?? (level.kind ? levelLabelForKind(level.kind) : undefined)),
     );
-    this.hudStars.hidden = tutorialStage !== undefined;
+    this.setHudStarsVisible(tutorialStage === undefined);
     this.tutorialSkipBtn.hidden = tutorialStage === undefined;
     this.winOverlay.hidden = true;
     this.acc = 0;
@@ -1940,11 +1940,17 @@ export class App {
     this.introduceMechanics(tutorialStage !== undefined);
   }
 
+  private setHudStarsVisible(visible: boolean): void {
+    this.hudStars.hidden = !visible;
+    this.hudEl.classList.toggle('hud-has-stars', visible);
+  }
+
   private setHudLabel(label: LevelLabel | undefined): void {
     this.hudEl.classList.toggle('hud-special', label?.id === 'special');
     if (!label) {
       this.hudLabel.hidden = true;
       delete this.hudLabel.dataset.levelLabel;
+      this.hudLabel.removeAttribute('aria-label');
       this.hudLabel.replaceChildren();
       return;
     }
@@ -2044,7 +2050,7 @@ export class App {
     this.root.dataset.status = 'playing';
     this.hudName.textContent = spec.name;
     this.setHudLabel(levelLabel(spec.id));
-    this.hudStars.hidden = false;
+    this.setHudStarsVisible(true);
     this.tutorialSkipBtn.hidden = true;
     this.winOverlay.hidden = true;
     this.acc = 0;
@@ -2915,18 +2921,23 @@ export class App {
     const counts = activeColorCounts(state);
     this.root.dataset.colorCounts = state.remaining.join(',');
     const sig = keys.map((k) => `${k}:${counts[k] ?? 0}:${storm ? 1 : 0}`).join('|');
+    this.hudEl.classList.toggle('hud-has-keys', keys.length > 0);
     if (this.keyHud.dataset.sig === sig) return;
     this.keyHud.dataset.sig = sig;
     this.keyHud.hidden = keys.length === 0;
     this.keyHud.replaceChildren(
       ...keys.map((k) => {
+        const count = counts[k] ?? 0;
         const chip = el('span', 'key-chip');
         chip.style.setProperty('--key-color', storm ? hexCss(SANDSTORM_CUBE_HEX) : hexCss(palette[k]!));
         chip.dataset.keyColor = String(k);
-        chip.dataset.keyLeft = String(counts[k] ?? 0);
+        chip.dataset.keyLeft = String(count);
+        chip.setAttribute('aria-label', `noch ${count}`);
         const glyph = el('span', 'key-glyph-wrap');
         glyph.innerHTML = lockGlyphSvg(k);
-        chip.append(el('span', 'key-dot'), glyph, document.createTextNode(`noch ${counts[k] ?? 0}`));
+        const prefix = el('span', 'key-prefix');
+        prefix.textContent = 'noch ';
+        chip.append(el('span', 'key-dot'), glyph, prefix, document.createTextNode(String(count)));
         return chip;
       }),
     );
@@ -3245,7 +3256,7 @@ export class App {
     this.root.dataset.pvpView = '';
     this.hudName.textContent = `PvP · ${level.id}. ${level.name}`;
     this.setHudLabel(levelLabel(level.id));
-    this.hudStars.hidden = true;
+    this.setHudStarsVisible(false);
     this.tutorialSkipBtn.hidden = true;
     this.resetMechanicUi(); // no "i", toast or cards in a match: they would pause the local simulation
 
@@ -4010,7 +4021,9 @@ function levelLabelSvg(id: LevelLabelId): string {
 
 function fillLevelLabelEl(target: HTMLElement, label: LevelLabel): void {
   target.dataset.levelLabel = label.id;
+  target.setAttribute('aria-label', label.text);
   const icon = el('span', 'level-label-icon');
+  icon.setAttribute('aria-hidden', 'true');
   icon.innerHTML = levelLabelSvg(label.id);
   target.replaceChildren(icon, el('span', 'level-label-text', label.text));
 }

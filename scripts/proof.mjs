@@ -5955,6 +5955,8 @@ try {
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   exitGuard.markCompleted();
   console.log(`proof screenshots in ${OUT}/`);
+} catch (err) {
+  exitGuard.onError(err);
 } finally {
   await browser?.close();
   server.kill();

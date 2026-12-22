@@ -34,7 +34,7 @@ export function isBlocked(state: GameState): boolean {
     if (s.color === null) return false; // Joker hits any color
     mask |= 1 << s.color;
   }
-  return visibleColorMask(state.grid, mask) === 0;
+  return visibleColorMask(state.grid, mask, 0, state.shieldOf) === 0;
 }
 
 /** Greedy strategy: whenever a slot is free, tap the leftmost non-empty front column. */
@@ -90,8 +90,8 @@ export function isAttentiveBlocked(state: GameState): boolean {
     }
   }
   if (mask === 0) return true;
-  if (visibleColorMask(state.grid, mask, 0) !== 0) return false;
-  return !state.level.mechanics?.tilt || visibleColorMask(state.grid, mask, MAX_TILT) === 0;
+  if (visibleColorMask(state.grid, mask, 0, state.shieldOf) !== 0) return false;
+  return !state.level.mechanics?.tilt || visibleColorMask(state.grid, mask, MAX_TILT, state.shieldOf) === 0;
 }
 
 /**
@@ -101,7 +101,10 @@ export function isAttentiveBlocked(state: GameState): boolean {
 export function tryTiltForVisibility(state: GameState, colorMask: number, targetMask = colorMask): boolean {
   if (!state.level.mechanics?.tilt || colorMask === 0 || targetMask === 0) return false;
   const altTilt = state.tilt === MAX_TILT ? 0 : MAX_TILT;
-  if (visibleColorMask(state.grid, colorMask, state.tilt) === 0 && visibleColorMask(state.grid, targetMask, altTilt) !== 0) {
+  if (
+    visibleColorMask(state.grid, colorMask, state.tilt, state.shieldOf) === 0 &&
+    visibleColorMask(state.grid, targetMask, altTilt, state.shieldOf) !== 0
+  ) {
     state.tilt = altTilt;
     return true;
   }
@@ -159,6 +162,7 @@ export function attentiveAct(state: GameState): void {
     for (let k = 0; k < list.length; k++) {
       const i = list[k]!;
       if (hasReserved && state.reserved.has(i)) continue;
+      if (state.shieldOf.has(i)) continue;
       const y = (i / sxz) | 0;
       const rest = i - y * sxz;
       const z = (rest / sx) | 0;

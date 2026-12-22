@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { playLevel } from '../src/core/bot';
+import { greedyAct, playWithStrategy } from '../src/core/eval';
 import { createGame, exposedColorMask, firstFreeSlot, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { VoxelGrid } from '../src/core/grid';
 import { checkLevel } from '../src/levels/check';
@@ -355,6 +356,110 @@ describe('reef shapes (world 5)', () => {
       const colors = new Map<number, number>();
       for (const v of level.voxels) colors.set(v.color, (colors.get(v.color) ?? 0) + 1);
       expect((colors.get(1) ?? 0) + (colors.get(2) ?? 0)).toBeGreaterThan(level.voxels.length / 3);
+    }
+  });
+});
+
+// World 6 (space) shapes: geometry, thickness >= 2, connectivity, determinism, checkLevel, bot & greedy.
+const SPACE_SHAPES: readonly ShapeKind[] = ['spaceship', 'saturn', 'satellite'];
+const SPACE_SIZES = [
+  { x: 18, y: 18, z: 18 },
+  { x: 22, y: 20, z: 18 },
+  { x: 24, y: 24, z: 24 },
+] as const;
+
+function spaceLevel(shape: ShapeKind, size: { x: number; y: number; z: number }, seed = 6100 + size.x * 13): Level {
+  return generateLevel({ id: 960, name: `Weltraum-${shape}`, kind: 'fun', shape, pattern: 'motif', size, colors: 6, seed });
+}
+
+describe('space shapes (world 6)', () => {
+  for (const shape of SPACE_SHAPES) {
+    for (const size of SPACE_SIZES) {
+      const label = `${shape} ${size.x}x${size.y}x${size.z}`;
+
+      it(`${label}: every cube sits in a full 2x2x2 block and the shape is one piece`, () => {
+        const level = spaceLevel(shape, size);
+        expect(thinVoxels(level), label).toBe(0);
+        expect(components(cellSet(level), N6), label).toBe(1);
+      });
+
+      it(`${label}: uses all 6 colors, passes checkLevel, and the bot wins without discarding`, () => {
+        const level = spaceLevel(shape, size);
+        expect(new Set(level.voxels.map((v) => v.color)).size).toBe(6);
+        expect(level.voxels.length).toBeLessThan(5200);
+        expect(checkLevel(level)).toEqual({ ok: true, errors: [], unreachable: [] });
+        const res = playLevel(level, { allowDiscard: false });
+        expect(res.won, `${label} bot win`).toBe(true);
+        expect(res.discards).toBe(0);
+      });
+    }
+
+    it(`${shape} is deterministic per spec and seed`, () => {
+      const size = { x: 22, y: 20, z: 18 };
+      expect(spaceLevel(shape, size, 77)).toEqual(spaceLevel(shape, size, 77));
+    });
+
+    it(`${shape} (motif) achieves >= 95 % greedy win rate over 20 seeds`, () => {
+      const level = spaceLevel(shape, { x: 22, y: 20, z: 18 }, 6200);
+      let wins = 0;
+      for (let k = 0; k < 20; k++) {
+        if (playWithStrategy({ ...level, seed: (level.seed + k) >>> 0 }, greedyAct).won) wins++;
+      }
+      expect(wins / 20, `${shape} greedy wins ${wins}/20`).toBeGreaterThanOrEqual(0.95);
+    });
+  }
+
+  it('spaceship has 4 wide lower fins, narrower fuselage, and tapered nose cone', () => {
+    for (const size of SPACE_SIZES) {
+      const level = spaceLevel('spaceship', size);
+      const spanX = (y: number) => {
+        const xs = level.voxels.filter((v) => v.y === y).map((v) => v.x);
+        return Math.max(...xs) - Math.min(...xs) + 1;
+      };
+      const finSpan = spanX(Math.floor(size.y * 0.2));
+      const hullSpan = spanX(Math.floor(size.y * 0.5));
+      const noseSpan = spanX(Math.floor(size.y * 0.88));
+      expect(finSpan, `fin > hull (${size.x})`).toBeGreaterThan(hullSpan);
+      expect(hullSpan, `hull > nose (${size.x})`).toBeGreaterThan(noseSpan);
+      // Four radial fin tips reach into +/-x and +/-z near the base.
+      const lower = level.voxels.filter((v) => v.y <= Math.floor(size.y * 0.25));
+      expect(lower.some((v) => v.x <= 1)).toBe(true);
+      expect(lower.some((v) => v.x >= size.x - 2)).toBe(true);
+      expect(lower.some((v) => v.z <= 1)).toBe(true);
+      expect(lower.some((v) => v.z >= size.z - 2)).toBe(true);
+    }
+  });
+
+  it('saturn has a tilted ring extending well beyond the central globe', () => {
+    for (const size of SPACE_SIZES) {
+      const level = spaceLevel('saturn', size);
+      const rightRing = level.voxels.filter((v) => v.x >= size.x - 2);
+      const leftRing = level.voxels.filter((v) => v.x <= 1);
+      expect(rightRing.length, `right ring (${size.x})`).toBeGreaterThan(0);
+      expect(leftRing.length, `left ring (${size.x})`).toBeGreaterThan(0);
+      const meanY = (vs: typeof rightRing) => vs.reduce((s, v) => s + v.y, 0) / vs.length;
+      // Ring tilts upward toward +x (0.3 * nx).
+      expect(meanY(rightRing), `tilt (${size.x})`).toBeGreaterThan(meanY(leftRing) + 2);
+    }
+  });
+
+  it('satellite has wide slim solar panels along x, a narrower central bus, and a top dish on a mast', () => {
+    for (const size of SPACE_SIZES) {
+      const level = spaceLevel('satellite', size);
+      const panelEdge = level.voxels.filter((v) => v.x <= 1 || v.x >= size.x - 2);
+      expect(panelEdge.length, `panels (${size.x})`).toBeGreaterThan(0);
+      const panelZs = panelEdge.map((v) => v.z);
+      const panelThicknessZ = Math.max(...panelZs) - Math.min(...panelZs) + 1;
+      expect(panelThicknessZ, `slim panels (${size.x})`).toBeLessThanOrEqual(Math.ceil(size.z * 0.4));
+      // Top dish sits above the central bus, and on taller grids the narrow mast is distinct.
+      const dishSpan = level.voxels.filter((v) => v.y === size.y - 1).length;
+      const bodySpan = level.voxels.filter((v) => v.y === Math.floor(size.y * 0.5)).length;
+      expect(dishSpan, `dish present (${size.x})`).toBeGreaterThan(0);
+      expect(bodySpan, `body+panels wider than dish (${size.x})`).toBeGreaterThan(dishSpan);
+      if (size.y >= 24) {
+        const mastSpan = level.voxels.filter((v) => v.y === Math.floor(size.y * 0.83)).length;
+        expect(dishSpan, `dish wider than mast (${size.x})`).toBeGreaterThan(mastSpan);
+      }
     }
   });
 });

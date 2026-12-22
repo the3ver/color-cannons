@@ -24,6 +24,8 @@ export function toastForEvent(e: GameEvent): MechanicToast | null {
       return { key: 'unlock', text: 'Aufgeschlossen!' };
     case 'clamOpen':
       return { key: 'clam', text: 'Muschel offen!', keyGapTicks: CLAM_TOAST_GAP_TICKS };
+    case 'shieldDown':
+      return { key: 'shield', text: 'Kraftfeld aus!' };
     case 'columnUnlock':
       return { key: 'column', text: 'Spalte frei!' };
     case 'colorCombo':

@@ -144,7 +144,7 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
         const front = state.rows[0][c];
         if (front) frontMask |= 1 << front.color;
       }
-      if (frontMask !== 0 && visibleColorMask(state.grid, frontMask, state.tilt) !== 0) return;
+      if (frontMask !== 0 && visibleColorMask(state.grid, frontMask, state.tilt, state.shieldOf) !== 0) return;
       if (state.level.mechanics?.tilt && frontMask !== 0) {
         let checkMask = frontMask;
         for (let i = 0; i < state.slots.length; i++) {
@@ -387,7 +387,7 @@ function visibleCounts(state: GameState, colorMask: number): number[] {
   const { grid } = state;
   const counts = [0, 0, 0, 0, 0, 0];
   grid.forEachSurfaceCell(null, (i, x, y, z, c) => {
-    if ((colorMask & (1 << c)) !== 0 && !state.reserved.has(i) && isVisible(grid, x, y, z, eye)) counts[c]!++;
+    if ((colorMask & (1 << c)) !== 0 && !state.reserved.has(i) && !state.shieldOf.has(i) && isVisible(grid, x, y, z, eye)) counts[c]!++;
   });
   return counts;
 }

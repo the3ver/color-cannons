@@ -38,7 +38,10 @@ export type ShapeKind =
   | 'pavilion'
   | 'coral'
   | 'jellyfish'
-  | 'nautilus';
+  | 'nautilus'
+  | 'spaceship'
+  | 'saturn'
+  | 'satellite';
 export type PatternKind =
   | 'stripes'
   | 'checker'
@@ -263,6 +266,59 @@ function inJellyfish(x: number, y: number, z: number, size: Size3): boolean {
 
 function inNautilus(x: number, y: number, z: number, size: Size3): boolean {
   return nautilusWhorl(x, y, z, size) >= 0;
+}
+
+function inSpaceship(x: number, y: number, z: number, size: Size3): boolean {
+  const ny = (y + 0.5) / size.y;
+  const nx = (x + 0.5) / (size.x / 2) - 1;
+  const nz = (z + 0.5) / (size.z / 2) - 1;
+  const r = Math.hypot(nx, nz);
+  // Cylindrical fuselage tapering to a rounded nose cone above t = 0.55.
+  if (ny >= 0.12) {
+    const t = (ny - 0.12) / 0.88;
+    const rad = t <= 0.55 ? 0.5 : 0.5 * Math.sqrt(Math.max(0, 1 - ((t - 0.55) / 0.45) ** 2));
+    if (r <= rad) return true;
+  }
+  // Engine nozzle at the base.
+  if (ny < 0.16 && r <= 0.36) return true;
+  // Four radial tail fins along +/-x and +/-z.
+  if (ny < 0.42) {
+    const reach = 1 - (0.5 * ny) / 0.42;
+    const hwX = Math.max(0.13, 2.01 / size.x);
+    const hwZ = Math.max(0.13, 2.01 / size.z);
+    if ((Math.abs(nz) <= hwZ && Math.abs(nx) <= reach) || (Math.abs(nx) <= hwX && Math.abs(nz) <= reach)) return true;
+  }
+  return false;
+}
+
+function inSaturn(x: number, y: number, z: number, size: Size3): boolean {
+  const ny = (y + 0.5) / size.y;
+  const nx = (x + 0.5) / (size.x / 2) - 1;
+  const nz = (z + 0.5) / (size.z / 2) - 1;
+  const sy = 2 * ny - 1;
+  if (Math.hypot(nx / 0.66, sy / 0.92, nz / 0.66) <= 1) return true;
+  const r = Math.hypot(nx, nz);
+  return r >= 0.6 && r <= 1 && Math.abs((sy * size.y) / 2 - 0.3 * ((nx * size.x) / 2)) <= 1.3;
+}
+
+function inSatellite(x: number, y: number, z: number, size: Size3): boolean {
+  const ny = (y + 0.5) / size.y;
+  const nx = (x + 0.5) / (size.x / 2) - 1;
+  const nz = (z + 0.5) / (size.z / 2) - 1;
+  const sy = 2 * ny - 1;
+  const ax = Math.abs(nx);
+  const ay = Math.abs(sy);
+  const az = Math.abs(nz);
+  // Central bus.
+  if (ax <= 0.34 && ay <= 0.62 && az <= 0.5) return true;
+  // Solar-wing arms.
+  if (ax <= 0.5 && ay <= 0.12 && az <= 0.16) return true;
+  // Twin solar panels along +/-x.
+  if (ax >= 0.44 && ay <= 0.44 && az <= Math.max(0.16, 2.01 / size.z)) return true;
+  const r = Math.hypot(nx, nz);
+  // Antenna mast and top dish.
+  if (sy > 0.55 && sy < 0.8 && r <= 0.16) return true;
+  return sy >= 0.72 && r <= 0.42;
 }
 
 /**
@@ -654,6 +710,12 @@ function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3)
       return inThickShape(inJellyfish, x, y, z, size);
     case 'nautilus':
       return inThickShape(inNautilus, x, y, z, size);
+    case 'spaceship':
+      return inThickShape(inSpaceship, x, y, z, size);
+    case 'saturn':
+      return inThickShape(inSaturn, x, y, z, size);
+    case 'satellite':
+      return inThickShape(inSatellite, x, y, z, size);
   }
 }
 
@@ -1064,6 +1126,27 @@ function makePatternColor(
           if (t >= 0.97) return 3; // green aperture lip
           if (t >= 0.6) return stripe === 0 ? 1 : 2; // orange tiger stripes on the yellow outer whorl
           return stripe === 0 ? 5 : 4; // violet / blue inner whorl
+        }
+        if (shape === 'spaceship') {
+          if (ny < 0.16 && r <= 0.36) return 3; // green engine nozzle
+          if (ny < 0.42 && (ny < 0.12 || r > 0.5)) return Math.abs(nx) >= Math.abs(nz) ? 1 : 5; // orange / violet fins
+          const t = (ny - 0.12) / 0.88;
+          if (t >= 0.62) return 0; // red nose cone
+          return Math.floor(y / 2) % 2 === 0 ? 4 : 2; // blue / yellow striped fuselage
+        }
+        if (shape === 'saturn') {
+          const sy = 2 * ny - 1;
+          if (Math.hypot(nx / 0.66, sy / 0.92, nz / 0.66) > 1) return r < 0.8 ? 4 : 5; // blue / violet tilted ring
+          if (sy >= 0.62) return 3; // green top polar cap
+          return ([1, 2, 0] as const)[Math.floor(y / 2) % 3]!; // orange / yellow / red planet bands
+        }
+        if (shape === 'satellite') {
+          const sy = 2 * ny - 1;
+          if (sy >= 0.72) return 0; // red dish
+          if (sy > 0.62) return 3; // green antenna mast
+          if (Math.abs(nx) >= 0.44) return ((Math.floor(x / 2) + Math.floor(y / 2)) & 1) === 0 ? 4 : 5; // blue / violet solar panels
+          if (Math.abs(nx) > 0.34) return 3; // green arms
+          return Math.floor(y / 2) % 2 === 0 ? 2 : 1; // yellow / orange body
         }
         return palette[Math.floor((x + y + z) / 2) % n]!;
       };

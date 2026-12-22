@@ -34,6 +34,8 @@ const slots = Number(params.get('slots'));
 if (slots === 3 || slots === 4) mechanics.slots = slots;
 // Proof helper: clams (Muschel) on every level, e.g. ?level=20&clams=1.
 if (params.get('clams') === '1') mechanics.clams = true;
+// Proof helper: force fields (Kraftfeld) on every level, e.g. ?level=20&shields=1.
+if (params.get('shields') === '1') mechanics.shields = true;
 if (Object.keys(mechanics).length > 0) opts.mechanics = mechanics;
 
 new App(root, opts);

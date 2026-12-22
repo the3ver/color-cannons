@@ -510,6 +510,128 @@ export function specialIconSvg(icon: SpecialIconId): string {
   return rocketSvg();
 }
 
+/** Look of the Kraftfeld: a faint honeycomb bubble around each generator. */
+export const SHIELD_LOOK = {
+  /** Sphere radius in cube units: covers the cubes of the field (centre distance 3). */
+  radius: 3.6,
+  color: '#bdefff',
+  /** Alpha in the middle of a honeycomb cell, on a honeycomb line and at the rim; never above 0.18 so cube colors stay true. */
+  faceAlpha: 0.03,
+  lineAlpha: 0.13,
+  rimAlpha: 0.18,
+} as const;
+
+/** Instanced force-field bubbles, one per generator. One draw call. */
+export class ShieldOverlay {
+  readonly geometry = new THREE.SphereGeometry(SHIELD_LOOK.radius, 32, 20);
+  readonly material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uColor: { value: new THREE.Color(SHIELD_LOOK.color) },
+      uAlpha: { value: new THREE.Vector3(SHIELD_LOOK.faceAlpha, SHIELD_LOOK.lineAlpha, SHIELD_LOOK.rimAlpha) },
+    },
+    vertexShader: `
+varying vec3 vNormal2;
+varying vec3 vView;
+varying vec3 vDir;
+void main() {
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  vDir = normalize(position);
+  vNormal2 = normalize(normalMatrix * normal);
+  vView = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: `
+uniform vec3 uColor;
+uniform vec3 uAlpha;
+varying vec3 vNormal2;
+varying vec3 vView;
+varying vec3 vDir;
+// Distance to the nearest honeycomb edge (0 = on the edge).
+float hexEdge(vec2 p) {
+  const vec2 s = vec2(1.0, 1.7320508);
+  vec2 a = mod(p, s) - s * 0.5;
+  vec2 b = mod(p - s * 0.5, s) - s * 0.5;
+  vec2 q = abs(dot(a, a) < dot(b, b) ? a : b);
+  return 0.5 - max(q.x, dot(q, s * 0.5));
+}
+void main() {
+  // Honeycomb projected along the dominant axis (cube map), so it stays even at the poles.
+  vec3 d = abs(vDir);
+  vec2 uv = d.x > d.y && d.x > d.z ? vDir.zy / d.x : d.y > d.z ? vDir.xz / d.y : vDir.xy / d.z;
+  float line = 1.0 - smoothstep(0.03, 0.09, hexEdge(uv * 3.5));
+  float rim = pow(1.0 - abs(dot(normalize(vNormal2), normalize(vView))), 2.0);
+  float alpha = max(mix(uAlpha.x, uAlpha.y, line), uAlpha.z * smoothstep(0.15, 0.7, rim));
+  gl_FragColor = vec4(uColor, alpha);
+  #include <colorspace_fragment>
+}`,
+  });
+
+  create(generators: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(1, generators));
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.raycast = () => {}; // pickCube only targets the cube mesh
+    return mesh;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+/** Antenna glyph without a disc behind it, so the generator's cube color stays readable around it. */
+function antennaTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  if (g) {
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    const shape = new Path2D();
+    shape.moveTo(42, 112);
+    shape.lineTo(64, 44);
+    shape.lineTo(86, 112);
+    shape.moveTo(52, 82);
+    shape.lineTo(76, 82);
+    const waves = new Path2D();
+    for (const r of [24, 40]) {
+      waves.moveTo(64 + Math.cos(-0.7) * r, 36 + Math.sin(-0.7) * r);
+      waves.arc(64, 36, r, -0.7, 0.7);
+      waves.moveTo(64 + Math.cos(Math.PI - 0.7) * r, 36 + Math.sin(Math.PI - 0.7) * r);
+      waves.arc(64, 36, r, Math.PI - 0.7, Math.PI + 0.7);
+    }
+    for (const [color, extra] of [
+      ['#140e28', 9],
+      ['#ffffff', 0],
+    ] as const) {
+      g.strokeStyle = color;
+      g.fillStyle = color;
+      g.lineWidth = 8 + extra;
+      g.stroke(shape);
+      g.lineWidth = 6 + extra;
+      g.stroke(waves);
+      g.beginPath();
+      g.arc(64, 36, 11 + extra / 2, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Floating billboard antenna over each Kraftfeld generator (a MarkerBase kind, one draw call). */
+export class AntennaMarkers extends MarkerBase {
+  constructor() {
+    super(antennaTexture(), { glow: 0x9ee8ff, speed: 1.4, mix: 0.8 }, { halo: false });
+  }
+}
+
 /** Look of the Muschel shell (shared by the texture, the overlay and the tests). */
 export const CLAM_LOOK = {
   /** Box edge: a bit larger than the cube (1), so a closed shell hides the cube's color completely. */

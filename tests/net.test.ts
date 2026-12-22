@@ -254,15 +254,12 @@ describe('Fischernetz (net)', () => {
     const idx = [...s.clamCells][0]!;
     for (let i = 0; i < CLAM_CYCLE_TICKS && isClamOpen(s, idx); i++) step(s);
     expect(isClamOpen(s, idx)).toBe(false);
-    const sx = s.grid.size.x;
-    const sxz = sx * s.grid.size.z;
-    const y = Math.floor(idx / sxz);
-    const z = Math.floor((idx - y * sxz) / sx);
-    const x = idx - y * sxz - z * sx;
+    const target = s.grid.voxels().find((v) => s.grid.index(v.x, v.y, v.z) === idx)!;
+    expect(target).toBeDefined();
 
-    expect(useItem(s, 'net', { x, y, z })).toBe(true);
+    expect(useItem(s, 'net', target)).toBe(true);
     expect(s.clamCells.has(idx)).toBe(false);
-    expect(s.grid.has(x, y, z)).toBe(false);
+    expect(s.grid.has(target.x, target.y, target.z)).toBe(false);
 
     const mem = newBotMemory();
     for (let i = 0; i < 30_000 && s.status === 'playing'; i++) {

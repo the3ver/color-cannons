@@ -59,7 +59,10 @@ describe('Muschel: Takt', () => {
 
   it('Takt und Karussell-Rotation sind phasenentkoppelt (kein periodisches Vorbeilaufen im geschlossenen Zustand)', () => {
     const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-    expect(gcd(ROTATION_TICKS, CLAM_CYCLE_TICKS)).toBeLessThanOrEqual(CLAM_OPEN_TICKS - PROJECTILE_TICKS);
+    const maxStep = CLAM_OPEN_TICKS - PROJECTILE_TICKS;
+    expect(gcd(ROTATION_TICKS, CLAM_CYCLE_TICKS)).toBeLessThanOrEqual(maxStep);
+    const endspurtRotationTicks = Math.round(BALANCE.endspurt.rotationPeriodSecondsEnd * TICK_HZ);
+    expect(gcd(endspurtRotationTicks, CLAM_CYCLE_TICKS)).toBeLessThanOrEqual(maxStep);
   });
 
   it('meldet clamOpen genau beim Öffnen', () => {

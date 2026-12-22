@@ -1117,6 +1117,29 @@ button {
   text-shadow: 0 2px 4px rgba(255, 183, 3, 0.25);
 }
 
+/* Special-level HUD carries longer counter text ("288 Würfel · 0 Raketen") plus the "Spezial" badge:
+   on phone widths (< 600 px), place .hud-mid on its own full-width row below the top controls so
+   cube count, item counter, badge, and stars stay fully readable without changing regular levels. */
+@media (max-width: 599px) {
+  .hud.hud-special {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .hud.hud-special .hud-mid {
+    order: 10;
+    flex: 1 0 100%;
+  }
+
+  .hud.hud-special .hud-sub {
+    justify-content: space-between;
+  }
+
+  .hud.hud-special .hud-stars {
+    margin-inline: auto;
+  }
+}
+
 .board {
   position: relative;
   margin-top: auto;

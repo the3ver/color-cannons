@@ -1102,11 +1102,13 @@ try {
     await page.waitForTimeout(150);
     const lastCheck = await page.evaluate((sel) => {
       const btn = document.querySelector(sel);
+      const nav = document.querySelector('.world-nav');
       const rect = btn?.getBoundingClientRect();
+      const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
       return {
         exists: Boolean(btn),
         locked: btn?.classList.contains('locked') ?? true,
-        inView: Boolean(rect && rect.top >= 0 && rect.bottom <= window.innerHeight),
+        inView: Boolean(rect && rect.top >= navBottom && rect.bottom <= window.innerHeight),
       };
     }, lastBtn);
     if (!lastCheck.exists || lastCheck.locked || !lastCheck.inView) {
@@ -1624,12 +1626,21 @@ try {
     // 360px layout check in rockets-only mode.
     await page.setViewportSize({ width: 360, height: 780 });
     await page.waitForTimeout(150);
-    const spOverlap = await page.evaluate(() => {
+    const spHud360 = await page.evaluate(() => {
       const hud = document.querySelector('.hud').getBoundingClientRect();
       const bar = document.querySelector('.item-bar').getBoundingClientRect();
-      return hud.bottom > bar.top;
+      const left = document.querySelector('.hud .hud-left');
+      const stars = document.querySelector('.hud .hud-stars');
+      return {
+        overlap: hud.bottom > bar.top,
+        leftText: left?.textContent?.trim() ?? '',
+        leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
+        starsClipped: stars ? stars.scrollWidth > stars.clientWidth + 1 : true,
+      };
     });
-    if (spOverlap) throw new Error('rockets-only item-bar overlaps HUD at 360px');
+    if (spHud360.overlap || spHud360.leftClipped || spHud360.starsClipped) {
+      throw new Error(`rockets-only 360px HUD check failed: ${JSON.stringify(spHud360)}`);
+    }
     await capture(page, { path: `${OUT}/17d-special-360.png` });
     await page.setViewportSize(phone.viewport);
 
@@ -3151,6 +3162,7 @@ try {
         const info = await lp.evaluate(() => {
           const badge = document.querySelector('.hud .hud-label');
           const name = document.querySelector('.hud .hud-name');
+          const left = document.querySelector('.hud .hud-left');
           const bg = badge ? getComputedStyle(badge).backgroundColor : '';
           return {
             hidden: badge ? badge.hidden : true,
@@ -3159,6 +3171,10 @@ try {
             hasSvg: Boolean(badge?.querySelector('.level-label-icon svg')),
             bg,
             badgeClipped: badge ? badge.scrollWidth > badge.clientWidth + 1 : true,
+            leftText: left?.textContent?.trim() ?? '',
+            leftScrollWidth: left?.scrollWidth ?? 0,
+            leftClientWidth: left?.clientWidth ?? 0,
+            leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
             nameText: name?.textContent?.trim() ?? '',
             nameScrollWidth: name?.scrollWidth ?? 0,
             nameClientWidth: name?.clientWidth ?? 0,
@@ -3171,6 +3187,7 @@ try {
           !info.hasSvg ||
           info.bg === 'rgba(0, 0, 0, 0)' ||
           info.badgeClipped ||
+          (expectedId === 'special' && info.leftClipped) ||
           info.nameText === '' // long names are cut with an ellipsis (.hud-name) next to the 40 px info button
         ) {
           throw new Error(`level-labels HUD check failed for ${selector}: ${JSON.stringify(info)}`);
@@ -3182,19 +3199,35 @@ try {
         await lp.waitForTimeout(100);
         const hud360 = await lp.evaluate(() => {
           const mid = document.querySelector('.hud-mid').getBoundingClientRect();
-          const stars = document.querySelector('.hud-stars').getBoundingClientRect();
+          const starsEl = document.querySelector('.hud-stars');
+          const stars = starsEl.getBoundingClientRect();
           const gear = document.querySelector('.game .settings-btn').getBoundingClientRect();
           const badge = document.querySelector('.hud .hud-label').getBoundingClientRect();
+          const left = document.querySelector('.hud .hud-left');
           return {
+            midTop: mid.top,
             midRight: mid.right,
             starsLeft: stars.left,
             starsRight: stars.right,
+            starsBottom: stars.bottom,
+            starsClipped: starsEl.scrollWidth > starsEl.clientWidth + 1,
             gearLeft: gear.left,
             badgeRight: badge.right,
             badgeInsideMid: badge.right <= mid.right + 1,
+            leftText: left?.textContent?.trim() ?? '',
+            leftScrollWidth: left?.scrollWidth ?? 0,
+            leftClientWidth: left?.clientWidth ?? 0,
+            leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
           };
         });
-        if (hud360.midRight > hud360.starsLeft + 1 || hud360.starsRight > hud360.gearLeft + 1 || !hud360.badgeInsideMid) {
+        const midOverlapsStars = hud360.midRight > hud360.starsLeft + 1 && hud360.midTop < hud360.starsBottom - 1;
+        if (
+          midOverlapsStars ||
+          hud360.starsRight > hud360.gearLeft + 1 ||
+          hud360.starsClipped ||
+          !hud360.badgeInsideMid ||
+          (expectedId === 'special' && hud360.leftClipped)
+        ) {
           throw new Error(`level-labels 360px HUD overlap for ${selector}: ${JSON.stringify(hud360)}`);
         }
         await lp.click('.hud-back');

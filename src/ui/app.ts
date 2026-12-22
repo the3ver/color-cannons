@@ -212,6 +212,7 @@ export class App {
   private readonly shopScreen = el('section', 'screen shop');
   private readonly pvpScreen = el('section', 'screen pvp');
   private readonly gameScreen = el('section', 'screen game');
+  private readonly hudEl = el('header', 'hud');
   private readonly hudName = el('div', 'hud-name');
   private readonly hudLabel = el('span', 'level-label hud-label');
   private readonly hudStars = el('div', 'hud-stars');
@@ -1363,7 +1364,7 @@ export class App {
   }
 
   private buildGameScreen(): void {
-    const hud = el('header', 'hud');
+    const hud = this.hudEl;
     const back = el('button', 'hud-back', '‹');
     back.setAttribute('aria-label', 'Zurück zur Level-Liste');
     back.addEventListener('click', () => {
@@ -1925,6 +1926,7 @@ export class App {
   }
 
   private setHudLabel(label: LevelLabel | undefined): void {
+    this.hudEl.classList.toggle('hud-special', label?.id === 'special');
     if (!label) {
       this.hudLabel.hidden = true;
       delete this.hudLabel.dataset.levelLabel;

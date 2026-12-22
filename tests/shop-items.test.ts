@@ -45,7 +45,15 @@ function cannonsOf(s: GameState, color: ColorId): number {
 
 describe('shop prices and unlocks (data)', () => {
   it('prices follow the Shop C table and the shop lists items by price', () => {
-    expect(BALANCE.items.prices).toEqual({ turbo: 150, rocket: 180, joker: 220, recolor: 250, net: 400, quake: 2000 });
+    expect(BALANCE.items.prices).toEqual({
+      turbo: 150,
+      rocket: 180,
+      joker: 220,
+      recolor: 250,
+      tractor: 300,
+      net: 400,
+      quake: 2000,
+    });
     const prices = ITEM_IDS.map((id) => ITEMS[id].price);
     expect(prices).toEqual([...prices].sort((a, b) => a - b));
   });
@@ -56,11 +64,26 @@ describe('shop prices and unlocks (data)', () => {
       ['rocket', 1],
       ['joker', 1],
       ['recolor', 2],
+      ['tractor', 6],
       ['net', 5],
       ['quake', 3],
     ]);
     for (const id of ITEM_IDS) {
       if (itemWorldExists(id)) expect(unlockWorldStart(id)).toBe(WORLDS[ITEMS[id].unlockWorld - 1]!.start);
+    }
+  });
+
+  it('Traktorstrahl unlocks with the first level of world 6 (126), never before the world exists', () => {
+    const open = (upTo: number) => (id: number) => id <= upTo;
+    if (itemWorldExists('tractor')) {
+      expect(unlockWorldStart('tractor')).toBe(126);
+      expect(itemUnlocked('tractor', open(125))).toBe(false);
+      expect(itemUnlocked('tractor', open(126))).toBe(true);
+      expect(unlockedItemIds(open(126))).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'tractor', 'net', 'quake']);
+    } else {
+      // Until world 6 (Weltraum) is in WORLDS the tractor beam stays out of the shop, whatever is open.
+      expect(itemUnlocked('tractor', () => true)).toBe(false);
+      expect(unlockedItemIds(() => true)).not.toContain('tractor');
     }
   });
 

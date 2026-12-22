@@ -228,6 +228,6 @@ describe('decay in the saved wallet', () => {
   it('an old save without the decay key loads with 0 decay', () => {
     const raw = JSON.stringify({ coins: 120, items: { rocket: 2, turbo: 1, joker: 0 } });
     const storage = { getItem: (k: string) => (k === WALLET_KEY ? raw : null) };
-    expect(walletInventory(loadWallet(storage))).toEqual({ rocket: 2, turbo: 1, joker: 0, recolor: 0, net: 0, quake: 0 });
+    expect(walletInventory(loadWallet(storage))).toEqual({ rocket: 2, turbo: 1, joker: 0, recolor: 0, tractor: 0, net: 0, quake: 0 });
   });
 });

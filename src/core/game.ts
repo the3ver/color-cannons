@@ -1818,6 +1818,11 @@ function pickNearestTarget(
   return bestIndex === Infinity ? null : { x: bestX, y: bestY, z: bestZ, color: bestColor };
 }
 
+/** Cells a cannon must not target now (grid indices): closed or closing clams. */
+export function blockedCells(state: Pick<GameState, 'clamCells' | 'tick'>): ReadonlySet<number> {
+  return state.clamCells.size > 0 ? unshootableClams(state) : NO_CELLS;
+}
+
 /**
  * Visible, unreserved cube of `color` (or any color for a joker cannon when `null`)
  * nearest to the slot's cannon at the current rotation, or null. Skips clams that are closed
@@ -1829,8 +1834,7 @@ export function findTarget(state: GameState, slot: number, color: ColorId | null
   const center = shapeCenter(level.size);
   const off = worldToGridOffset(slotWorldPosition(level, slot, state.lanes), state.angle, state.tilt);
   const from = { x: center.x + off.x, y: center.y + off.y, z: center.z + off.z };
-  const blocked = state.clamCells.size > 0 ? unshootableClams(state) : NO_CELLS;
-  return pickNearestTarget(grid, state.reserved, blocked, eye, color, from);
+  return pickNearestTarget(grid, state.reserved, blockedCells(state), eye, color, from);
 }
 
 const NO_CELLS: ReadonlySet<number> = new Set();

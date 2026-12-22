@@ -6815,7 +6815,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
-      localStorage.setItem('color-cannons.tutorial.v1', 'done');
+      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
       localStorage.setItem('color-cannons.unlock-all.v1', '1');
     }, PROOF_LEVELS.storageVersion);
     const p = await ctx.newPage();

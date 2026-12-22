@@ -1109,7 +1109,7 @@ const BASE_SPECS: readonly BaseSpec[] = [
     pattern: 'wave-shells',
     size: { x: 20, y: 21, z: 20 },
     colors: 6,
-    seed: 14601,
+    seed: 14603,
   },
   {
     id: 147,

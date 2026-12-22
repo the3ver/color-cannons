@@ -189,6 +189,7 @@ export interface ProofExitGuard {
   lastSection(): string | null;
   onBeforeExit(): void;
   onBrowserDisconnected(): void;
+  onError(err: unknown): void;
   onFatalError(kind: string, err: unknown): void;
 }
 
@@ -206,11 +207,13 @@ export function createProofExitGuard(hooks: ProofGuardHooks): ProofExitGuard {
   let completed = false;
   let currentSection: string | null = null;
   let failed = false;
+  let loggedError = false;
 
-  const fail = (message: string, forceExit: boolean) => {
+  const fail = (message: string, forceExit: boolean, isError = false) => {
     if (completed) return;
-    if (!failed) {
+    if (!failed || (isError && !loggedError)) {
       failed = true;
+      if (isError) loggedError = true;
       hooks.logError(message);
     }
     hooks.setExitCode(1);
@@ -240,9 +243,13 @@ export function createProofExitGuard(hooks: ProofGuardHooks): ProofExitGuard {
         fail(`[proof] FATAL: browser disconnected unexpectedly (last section: ${currentSection ?? 'startup'})`, false);
       }
     },
+    onError(err: unknown) {
+      const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      fail(`[proof] FATAL: section error (last section: ${currentSection ?? 'startup'}): ${detail}`, false, true);
+    },
     onFatalError(kind: string, err: unknown) {
       const detail = err instanceof Error ? (err.stack ?? err.message) : String(err);
-      fail(`[proof] FATAL: ${kind} (last section: ${currentSection ?? 'startup'}): ${detail}`, true);
+      fail(`[proof] FATAL: ${kind} (last section: ${currentSection ?? 'startup'}): ${detail}`, true, true);
     },
   };
 }

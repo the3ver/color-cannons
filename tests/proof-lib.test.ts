@@ -176,9 +176,56 @@ describe('createProofExitGuard & installProofExitGuard', () => {
     expect(logs[0]).toContain('21 shop-items');
     expect(logs[0]).toContain('before completion');
 
-    // Subsequent fatal error still exits non-zero without duplicating log noise
+    // Subsequent fatal error still logs the actual error and exits non-zero
     guard.onFatalError('unhandledRejection', new Error('boom'));
     expect(exited).toBe(1);
+    expect(logs.some((m) => m.includes('boom'))).toBe(true);
+  });
+
+  it('logs the actual section error instead of swallowing it behind browser disconnect in finally', () => {
+    const logs: string[] = [];
+    let code = 0;
+    const guard = createProofExitGuard({
+      logError: (m) => logs.push(m),
+      setExitCode: (c) => {
+        code = c;
+      },
+    });
+    guard.setCurrentSection('17 special-levels');
+    guard.onError(new Error('hud clipped at 360px'));
+    guard.onBrowserDisconnected();
+    guard.onBeforeExit();
+    expect(code).toBe(1);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain('17 special-levels');
+    expect(logs[0]).toContain('hud clipped at 360px');
+    expect(logs[0]).not.toContain('browser disconnected');
+  });
+
+  it('still logs an unhandledRejection error even if browser disconnected fired first', () => {
+    const logs: string[] = [];
+    let code = 0;
+    let exited: number | null = null;
+    const guard = createProofExitGuard({
+      logError: (m) => logs.push(m),
+      setExitCode: (c) => {
+        code = c;
+      },
+      exit: (c) => {
+        exited = c;
+      },
+    });
+    guard.setCurrentSection('17 special-levels');
+    guard.onBrowserDisconnected();
+    guard.onFatalError('unhandledRejection', new Error('real section failure'));
+    expect(code).toBe(1);
+    expect(exited).toBe(1);
+    expect(logs.some((m) => m.includes('real section failure'))).toBe(true);
+  });
+
+  it('proof.mjs catches section errors via exitGuard.onError before finally closes the browser', () => {
+    const src = readFileSync(resolve(process.cwd(), 'scripts/proof.mjs'), 'utf8');
+    expect(src).toMatch(/catch\s*\(\s*err\s*\)\s*\{\s*exitGuard\.onError\(err\);\s*\}\s*finally/);
   });
 
   it('ignores beforeExit and browser disconnect once markCompleted() was called', () => {

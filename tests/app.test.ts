@@ -2539,7 +2539,9 @@ describe('App (jsdom)', () => {
       for (const c of cases) {
         root.innerHTML = '';
         new App(root, c.opts);
+        const hud = root.querySelector<HTMLElement>('.hud')!;
         const hudBadge = root.querySelector<HTMLElement>('.hud .hud-label')!;
+        expect(hud.classList.contains('hud-special')).toBe(c.expectedId === 'special');
         expect(hudBadge.hidden).toBe(false);
         expect(hudBadge.dataset.levelLabel).toBe(c.expectedId);
         expect(hudBadge.querySelector('.level-label-text')?.textContent).toBe(c.expectedText);
@@ -2550,6 +2552,7 @@ describe('App (jsdom)', () => {
       localStorage.removeItem(TUTORIAL_KEY);
       new App(root);
       const tutBadge = root.querySelector<HTMLElement>('.hud .hud-label')!;
+      expect(root.querySelector<HTMLElement>('.hud')!.classList.contains('hud-special')).toBe(false);
       expect(tutBadge.hidden).toBe(true);
     });
   });

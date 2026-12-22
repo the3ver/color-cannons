@@ -1721,6 +1721,7 @@ export class App {
     const netsOnly = mode === 'nets-only';
     const bonus = mode === 'bonus';
     this.boardEl.hidden = rocketsOnly || sporesOnly || netsOnly;
+    let visibleSlots = 0;
     for (const [id, { slot, count }] of this.itemEls) {
       const stock = id === 'decay' ? 0 : (this.state?.inventory[id] ?? 0);
       if (rocketsOnly) {
@@ -1737,6 +1738,7 @@ export class App {
         // Locked items stay out of the bar unless the player holds some (proof inventory, old stock).
         slot.hidden = stock <= 0 && !itemUnlocked(id, this.isLevelOpen);
       }
+      if (!slot.hidden) visibleSlots++;
       if (id === 'rocket') {
         slot.setAttribute('aria-label', rocketsOnly ? 'Rakete (unendlich)' : ITEMS.rocket.name);
         count.classList.toggle('infinite', rocketsOnly);
@@ -1750,6 +1752,7 @@ export class App {
         count.classList.toggle('infinite', netsOnly);
       }
     }
+    this.itemBar.classList.toggle('two-col', visibleSlots >= 7);
   }
 
   // ---------- Umfärber, Traktorstrahl and Farb-Beben (choice items) ----------

@@ -3852,9 +3852,10 @@ button {
 }
 
 /* Very short phone viewports (up to 700 px tall, e.g. 360x640, 360x700):
-   wrap 7 item slots into two columns (4+3) so every slot stays 44x44 px without colliding with lanes. */
+   wrap 7+ item slots into two columns (4+3) so every slot stays 44x44 px without colliding with lanes;
+   6 or fewer slots stay a single column as before. */
 @media (max-width: 599px) and (max-height: 700px) {
-  .item-bar {
+  .item-bar.two-col {
     display: grid;
     grid-auto-flow: column;
     grid-template-rows: repeat(4, auto);

@@ -887,23 +887,69 @@ try {
   section('9', 'item-bar', 'game', async () => {
     // Item bar must stay below the back button/HUD and clear of lanes across short and large phone
     // viewports (360x640, 360x700, 360x780, 412x732, 412x915) with safe-area-inset-top at 0 px and 24 px,
-    // keeping every slot >= 44 px.
-    const itemBarCases = [
-      { width: 412, height: 915, safeTop: 0 },
-      { width: 412, height: 915, safeTop: 24, shotName: '9a-items-412-safe24.png' },
-      { width: 412, height: 732, safeTop: 0 },
-      { width: 412, height: 732, safeTop: 24, shotName: '9d-items-412x732.png' },
-      { width: 360, height: 780, safeTop: 0 },
-      { width: 360, height: 780, safeTop: 24, shotName: '9-items-360.png' },
-      { width: 360, height: 700, safeTop: 0 },
-      { width: 360, height: 700, safeTop: 24, shotName: '9c-items-360x700.png' },
-      { width: 360, height: 640, safeTop: 0 },
-      { width: 360, height: 640, safeTop: 24, shotName: '9b-items-360x640.png' },
-    ];
+    // keeping every slot >= 44 px. On very short viewports (<= 700 px tall), 7 slots wrap into 2 columns
+    // while 6 slots stay a single column.
     const allItemsQuery = itemsText(Object.fromEntries(PROOF_LEVELS.itemIds.map((id) => [id, id === 'rocket' ? 2 : 1])));
+    const sixIds = PROOF_LEVELS.itemIds.filter((id) => id !== 'tractor');
+    const sixItemsQuery = itemsText(Object.fromEntries(sixIds.map((id) => [id, id === 'rocket' ? 2 : 1])));
+    const itemBarCases = [
+      { width: 412, height: 915, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 1 },
+      {
+        width: 412,
+        height: 915,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 1,
+        shotName: '9a-items-412-safe24.png',
+      },
+      { width: 412, height: 732, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 1 },
+      {
+        width: 412,
+        height: 732,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 1,
+        shotName: '9d-items-412x732.png',
+      },
+      { width: 360, height: 780, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 1 },
+      {
+        width: 360,
+        height: 780,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 1,
+        shotName: '9-items-360.png',
+      },
+      { width: 360, height: 700, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 2 },
+      {
+        width: 360,
+        height: 700,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 2,
+        shotName: '9c-items-360x700.png',
+      },
+      { width: 360, height: 640, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 2 },
+      {
+        width: 360,
+        height: 640,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 2,
+        shotName: '9b-items-360x640.png',
+      },
+      { width: 360, height: 640, safeTop: 0, query: sixItemsQuery, expectedSlots: sixIds.length, expectedCols: 1 },
+      { width: 360, height: 640, safeTop: 24, query: sixItemsQuery, expectedSlots: sixIds.length, expectedCols: 1 },
+      { width: 360, height: 700, safeTop: 24, query: sixItemsQuery, expectedSlots: sixIds.length, expectedCols: 1 },
+    ];
     for (const tc of itemBarCases) {
       await gp.setViewportSize({ width: tc.width, height: tc.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=${allItemsQuery}`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=${tc.query}`);
       await gp.evaluate((px) => {
         document.documentElement.style.setProperty('--safe-top', `${px}px`);
       }, tc.safeTop);
@@ -916,11 +962,13 @@ try {
         const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
         const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         const minSlotPx = Math.min(...slots.map((r) => Math.min(r.width, r.height)));
+        const cols = new Set(slots.map((r) => Math.round(r.left))).size;
         return {
           back: hit(bar, back),
           hud: hit(bar, hud),
           lanes: lanes.some((l) => hit(bar, l)),
           slots: slots.length,
+          cols,
           minSlotPx: Math.round(minSlotPx),
           slotsInBar: slots.every(
             (r) => r.left >= bar.left - 1 && r.right <= bar.right + 1 && r.top >= bar.top - 1 && r.bottom <= bar.bottom + 1,
@@ -936,16 +984,17 @@ try {
         overlap.hud ||
         overlap.lanes ||
         !overlap.belowBack ||
-        overlap.slots !== PROOF_LEVELS.itemIds.length ||
+        overlap.slots !== tc.expectedSlots ||
+        overlap.cols !== tc.expectedCols ||
         overlap.minSlotPx < 44 ||
         !overlap.slotsInBar
       ) {
         throw new Error(
-          `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
+          `item bar layout mismatch at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px (${tc.expectedSlots} slots, expected ${tc.expectedCols} col): ${JSON.stringify(overlap)}`,
         );
       }
       console.log(
-        `${tc.width}x${tc.height} safe-top=${tc.safeTop}px: item bar ${JSON.stringify(overlap.bar)} (${overlap.slots} slots, min ${overlap.minSlotPx}px) clear of back ${JSON.stringify(overlap.backBox)}, HUD and lanes`,
+        `${tc.width}x${tc.height} safe-top=${tc.safeTop}px: item bar ${JSON.stringify(overlap.bar)} (${overlap.slots} slots, ${overlap.cols} col, min ${overlap.minSlotPx}px) clear of back ${JSON.stringify(overlap.backBox)}, HUD and lanes`,
       );
     }
     await gp.evaluate(() => document.documentElement.style.removeProperty('--safe-top'));

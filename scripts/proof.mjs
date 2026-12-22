@@ -3159,7 +3159,8 @@ try {
       });
       await capture(lp, { path: `${OUT}/28a-labels-list.png` });
 
-      const checkGameLabel = async (selector, expectedId, expectedText, shotFile, expectedWorld = null) => {
+      const hudCheckFailures = [];
+      const checkGameLabel = async (selector, expectedId, expectedText, shotFile, expectedWorld = null, shot360File = null) => {
         await lp.setViewportSize({ width: 412, height: 915 });
         await lp.locator(selector).scrollIntoViewIfNeeded();
         await lp.click(selector);
@@ -3167,91 +3168,135 @@ try {
         await lp.waitForTimeout(250);
         const world = await lp.getAttribute('#app', 'data-world');
         if (world !== expectedWorld) throw new Error(`level-labels: ${selector} expected world ${expectedWorld}, got ${world}`);
-        const info = await lp.evaluate(() => {
-          const badge = document.querySelector('.hud .hud-label');
-          const name = document.querySelector('.hud .hud-name');
-          const left = document.querySelector('.hud .hud-left');
-          const bg = badge ? getComputedStyle(badge).backgroundColor : '';
-          return {
-            hidden: badge ? badge.hidden : true,
-            id: badge?.dataset.levelLabel ?? null,
-            text: badge?.querySelector('.level-label-text')?.textContent?.trim() ?? '',
-            hasSvg: Boolean(badge?.querySelector('.level-label-icon svg')),
-            bg,
-            badgeClipped: badge ? badge.scrollWidth > badge.clientWidth + 1 : true,
-            leftText: left?.textContent?.trim() ?? '',
-            leftScrollWidth: left?.scrollWidth ?? 0,
-            leftClientWidth: left?.clientWidth ?? 0,
-            leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
-            nameText: name?.textContent?.trim() ?? '',
-            nameScrollWidth: name?.scrollWidth ?? 0,
-            nameClientWidth: name?.clientWidth ?? 0,
-          };
-        });
-        if (
-          info.hidden ||
-          info.id !== expectedId ||
-          info.text !== expectedText ||
-          !info.hasSvg ||
-          info.bg === 'rgba(0, 0, 0, 0)' ||
-          info.badgeClipped ||
-          (expectedId === 'special' && info.leftClipped) ||
-          info.nameText === '' // long names are cut with an ellipsis (.hud-name) next to the 40 px info button
-        ) {
-          throw new Error(`level-labels HUD check failed for ${selector}: ${JSON.stringify(info)}`);
-        }
-        await capture(lp, { path: `${OUT}/${shotFile}` });
 
-        // Verify no HUD overlap at narrow 360px viewport.
+        const measureRegularHud = () =>
+          lp.evaluate(() => {
+            const hud = document.querySelector('.hud').getBoundingClientRect();
+            const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+            const nameEl = document.querySelector('.hud .hud-name');
+            const name = nameEl.getBoundingClientRect();
+            const sub = document.querySelector('.hud .hud-sub').getBoundingClientRect();
+            const badge = document.querySelector('.hud .hud-label');
+            const badgeRect = badge.getBoundingClientRect();
+            const textEl = badge.querySelector('.level-label-text');
+            const left = document.querySelector('.hud .hud-left');
+            const starsEl = document.querySelector('.hud-stars');
+            const stars = starsEl.getBoundingClientRect();
+            const infoEl = document.querySelector('.hud .info-btn');
+            const infoRightBound = infoEl && !infoEl.hidden ? infoEl.getBoundingClientRect().left : null;
+            const gear = document.querySelector('.game .settings-btn').getBoundingClientRect();
+            const rightBound = infoRightBound ?? gear.left;
+            const bg = badge ? getComputedStyle(badge).backgroundColor : '';
+            const touchTargets = [...document.querySelectorAll('.hud button:not([hidden])')].map((el) => {
+              const r = el.getBoundingClientRect();
+              return { cls: el.className, w: Math.round(r.width), h: Math.round(r.height) };
+            });
+            const minTouch = touchTargets.reduce((acc, t) => Math.min(acc, t.w, t.h), Infinity);
+            const nameOverlapsStars =
+              !starsEl.hidden && name.right > stars.left + 1 && name.top < stars.bottom - 1 && name.bottom > stars.top + 1;
+            const subOverlapsStars =
+              !starsEl.hidden && sub.right > stars.left + 1 && sub.top < stars.bottom - 1 && sub.bottom > stars.top + 1;
+            return {
+              hudHeight: Math.round(hud.height),
+              hidden: badge ? badge.hidden : true,
+              id: badge?.dataset.levelLabel ?? null,
+              text: textEl?.textContent?.trim() ?? '',
+              textVisible: textEl ? getComputedStyle(textEl).display !== 'none' : false,
+              ariaLabel: badge?.getAttribute('aria-label') ?? null,
+              hasSvg: Boolean(badge?.querySelector('.level-label-icon svg')),
+              bg,
+              badgeClipped: badge ? badge.scrollWidth > badge.clientWidth + 1 : true,
+              badgeInsideMid: badgeRect.right <= mid.right + 1,
+              leftText: left?.textContent?.trim() ?? '',
+              leftScrollWidth: left?.scrollWidth ?? 0,
+              leftClientWidth: left?.clientWidth ?? 0,
+              leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
+              nameText: nameEl?.textContent?.trim() ?? '',
+              nameClientWidth: Math.round(name.width),
+              starsClipped: starsEl.scrollWidth > starsEl.clientWidth + 1,
+              starsRight: Math.round(stars.right),
+              rightBound: Math.round(rightBound),
+              nameOverlapsStars,
+              subOverlapsStars,
+              minTouch,
+            };
+          });
+
+        const info412 = await measureRegularHud();
+        await capture(lp, { path: `${OUT}/${shotFile}` });
+        if (
+          info412.hidden ||
+          info412.id !== expectedId ||
+          info412.text !== expectedText ||
+          !info412.textVisible ||
+          info412.ariaLabel !== expectedText ||
+          !info412.hasSvg ||
+          info412.bg === 'rgba(0, 0, 0, 0)' ||
+          info412.badgeClipped ||
+          !info412.badgeInsideMid ||
+          info412.leftClipped ||
+          info412.starsClipped ||
+          info412.starsRight > info412.rightBound + 1 ||
+          info412.nameOverlapsStars ||
+          info412.subOverlapsStars ||
+          info412.nameText === '' ||
+          info412.hudHeight > 56 ||
+          info412.minTouch < 44
+        ) {
+          hudCheckFailures.push({ selector, vp: '412x915', ...info412 });
+        }
+
+        // Verify HUD text readability & no overlap at narrow 360px viewport.
         await lp.setViewportSize({ width: 360, height: 800 });
         await lp.waitForTimeout(100);
-        const hud360 = await lp.evaluate(() => {
-          const mid = document.querySelector('.hud-mid').getBoundingClientRect();
-          const starsEl = document.querySelector('.hud-stars');
-          const stars = starsEl.getBoundingClientRect();
-          const gear = document.querySelector('.game .settings-btn').getBoundingClientRect();
-          const badge = document.querySelector('.hud .hud-label').getBoundingClientRect();
-          const left = document.querySelector('.hud .hud-left');
-          return {
-            midTop: mid.top,
-            midRight: mid.right,
-            starsLeft: stars.left,
-            starsRight: stars.right,
-            starsBottom: stars.bottom,
-            starsClipped: starsEl.scrollWidth > starsEl.clientWidth + 1,
-            gearLeft: gear.left,
-            badgeRight: badge.right,
-            badgeInsideMid: badge.right <= mid.right + 1,
-            leftText: left?.textContent?.trim() ?? '',
-            leftScrollWidth: left?.scrollWidth ?? 0,
-            leftClientWidth: left?.clientWidth ?? 0,
-            leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
-          };
-        });
-        const midOverlapsStars = hud360.midRight > hud360.starsLeft + 1 && hud360.midTop < hud360.starsBottom - 1;
+        const info360 = await measureRegularHud();
+        if (shot360File) {
+          await capture(lp, { path: `${OUT}/${shot360File}` });
+        }
         if (
-          midOverlapsStars ||
-          hud360.starsRight > hud360.gearLeft + 1 ||
-          hud360.starsClipped ||
-          !hud360.badgeInsideMid ||
-          (expectedId === 'special' && hud360.leftClipped)
+          info360.hidden ||
+          info360.id !== expectedId ||
+          info360.text !== expectedText ||
+          !info360.textVisible ||
+          info360.ariaLabel !== expectedText ||
+          !info360.hasSvg ||
+          info360.badgeClipped ||
+          !info360.badgeInsideMid ||
+          info360.leftClipped ||
+          info360.starsClipped ||
+          info360.starsRight > info360.rightBound + 1 ||
+          info360.nameOverlapsStars ||
+          info360.subOverlapsStars ||
+          info360.nameText === '' ||
+          info360.hudHeight > 56 ||
+          info360.minTouch < 44
         ) {
-          throw new Error(`level-labels 360px HUD overlap for ${selector}: ${JSON.stringify(hud360)}`);
+          hudCheckFailures.push({ selector, vp: '360x800', ...info360 });
         }
         await lp.click('.hud-back');
         await lp.waitForSelector('#app[data-screen="list"]');
       };
 
+      await checkGameLabel('.level-btn[data-level="1"]', 'fun', 'Fun', '28j-labels-world1-fun.png', '1');
       await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '28b-labels-game-bonus.png', '1');
-      await checkGameLabel('.level-btn[data-level="4"]', 'puzzle', 'Rätsel', '28c-labels-game-puzzle.png', '1');
+      await checkGameLabel(
+        '.level-btn[data-level="4"]',
+        'puzzle',
+        'Rätsel',
+        '28c-labels-game-puzzle.png',
+        '1',
+        '28c-labels-game-puzzle-360.png',
+      );
       await checkGameLabel('.level-btn[data-level="26"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
       await checkGameLabel('.level-btn[data-level="53"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
+      await checkGameLabel('.level-btn[data-level="103"]', 'puzzle', 'Rätsel', '28k-labels-world5-puzzle.png', '5');
 
       // Verify all special levels for HUD text clipping and board bottom fit on compact viewports.
       const specialViewports = [
         { width: 360, height: 640 },
         { width: 360, height: 700 },
+        { width: 412, height: 700 },
         { width: 412, height: 732 },
       ];
       const specialFailures = [];
@@ -3276,11 +3321,18 @@ try {
           const m = await lp.evaluate(() => {
             const hud = document.querySelector('.hud').getBoundingClientRect();
             const mid = document.querySelector('.hud-mid').getBoundingClientRect();
+            const nameEl = document.querySelector('.hud .hud-name');
+            const name = nameEl.getBoundingClientRect();
+            const sub = document.querySelector('.hud .hud-sub').getBoundingClientRect();
             const starsEl = document.querySelector('.hud-stars');
             const stars = starsEl.getBoundingClientRect();
+            const infoEl = document.querySelector('.hud .info-btn');
+            const infoLeft = infoEl && !infoEl.hidden ? infoEl.getBoundingClientRect().left : null;
             const gear = document.querySelector('.game .settings-btn').getBoundingClientRect();
+            const rightBound = infoLeft ?? gear.left;
             const badge = document.querySelector('.hud .hud-label');
             const badgeRect = badge.getBoundingClientRect();
+            const textEl = badge.querySelector('.level-label-text');
             const left = document.querySelector('.hud .hud-left');
             const itemBar = document.querySelector('.item-bar')?.getBoundingClientRect();
             const boardEl = document.querySelector('.board');
@@ -3300,6 +3352,10 @@ try {
               return { cls: el.className, w: Math.round(r.width), h: Math.round(r.height) };
             });
             const minTouch = touchTargets.reduce((acc, t) => Math.min(acc, t.w, t.h), Infinity);
+            const nameOverlapsStars =
+              !starsEl.hidden && name.right > stars.left + 1 && name.top < stars.bottom - 1 && name.bottom > stars.top + 1;
+            const subOverlapsStars =
+              !starsEl.hidden && sub.right > stars.left + 1 && sub.top < stars.bottom - 1 && sub.bottom > stars.top + 1;
             return {
               innerHeight: window.innerHeight,
               hudHeight: Math.round(hud.height),
@@ -3307,16 +3363,22 @@ try {
               itemBarTop: itemBar ? Math.round(itemBar.top) : null,
               badgeHidden: badge.hidden,
               badgeId: badge.dataset.levelLabel ?? null,
+              badgeText: textEl?.textContent?.trim() ?? '',
+              badgeTextVisible: textEl ? getComputedStyle(textEl).display !== 'none' : false,
+              ariaLabel: badge.getAttribute('aria-label') ?? null,
               hasSvg: Boolean(badge.querySelector('.level-label-icon svg')),
               badgeClipped: badge.scrollWidth > badge.clientWidth + 1,
               badgeInsideMid: badgeRect.right <= mid.right + 1,
+              nameText: nameEl?.textContent?.trim() ?? '',
+              nameOverlapsStars,
+              subOverlapsStars,
               leftText: left?.textContent?.trim() ?? '',
               leftScrollWidth: left?.scrollWidth ?? 0,
               leftClientWidth: left?.clientWidth ?? 0,
               leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
               starsClipped: starsEl.scrollWidth > starsEl.clientWidth + 1,
               starsRight: Math.round(stars.right),
-              gearLeft: Math.round(gear.left),
+              rightBound: Math.round(rightBound),
               cellCount: visibleCells.length,
               maxCellBottom: Math.round(maxCellBottom),
               minTouch,
@@ -3329,18 +3391,26 @@ try {
           }
           const hudOverlapsBar = m.itemBarTop !== null && m.hudBottom > m.itemBarTop + 1;
           const cellOverflow = m.cellCount > 0 && m.maxCellBottom > m.innerHeight + 1;
+          const badgeTextRequired = vp.width >= 400;
           specialMeasurements.push(
             `${slug}@${vp.width}x${vp.height}:hud=${m.hudHeight},bottom=${m.maxCellBottom}/${m.innerHeight},left=${m.leftScrollWidth}/${m.leftClientWidth},touch>=${m.minTouch}`,
           );
           if (
             m.badgeHidden ||
             m.badgeId !== 'special' ||
+            m.badgeText !== 'Spezial' ||
+            (badgeTextRequired && !m.badgeTextVisible) ||
+            m.ariaLabel !== 'Spezial' ||
             !m.hasSvg ||
             m.badgeClipped ||
             !m.badgeInsideMid ||
+            m.nameText === '' ||
+            m.nameOverlapsStars ||
+            m.subOverlapsStars ||
             m.leftClipped ||
             m.starsClipped ||
-            m.starsRight > m.gearLeft + 1 ||
+            m.starsRight > m.rightBound + 1 ||
+            m.hudHeight > 56 ||
             hudOverlapsBar ||
             cellOverflow ||
             m.minTouch < 44
@@ -3351,14 +3421,101 @@ try {
         await lp.click('.hud-back');
         await lp.waitForSelector('#app[data-screen="list"]');
       }
-      if (specialFailures.length > 0) {
-        throw new Error(`special-level HUD/board check failed:\n${specialFailures.map((f) => JSON.stringify(f)).join('\n')}`);
+
+      // Verify PvP board bottom fit and HUD on compact phone viewports (and unchanged slot size at 412x915).
+      const pvpFailures = [];
+      const pvpMeasurements = [];
+      const pvpGuest = await ctx.newPage();
+      try {
+        await lp.setViewportSize({ width: 412, height: 915 });
+        await lp.goto(`${BASE}?pvpTransport=broadcast&speed=1`);
+        await lp.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+        await lp.click('.pvp-entry-btn[data-pvp-entry="1"]');
+        await lp.waitForSelector('[data-pvp-create="1"]');
+        await lp.click('[data-pvp-create="1"]');
+        await lp.waitForSelector('.pvp-room-code');
+        const roomCode = (await lp.textContent('.pvp-room-code'))?.trim() ?? '';
+        await pvpGuest.goto(`${BASE}?pvpTransport=broadcast&speed=1`);
+        await pvpGuest.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+        await pvpGuest.click('.pvp-entry-btn[data-pvp-entry="1"]');
+        await pvpGuest.waitForSelector('.pvp-code-input');
+        await pvpGuest.fill('.pvp-code-input', roomCode);
+        await pvpGuest.click('[data-pvp-join="1"]');
+        await lp.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+        await pvpGuest.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+        await lp.click('.pvp-level-btn[data-pvp-level="1"]');
+        await pvpGuest.waitForSelector('[data-pvp-remote-ready="true"]');
+        await pvpGuest.click('[data-pvp-ready="1"]');
+        await lp.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+        await lp.waitForTimeout(200);
+
+        const pvpViewports = [
+          { width: 360, height: 640 },
+          { width: 360, height: 700 },
+          { width: 412, height: 700 },
+          { width: 412, height: 732 },
+          { width: 412, height: 915 },
+        ];
+        for (const vp of pvpViewports) {
+          await lp.setViewportSize(vp);
+          await lp.waitForTimeout(100);
+          const m = await lp.evaluate(() => {
+            const hud = document.querySelector('.hud').getBoundingClientRect();
+            const left = document.querySelector('.hud .hud-left');
+            const firstSlot = document.querySelector('.item-bar .item-slot:not([hidden])');
+            const slotSize = firstSlot ? Math.round(firstSlot.getBoundingClientRect().height) : null;
+            const visibleCells = [...document.querySelectorAll('.board .cell')].filter((c) => {
+              const r = c.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            });
+            const maxCellBottom = visibleCells.reduce((acc, c) => Math.max(acc, c.getBoundingClientRect().bottom), 0);
+            const touchTargets = [
+              ...document.querySelectorAll('.hud button:not([hidden])'),
+              ...document.querySelectorAll('.item-bar .item-slot:not([hidden])'),
+            ].map((el) => {
+              const r = el.getBoundingClientRect();
+              return { cls: el.className, w: Math.round(r.width), h: Math.round(r.height) };
+            });
+            const minTouch = touchTargets.reduce((acc, t) => Math.min(acc, t.w, t.h), Infinity);
+            return {
+              innerHeight: window.innerHeight,
+              hudHeight: Math.round(hud.height),
+              leftClipped: left ? left.scrollWidth > left.clientWidth + 1 : true,
+              slotSize,
+              cellCount: visibleCells.length,
+              maxCellBottom: Math.round(maxCellBottom),
+              minTouch,
+            };
+          });
+          if (vp.width === 360 && vp.height === 700) {
+            await capture(lp, { path: `${OUT}/28l-pvp-360x700.png` });
+          }
+          const cellOverflow = m.cellCount > 0 && m.maxCellBottom > m.innerHeight + 1;
+          const largeSlotChanged = vp.height >= 915 && m.slotSize !== null && m.slotSize !== 52;
+          pvpMeasurements.push(
+            `pvp@${vp.width}x${vp.height}:hud=${m.hudHeight},bottom=${m.maxCellBottom}/${m.innerHeight},slot=${m.slotSize},touch>=${m.minTouch}`,
+          );
+          if (m.hudHeight > 56 || m.leftClipped || cellOverflow || m.minTouch < 44 || largeSlotChanged) {
+            pvpFailures.push({ vp: `${vp.width}x${vp.height}`, ...m, cellOverflow, largeSlotChanged });
+          }
+        }
+      } finally {
+        await pvpGuest.close();
+      }
+
+      if (hudCheckFailures.length > 0 || specialFailures.length > 0 || pvpFailures.length > 0) {
+        const parts = [];
+        if (hudCheckFailures.length > 0) parts.push(`regular HUD:\n${hudCheckFailures.map((f) => JSON.stringify(f)).join('\n')}`);
+        if (specialFailures.length > 0) parts.push(`special HUD/board:\n${specialFailures.map((f) => JSON.stringify(f)).join('\n')}`);
+        if (pvpFailures.length > 0) parts.push(`pvp HUD/board:\n${pvpFailures.map((f) => JSON.stringify(f)).join('\n')}`);
+        throw new Error(`section 28 HUD/board checks failed:\n${parts.join('\n')}`);
       }
 
       console.log(
         `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
-          `HUD Bonus, Rätsel, ${PROOF_LEVELS.specials.length} Spezial-Level (360x640/360x700/412x732) + worlds 2-4 clean\n` +
-          `  special metrics: ${specialMeasurements.join(' | ')}`,
+          `HUD Fun/Bonus/Rätsel (W1-W5, 360/412px), ${PROOF_LEVELS.specials.length} Spezial-Level (360x640/360x700/412x700/412x732) + PvP clean\n` +
+          `  special metrics: ${specialMeasurements.join(' | ')}\n` +
+          `  pvp metrics: ${pvpMeasurements.join(' | ')}`,
       );
     } finally {
       await ctx.close();

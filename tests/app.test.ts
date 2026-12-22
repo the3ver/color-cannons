@@ -2544,7 +2544,9 @@ describe('App (jsdom)', () => {
         expect(hud.classList.contains('hud-special')).toBe(c.expectedId === 'special');
         expect(hudBadge.hidden).toBe(false);
         expect(hudBadge.dataset.levelLabel).toBe(c.expectedId);
+        expect(hudBadge.getAttribute('aria-label')).toBe(c.expectedText);
         expect(hudBadge.querySelector('.level-label-text')?.textContent).toBe(c.expectedText);
+        expect(hudBadge.querySelector('.level-label-icon')?.getAttribute('aria-hidden')).toBe('true');
         expect(hudBadge.querySelector('.level-label-icon svg')).not.toBeNull();
       }
 
@@ -2554,6 +2556,7 @@ describe('App (jsdom)', () => {
       const tutBadge = root.querySelector<HTMLElement>('.hud .hud-label')!;
       expect(root.querySelector<HTMLElement>('.hud')!.classList.contains('hud-special')).toBe(false);
       expect(tutBadge.hidden).toBe(true);
+      expect(tutBadge.getAttribute('aria-label')).toBeNull();
     });
   });
 

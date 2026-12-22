@@ -1945,6 +1945,7 @@ export class App {
     if (!label) {
       this.hudLabel.hidden = true;
       delete this.hudLabel.dataset.levelLabel;
+      this.hudLabel.removeAttribute('aria-label');
       this.hudLabel.replaceChildren();
       return;
     }
@@ -4010,7 +4011,9 @@ function levelLabelSvg(id: LevelLabelId): string {
 
 function fillLevelLabelEl(target: HTMLElement, label: LevelLabel): void {
   target.dataset.levelLabel = label.id;
+  target.setAttribute('aria-label', label.text);
   const icon = el('span', 'level-label-icon');
+  icon.setAttribute('aria-hidden', 'true');
   icon.innerHTML = levelLabelSvg(label.id);
   target.replaceChildren(icon, el('span', 'level-label-text', label.text));
 }

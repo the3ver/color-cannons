@@ -30,6 +30,7 @@ async function loadProofLevels() {
       throw new Error('proof requires fun levels covering resonance and drill');
     }
     const { BALANCE } = await vite.ssrLoadModule('/src/core/balance.ts');
+    const { ITEM_IDS } = await vite.ssrLoadModule('/src/core/items.ts');
     const { WORLDS } = await vite.ssrLoadModule('/src/levels/worlds.ts');
     const { SPECIAL_LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/special.ts');
     // First level of each world that is not a bonus level (bonus levels skip the shop); Shop C unlocks follow WORLDS.
@@ -64,12 +65,21 @@ async function loadProofLevels() {
       ...pickMechanicLevels(LEVEL_SPECS),
       storageVersion: STORAGE_VERSION,
       prices: BALANCE.items.prices,
+      itemIds: [...ITEM_IDS],
       netMax: BALANCE.items.net.maxCubes,
       worldStarts: WORLDS.map((w) => w.start),
-      worlds: WORLDS.map(({ id, name, start, end }) => ({ id, name, start, end })),
+      worlds: WORLDS.map(({ id, name, start, end }) => ({
+        id,
+        name,
+        start,
+        end,
+        firstPuzzle: LEVEL_SPECS.find((s) => s.id >= start && s.id <= end && s.kind === 'puzzle')?.id,
+      })),
       levelCount: LEVEL_SPECS.length,
       specialCount: SPECIAL_LEVEL_SPECS.length,
-      specials: SPECIAL_LEVEL_SPECS.map(({ slug, worldId }) => ({ slug, worldId: String(worldId) })),
+      specials: [...SPECIAL_LEVEL_SPECS]
+        .sort((a, b) => a.worldId - b.worldId)
+        .map(({ id, slug, worldId, mode }) => ({ id, slug, world: worldId, worldId: String(worldId), mode })),
       shopLevels,
       keyLevels: LEVEL_SPECS.filter((s) => s.mechanics?.lockStones || s.mechanics?.lockedColumn).map((s) => s.id),
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
@@ -90,6 +100,7 @@ async function loadProofLevels() {
 }
 
 const PROOF_LEVELS = await loadProofLevels();
+const itemsText = (counts = {}) => PROOF_LEVELS.itemIds.map((id) => `${id}:${counts[id] ?? 0}`).join(',');
 
 const PORT = Number(process.env.PROOF_PORT ?? 4179);
 const BASE = `http://127.0.0.1:${PORT}/`;
@@ -778,8 +789,7 @@ try {
     await until(() => !document.querySelector('.found-icon'), 'found icon gone');
     const found = Number(await ds('found'));
     const inv = await ds('items');
-    if (inv !== `turbo:0,rocket:${found},joker:0,recolor:0,net:0,quake:0`)
-      throw new Error(`found ${found} rockets but inventory is ${inv}`);
+    if (inv !== itemsText({ rocket: found })) throw new Error(`found ${found} rockets but inventory is ${inv}`);
     if ((await ds('slots')).includes('rocket') || (await gp.$('.board .rocket-card'))) throw new Error('a rocket landed in the lanes');
     if (await gp.$(`${ROCKET_SLOT}.empty`)) throw new Error('rocket item slot still greyed out');
     if ((await gp.textContent(`${ROCKET_SLOT} .item-count`)) !== String(found))
@@ -814,8 +824,7 @@ try {
     const cubesBefore = Number(await ds('cubes'));
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== `turbo:0,rocket:${found - 1},joker:0,recolor:0,net:0,quake:0`)
-      throw new Error(`release did not use a rocket: ${await ds('items')}`);
+    if ((await ds('items')) !== itemsText({ rocket: found - 1 })) throw new Error(`release did not use a rocket: ${await ds('items')}`);
     const frames = [];
     let boomAt = -1;
     for (let i = 0; i < 24; i++) {
@@ -851,11 +860,7 @@ try {
     await shot({ path: `${OUT}/7g-aim-miss.png` });
     await gp.mouse.up();
     await run(800);
-    if (
-      (await ds('items')) !== 'turbo:0,rocket:3,joker:0,recolor:0,net:0,quake:0' ||
-      (await ds('explosions')) !== '0' ||
-      (await ds('projectiles')) !== '0'
-    ) {
+    if ((await ds('items')) !== itemsText({ rocket: 3 }) || (await ds('explosions')) !== '0' || (await ds('projectiles')) !== '0') {
       throw new Error(`release beside the shape had an effect: items=${await ds('items')} explosions=${await ds('explosions')}`);
     }
     await shot({ path: `${OUT}/7h-miss-unchanged.png` });
@@ -875,8 +880,7 @@ try {
     if (!/^\d+,\d+,\d+$/.test(await ds('aim'))) throw new Error('item slot blocked after lost pointer capture');
     await gp.mouse.up();
     await run(20);
-    if ((await ds('items')) !== 'turbo:0,rocket:2,joker:0,recolor:0,net:0,quake:0')
-      throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
+    if ((await ds('items')) !== itemsText({ rocket: 2 })) throw new Error(`aim after lost capture did not fire: ${await ds('items')}`);
     console.log('lost pointer capture on the item slot ends aiming, next aim fires');
   });
 
@@ -889,9 +893,10 @@ try {
       { width: 360, height: 780, safeTop: 0 },
       { width: 360, height: 780, safeTop: 24, shotName: '9-items-360.png' },
     ];
+    const allItemsQuery = itemsText(Object.fromEntries(PROOF_LEVELS.itemIds.map((id) => [id, id === 'rocket' ? 2 : 1])));
     for (const tc of itemBarCases) {
       await gp.setViewportSize({ width: tc.width, height: tc.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:1,net:1,quake:1`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=${allItemsQuery}`);
       await gp.evaluate((px) => {
         document.documentElement.style.setProperty('--safe-top', `${px}px`);
       }, tc.safeTop);
@@ -915,7 +920,14 @@ try {
         };
       });
       if (tc.shotName) await shot({ path: `${OUT}/${tc.shotName}` });
-      if (overlap.back || overlap.hud || overlap.lanes || !overlap.belowBack || overlap.slots !== 6 || !overlap.slotsInBar) {
+      if (
+        overlap.back ||
+        overlap.hud ||
+        overlap.lanes ||
+        !overlap.belowBack ||
+        overlap.slots !== PROOF_LEVELS.itemIds.length ||
+        !overlap.slotsInBar
+      ) {
         throw new Error(
           `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
         );
@@ -1286,15 +1298,14 @@ try {
 
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:1,rocket:1,joker:0,recolor:0,net:0,quake:0');
+    await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ turbo: 1, rocket: 1 }));
     await capture(page, { path: `${OUT}/13c-shop-in-level.png` });
 
     // Use turbo in level: consumption writes back to wallet.v1.items.
     await page.click('.item-slot[data-item="turbo"]');
     await page.waitForFunction(
-      () =>
-        document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0' &&
-        Number(document.getElementById('app').dataset.turbo) > 0,
+      (exp) => document.getElementById('app').dataset.items === exp && Number(document.getElementById('app').dataset.turbo) > 0,
+      itemsText({ rocket: 1 }),
     );
 
     await page.goto(BASE);
@@ -1307,7 +1318,7 @@ try {
     }
     await page.click('.level-btn[data-level="1"]');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
+    await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ rocket: 1 }));
     await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
     console.log(
       `shop W1: rocket+joker only, bought rocket(${PRICES.rocket}) -> ${left} coins, joker(${PRICES.joker}) rejected, held turbo used, reload + ${left} coins skips shop with persisted items`,
@@ -1339,7 +1350,7 @@ try {
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
     await page.click('.win-card .btn:not(.secondary)');
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-    await page.waitForFunction(() => document.getElementById('app').dataset.items === 'turbo:0,rocket:1,joker:0,recolor:0,net:0,quake:0');
+    await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ rocket: 1 }));
     await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
     console.log(
       `next-level shop: win (${PRICES.rocket} coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items`,
@@ -2212,7 +2223,7 @@ try {
   });
 
   section('20', 'worlds', 'page', async () => {
-    // 20. Level list worlds, 5 jump pills (.world-nav, --world-nav-h), and auto-scroll for returning players.
+    // 20. Level list worlds, jump pills (.world-nav, --world-nav-h) for all WORLDS, and auto-scroll for returning players.
     await page.setViewportSize(phone.viewport);
     await resetStorageTutorialSeen(page);
     await page.waitForSelector('.world-nav .world-pill');
@@ -2272,9 +2283,9 @@ try {
 
     await verifyWorldJump(2, `${OUT}/20a-worlds-jump.png`);
 
-    // Jump to last world (Welt 5) and verify section is visible below .world-nav.
+    // Jump to last world and verify section is visible below .world-nav.
     const lastWorld = PROOF_LEVELS.worldStarts.length;
-    await verifyWorldJump(lastWorld, `${OUT}/20c-worlds-jump-w5.png`);
+    await verifyWorldJump(lastWorld, `${OUT}/20c-worlds-jump-w${lastWorld}.png`);
 
     // 20b: Returning player with L1..26 cleared auto-scrolls to L27 in Welt 2.
     await page.evaluate(() => {
@@ -2427,7 +2438,7 @@ try {
   section('22', 'tablet-game', 'game', async () => {
     for (const [i, t] of TABLETS.entries()) {
       await gp.setViewportSize({ width: t.width, height: t.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=turbo:1,rocket:2,joker:1,recolor:0,quake:0`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=${itemsText({ turbo: 1, rocket: 2, joker: 1 })}`);
       const lanes = await gp.locator('.row-front .cell').count();
       for (let c = 0; c < lanes; c++) await gp.tap(`.row-front .cell[data-col="${c}"]`);
       await until(() => Number(document.getElementById('app').dataset.projectiles) >= 3, '3 projectiles');
@@ -3343,10 +3354,18 @@ try {
       await checkGameLabel('.level-btn[data-level="26"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
       await checkGameLabel('.level-btn[data-level="53"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
       await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
-      await checkGameLabel('.level-btn[data-level="103"]', 'puzzle', 'Rätsel', '28k-labels-world5-puzzle.png', '5');
+      for (const w of PROOF_LEVELS.worlds.filter((world) => world.id >= 5)) {
+        await checkGameLabel(
+          `.level-btn[data-level="${w.firstPuzzle}"]`,
+          'puzzle',
+          'Rätsel',
+          `28k-labels-world${w.id}-puzzle.png`,
+          String(w.id),
+        );
+      }
 
       // Check all key levels (lockStones / lockedColumn) in the same page context at 360x640 and 412x915
-      // (all 125 levels exceeded the ~60s budget due to 3D level generation; badge types & worlds are covered above).
+      // (all LEVEL_COUNT levels exceeded the ~60s budget due to 3D level generation; badge types & worlds are covered above).
       // Verifies .hud-left not clipped, .key-hud chips fully visible inside .hud-mid, badge inside .hud-mid,
       // no overlap with stars or buttons, HUD <= 56px, touch targets >= 44px.
       const keyLevelsFailures = [];
@@ -3684,7 +3703,7 @@ try {
 
       console.log(
         `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
-          `HUD Fun/Bonus/Rätsel (W1-W5) + all ${PROOF_LEVELS.keyLevels.length} key levels (360x640 & 412x915), ` +
+          `HUD Fun/Bonus/Rätsel (W1-W${PROOF_LEVELS.worlds.length}) + all ${PROOF_LEVELS.keyLevels.length} key levels (360x640 & 412x915), ` +
           `${PROOF_LEVELS.specials.length} Spezial-Level (360x640/360x700/412x700/412x732) + PvP clean\n` +
           `  special metrics: ${specialMeasurements.join(' | ')}\n` +
           `  pvp metrics: ${pvpMeasurements.join(' | ')}`,
@@ -4741,19 +4760,16 @@ try {
     );
   });
 
-  // 41. All 4 worlds special-level overview: show each world's special level (1..4) in the list and win each automatically.
+  // 41. All worlds special-level overview: show each world's special level in the list and win each automatically.
   section('41', 'all-specials-4worlds', 'page', async () => {
     await resetStorageTutorialSeen(page);
     await page.evaluate(() => {
       localStorage.setItem('color-cannons.unlock-all.v1', '1');
     });
-    const specials = [
-      { world: 1, id: 204, slug: 'spores', mode: 'spores-only', auto: 'bot' },
-      { world: 2, id: 203, slug: 'sandstorm', mode: 'normal', auto: 'bot' },
-      { world: 3, id: 202, slug: 'frost-armor', mode: 'normal', auto: 'bot' },
-      { world: 4, id: 201, slug: 'rockets-only', mode: 'rockets-only', auto: 'rockets' },
-      { world: 5, id: 205, slug: 'net-catch', mode: 'nets-only', auto: 'bot' },
-    ];
+    const specials = PROOF_LEVELS.specials.map((sp) => ({
+      ...sp,
+      auto: sp.mode === 'rockets-only' ? 'rockets' : 'bot',
+    }));
     await page.goto(BASE);
     await page.waitForSelector('#app[data-screen="list"]');
     const counts = await page.evaluate(() => ({

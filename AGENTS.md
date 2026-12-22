@@ -10,7 +10,7 @@ Android-Spiel für Handy (Hochformat) und Tablet (Hoch- und Querformat). Eine Vo
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run build`: Typecheck + Produktionsbuild nach `dist/`
 - `npm run proof`: Build + Playwright-Screenshots nach `proof/` (Chromium, 412x915). `npm run proof -- --only 17,18` läuft nur diese Abschnitte. Nur ein Proof gleichzeitig (Sperrdatei). Details: `docs/befehle-proof-bench.md`.
-- `npm run bench`: Build, Core- und Browser-Messung für Level 1, 20, 30, 125. `npm run bench:puzzles`: bewertet alle Level gegen gierig, zufällig und Bot. Details: `docs/befehle-proof-bench.md`.
+- `npm run bench`: Build, Core- und Browser-Messung für Level 1, 20, 30 und das letzte Level (`LEVEL_COUNT`). `npm run bench:puzzles`: bewertet alle Level gegen gierig, zufällig und Bot. Details: `docs/befehle-proof-bench.md`.
 - `npm run apk`: Build + `cap sync` + Debug-APK nach `android/app/build/outputs/apk/debug/app-debug.apk`. Braucht `JAVA_HOME` (JDK 25) und `ANDROID_HOME` aus `~/.bashrc`.
 
 ## Aufbau
@@ -44,7 +44,7 @@ Signaturen und Semantik in diesen Dateien sind mit dem anderen Agenten abgestimm
 - `src/core/level.ts`: `validateLevelFormat` (strukturelle Invarianten).
 - `src/core/palette.ts`: 6 Farben, `ColorId` = Index. `WORLD_PALETTES` / `paletteHex(worldId?)` / `colorHex(id, worldId?)`: Darstellungsfarben je Welt aus `WORLDS`, ohne Welt die Standardpalette.
 - `src/core/camera.ts`, `src/core/visibility.ts`: Kamera-Geometrie und Sichtbarkeit.
-- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau `LEVEL_COUNT` (`src/core/types.ts`, = Welten · `WORLD_SIZE`, derzeit 125), `id` 1..`LEVEL_COUNT`, steigende Schwierigkeit. Welten: `WORLD_NAMES` in `src/levels/worlds.ts`, je 25 Level. ID-Bereiche: Spezial-Level 201+, Tutorial 301..303, Bonus-Demo 901.
+- `src/levels/index.ts`: `LEVEL_SPECS`, `getLevel(id)` (lazy mit Cache) und `LEVELS: readonly Level[]` (lazy), genau `LEVEL_COUNT` (`src/core/types.ts`, = Welten · `WORLD_SIZE`), `id` 1..`LEVEL_COUNT`, steigende Schwierigkeit. Welten: `WORLD_NAMES` in `src/levels/worlds.ts`, je 25 Level. ID-Bereiche: Spezial-Level 201+, Tutorial 301..303, Bonus-Demo 901.
 - `src/levels/check.ts`: `checkLevel(level): CheckResult`.
 - `src/audio/types.ts`: `GameAudio`, `SoundId`; `src/audio/index.ts`: `createAudio()`.
 - `src/fx/types.ts`: `HitParticles`; `src/fx/particles.ts`: `createHitParticles()`.

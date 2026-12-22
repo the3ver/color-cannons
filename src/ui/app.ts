@@ -198,12 +198,14 @@ export const AIM_OFFSET_PX = 48;
 /** The Blüten-Sporen special level throws spores from its own bar slot; never a shop item. */
 const SPECIAL_ITEM_DEFS: Readonly<Record<SpecialItemId, { name: string; icon: SpecialIconId; targeting: 'cube' }>> = {
   decay: { name: 'Blüten-Sporen', icon: 'spores', targeting: 'cube' },
+  laser: { name: 'Laser-Schnitt', icon: 'laser', targeting: 'cube' },
 };
 
 const ITEM_ONLY_UI: Readonly<Record<ItemOnlyMode, { unit: string; winClass: string; ariaInfinite: string }>> = {
   'rockets-only': { unit: 'Raketen', winClass: 'win-rockets', ariaInfinite: 'Rakete (unendlich)' },
   'spores-only': { unit: 'Sporen', winClass: 'win-spores', ariaInfinite: 'Blüten-Sporen (unendlich)' },
   'nets-only': { unit: 'Netze', winClass: 'win-nets', ariaInfinite: 'Fischernetz (unendlich)' },
+  'lasers-only': { unit: 'Laser', winClass: 'win-lasers', ariaInfinite: 'Laser (unendlich)' },
 };
 /** Duration of a cannon's shot recoil animation in ms (real-time at 1x speed). */
 export const RECOIL_ANIM_MS = 120;
@@ -330,6 +332,7 @@ export class App {
   /** Proof hooks: Fischernetz casts and cubes caught in this level. */
   private nets = 0;
   private netCubes = 0;
+  private laserCubes = 0;
   private lastShotTickBySlot: (number | null)[] = Array<number | null>(SLOT_COUNT).fill(null);
   private normalShotGaps = 0;
   private normalShotGapSum = 0;
@@ -2053,6 +2056,7 @@ export class App {
     this.quakeCubes = 0;
     this.nets = 0;
     this.netCubes = 0;
+    this.laserCubes = 0;
     this.endPick();
     this.lastShotTickBySlot.fill(null);
     this.normalShotGaps = 0;
@@ -2087,7 +2091,13 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
-    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar, sporePar: spec.sporePar, netPar: spec.netPar });
+    this.state = createGame(level, {
+      mode: spec.mode,
+      rocketPar: spec.rocketPar,
+      sporePar: spec.sporePar,
+      netPar: spec.netPar,
+      laserPar: spec.laserPar,
+    });
     this.state.inventory = this.opts.items
       ? { ...emptyInventory(), ...this.opts.items }
       : isItemOnlyMode(spec.mode)
@@ -2313,6 +2323,12 @@ export class App {
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         this.view.resonance(e.center, e.removed, state.angle, state.tilt);
+        break;
+      case 'laser':
+        this.laserCubes += e.removed.length;
+        this.audio.play('explosion');
+        vibrate(HAPTICS.explosion);
+        this.view.laser(e.start, e.end, e.removed, state.angle, state.tilt);
         break;
       case 'turboStart':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
@@ -2659,6 +2675,7 @@ export class App {
     this.root.dataset.rocketsUsed = String(state.rocketsUsed);
     this.root.dataset.sporesUsed = String(state.sporesUsed);
     this.root.dataset.netsUsed = String(state.netsUsed);
+    this.root.dataset.lasersUsed = String(state.lasersUsed);
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
@@ -2685,6 +2702,8 @@ export class App {
     this.root.dataset.quakeCubes = String(this.quakeCubes);
     this.root.dataset.nets = String(this.nets);
     this.root.dataset.netCubes = String(this.netCubes);
+    this.root.dataset.laserCubes = String(this.laserCubes);
+    this.root.dataset.laserBeam = this.view.laserBeamActive() ? '1' : '0';
     this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {

@@ -7,13 +7,13 @@ export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'tractor' | 'net
  * Special-level-only items (not in the shop, inventory or wallet): only their matching item-only
  * mode may use them (`useItem`).
  */
-export type SpecialItemId = 'decay';
+export type SpecialItemId = 'decay' | 'laser';
 
 /** Any item that can be passed to `useItem` or dragged from the item bar. */
 export type UsableItemId = ItemId | SpecialItemId;
 
 /** Special-only item IDs in item-bar order. */
-export const SPECIAL_ITEM_IDS: readonly SpecialItemId[] = ['decay'];
+export const SPECIAL_ITEM_IDS: readonly SpecialItemId[] = ['decay', 'laser'];
 
 export function isSpecialItem(id: UsableItemId): id is SpecialItemId {
   return (SPECIAL_ITEM_IDS as readonly string[]).includes(id);

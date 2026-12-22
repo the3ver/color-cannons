@@ -502,12 +502,28 @@ export function sporesSvg(): string {
   );
 }
 
+/** Inline SVG icon for the Laser-Schnitt special level: glowing cyan beam cutting diagonally through a cube. */
+export function laserSvg(): string {
+  return (
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<defs><linearGradient id="laserBeamGrad" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0%" stop-color="#6fffe9"/><stop offset="50%" stop-color="#ffffff"/><stop offset="100%" stop-color="#4db4ff"/></linearGradient></defs>' +
+    '<polygon points="7,6 15,6 18,9 18,17 10,17 7,14" fill="#2d1e54" stroke="#9a4dff" stroke-width="1.3" stroke-linejoin="round"/>' +
+    '<line x1="2.5" y1="21.5" x2="21.5" y2="2.5" stroke="#4db4ff" stroke-width="4.4" stroke-linecap="round" opacity="0.5"/>' +
+    '<line x1="2.5" y1="21.5" x2="21.5" y2="2.5" stroke="url(#laserBeamGrad)" stroke-width="2.1" stroke-linecap="round"/>' +
+    '<circle cx="12" cy="12" r="2.2" fill="#ffffff"/>' +
+    '<circle cx="15.5" cy="8.5" r="1.1" fill="#ffea80"/><circle cx="8.5" cy="15.5" r="1" fill="#6fffe9"/>' +
+    '</svg>'
+  );
+}
+
 /** Inline SVG icon for a special level card by `SpecialLevelSpec.icon`. */
 export function specialIconSvg(icon: SpecialIconId): string {
   if (icon === 'ice') return iceSvg();
   if (icon === 'sandstorm') return sandstormSvg();
   if (icon === 'spores') return sporesSvg();
   if (icon === 'net') return netSvg();
+  if (icon === 'laser') return laserSvg();
   return rocketSvg();
 }
 

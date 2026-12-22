@@ -410,3 +410,98 @@ export class Shockwave {
     this.material.dispose();
   }
 }
+
+/** Duration of the Laser-Schnitt beam flash in seconds. */
+const LASER_BEAM_SECONDS = 0.35;
+
+/**
+ * Laser-Schnitt beam in pivot local space: one merged double-cylinder mesh (bright white core + cyan glow halo)
+ * with additive blending — a single draw call while active, hidden when idle.
+ */
+export class LaserBeam {
+  readonly object: THREE.Mesh;
+  private readonly material = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private age = Infinity;
+  private length = 1;
+  private readonly tmpA = new THREE.Vector3();
+  private readonly tmpB = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
+
+  constructor() {
+    const core = new THREE.CylinderGeometry(0.32, 0.32, 1, 12, 1, true);
+    const halo = new THREE.CylinderGeometry(1.05, 1.05, 1, 14, 1, true);
+    const col = new THREE.Color();
+    const parts: [THREE.BufferGeometry, number][] = [
+      [halo, 0x38d9ff],
+      [core, 0xffffff],
+    ];
+    const colored = parts.map(([g, hex]) => {
+      const geo = g.index ? g.toNonIndexed() : g;
+      col.setHex(hex);
+      const n = geo.getAttribute('position').count;
+      const rgb = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) rgb.set([col.r, col.g, col.b], i * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      geo.deleteAttribute('uv');
+      geo.deleteAttribute('normal');
+      g.dispose();
+      return geo;
+    });
+    const merged = mergeGeometries(colored)!;
+    for (const g of colored) g.dispose();
+    this.object = new THREE.Mesh(merged, this.material);
+    this.object.renderOrder = 12;
+    this.object.visible = false;
+    this.object.raycast = () => {};
+  }
+
+  /** Shows the beam between `start` and `end` (grid coordinates) in pivot local space. */
+  spawn(start: Vec3, end: Vec3, size: Vec3): void {
+    this.tmpA.set(start.x - size.x / 2, start.y - size.y / 2, start.z - size.z / 2);
+    this.tmpB.set(end.x - size.x / 2, end.y - size.y / 2, end.z - size.z / 2);
+    this.tmpDir.subVectors(this.tmpB, this.tmpA);
+    this.length = Math.max(0.1, this.tmpDir.length());
+    this.tmpDir.divideScalar(this.length);
+    this.object.position.addVectors(this.tmpA, this.tmpB).multiplyScalar(0.5);
+    this.object.quaternion.setFromUnitVectors(UP, this.tmpDir);
+    this.object.scale.set(1, this.length, 1);
+    this.age = 0;
+    this.material.opacity = 0.95;
+    this.object.visible = true;
+  }
+
+  get active(): boolean {
+    return this.age < LASER_BEAM_SECONDS;
+  }
+
+  update(dt: number): void {
+    if (!this.object.visible) return;
+    this.age += dt;
+    if (this.age >= LASER_BEAM_SECONDS) {
+      this.object.visible = false;
+      this.material.opacity = 0;
+      return;
+    }
+    const k = this.age / LASER_BEAM_SECONDS;
+    const width = k < 0.2 ? 1.15 : Math.max(0.12, 1.15 * (1 - (k - 0.2) / 0.8));
+    this.object.scale.set(width, this.length, width);
+    this.material.opacity = 0.95 * (1 - k * k);
+  }
+
+  clear(): void {
+    this.age = Infinity;
+    this.object.visible = false;
+  }
+
+  dispose(): void {
+    this.object.geometry.dispose();
+    this.material.dispose();
+  }
+}

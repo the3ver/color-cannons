@@ -1999,7 +1999,8 @@ button {
 
 .win-rockets,
 .win-spores,
-.win-nets {
+.win-nets,
+.win-lasers {
   font-size: 15px;
   font-weight: 700;
   opacity: 0.78;

@@ -29,6 +29,8 @@ export const BALANCE = {
     sporeCooldownSeconds: 0.25,
     /** Minimum time between net casts in nets-only mode in seconds. */
     netCooldownSeconds: 0.25,
+    /** Minimum time between laser cuts in lasers-only mode in seconds. */
+    laserCooldownSeconds: 0.25,
     /** Pause after releasing a shape drag before auto-rotation resumes, in seconds. */
     dragPauseSeconds: 2,
   },
@@ -165,6 +167,10 @@ export const BALANCE = {
       /** Chance per spread beat that an infected cube infects one given 6-neighbour. */
       spreadChance: 0.5,
     },
+    laser: {
+      /** Laser beam radius in cubes (Euclidean distance from cube centre to the view-line ray). */
+      radius: 1.8,
+    },
   },
 
   /** Gold coin reward formula: B = baseOffset + basePerLevel * min(n, flattenAfterLevel) + basePerLevelAfter * max(0, n - flattenAfterLevel). */
@@ -222,6 +228,14 @@ export const BALANCE = {
       netPar: [22, 28] as readonly [number, number],
       /** Effective level tier used for coin reward calculation. */
       rewardTier: 105,
+    },
+    laserCut: {
+      /** Regular level ID that must be cleared to unlock "Laser-Schnitt" (5th level of Weltraum). */
+      unlockAfterLevel: 130,
+      /** Maximum laser shots for [3 stars, 2 stars]; above yields 1 star. */
+      laserPar: [20, 26] as readonly [number, number],
+      /** Effective level tier used for coin reward calculation. */
+      rewardTier: 130,
     },
   },
 

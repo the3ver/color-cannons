@@ -15,7 +15,7 @@ import { SEAM_COLOR, SeamInstances } from './cube-seams';
 import { attachCubeSymbolAttribute, createCubeSymbolMaterial, CUBE_SYMBOL_MIN_PX, cubeScreenPx } from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
-import { DrillEffects, Shockwave } from './fun-fx';
+import { DrillEffects, LaserBeam, Shockwave } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
@@ -142,6 +142,7 @@ export class GameView {
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   private readonly drills = new DrillEffects();
+  private readonly laserBeam = new LaserBeam();
   private readonly shockwave = new Shockwave();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpView = new THREE.Vector3();
@@ -214,7 +215,7 @@ export class GameView {
     this.scene.add(this.pivot);
     this.aimBox.renderOrder = this.aimFill.renderOrder = 10;
     this.aimBox.visible = this.aimFill.visible = false;
-    this.pivot.add(this.aimFill, this.aimBox, this.drills.object);
+    this.pivot.add(this.aimFill, this.aimBox, this.drills.object, this.laserBeam.object);
 
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
     this.ground.rotation.x = -Math.PI / 2;
@@ -375,6 +376,7 @@ export class GameView {
     this.flashes.clear();
     this.shockwave.clear();
     this.drills.clear();
+    this.laserBeam.clear();
     this.particles.clear();
     this.crumbs.clear();
     this.setAim(null);
@@ -726,6 +728,19 @@ export class GameView {
     return this.shockwave.active;
   }
 
+  /** Laser-Schnitt: glowing beam along the view line through the shape + debris bursts on cut cubes. */
+  laser(start: Vec3, end: Vec3, removed: readonly Voxel[], angle: number, tilt = 0): void {
+    if (this.state) this.laserBeam.spawn(start, end, this.state.level.size);
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
+    this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.5);
+    this.cubesRemoved(removed);
+  }
+
+  /** Whether the Laser-Schnitt beam is on screen (proof hook). */
+  laserBeamActive(): boolean {
+    return this.laserBeam.active;
+  }
+
   /** Farb-Beben: this tick's cubes shatter in a burst of their own color; display removal follows. */
   quake(removed: readonly Voxel[], angle: number, tilt = 0): void {
     for (const v of burstSample(removed)) this.burst(v, angle, tilt);
@@ -811,6 +826,7 @@ export class GameView {
     if (this.stageOverlays.antenna) this.antennaFx.update(dt);
     this.flashes.update(dt);
     this.shockwave.update(dt, this.camera);
+    this.laserBeam.update(dt);
     this.pivot.getWorldQuaternion(this.tmpQuat).invert();
     const drilled = this.drills.update(
       dt,
@@ -885,6 +901,7 @@ export class GameView {
     this.flashes.dispose();
     this.shockwave.dispose();
     this.drills.dispose();
+    this.laserBeam.dispose();
     for (const o of [this.aimBox, this.aimFill]) {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();

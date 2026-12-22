@@ -4874,14 +4874,19 @@ try {
         const rSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
         for (let shot = 1; shot <= 50; shot++) {
           if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
-          const target = await page.evaluate(() => window.__pickableCubeScreen?.());
-          if (!rSlot || !target) {
+          if (!rSlot) {
             await page.waitForTimeout(80);
             continue;
           }
           const prevEx = Number((await page.getAttribute('#app', 'data-explosions')) ?? 0);
           await page.mouse.move(rSlot.x + rSlot.width / 2, rSlot.y + rSlot.height / 2);
           await page.mouse.down();
+          const target = await page.evaluate(() => window.__pickableCubeScreen?.());
+          if (!target) {
+            await page.mouse.up();
+            await page.waitForTimeout(80);
+            continue;
+          }
           await page.mouse.move(target.x, target.y + 48, { steps: 4 });
           await page.mouse.up();
           await page.waitForFunction(
@@ -6773,6 +6778,162 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     } finally {
       await ctx.close();
     }
+  });
+
+  // 67: Spezial-Level "Laser-Schnitt" (id 206, Welt 6): Liste, vorher, Layout auf 4 Handygrößen, Laser-Schnitt nachher, Autoplay-Sieg.
+  section('67', 'special-laser-cut', 'page', async () => {
+    await resetStorageTutorialSeen(page);
+    await page.setViewportSize(phone.viewport);
+    // Locked before L130.
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 129: 3 }, bestTimeMs: {} }));
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const lockedCount = await page.locator('.world-section[data-world="6"] .special-btn[data-special="laser-cut"].locked').count();
+    if (lockedCount !== 1) throw new Error(`special-laser-cut 67a: expected locked card before L130, got ${lockedCount}`);
+
+    // Unlocked at L130 + seeded wallet to verify wallet.v1.items stays untouched.
+    await page.evaluate(() => {
+      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 130: 3 }, bestTimeMs: {} }));
+      localStorage.setItem(
+        'color-cannons.wallet.v1',
+        JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, tractor: 1, net: 2, quake: 1 } }),
+      );
+    });
+    await page.goto(BASE);
+    await page.waitForSelector('#app[data-screen="list"]');
+    const openCard = page.locator('.world-section[data-world="6"] .special-btn[data-special="laser-cut"]:not(.locked)');
+    if ((await openCard.count()) !== 1) throw new Error('special-laser-cut 67a: expected unlocked card at L130');
+    await openCard.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/67a-laser-cut-list.png` });
+
+    // Click card -> skips shop, opens level 206 in World 6 lasers-only mode.
+    await openCard.click();
+    await page.waitForSelector('#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]');
+    await page.waitForTimeout(250);
+    const before = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const board = document.querySelector('.board');
+      const visibleItems = [...document.querySelectorAll('.item-slot')]
+        .filter((el) => !el.hidden)
+        .map((el) => `${el.dataset.item}:${el.querySelector('.item-count')?.textContent?.trim()}`);
+      return {
+        cubes: Number(app?.dataset.cubes ?? 0),
+        lasersUsed: Number(app?.dataset.lasersUsed ?? -1),
+        boardHidden: Boolean(board?.hidden),
+        visibleItems,
+      };
+    });
+    if (!before.boardHidden || before.cubes <= 0 || before.lasersUsed !== 0 || before.visibleItems.join(',') !== 'laser:∞') {
+      throw new Error(`special-laser-cut 67b: unexpected initial UI: ${JSON.stringify(before)}`);
+    }
+    await capture(page, { path: `${OUT}/67b-laser-cut-before.png` });
+
+    // Check HUD & item-bar layout across all four phone viewports without overlap or overflow.
+    const viewports = [
+      { width: 360, height: 640 },
+      { width: 360, height: 700 },
+      { width: 412, height: 732 },
+      { width: 412, height: 915 },
+    ];
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(100);
+      const issues = await page.evaluate(() => {
+        const out = [];
+        const hud = document.querySelector('.hud')?.getBoundingClientRect();
+        const bar = document.querySelector('.item-bar')?.getBoundingClientRect();
+        const hudLeft = document.querySelector('.hud-left');
+        const hudStars = document.querySelector('.hud-stars');
+        const overlap = (a, b) =>
+          a && b && a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+        for (const [name, r] of [
+          ['.hud', hud],
+          ['.item-bar', bar],
+        ]) {
+          if (!r || r.width === 0 || r.height === 0) out.push(`${name} missing`);
+          else if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5)
+            out.push(`${name} outside ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`);
+        }
+        if (overlap(bar, hud)) out.push('.item-bar overlaps .hud');
+        if (hudLeft && hudLeft.scrollWidth > hudLeft.clientWidth + 1) out.push('.hud-left overflows');
+        if (hudStars && hudStars.scrollWidth > hudStars.clientWidth + 1) out.push('.hud-stars overflows');
+        if (document.documentElement.scrollWidth > innerWidth) out.push('page scrolls sideways');
+        return out;
+      });
+      if (issues.length > 0) {
+        throw new Error(`special-laser-cut 67 layout ${vp.width}x${vp.height}: ${issues.join(', ')}`);
+      }
+      if (vp.width === 360 && vp.height === 640) {
+        await capture(page, { path: `${OUT}/67e-laser-cut-360x640.png` });
+      }
+    }
+
+    // Drag laser from item slot onto a visible cube (back on 412x915).
+    const laserSlot = await (await page.$('.item-slot[data-item="laser"]')).boundingBox();
+    if (!laserSlot) throw new Error('special-laser-cut 67c: missing laser slot');
+    await page.mouse.move(laserSlot.x + laserSlot.width / 2, laserSlot.y + laserSlot.height / 2);
+    await page.mouse.down();
+    const target = await page.evaluate(() => window.__pickableCubeScreen?.());
+    if (!target) {
+      await page.mouse.up();
+      throw new Error('special-laser-cut 67c: missing pickable cube');
+    }
+    await page.mouse.move(target.x, target.y + 48, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.lasersUsed ?? 0) >= 1, null, { timeout: 10000 });
+    await page.waitForTimeout(40);
+    const after = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      return {
+        cubes: Number(app?.dataset.cubes ?? 0),
+        lasersUsed: Number(app?.dataset.lasersUsed ?? 0),
+        laserCubes: Number(app?.dataset.laserCubes ?? 0),
+      };
+    });
+    if (after.lasersUsed < 1 || after.cubes >= before.cubes || after.laserCubes < 1) {
+      throw new Error(`special-laser-cut 67c: laser cut did not remove cubes: before=${before.cubes}, after=${JSON.stringify(after)}`);
+    }
+    await capture(page, { path: `${OUT}/67c-laser-cut-after.png` });
+
+    // Autoplay win at speed=8 -> .win-lasers, progress.v1[206] stars saved, wallet.v1.items untouched.
+    await page.goto(`${BASE}?special=laser-cut&autoplay=1&speed=8`);
+    await page.waitForSelector('#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]');
+    await page.evaluate(() => window.__setSkipRender?.(true));
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__setSkipRender?.(false);
+      window.__redraw?.();
+    });
+    await page.waitForTimeout(150);
+    const winInfo = await page.evaluate(() => {
+      const app = document.getElementById('app');
+      const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
+      const wallet = JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}');
+      return {
+        lasersUsed: Number(app?.dataset.lasersUsed ?? 0),
+        winLasersText: document.querySelector('.win-card .win-lasers')?.textContent?.trim() ?? '',
+        stars206: progress.stars?.[206] ?? 0,
+        walletNet: wallet.items?.net ?? -1,
+        walletTractor: wallet.items?.tractor ?? -1,
+      };
+    });
+    if (
+      winInfo.lasersUsed < 1 ||
+      !winInfo.winLasersText.includes('Laser') ||
+      winInfo.stars206 < 1 ||
+      winInfo.walletNet !== 2 ||
+      winInfo.walletTractor !== 1
+    ) {
+      throw new Error(`special-laser-cut 67d: unexpected win state: ${JSON.stringify(winInfo)}`);
+    }
+    await capture(page, { path: `${OUT}/67d-laser-cut-win.png` });
+    console.log(
+      `special-laser-cut 67a-67e: W6 locked<L130 / open>=L130 ok, 4 viewports ok, skips shop, ∞ laser, cut ${before.cubes}->${after.cubes} cubes, autoplay win (${winInfo.lasersUsed} lasers, ${winInfo.stars206}*, .win-lasers, wallet items untouched) ok`,
+    );
   });
 
   // 68: Welt 6 "Weltraum": level list section, L126/L138/L150 in-game, and L150 layout across 360x640, 360x700, 412x732, 412x915.

@@ -3,6 +3,7 @@ import type { GameMode, GameState } from '../core/game';
 import type { CellMarkId, Level } from '../core/types';
 import { LEVEL_SPECS } from '../levels/index';
 import { netSvg } from '../render/net-icon';
+import { laserSvg } from '../render/stage-fx';
 
 /** Rule cards for every block/rule mechanic (intro card, HUD info, lexicon). Pure data, no DOM. */
 export interface MechanicDef {
@@ -247,6 +248,14 @@ export const MECHANICS: readonly MechanicDef[] = [
     text: `Keine Kanonen. Du hast unendlich Fischernetze mit kurzer Abklingzeit. Jedes Netz fängt bis zu ${BALANCE.items.net.maxCubes} verbundene Würfel gleicher Farbe. Je weniger Netze, desto mehr Sterne.`,
     icon: netSvg(),
     appliesTo: (_level, mode) => mode === 'nets-only',
+    cellsOf: () => [],
+  },
+  {
+    id: 'laser-cut',
+    name: 'Laser-Schnitt',
+    text: 'Keine Kanonen. Du hast einen unendlichen Laser mit kurzer Abklingzeit. Er schneidet entlang deiner Blickrichtung durch die ganze Form — dreh sie vorher günstig. Je weniger Schüsse, desto mehr Sterne.',
+    icon: laserSvg(),
+    appliesTo: (_level, mode) => mode === 'lasers-only',
     cellsOf: () => [],
   },
   {

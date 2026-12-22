@@ -9,6 +9,7 @@ import {
   firstFreeSlot,
   isBackRowHidden,
   isColumnLocked,
+  LASER_RADIUS,
   NET_MAX_CUBES,
   ROTATION_TICKS,
   SLOT_COUNT,
@@ -57,6 +58,10 @@ export function botAct(state: GameState, opts: BotOptions, mem: BotMemory): void
   }
   if (state.mode === 'nets-only') {
     botActNets(state);
+    return;
+  }
+  if (state.mode === 'lasers-only') {
+    botActLaser(state);
     return;
   }
 
@@ -372,6 +377,74 @@ function botActNets(state: GameState): void {
   const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
   const best = pickBestNetTarget(state.grid, eye);
   if (best) useItem(state, 'net', best);
+}
+
+/**
+ * Picks the visible surface cube whose view-line laser beam (`eye -> target`) hits the most cubes
+ * within `radius`; ties break by smallest grid index.
+ */
+export function pickBestLaserTarget(grid: GameState['grid'], eye: Vec3, radius = LASER_RADIUS): Vec3 | null {
+  const limit = radius * radius + 1e-9;
+  const { x: sx, y: sy, z: sz } = grid.size;
+  const raw = grid.rawCells;
+  const cx: number[] = [];
+  const cy: number[] = [];
+  const cz: number[] = [];
+  let idx = 0;
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++, idx++) {
+        const c = raw[idx]!;
+        if (c > 0 && c <= 6) {
+          cx.push(x + 0.5 - eye.x);
+          cy.push(y + 0.5 - eye.y);
+          cz.push(z + 0.5 - eye.z);
+        }
+      }
+    }
+  }
+  const n = cx.length;
+  if (n === 0) return null;
+
+  let best: Vec3 | null = null;
+  let bestHits = -1;
+  let bestIdx = Infinity;
+  grid.forEachSurfaceCell(null, (i, x, y, z) => {
+    if (!isVisible(grid, x, y, z, eye)) return;
+    const dx = x + 0.5 - eye.x;
+    const dy = y + 0.5 - eye.y;
+    const dz = z + 0.5 - eye.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-9) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const uz = dz / len;
+    let hits = 0;
+    for (let k = 0; k < n; k++) {
+      const wx = cx[k]!;
+      const wy = cy[k]!;
+      const wz = cz[k]!;
+      const proj = wx * ux + wy * uy + wz * uz;
+      const px = wx - proj * ux;
+      const py = wy - proj * uy;
+      const pz = wz - proj * uz;
+      if (px * px + py * py + pz * pz <= limit) hits++;
+    }
+    if (hits > bestHits || (hits === bestHits && i < bestIdx)) {
+      bestHits = hits;
+      bestIdx = i;
+      best = { x, y, z };
+    }
+  });
+  return best;
+}
+
+/** Lasers-only bot: aims at the visible surface cube whose beam removes the most cubes. */
+function botActLaser(state: GameState): void {
+  if (state.laserCooldownTicks > 0) return;
+  const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+  const best = pickBestLaserTarget(state.grid, eye);
+  if (best) useItem(state, 'laser', best);
 }
 
 /** Shots of this color already sitting on slots. */

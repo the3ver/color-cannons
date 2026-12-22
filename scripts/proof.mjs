@@ -885,18 +885,71 @@ try {
   });
 
   section('9', 'item-bar', 'game', async () => {
-    // Item bar must stay below the back button/HUD and clear of lanes at 412x915 and 360x780,
-    // with safe-area-inset-top emulated at 0 px and 24 px via --safe-top.
-    const itemBarCases = [
-      { width: 412, height: 915, safeTop: 0 },
-      { width: 412, height: 915, safeTop: 24, shotName: '9a-items-412-safe24.png' },
-      { width: 360, height: 780, safeTop: 0 },
-      { width: 360, height: 780, safeTop: 24, shotName: '9-items-360.png' },
-    ];
+    // Item bar must stay below the back button/HUD and clear of lanes across short and large phone
+    // viewports (360x640, 360x700, 360x780, 412x732, 412x915) with safe-area-inset-top at 0 px and 24 px,
+    // keeping every slot >= 44 px. On very short viewports (<= 700 px tall), 7 slots wrap into 2 columns
+    // while 6 slots stay a single column.
     const allItemsQuery = itemsText(Object.fromEntries(PROOF_LEVELS.itemIds.map((id) => [id, id === 'rocket' ? 2 : 1])));
+    const sixIds = PROOF_LEVELS.itemIds.filter((id) => id !== 'tractor');
+    const sixItemsQuery = itemsText(Object.fromEntries(sixIds.map((id) => [id, id === 'rocket' ? 2 : 1])));
+    const itemBarCases = [
+      { width: 412, height: 915, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 1 },
+      {
+        width: 412,
+        height: 915,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 1,
+        shotName: '9a-items-412-safe24.png',
+      },
+      { width: 412, height: 732, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 1 },
+      {
+        width: 412,
+        height: 732,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 1,
+        shotName: '9d-items-412x732.png',
+      },
+      { width: 360, height: 780, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 1 },
+      {
+        width: 360,
+        height: 780,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 1,
+        shotName: '9-items-360.png',
+      },
+      { width: 360, height: 700, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 2 },
+      {
+        width: 360,
+        height: 700,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 2,
+        shotName: '9c-items-360x700.png',
+      },
+      { width: 360, height: 640, safeTop: 0, query: allItemsQuery, expectedSlots: PROOF_LEVELS.itemIds.length, expectedCols: 2 },
+      {
+        width: 360,
+        height: 640,
+        safeTop: 24,
+        query: allItemsQuery,
+        expectedSlots: PROOF_LEVELS.itemIds.length,
+        expectedCols: 2,
+        shotName: '9b-items-360x640.png',
+      },
+      { width: 360, height: 640, safeTop: 0, query: sixItemsQuery, expectedSlots: sixIds.length, expectedCols: 1 },
+      { width: 360, height: 640, safeTop: 24, query: sixItemsQuery, expectedSlots: sixIds.length, expectedCols: 1 },
+      { width: 360, height: 700, safeTop: 24, query: sixItemsQuery, expectedSlots: sixIds.length, expectedCols: 1 },
+    ];
     for (const tc of itemBarCases) {
       await gp.setViewportSize({ width: tc.width, height: tc.height });
-      await load(`?level=${PROOF_LEVELS.fun}&items=${allItemsQuery}`);
+      await load(`?level=${PROOF_LEVELS.fun}&items=${tc.query}`);
       await gp.evaluate((px) => {
         document.documentElement.style.setProperty('--safe-top', `${px}px`);
       }, tc.safeTop);
@@ -908,12 +961,18 @@ try {
         const hud = document.querySelector('.hud').getBoundingClientRect();
         const lanes = [...document.querySelectorAll('.slot, .row .cell')].map((e) => e.getBoundingClientRect());
         const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const minSlotPx = Math.min(...slots.map((r) => Math.min(r.width, r.height)));
+        const cols = new Set(slots.map((r) => Math.round(r.left))).size;
         return {
           back: hit(bar, back),
           hud: hit(bar, hud),
           lanes: lanes.some((l) => hit(bar, l)),
           slots: slots.length,
-          slotsInBar: slots.every((r) => r.top >= bar.top && r.bottom <= bar.bottom),
+          cols,
+          minSlotPx: Math.round(minSlotPx),
+          slotsInBar: slots.every(
+            (r) => r.left >= bar.left - 1 && r.right <= bar.right + 1 && r.top >= bar.top - 1 && r.bottom <= bar.bottom + 1,
+          ),
           belowBack: bar.top >= back.bottom,
           bar: [Math.round(bar.left), Math.round(bar.top), Math.round(bar.right), Math.round(bar.bottom)],
           backBox: [Math.round(back.left), Math.round(back.top), Math.round(back.right), Math.round(back.bottom)],
@@ -925,15 +984,17 @@ try {
         overlap.hud ||
         overlap.lanes ||
         !overlap.belowBack ||
-        overlap.slots !== PROOF_LEVELS.itemIds.length ||
+        overlap.slots !== tc.expectedSlots ||
+        overlap.cols !== tc.expectedCols ||
+        overlap.minSlotPx < 44 ||
         !overlap.slotsInBar
       ) {
         throw new Error(
-          `item bar overlaps or is not below back button at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px: ${JSON.stringify(overlap)}`,
+          `item bar layout mismatch at ${tc.width}x${tc.height} safe-top=${tc.safeTop}px (${tc.expectedSlots} slots, expected ${tc.expectedCols} col): ${JSON.stringify(overlap)}`,
         );
       }
       console.log(
-        `${tc.width}x${tc.height} safe-top=${tc.safeTop}px: item bar ${JSON.stringify(overlap.bar)} clear of back ${JSON.stringify(overlap.backBox)}, HUD and lanes`,
+        `${tc.width}x${tc.height} safe-top=${tc.safeTop}px: item bar ${JSON.stringify(overlap.bar)} (${overlap.slots} slots, ${overlap.cols} col, min ${overlap.minSlotPx}px) clear of back ${JSON.stringify(overlap.backBox)}, HUD and lanes`,
       );
     }
     await gp.evaluate(() => document.documentElement.style.removeProperty('--safe-top'));
@@ -6600,6 +6661,117 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  section('65', 'tractor', 'game', async () => {
+    // 65. Traktorstrahl: fill all slots, tap tractor item, cancel with second tap (keeps stock),
+    // tap again and tap slot 0 -> slot 0 cleared, deck +1, stars unchanged, tractor:0.
+    await load(`?level=${PROOF_LEVELS.fun}&items=tractor:1`);
+    for (let c = 0; c < 4; c++) {
+      await gp.click(`.row-front .cell[data-col="${c}"]`);
+      await run(50);
+    }
+    const slotsBefore = await ds('slots');
+    if (slotsBefore.includes('-')) throw new Error(`tractor 65: expected all slots full, got ${slotsBefore}`);
+    await shot({ path: `${OUT}/65a-tractor-full.png` });
+
+    // First tap enters slot-pick mode; second tap cancels without consuming the item.
+    await gp.click('.item-slot[data-item="tractor"]');
+    if ((await ds('pick')) !== 'tractor:slot' || (await ds('paused')) !== 'true') {
+      throw new Error(`tractor 65: pick=${await ds('pick')} paused=${await ds('paused')}`);
+    }
+    const hint = await gp.textContent('.pick-hint');
+    if (hint !== 'Kanone auf einem Platz wählen') throw new Error(`tractor 65: unexpected hint ${hint}`);
+    await gp.click('.item-slot[data-item="tractor"]');
+    if ((await ds('pick')) !== '' || !(await ds('items')).includes('tractor:1')) {
+      throw new Error(`tractor 65: cancel failed pick=${await ds('pick')} items=${await ds('items')}`);
+    }
+
+    const deckBefore = Number(await ds('deck'));
+    const starsBefore = await ds('stars');
+    await gp.click('.item-slot[data-item="tractor"]');
+    if ((await ds('pick')) !== 'tractor:slot') throw new Error(`tractor 65: re-enter pick=${await ds('pick')}`);
+    await gp.click('.slot[data-slot="0"]');
+    await run(80);
+    const after = await gp.evaluate(() => {
+      const a = document.getElementById('app').dataset;
+      return {
+        slots: a.slots,
+        deck: Number(a.deck),
+        stars: a.stars,
+        tractors: a.tractors,
+        items: a.items,
+        pick: a.pick,
+        paused: a.paused,
+      };
+    });
+    if (
+      !after.slots.startsWith('-,') ||
+      after.deck !== deckBefore + 1 ||
+      after.stars !== starsBefore ||
+      after.tractors !== '1' ||
+      !after.items.includes('tractor:0') ||
+      after.pick !== '' ||
+      after.paused !== 'false'
+    ) {
+      throw new Error(
+        `tractor 65: unexpected state after lift ${JSON.stringify(after)} (deckBefore=${deckBefore}, starsBefore=${starsBefore})`,
+      );
+    }
+    await shot({ path: `${OUT}/65b-tractor-after.png` });
+    console.log(
+      `tractor 65: slots ${slotsBefore} -> ${after.slots}, deck ${deckBefore} -> ${after.deck}, stars ${starsBefore} unchanged, cancel keeps stock`,
+    );
+  });
+
+  section('66', 'shop-world6', 'page', async () => {
+    // 66. Shop world 6: Traktorstrahl unlock card and shop card, price PRICES.tractor (300). Needs world 6 in WORLDS.
+    const w6 = PROOF_LEVELS.worldStarts.length >= 6;
+    if (!w6) {
+      console.log('shop 66: skipped, world 6 not in WORLDS yet (Traktorstrahl stays locked)');
+      return;
+    }
+    const ctx = await browser.newContext(phone);
+    await seedSeenAll(ctx);
+    const page = watch(await ctx.newPage());
+    try {
+      const lvl = PROOF_LEVELS.shopLevels[5];
+      if (PROOF_LEVELS.worldStarts[5] > lvl) throw new Error('shop level outside world 6');
+      await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
+      await page.evaluate(() =>
+        localStorage.setItem(
+          'color-cannons.seen.v1',
+          JSON.stringify(['item:rocket', 'item:joker', 'item:turbo', 'item:recolor', 'item:net', 'item:quake']),
+        ),
+      );
+      await page.reload();
+      await page.waitForSelector('.level-btn');
+      await page.click(`.level-btn[data-level="${lvl}"]`);
+      await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
+      await page.waitForSelector('.mech-intro .mech-card[data-mechanic="item:tractor"]');
+      const cards = await page.$$eval('.mech-intro .mech-card', (els) => els.map((e) => e.dataset.mechanic));
+      if (cards.join(',') !== 'item:tractor') throw new Error(`world 6 unlock cards: ${cards}`);
+      if (!(await page.textContent('.mech-intro .mech-text')).includes(String(PRICES.tractor))) {
+        throw new Error('unlock card shows no tractor price');
+      }
+      await capture(page, { path: `${OUT}/66a-shop-w6-card.png` });
+      await page.click('.mech-ok');
+      await page.waitForSelector('.mech-intro', { state: 'detached' });
+      const ids = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
+      if (ids.join(',') !== PROOF_LEVELS.itemIds.join(',')) {
+        throw new Error(`world 6 shop order: ${ids} (expected ${PROOF_LEVELS.itemIds})`);
+      }
+      const tractor = page.locator('.shop-item[data-item="tractor"]');
+      await tractor.scrollIntoViewIfNeeded();
+      const price = await tractor.locator('.shop-buy-price').textContent();
+      if (price !== '300' || PRICES.tractor !== 300) {
+        throw new Error(`shop world 6: tractor price ${price} (PRICES ${PRICES.tractor}), expected 300`);
+      }
+      await capture(page, { path: `${OUT}/66b-shop-w6.png` });
+      console.log(`shop 66: world 6 shop (level ${lvl}) with Traktorstrahl card, price ${price}, order ${ids}`);
+    } finally {
+      await ctx.close();
     }
   });
 

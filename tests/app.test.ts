@@ -1532,6 +1532,48 @@ describe('App (jsdom)', () => {
       expect(root.dataset.pick).toBe('');
       expect(root.querySelector('.pick-dialog')).toBeNull();
     });
+
+    it('Traktorstrahl: tap item, tap slot, cannon returns to deck with same stars; second tap cancels', () => {
+      const app = new App(root, { level: 1, items: { tractor: 2 } }) as unknown as { state: StateLike };
+      flushFrames(1000);
+      // No cannon on any slot yet -> blocked
+      root.querySelector<HTMLElement>('.item-slot[data-item="tractor"]')!.click();
+      expect(root.dataset.pick).toBe('');
+
+      // Place a cannon onto slot 0
+      const frontCell = root.querySelector<HTMLElement>('.row-front .cell[data-col="0"]')!;
+      pointerOn(frontCell, 'pointerdown', 10, 10);
+      pointerOn(frontCell, 'pointerup', 10, 10);
+      flushFrames(1020);
+      expect(app.state.slots[0]).not.toBeNull();
+
+      // Second tap on tractor slot cancels without consuming
+      const tractorBtn = root.querySelector<HTMLElement>('.item-slot[data-item="tractor"]')!;
+      tractorBtn.click();
+      expect(root.dataset.pick).toBe('tractor:slot');
+      expect(root.dataset.paused).toBe('true');
+      expect(root.querySelector('.pick-hint')?.textContent).toBe('Kanone auf einem Platz wählen');
+      tractorBtn.click();
+      expect(root.dataset.pick).toBe('');
+      expect(app.state.inventory.tractor).toBe(2);
+
+      // Activate and tap slot 0 -> slot cleared, deck +1, stars unchanged, item consumed
+      const deckBefore = Number(root.dataset.deck);
+      const starsBefore = root.dataset.stars;
+      tractorBtn.click();
+      expect(root.dataset.pick).toBe('tractor:slot');
+      const slot0 = root.querySelector<HTMLElement>('.slot[data-slot="0"]')!;
+      pointerOn(slot0, 'pointerdown', 10, 10);
+      pointerOn(slot0, 'pointerup', 10, 10);
+      flushFrames(1040);
+      expect(root.dataset.pick).toBe('');
+      expect(root.dataset.paused).toBe('false');
+      expect(app.state.slots[0]).toBeNull();
+      expect(Number(root.dataset.deck)).toBe(deckBefore + 1);
+      expect(root.dataset.stars).toBe(starsBefore);
+      expect(root.dataset.tractors).toBe('1');
+      expect(app.state.inventory.tractor).toBe(1);
+    });
   });
 
   describe('cannon look and shot recoil', () => {

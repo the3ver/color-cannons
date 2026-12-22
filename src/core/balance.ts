@@ -117,6 +117,7 @@ export const BALANCE = {
       rocket: 180,
       joker: 220,
       recolor: 250,
+      tractor: 300,
       net: 400,
       quake: 2000,
     } as const,
@@ -128,6 +129,7 @@ export const BALANCE = {
       recolor: 2,
       quake: 3,
       net: 5,
+      tractor: 6,
     } as const,
     net: {
       /** The Fischernetz removes at most this many connected same-color cubes (target included). */

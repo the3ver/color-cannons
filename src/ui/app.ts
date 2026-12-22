@@ -31,6 +31,7 @@ import {
   setAiming,
   useItem,
   recolorCannon,
+  tractorBeam,
   colorQuake,
   colorsInPlay,
   type WaitingCannonRef,
@@ -293,8 +294,9 @@ export class App {
   /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
   private infected = 0;
   private decayed = 0;
-  /** Proof hooks: Umfärber uses, Farb-Beben starts and cubes shattered by quakes in this level. */
+  /** Proof hooks: Umfärber uses, Traktorstrahl uses, Farb-Beben starts and cubes shattered by quakes in this level. */
   private recolors = 0;
+  private tractors = 0;
   private quakes = 0;
   private quakeCubes = 0;
   /** Proof hooks: Fischernetz casts and cubes caught in this level. */
@@ -1440,7 +1442,7 @@ export class App {
       }
       if (def.targeting === 'cube') {
         this.bindItemGesture(slot, id);
-      } else if (def.targeting === 'cannon' || def.targeting === 'color') {
+      } else if (def.targeting === 'cannon' || def.targeting === 'color' || def.targeting === 'slot') {
         slot.addEventListener('click', () => this.beginPick(id as ItemId));
       } else {
         slot.addEventListener('click', () => {
@@ -1648,6 +1650,7 @@ export class App {
       if (start) return; // ignore a second finger
       start = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId };
       slotEl.setPointerCapture(e.pointerId);
+      if (this.pick?.item === 'tractor') return;
       if (this.state?.slots[slot]) slotEl.classList.add('pressing');
       // No capture left (lost event still pending): the gesture is over, not a long press.
       timer = window.setTimeout(() => start && finish(slotEl.hasPointerCapture(start.id) ? 'discard' : 'none'), LONG_PRESS_MS);
@@ -1660,6 +1663,10 @@ export class App {
     });
     slotEl.addEventListener('pointerup', (e) => {
       if (!start || e.pointerId !== start.id) return;
+      if (this.pick && this.pickSlot(slot)) {
+        finish('none');
+        return;
+      }
       finish(classifyGesture(e.clientX - start.x, e.clientY - start.y, e.timeStamp - start.t));
     });
     slotEl.addEventListener('pointercancel', () => finish('none'));
@@ -1714,6 +1721,7 @@ export class App {
     const netsOnly = mode === 'nets-only';
     const bonus = mode === 'bonus';
     this.boardEl.hidden = rocketsOnly || sporesOnly || netsOnly;
+    let visibleSlots = 0;
     for (const [id, { slot, count }] of this.itemEls) {
       const stock = id === 'decay' ? 0 : (this.state?.inventory[id] ?? 0);
       if (rocketsOnly) {
@@ -1730,6 +1738,7 @@ export class App {
         // Locked items stay out of the bar unless the player holds some (proof inventory, old stock).
         slot.hidden = stock <= 0 && !itemUnlocked(id, this.isLevelOpen);
       }
+      if (!slot.hidden) visibleSlots++;
       if (id === 'rocket') {
         slot.setAttribute('aria-label', rocketsOnly ? 'Rakete (unendlich)' : ITEMS.rocket.name);
         count.classList.toggle('infinite', rocketsOnly);
@@ -1743,11 +1752,12 @@ export class App {
         count.classList.toggle('infinite', netsOnly);
       }
     }
+    this.itemBar.classList.toggle('two-col', visibleSlots >= 7);
   }
 
-  // ---------- Umfärber and Farb-Beben (choice items) ----------
+  // ---------- Umfärber, Traktorstrahl and Farb-Beben (choice items) ----------
 
-  /** Tap on the Umfärber or Farb-Beben slot: starts the choice (game paused), a second tap cancels. */
+  /** Tap on a choice item slot: starts the choice (game paused), a second tap cancels. */
   private beginPick(item: ItemId): void {
     const state = this.state;
     if (this.pick) {
@@ -1759,7 +1769,11 @@ export class App {
       this.onTutorialBlocked();
       return;
     }
-    if (state.inventory[item] <= 0 || state.mode !== 'normal' || colorsInPlay(state).length === 0) {
+    if (
+      state.inventory[item] <= 0 ||
+      state.mode !== 'normal' ||
+      (item === 'tractor' ? !state.slots.some((s) => s && s.color !== null) : colorsInPlay(state).length === 0)
+    ) {
       this.audio.play('blocked');
       return;
     }
@@ -1771,9 +1785,38 @@ export class App {
       this.pickHint.hidden = false;
       this.boardEl.classList.add('pick-cannon');
       this.syncPick();
+    } else if (item === 'tractor') {
+      this.pickHint.textContent = 'Kanone auf einem Platz wählen';
+      this.pickHint.hidden = false;
+      this.boardEl.classList.add('pick-slot');
+      this.syncPick();
     } else {
       this.openColorChoice();
     }
+  }
+
+  /** Slot tapped while the Traktorstrahl waits for its target. True when the tap was used. */
+  private pickSlot(slot: number): boolean {
+    const state = this.state;
+    if (this.pick?.item !== 'tractor' || !state) return false;
+    const cannon = state.slots[slot];
+    if (!cannon || cannon.color === null) {
+      this.audio.play('blocked');
+      return true;
+    }
+    this.endPick();
+    this.audio.play('tap');
+    if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: 'tractor' })) {
+      this.onTutorialBlocked();
+      return true;
+    }
+    let ok = false;
+    this.input((s) => {
+      ok = tractorBeam(s, slot);
+      return ok;
+    });
+    if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: 'tractor' });
+    return true;
   }
 
   /** Waiting cell tapped while the Umfärber waits for its cannon. True when the tap was used. */
@@ -1871,14 +1914,16 @@ export class App {
     this.pickOverlay?.remove();
     this.pickOverlay = null;
     this.pickHint.hidden = true;
-    this.boardEl.classList.remove('pick-cannon');
+    this.boardEl.classList.remove('pick-cannon', 'pick-slot');
     if (pick) this.itemEls.get(pick.item)?.slot.classList.remove('picking');
     this.syncPick();
   }
 
   /** Proof attributes and the pause under the choice. */
   private syncPick(): void {
-    this.root.dataset.pick = this.pick ? `${this.pick.item}:${this.pick.cannon ? 'color' : this.pickOverlay ? 'color' : 'cannon'}` : '';
+    this.root.dataset.pick = this.pick
+      ? `${this.pick.item}:${this.pick.item === 'tractor' ? 'slot' : this.pick.cannon ? 'color' : this.pickOverlay ? 'color' : 'cannon'}`
+      : '';
     this.syncPaused();
   }
 
@@ -1993,6 +2038,7 @@ export class App {
     this.infected = 0;
     this.decayed = 0;
     this.recolors = 0;
+    this.tractors = 0;
     this.quakes = 0;
     this.quakeCubes = 0;
     this.nets = 0;
@@ -2230,6 +2276,13 @@ export class App {
         if (this.persistsItems(state)) changeItemCount(localStorage, 'recolor', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
+        break;
+      case 'tractor':
+        this.tractors++;
+        this.lastShotTickBySlot[e.slot] = null;
+        if (this.persistsItems(state)) changeItemCount(localStorage, 'tractor', -1);
+        this.audio.play('activate');
+        vibrate(HAPTICS.activate);
         break;
       case 'quakeStart':
         this.quakes++;
@@ -2621,6 +2674,9 @@ export class App {
     this.root.dataset.infected = String(this.infected);
     this.root.dataset.decayed = String(this.decayed);
     this.root.dataset.recolors = String(this.recolors);
+    this.root.dataset.tractors = String(this.tractors);
+    this.root.dataset.deck = String(state.deck.length);
+    this.root.dataset.stars = String(state.stars);
     this.root.dataset.quakes = String(this.quakes);
     this.root.dataset.quakeCubes = String(this.quakeCubes);
     this.root.dataset.nets = String(this.nets);

@@ -1451,13 +1451,15 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
 /**
  * Uses an item from the inventory.
  * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
- * - `decay` (spores-only mode only, never in the inventory): flies to the cube at `target` and infects it (see `updateInfection`).
  *   In `rockets-only` mode, rockets are infinite (inventory untouched) with a short anti-spam cooldown.
+ * - `decay` (spores-only mode only, never in the inventory): flies to the cube at `target` and infects it (see `updateInfection`).
  * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
  * - `net`: at once catches the connected cubes of the target's color (`castNet`).
+ *   In `nets-only` mode, nets are infinite (inventory untouched) with a short anti-spam cooldown.
  * Rejected (`blocked`) without stock, outside play, on an empty cell or lock stone (rocket, net, decay), when all slots are full (joker),
- * or for non-rocket items (turbo, joker, decay), for `recolor`/`quake` (own inputs `recolorCannon`, `colorQuake`) / during rocket cooldown in `rockets-only` mode.
+ * for `recolor`/`quake` (own inputs `recolorCannon`, `colorQuake`), or in item-only modes (`rockets-only`, `spores-only`, `nets-only`)
+ * for any other item or during that mode's cooldown.
  */
 export function useItem(state: GameState, item: ItemId | SporeItemId, target?: Vec3): boolean {
   const infiniteRocket = state.mode === 'rockets-only' && item === 'rocket';

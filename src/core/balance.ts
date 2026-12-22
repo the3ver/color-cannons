@@ -217,7 +217,7 @@ export const BALANCE = {
       /** Regular level ID that must be cleared to unlock "Netz-Fang" (5th level of Korallenriff). */
       unlockAfterLevel: 105,
       /** Maximum nets cast for [3 stars, 2 stars]; above yields 1 star. */
-      netPar: [34, 46] as readonly [number, number],
+      netPar: [22, 28] as readonly [number, number],
       /** Effective level tier used for coin reward calculation. */
       rewardTier: 105,
     },

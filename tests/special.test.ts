@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { botAct, newBotMemory } from '../src/core/bot';
+import { botAct, newBotMemory, pickBestNetTarget } from '../src/core/bot';
+import { cameraInGrid } from '../src/core/camera';
 import {
   createGame,
   discard,
   EXPLOSION_RADIUS,
   NET_COOLDOWN_TICKS,
-  NET_MAX_CUBES,
   ROCKET_COOLDOWN_TICKS,
   ROCKET_TICKS,
   SANDSTORM_DURATION_TICKS,
@@ -24,9 +24,10 @@ import {
   type GameState,
 } from '../src/core/game';
 import { validateLevelFormat } from '../src/core/level';
-import { floodSameColor } from '../src/core/flood';
 import { emptyInventory } from '../src/core/items';
 import { colorHex } from '../src/core/palette';
+import { Rng } from '../src/core/rng';
+import { isVisible } from '../src/core/visibility';
 import { LEVELS } from '../src/levels';
 import { checkLevel } from '../src/levels/check';
 import {
@@ -351,20 +352,7 @@ describe('special level specs', () => {
     // Greedy surface net aiming also clears within 3-star par.
     const greedy = createGame(level, { mode: spec.mode, netPar: spec.netPar });
     while (greedy.status === 'playing' && greedy.netsUsed < 200) {
-      const visited = new Set<number>();
-      let best: { x: number; y: number; z: number } | null = null;
-      let bestScore = -1;
-      greedy.grid.forEachSurfaceCell(null, (i, x, y, z, color) => {
-        if (visited.has(i)) return;
-        const area = floodSameColor(greedy.grid, { x, y, z }, color, { limit: NET_MAX_CUBES - 1 });
-        const score = 1 + area.length;
-        visited.add(i);
-        if (score < NET_MAX_CUBES) for (const v of area) visited.add(greedy.grid.index(v.x, v.y, v.z));
-        if (score > bestScore) {
-          bestScore = score;
-          best = { x, y, z };
-        }
-      });
+      const best = pickBestNetTarget(greedy.grid, null);
       if (!best) break;
       expect(useItem(greedy, 'net', best)).toBe(true);
       const events = stepMany(greedy, NET_COOLDOWN_TICKS);
@@ -443,6 +431,34 @@ describe('nets-only core mode', () => {
     expect(starsForNets(2, [2, 4])).toBe(3);
     expect(starsForNets(3, [2, 4])).toBe(2);
     expect(starsForNets(5, [2, 4])).toBe(1);
+  });
+
+  it('random visible net throws miss 3-star par in the majority of seeds', () => {
+    const { spec, level } = getSpecialLevel('net-catch');
+    const seeds = Array.from({ length: 20 }, (_, i) => i + 1);
+    let threeStars = 0;
+    let oneStar = 0;
+    for (const seed of seeds) {
+      const rng = new Rng(seed);
+      const state = createGame(level, { mode: spec.mode, netPar: spec.netPar });
+      while (state.status === 'playing' && state.netsUsed < 200) {
+        const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+        const visible: { x: number; y: number; z: number }[] = [];
+        state.grid.forEachSurfaceCell(null, (_i, x, y, z) => {
+          if (isVisible(state.grid, x, y, z, eye)) visible.push({ x, y, z });
+        });
+        if (visible.length > 0) {
+          const pick = visible[Math.floor(rng.next() * visible.length)]!;
+          useItem(state, 'net', pick);
+        }
+        stepMany(state, TICK_HZ);
+      }
+      expect(state.status).toBe('won');
+      if (state.stars === 3) threeStars++;
+      if (state.stars === 1) oneStar++;
+    }
+    expect(threeStars).toBeLessThan(seeds.length / 2);
+    expect(oneStar).toBeGreaterThan(0);
   });
 });
 

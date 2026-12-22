@@ -2617,4 +2617,27 @@ describe('App (jsdom)', () => {
       }
     });
   });
+
+  describe('data-items attribute across item modes', () => {
+    it('reports inf for the infinite item in rockets-only and nets-only, and numeric stock in normal mode', () => {
+      new App(root, { special: 'rockets-only' });
+      flushFrames(1000);
+      expect(root.dataset.items).toContain('rocket:inf');
+      expect(root.dataset.items).toContain('net:0');
+
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { special: 'net-catch' });
+      flushFrames(2000);
+      expect(root.dataset.items).toContain('net:inf');
+      expect(root.dataset.items).toContain('rocket:0');
+
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { level: 1 });
+      flushFrames(3000);
+      expect(root.dataset.items).toContain('rocket:0');
+      expect(root.dataset.items).toContain('net:0');
+    });
+  });
 });

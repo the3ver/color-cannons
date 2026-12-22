@@ -2604,7 +2604,7 @@ export class App {
     this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {
-      const inf = state.mode === 'rockets-only' && id === 'rocket';
+      const inf = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'nets-only' && id === 'net');
       return `${id}:${inf ? 'inf' : state.inventory[id]}`;
     }).join(',');
     this.root.dataset.turbo = String(state.turboTicks);

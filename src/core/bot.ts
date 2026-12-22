@@ -281,35 +281,96 @@ function botActSpores(state: GameState): void {
   if (best) useItem(state, 'decay', best);
 }
 
+const ORTHO_DIRS: readonly (readonly [number, number, number])[] = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
+/** Lower bound on nets needed to clear `compVoxels` after removing `removed`. */
+function remainingNetLowerBound(grid: GameState['grid'], compVoxels: readonly Vec3[], removed: ReadonlySet<number>): number {
+  const remaining = new Set<number>();
+  for (const v of compVoxels) {
+    const idx = grid.index(v.x, v.y, v.z);
+    if (!removed.has(idx)) remaining.add(idx);
+  }
+  const seen = new Set<number>();
+  let nets = 0;
+  for (const v of compVoxels) {
+    const startIdx = grid.index(v.x, v.y, v.z);
+    if (!remaining.has(startIdx) || seen.has(startIdx)) continue;
+    seen.add(startIdx);
+    const stack: Vec3[] = [v];
+    let size = 0;
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      size++;
+      for (const [dx, dy, dz] of ORTHO_DIRS) {
+        const nx = cur.x + dx;
+        const ny = cur.y + dy;
+        const nz = cur.z + dz;
+        if (!grid.has(nx, ny, nz)) continue;
+        const ni = grid.index(nx, ny, nz);
+        if (remaining.has(ni) && !seen.has(ni)) {
+          seen.add(ni);
+          stack.push({ x: nx, y: ny, z: nz });
+        }
+      }
+    }
+    nets += Math.ceil(size / NET_MAX_CUBES);
+  }
+  return nets;
+}
+
 /**
- * Nets-only bot: casts a net at the visible surface cube with the largest connected same-color cluster
- * (up to `NET_MAX_CUBES`), matching `castNet`'s flood fill.
+ * Picks the surface cube (filtered by `eye` visibility when given) that removes the most same-color cubes
+ * in one net (up to `NET_MAX_CUBES`), breaking ties by avoiding fragmentation of larger components.
  */
-function botActNets(state: GameState): void {
-  if (state.netCooldownTicks > 0) return;
-  const { grid } = state;
-  const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
-  const visited = new Set<number>();
+export function pickBestNetTarget(grid: GameState['grid'], eye: Vec3 | null): Vec3 | null {
+  const compCache = new Map<number, Vec3[]>();
   let best: Vec3 | null = null;
   let bestScore = -1;
+  let bestSplit = Infinity;
   let bestIdx = Infinity;
 
   grid.forEachSurfaceCell(null, (i, x, y, z, color) => {
-    if (visited.has(i)) return;
-    if (!isVisible(grid, x, y, z, eye)) return;
-    const area = floodSameColor(grid, { x, y, z }, color, { limit: NET_MAX_CUBES - 1 });
-    const score = 1 + area.length;
-    visited.add(i);
-    if (score < NET_MAX_CUBES) {
-      for (const v of area) visited.add(grid.index(v.x, v.y, v.z));
+    if (eye && !isVisible(grid, x, y, z, eye)) return;
+    let fullComp = compCache.get(i);
+    if (!fullComp) {
+      fullComp = [{ x, y, z }, ...floodSameColor(grid, { x, y, z }, color, { limit: grid.count })];
+      for (const v of fullComp) compCache.set(grid.index(v.x, v.y, v.z), fullComp);
     }
-    if (score > bestScore || (score === bestScore && i < bestIdx)) {
+    const score = Math.min(fullComp.length, NET_MAX_CUBES);
+    if (score < bestScore) return;
+    let split = 0;
+    if (fullComp.length > NET_MAX_CUBES) {
+      const area = floodSameColor(grid, { x, y, z }, color, { limit: NET_MAX_CUBES - 1 });
+      const removed = new Set<number>([i]);
+      for (const v of area) removed.add(grid.index(v.x, v.y, v.z));
+      split = remainingNetLowerBound(grid, fullComp, removed) - Math.ceil((fullComp.length - score) / NET_MAX_CUBES);
+    }
+    if (score > bestScore || (score === bestScore && split < bestSplit) || (score === bestScore && split === bestSplit && i < bestIdx)) {
       bestScore = score;
+      bestSplit = split;
       bestIdx = i;
       best = { x, y, z };
     }
   });
 
+  return best;
+}
+
+/**
+ * Nets-only bot: casts a net at the visible surface cube with the largest connected same-color cluster
+ * (up to `NET_MAX_CUBES`), preferring targets that do not split larger clusters into extra fragments.
+ */
+function botActNets(state: GameState): void {
+  if (state.netCooldownTicks > 0) return;
+  const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+  const best = pickBestNetTarget(state.grid, eye);
   if (best) useItem(state, 'net', best);
 }
 

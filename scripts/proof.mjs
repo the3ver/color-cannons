@@ -1663,7 +1663,12 @@ try {
       await page.mouse.move(fastSlot.x + fastSlot.width / 2, fastSlot.y + fastSlot.height / 2);
       await page.mouse.down();
       await page.mouse.move(target.x, target.y + 48, { steps: 4 });
+      const aim = await page.getAttribute('#app', 'data-aim');
       await page.mouse.up();
+      if (!/^\d+,\d+,\d+$/.test(aim ?? '')) {
+        await page.waitForTimeout(50);
+        continue;
+      }
       await page.waitForFunction(
         (n) =>
           document.getElementById('app').dataset.status === 'won' || Number(document.getElementById('app').dataset.explosions ?? 0) > n,

@@ -50,7 +50,7 @@ describe('shipped LEVELS', () => {
       2: 5800,
       3: 6400,
       4: 7000,
-      5: 7000,
+      5: 5300,
     };
     expect(Object.keys(WORLD_MAX_CUBES).map(Number), 'corridor cap per world').toEqual(WORLDS.map((w) => w.id));
 

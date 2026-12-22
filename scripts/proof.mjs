@@ -1097,6 +1097,21 @@ try {
       await page.tap(lastBtn, { force: true });
     }
     await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
+    await page.waitForSelector(`${lastBtn}:not(.locked)`);
+    await page.locator(lastBtn).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    const lastCheck = await page.evaluate((sel) => {
+      const btn = document.querySelector(sel);
+      const rect = btn?.getBoundingClientRect();
+      return {
+        exists: Boolean(btn),
+        locked: btn?.classList.contains('locked') ?? true,
+        inView: Boolean(rect && rect.top >= 0 && rect.bottom <= window.innerHeight),
+      };
+    }, lastBtn);
+    if (!lastCheck.exists || lastCheck.locked || !lastCheck.inView) {
+      throw new Error(`list-2 10: L${lastLevel} not unlocked/visible: ${JSON.stringify(lastCheck)}`);
+    }
     await capture(page, { path: `${OUT}/10-unlocked.png` });
     console.log(`list-2 10: unlocked all ${lastLevel} levels (last L${lastLevel}) ok`);
   });
@@ -2151,63 +2166,43 @@ try {
       throw new Error(`world-nav check failed: ${JSON.stringify(navCheck)}`);
     }
 
-    await page.click('.world-pill[data-world="2"]');
-    await page.waitForFunction(
-      () => {
-        const section = document.querySelector('.world-section[data-world="2"]');
-        const rect = section?.getBoundingClientRect();
-        return Boolean(rect && rect.top < window.innerHeight && rect.bottom > 0);
-      },
-      null,
-      { timeout: 5000 },
-    );
-    await page.waitForTimeout(250);
-    const world2Jump = await page.evaluate(() => {
-      const pill = document.querySelector('.world-pill[data-world="2"]');
-      const section = document.querySelector('.world-section[data-world="2"]');
-      const rect = section?.getBoundingClientRect();
-      return {
-        active: pill?.classList.contains('active') ?? false,
-        ariaCurrent: pill?.getAttribute('aria-current'),
-        inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > 0),
-      };
-    });
-    if (!world2Jump.active || world2Jump.ariaCurrent !== 'true' || !world2Jump.inView) {
-      throw new Error(`world pill jump (W2) failed: ${JSON.stringify(world2Jump)}`);
-    }
-    await capture(page, { path: `${OUT}/20a-worlds-jump.png` });
-
-    // Jump to last world (Welt 5) and verify section is visible below .world-nav.
-    const lastWorld = PROOF_LEVELS.worldStarts.length;
-    await page.click(`.world-pill[data-world="${lastWorld}"]`);
-    await page.waitForFunction(
-      (w) => {
+    const verifyWorldJump = async (worldId, screenshotPath) => {
+      await page.click(`.world-pill[data-world="${worldId}"]`);
+      await page.waitForFunction(
+        (w) => {
+          const section = document.querySelector(`.world-section[data-world="${w}"]`);
+          const nav = document.querySelector('.world-nav');
+          const rect = section?.getBoundingClientRect();
+          const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
+          return Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom);
+        },
+        worldId,
+        { timeout: 5000 },
+      );
+      await page.waitForTimeout(250);
+      const jump = await page.evaluate((w) => {
+        const pill = document.querySelector(`.world-pill[data-world="${w}"]`);
         const section = document.querySelector(`.world-section[data-world="${w}"]`);
         const nav = document.querySelector('.world-nav');
         const rect = section?.getBoundingClientRect();
         const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
-        return Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom);
-      },
-      lastWorld,
-      { timeout: 5000 },
-    );
-    await page.waitForTimeout(250);
-    const lastWorldJump = await page.evaluate((w) => {
-      const pill = document.querySelector(`.world-pill[data-world="${w}"]`);
-      const section = document.querySelector(`.world-section[data-world="${w}"]`);
-      const nav = document.querySelector('.world-nav');
-      const rect = section?.getBoundingClientRect();
-      const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
-      return {
-        active: pill?.classList.contains('active') ?? false,
-        ariaCurrent: pill?.getAttribute('aria-current'),
-        inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom),
-      };
-    }, lastWorld);
-    if (!lastWorldJump.active || lastWorldJump.ariaCurrent !== 'true' || !lastWorldJump.inView) {
-      throw new Error(`world pill jump (W${lastWorld}) failed: ${JSON.stringify(lastWorldJump)}`);
-    }
-    await capture(page, { path: `${OUT}/20c-worlds-jump-w5.png` });
+        return {
+          active: pill?.classList.contains('active') ?? false,
+          ariaCurrent: pill?.getAttribute('aria-current'),
+          inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom),
+        };
+      }, worldId);
+      if (!jump.active || jump.ariaCurrent !== 'true' || !jump.inView) {
+        throw new Error(`world pill jump (W${worldId}) failed: ${JSON.stringify(jump)}`);
+      }
+      await capture(page, { path: screenshotPath });
+    };
+
+    await verifyWorldJump(2, `${OUT}/20a-worlds-jump.png`);
+
+    // Jump to last world (Welt 5) and verify section is visible below .world-nav.
+    const lastWorld = PROOF_LEVELS.worldStarts.length;
+    await verifyWorldJump(lastWorld, `${OUT}/20c-worlds-jump-w5.png`);
 
     // 20b: Returning player with L1..26 cleared auto-scrolls to L27 in Welt 2.
     await page.evaluate(() => {

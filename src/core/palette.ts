@@ -34,6 +34,8 @@ export const WORLD_PALETTES: Readonly<Record<number, readonly number[]>> = {
   4: [0xbf024c, 0xfe8100, 0xfff070, 0x36c868, 0x2796e8, 0x7a05d4],
   // Korallenriff: Koralle, Clownfisch, Sonnenstrahl, Seegras, Lagune, Qualle
   5: [0xd6245a, 0xff7a2e, 0xffd84a, 0x3ccf7a, 0x2ec4ff, 0x9d5cff],
+  // Weltraum: Roter Riese, Jupiter, Sternenlicht, Polarlicht, Neptun, Nebel
+  6: [0xe0245e, 0xff8a30, 0xffea80, 0x2ed8a3, 0x4db4ff, 0x9a4dff],
 };
 
 /** Hex values indexed by ColorId for `worldId`; the default palette if the world has no theme. */

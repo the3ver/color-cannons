@@ -87,7 +87,7 @@ function worldBackground(worldId: number): number[] {
 }
 
 /** Worlds whose palette and theme landed ahead of their levels in `WORLDS`. Must stay disjoint from `WORLDS`. */
-const STAGED_WORLDS: readonly { readonly id: number; readonly name: string }[] = [];
+const STAGED_WORLDS: readonly { readonly id: number; readonly name: string }[] = [{ id: 6, name: 'Weltraum' }];
 const PALETTE_WORLDS = [...WORLDS, ...STAGED_WORLDS];
 
 describe('world palettes', () => {

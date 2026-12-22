@@ -22,6 +22,7 @@ const EXPECTED_INTRO: Readonly<Record<number, string>> = {
   77: 'drill',
   81: 'chain-rockets',
   103: 'clam',
+  128: 'shield',
 };
 
 /** Mechanik-Ids je Level. `bonus-coins` ist die Rahmenkarte der Bonus-Art und zählt nicht, `puzzle` und `sixth-color` haben keine Karte. */
@@ -82,5 +83,10 @@ describe('Mechanik-Zeitplan', () => {
     expect(bonus[0]!.mechanics?.coinChain).toBe(true);
     expect(bonus[0]!.mechanics?.marks).not.toContain('time');
     expect(bonus[1]!.mechanics?.marks).toContain('time');
+  });
+
+  it('kombiniert Kraftfeld (shields) nie mit gesperrter Spalte (lockedColumn)', () => {
+    const bad = LEVEL_SPECS.filter((s) => s.mechanics?.shields && s.mechanics?.lockedColumn).map((s) => s.id);
+    expect(bad).toEqual([]);
   });
 });

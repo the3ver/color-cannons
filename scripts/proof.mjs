@@ -6603,6 +6603,107 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     }
   });
 
+  // 68: Welt 6 "Weltraum": level list section, L126/L138/L150 in-game, and L150 layout across 360x640, 360x700, 412x732, 412x915.
+  section('68', 'world6', 'page', async () => {
+    const must = (cond, msg) => {
+      if (!cond) throw new Error(`world6 68: ${msg}`);
+    };
+    const w6 = PROOF_LEVELS.worlds.find((w) => w.id === 6);
+    must(w6, 'world 6 missing in WORLDS');
+    const firstId = w6.start;
+    const midId = Math.floor((w6.start + w6.end) / 2);
+    const lastId = w6.end;
+
+    const checkLayout = async (p, label) => {
+      const issues = await p.evaluate(() => {
+        const out = [];
+        const hud = document.querySelector('.hud')?.getBoundingClientRect();
+        const board = document.querySelector('.board')?.getBoundingClientRect();
+        const bar = document.querySelector('.item-bar')?.getBoundingClientRect();
+        const overlap = (a, b) =>
+          a && b && a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+        for (const [name, r] of [
+          ['.hud', hud],
+          ['.board', board],
+          ['.item-bar', bar],
+        ]) {
+          if (!r || r.width === 0 || r.height === 0) out.push(`${name} missing`);
+          else if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5)
+            out.push(`${name} outside ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`);
+        }
+        if (overlap(bar, hud)) out.push('.item-bar overlaps .hud');
+        if (overlap(bar, board)) out.push('.item-bar overlaps .board');
+        if (document.documentElement.scrollWidth > innerWidth) out.push('page scrolls sideways');
+        return out;
+      });
+      must(issues.length === 0, `${label}: ${issues.join(', ')}`);
+    };
+
+    const ctx = await browser.newContext({ ...phone, viewport: phone.viewport });
+    await ctx.addInitScript((v) => {
+      localStorage.setItem('color-cannons.storage', String(v));
+      localStorage.setItem('color-cannons.seen.v1', '["*"]');
+      localStorage.setItem('color-cannons.tutorial.v1', 'done');
+      localStorage.setItem('color-cannons.unlock-all.v1', '1');
+    }, PROOF_LEVELS.storageVersion);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errors.push(`world6 pageerror: ${e.message}`));
+    p.on('console', (m) => m.type() === 'error' && errors.push(`world6 console: ${m.text()}`));
+    try {
+      // 68a: World 6 section in the level list
+      await p.goto(BASE);
+      await p.waitForSelector('#app[data-screen="list"]');
+      const w6Section = p.locator('.world-section[data-world="6"]');
+      await w6Section.scrollIntoViewIfNeeded();
+      await p.waitForTimeout(200);
+      const listInfo = await p.evaluate(() => {
+        const sec = document.querySelector('.world-section[data-world="6"]');
+        return {
+          title: sec?.querySelector('.world-title')?.textContent?.trim() ?? '',
+          count: sec?.querySelectorAll('.level-btn').length ?? 0,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+      must(listInfo.title.includes(w6.name) && listInfo.count === 25 && !listInfo.overflow, `list: ${JSON.stringify(listInfo)}`);
+      await capture(p, { path: `${OUT}/68a-world6-list.png` });
+
+      // 68b-68d: L126, L138, L150 at 412x915
+      for (const [id, file] of [
+        [firstId, '68b-l126.png'],
+        [midId, '68c-l138.png'],
+        [lastId, '68d-l150.png'],
+      ]) {
+        await p.goto(`${BASE}?level=${id}`);
+        await p.waitForSelector(`#app[data-screen="game"][data-level="${id}"][data-world="6"]`);
+        await p.waitForTimeout(300);
+        await checkLayout(p, `L${id} 412x915`);
+        if (id === lastId) {
+          const d = await p.evaluate(() => ({
+            shields: Number(document.getElementById('app')?.dataset.shields ?? 0),
+            shieldCells: Number(document.getElementById('app')?.dataset.shieldCells ?? 0),
+          }));
+          must(d.shields >= 3 && d.shieldCells > 0, `L${lastId} shields missing: ${JSON.stringify(d)}`);
+        }
+        await capture(p, { path: `${OUT}/${file}` });
+      }
+
+      // 68e-68g: L150 layout across the remaining three phone sizes (360x640, 360x700, 412x732)
+      for (const [size, file] of [
+        [{ width: 360, height: 640 }, '68e-l150-360x640.png'],
+        [{ width: 360, height: 700 }, '68f-l150-360x700.png'],
+        [{ width: 412, height: 732 }, '68g-l150-412x732.png'],
+      ]) {
+        await p.setViewportSize(size);
+        await p.waitForTimeout(250);
+        await checkLayout(p, `L${lastId} ${size.width}x${size.height}`);
+        await capture(p, { path: `${OUT}/${file}` });
+      }
+      console.log(`world6 68: ${w6.name} (L${firstId}, L${midId}, L${lastId}) + 4 viewports ok`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   const plan = planSections(sections, only, BASE_SECTIONS);
   if (only)
     console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);

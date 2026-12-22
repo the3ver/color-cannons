@@ -142,7 +142,8 @@ describe('shipped LEVELS', () => {
   });
 
   it('keeps greedy win rate >= 95% over 20 seeds for all motif and pinata fun levels', () => {
-    const motifIds = [12, 13, 20, 34, 40, 44, 55, 58, 66, 79, 82, 93, 102, 104, 106, 112, 124];
+    const motifIds = LEVEL_SPECS.filter((s) => s.kind === 'fun' && (s.pattern === 'motif' || s.pattern === 'pinata')).map((s) => s.id);
+    expect(motifIds.length).toBeGreaterThan(0);
     const seeds = 20;
     for (const id of motifIds) {
       const level = getLevel(id)!;

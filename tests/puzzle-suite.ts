@@ -9,6 +9,7 @@ import {
   PUZZLE_MIN_ATTENTIVE_WIN_RATE,
   PUZZLE_MIN_BLOCK_RATE,
 } from '../src/core/eval';
+import { LEVEL_COUNT } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 
 export const PUZZLE_TEST_TIMEOUT_MS = 120000;
@@ -29,25 +30,11 @@ export const PUZZLE_CHUNKS: readonly PuzzleChunk[] = [
   { id: '11-18', start: 10, end: 18 },
   { id: '19-24', start: 18, end: 24 },
   { id: '25-30', start: 24, end: 30 },
-  { id: '31-35', start: 30, end: 35 },
-  { id: '36-40', start: 35, end: 40 },
-  { id: '41-45', start: 40, end: 45 },
-  { id: '46-50', start: 45, end: 50 },
-  { id: '51-55', start: 50, end: 55 },
-  { id: '56-60', start: 55, end: 60 },
-  { id: '61-65', start: 60, end: 65 },
-  { id: '66-70', start: 65, end: 70 },
-  { id: '71-75', start: 70, end: 75 },
-  { id: '76-80', start: 75, end: 80 },
-  { id: '81-85', start: 80, end: 85 },
-  { id: '86-90', start: 85, end: 90 },
-  { id: '91-95', start: 90, end: 95 },
-  { id: '96-100', start: 95, end: 100 },
-  { id: '101-105', start: 100, end: 105 },
-  { id: '106-110', start: 105, end: 110 },
-  { id: '111-115', start: 110, end: 115 },
-  { id: '116-120', start: 115, end: 120 },
-  { id: '121-125', start: 120, end: 125 },
+  ...Array.from({ length: Math.ceil((LEVEL_COUNT - 30) / 5) }, (_, i) => {
+    const start = 30 + i * 5;
+    const end = Math.min(start + 5, LEVEL_COUNT);
+    return { id: `${start + 1}-${end}`, start, end };
+  }),
 ];
 
 type ShippedSpec = (typeof LEVEL_SPECS)[number];

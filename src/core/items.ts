@@ -99,6 +99,11 @@ export function emptyInventory(): Inventory {
   return Object.fromEntries(ITEM_IDS.map((id) => [id, 0])) as Inventory;
 }
 
+/** Formats an inventory map as `id:count,...` in `ITEM_IDS` order (matches `data-items` and `?items=`). */
+export function itemsText(counts: Partial<Record<ItemId, number>> = {}): string {
+  return ITEM_IDS.map((id) => `${id}:${counts[id] ?? 0}`).join(',');
+}
+
 /**
  * Parses `rocket:3,foo:1` into an inventory; unknown ids and counts that are not integers >= 0
  * are skipped. Proof helper (`?items=`).

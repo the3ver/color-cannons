@@ -1,7 +1,7 @@
 // Frame-time benchmark: run via `npm run bench` (vite build first).
 // Serves dist/ with `vite preview`, lets the bot play selected levels in Chromium (412x915, dpr 2,
 // SwiftShader like the proof) with ?perf=1 and prints p50/p95 frame times and triangle counts.
-// Env: BENCH_PORT (default 4212), BENCH_LEVELS (comma list, default "1,20,30,125"), BENCH_SECONDS (default 8).
+// Env: BENCH_PORT (default 4212), BENCH_LEVELS (comma list, default "1,20,30,<LEVEL_COUNT>"), BENCH_SECONDS (default 8).
 // Before the browser run, the core (scripts/bench-core.ts, loaded through Vite SSR) plays the same
 // levels headless and prints CPU time per tick, per destroyed cube and per findTarget call.
 import { spawn } from 'node:child_process';
@@ -10,12 +10,14 @@ import { createServer } from 'vite';
 
 const PORT = Number(process.env.BENCH_PORT ?? 4212);
 const BASE = `http://127.0.0.1:${PORT}/`;
-const LEVELS = (process.env.BENCH_LEVELS ?? '1,20,30,125').split(',').map(Number);
 const SECONDS = Number(process.env.BENCH_SECONDS ?? 8);
 const WARMUP_MS = 1000;
 
+let LEVELS;
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 try {
+  const { LEVEL_COUNT } = await vite.ssrLoadModule('/src/core/types.ts');
+  LEVELS = (process.env.BENCH_LEVELS ?? `1,20,30,${LEVEL_COUNT}`).split(',').map(Number);
   const { benchLevel } = await vite.ssrLoadModule('/scripts/bench-core.ts');
   console.log('| Level | Würfel | Ticks | Treffer | Core ms/Tick | Core µs/Treffer | µs/findTarget |');
   console.log('|---|---|---|---|---|---|---|');

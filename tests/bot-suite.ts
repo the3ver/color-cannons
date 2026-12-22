@@ -27,7 +27,7 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
       const result = playLevel(level, { allowDiscard }, undefined, (state) => {
         if (allowDiscard) return;
         if (buriedMask < 0) {
-          const visible = visibleColorMask(state.grid);
+          const visible = visibleColorMask(state.grid, 0x3f, state.tilt, state.shieldOf);
           buriedMask = 0;
           for (let c = 0; c < state.remaining.length; c++) {
             if (state.remaining[c]! > 0 && (visible & (1 << c)) === 0) buriedMask |= 1 << c;
@@ -39,7 +39,7 @@ export function defineBotLevelSuite(title: string, levels: readonly Level[], opt
             if (!item) continue;
             const bit = 1 << item.color;
             if ((buriedMask & bit) !== 0 && !buriedVisibleOnFirstRow.has(item.color)) {
-              const isNowVisible = (visibleColorMask(state.grid, bit) & bit) !== 0;
+              const isNowVisible = (visibleColorMask(state.grid, bit, state.tilt, state.shieldOf) & bit) !== 0;
               buriedVisibleOnFirstRow.set(item.color, isNowVisible);
               if (isNowVisible) buriedMask &= ~bit;
             }

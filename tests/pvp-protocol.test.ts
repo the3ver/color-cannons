@@ -50,7 +50,7 @@ describe('room codes', () => {
 
 describe('parsePvpMessage', () => {
   it('accepts all valid protocol messages', () => {
-    expect(PVP_PROTOCOL_VERSION).toBe(4);
+    expect(PVP_PROTOCOL_VERSION).toBe(5);
     expect(parsePvpMessage({ type: 'hello', proto: PVP_PROTOCOL_VERSION, appVersion: '0.3.1', unlockedMax: 12 })).toEqual({
       type: 'hello',
       proto: PVP_PROTOCOL_VERSION,

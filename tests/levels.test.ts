@@ -51,6 +51,7 @@ describe('shipped LEVELS', () => {
       3: 6400,
       4: 7000,
       5: 5300,
+      6: 5300,
     };
     expect(Object.keys(WORLD_MAX_CUBES).map(Number), 'corridor cap per world').toEqual(WORLDS.map((w) => w.id));
 
@@ -119,6 +120,9 @@ describe('shipped LEVELS', () => {
         'coral',
         'jellyfish',
         'nautilus',
+        'spaceship',
+        'saturn',
+        'satellite',
       ]),
     );
     expect(patterns).toEqual(
@@ -300,6 +304,31 @@ describe('shipped LEVELS', () => {
       '123:2c321effbde88a9c',
       '124:d7c23cf019966832',
       '125:04c38008193ae48e',
+      '126:3e37d6ebb23c0975',
+      '127:3910bca84b44bbb2',
+      '128:18e2ee03a9e610c7',
+      '129:53685140bbc2ad4a',
+      '130:0183e74fd272cce8',
+      '131:8d2c4114b4eab152',
+      '132:6bad7e72bb1cdf7d',
+      '133:25f17ce360a76cd0',
+      '134:efbd87535db28aad',
+      '135:f30d1f7b36c74347',
+      '136:fc2937a46fe7d9f5',
+      '137:a242a8300af31c49',
+      '138:2ba8bf66bd1b3458',
+      '139:b59aa57aadc38ca3',
+      '140:bb7849bf6265e981',
+      '141:9b0fb8f4d3b17531',
+      '142:0cdbfb997c45a167',
+      '143:f026ec74328858c3',
+      '144:fc8aea7a6e8f3e29',
+      '145:018678749880668b',
+      '146:ee0392c46a88d8b4',
+      '147:80a2339bdec04116',
+      '148:63563d1a8aadbabf',
+      '149:050beb11d77c4b1a',
+      '150:1cf4a4274f490187',
     ]);
   });
 

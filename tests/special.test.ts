@@ -102,7 +102,7 @@ describe('special level specs', () => {
   });
 
   /** Worlds whose special level ships in a follow-up PR (empty: every world has its special level). */
-  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set();
+  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set([6]);
 
   it('assigns every world exactly one special level, LEVEL_COUNT + WORLDS.length total levels, and wires themeWorldId', () => {
     const validWorldIds = new Set(WORLDS.map((w) => w.id));

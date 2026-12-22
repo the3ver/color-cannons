@@ -1,5 +1,6 @@
 import { LOCK_GLYPHS } from './lock-glyphs';
 import * as THREE from 'three';
+import { BALANCE } from '../core/balance';
 import type { SpecialIconId } from '../levels/special';
 import { MarkerBase } from './marker-base';
 import { netSvg } from './net-icon';
@@ -512,8 +513,8 @@ export function specialIconSvg(icon: SpecialIconId): string {
 
 /** Look of the Kraftfeld: a faint honeycomb bubble around each generator. */
 export const SHIELD_LOOK = {
-  /** Sphere radius in cube units: covers the cubes of the field (centre distance 3). */
-  radius: 3.6,
+  /** Sphere radius in cube units: covers the cubes of the field (centre distance `BALANCE.shields.radius` + half-cube margin). */
+  radius: BALANCE.shields.radius + 0.6,
   color: '#bdefff',
   /** Alpha in the middle of a honeycomb cell, on a honeycomb line and at the rim; never above 0.18 so cube colors stay true. */
   faceAlpha: 0.03,

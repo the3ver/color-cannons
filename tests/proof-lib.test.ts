@@ -262,9 +262,17 @@ describe('createProofExitGuard & installProofExitGuard', () => {
   it('proof.mjs leitet Levelzahl und Welten ab (kein festes 100, [1, 2, 3, 4], 4 Spezial-Level)', () => {
     const src = readFileSync(resolve(process.cwd(), 'scripts/proof.mjs'), 'utf8');
     expect(src).not.toMatch(/data-level="100"/);
+    expect(src).not.toMatch(/data-level="125"/);
     expect(src).not.toMatch(/\[1, 2, 3, 4\]/);
+    expect(src).not.toMatch(/\[1, 2, 3, 4, 5\]/);
     expect(src).not.toMatch(/(levelCount|regular) !== 100\b/);
+    expect(src).not.toMatch(/(levelCount|regular) !== 125\b/);
     expect(src).not.toMatch(/special !== 4\b/);
+    expect(src).not.toMatch(/special !== 5\b/);
+    expect(src).not.toMatch(/slots !== 6\b/);
+    expect(src).not.toMatch(/20c-worlds-jump-w5\.png/);
+    expect(src).not.toMatch(/W1-W5/);
+    expect(src).not.toMatch(/turbo:[^,]*,rocket:/);
     expect(src).not.toMatch(/length: 80\b/);
     expect(src).not.toMatch(/'Blumenwiese', 'Wüste'/);
   });

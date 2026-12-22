@@ -86,7 +86,9 @@ function worldBackground(worldId: number): number[] {
   });
 }
 
-const PALETTE_WORLDS = WORLDS;
+/** Worlds whose palette and theme landed ahead of their levels in `WORLDS`. Must stay disjoint from `WORLDS`. */
+const STAGED_WORLDS: readonly { readonly id: number; readonly name: string }[] = [];
+const PALETTE_WORLDS = [...WORLDS, ...STAGED_WORLDS];
 
 describe('world palettes', () => {
   it('color vision deficiency matrices keep white white (each row sums to 1)', () => {
@@ -96,6 +98,10 @@ describe('world palettes', () => {
   });
 
   it('every world in WORLDS has its own 6-color palette; other ids use the default', () => {
+    const worldIds = new Set(WORLDS.map((w) => w.id));
+    for (const s of STAGED_WORLDS) {
+      expect(worldIds.has(s.id), `staged world ${s.id} is already in WORLDS; remove it from STAGED_WORLDS`).toBe(false);
+    }
     expect(Object.keys(WORLD_PALETTES).map(Number)).toEqual(PALETTE_WORLDS.map((w) => w.id));
     for (const w of PALETTE_WORLDS) {
       expect(WORLD_PALETTES[w.id]).toHaveLength(PALETTE.length);

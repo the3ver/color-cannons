@@ -1996,6 +1996,63 @@ describe('App (jsdom)', () => {
       expect(winCard.querySelector('.win-spores')?.textContent).toBe('19 Sporen');
       expect(winCard.querySelector('.win-rockets')).toBeNull();
     });
+
+    it('renders net-catch card in world 5 (locked < L105, open >= L105), hides board, shows infinite net, skips shop, saves stars under 205, leaves wallet items untouched', () => {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 104: 3 }, bestTimeMs: {} }));
+      new App(root);
+      const lockedBtn = root.querySelector<HTMLButtonElement>('.world-section[data-world="5"] .special-btn[data-special="net-catch"]')!;
+      expect(lockedBtn).not.toBeNull();
+      expect(lockedBtn.classList.contains('locked')).toBe(true);
+
+      const root2 = document.createElement('div');
+      document.body.append(root2);
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 105: 2 }, bestTimeMs: {} }));
+      localStorage.setItem(
+        WALLET_KEY,
+        JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, net: 2, quake: 1 } }),
+      );
+      const app = new App(root2) as unknown as {
+        state: {
+          grid: {
+            size: { x: number; y: number; z: number };
+            has: (x: number, y: number, z: number) => boolean;
+            remove: (x: number, y: number, z: number) => void;
+          };
+          netsUsed: number;
+          stars: number;
+        };
+      };
+      const openBtn = root2.querySelector<HTMLButtonElement>('.world-section[data-world="5"] .special-btn[data-special="net-catch"]')!;
+      expect(openBtn.classList.contains('locked')).toBe(false);
+      openBtn.click();
+      expect(root2.dataset.screen).toBe('game');
+      expect(root2.dataset.level).toBe('205');
+      expect(root2.dataset.world).toBe('5');
+      expect(root2.dataset.mode).toBe('nets-only');
+      expect(root2.querySelector<HTMLElement>('.board')!.hidden).toBe(true);
+      flushFrames(1000);
+      const netSlot = root2.querySelector<HTMLElement>('.item-slot[data-item="net"]')!;
+      expect(netSlot.hidden).toBe(false);
+      expect(netSlot.querySelector('.item-count')?.textContent).toBe('∞');
+      expect(root2.querySelector<HTMLElement>('.item-slot[data-item="rocket"]')!.hidden).toBe(true);
+      expect(root2.querySelector<HTMLElement>('.item-slot[data-item="turbo"]')!.hidden).toBe(true);
+
+      const { x: sx, y: sy, z: sz } = app.state.grid.size;
+      for (let z = 0; z < sz; z++)
+        for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) if (app.state.grid.has(x, y, z)) app.state.grid.remove(x, y, z);
+      app.state.netsUsed = 28;
+      app.state.stars = 3;
+      flushFrames(1050);
+
+      expect(root2.dataset.status).toBe('won');
+      const winCard = root2.querySelector('.win-card')!;
+      expect(winCard.querySelector('.win-nets')?.textContent).toBe('28 Netze');
+      const savedProgress = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '{}');
+      expect(savedProgress.stars?.[205]).toBe(3);
+      const savedWallet = JSON.parse(localStorage.getItem(WALLET_KEY) ?? '{}');
+      expect(savedWallet.items?.net).toBe(2);
+      root2.remove();
+    });
   });
 
   describe('level list worlds, jump pills, and auto-scroll', () => {
@@ -2561,6 +2618,29 @@ describe('App (jsdom)', () => {
       } finally {
         globalThis.ResizeObserver = origRO;
       }
+    });
+  });
+
+  describe('data-items attribute across item modes', () => {
+    it('reports inf for the infinite item in rockets-only and nets-only, and numeric stock in normal mode', () => {
+      new App(root, { special: 'rockets-only' });
+      flushFrames(1000);
+      expect(root.dataset.items).toContain('rocket:inf');
+      expect(root.dataset.items).toContain('net:0');
+
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { special: 'net-catch' });
+      flushFrames(2000);
+      expect(root.dataset.items).toContain('net:inf');
+      expect(root.dataset.items).toContain('rocket:0');
+
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { level: 1 });
+      flushFrames(3000);
+      expect(root.dataset.items).toContain('rocket:0');
+      expect(root.dataset.items).toContain('net:0');
     });
   });
 });

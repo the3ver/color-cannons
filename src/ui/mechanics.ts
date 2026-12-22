@@ -2,6 +2,7 @@ import { BALANCE } from '../core/balance';
 import type { GameMode, GameState } from '../core/game';
 import type { CellMarkId, Level } from '../core/types';
 import { LEVEL_SPECS } from '../levels/index';
+import { netSvg } from '../render/net-icon';
 
 /** Rule cards for every block/rule mechanic (intro card, HUD info, lexicon). Pure data, no DOM. */
 export interface MechanicDef {
@@ -228,6 +229,14 @@ export const MECHANICS: readonly MechanicDef[] = [
       `<circle cx="24" cy="24" r="6" fill="#ffd43b"/><circle cx="24" cy="10" r="6" fill="#f783ac"/><circle cx="38" cy="24" r="6" fill="#f783ac"/><circle cx="24" cy="38" r="6" fill="#f783ac"/><circle cx="10" cy="24" r="6" fill="#f783ac"/>`,
     ),
     appliesTo: (_level, mode) => mode === 'spores-only',
+    cellsOf: () => [],
+  },
+  {
+    id: 'net-catch',
+    name: 'Netz-Fang',
+    text: `Keine Kanonen. Du hast unendlich Fischernetze mit kurzer Abklingzeit. Jedes Netz fängt bis zu ${BALANCE.items.net.maxCubes} verbundene Würfel gleicher Farbe. Je weniger Netze, desto mehr Sterne.`,
+    icon: netSvg(),
+    appliesTo: (_level, mode) => mode === 'nets-only',
     cellsOf: () => [],
   },
   {

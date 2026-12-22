@@ -3,8 +3,8 @@ import type { GameMode } from '../core/game';
 import type { Level } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
 
-export type SpecialLevelSlug = 'rockets-only' | 'frost-armor' | 'sandstorm' | 'spores';
-export type SpecialIconId = 'rocket' | 'ice' | 'sandstorm' | 'spores';
+export type SpecialLevelSlug = 'rockets-only' | 'frost-armor' | 'sandstorm' | 'spores' | 'net-catch';
+export type SpecialIconId = 'rocket' | 'ice' | 'sandstorm' | 'spores' | 'net';
 
 export interface SpecialLevelSpec {
   readonly id: number;
@@ -23,6 +23,8 @@ export interface SpecialLevelSpec {
   readonly rocketPar?: readonly [number, number];
   /** Maximum spores thrown for [3 stars, 2 stars] in spores-only mode; above yields 1 star. */
   readonly sporePar?: readonly [number, number];
+  /** Maximum nets cast for [3 stars, 2 stars] in nets-only mode; above yields 1 star. */
+  readonly netPar?: readonly [number, number];
   /** Effective level tier used for coin reward calculation (`levelReward`). */
   readonly rewardTier: number;
   readonly levelSpec: LevelSpec;
@@ -118,6 +120,28 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
       size: { x: 13, y: 13, z: 13 },
       colors: 6,
       seed: 20401,
+      kind: 'fun',
+    },
+  },
+  {
+    id: 205,
+    slug: 'net-catch',
+    name: 'Netz-Fang',
+    subtitle: '∞ Netze',
+    icon: 'net',
+    worldId: 5,
+    mode: 'nets-only',
+    unlockAfterLevel: BALANCE.special.netCatch.unlockAfterLevel,
+    netPar: BALANCE.special.netCatch.netPar,
+    rewardTier: BALANCE.special.netCatch.rewardTier,
+    levelSpec: {
+      id: 205,
+      name: 'Netz-Fang',
+      shape: 'nautilus',
+      pattern: 'sectors',
+      size: { x: 12, y: 12, z: 12 },
+      colors: 6,
+      seed: 20501,
       kind: 'fun',
     },
   },

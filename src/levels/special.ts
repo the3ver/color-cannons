@@ -3,8 +3,8 @@ import type { GameMode } from '../core/game';
 import type { Level } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
 
-export type SpecialLevelSlug = 'rockets-only' | 'frost-armor' | 'sandstorm' | 'spores' | 'net-catch';
-export type SpecialIconId = 'rocket' | 'ice' | 'sandstorm' | 'spores' | 'net';
+export type SpecialLevelSlug = 'rockets-only' | 'frost-armor' | 'sandstorm' | 'spores' | 'net-catch' | 'laser-cut';
+export type SpecialIconId = 'rocket' | 'ice' | 'sandstorm' | 'spores' | 'net' | 'laser';
 
 export interface SpecialLevelSpec {
   readonly id: number;
@@ -25,6 +25,8 @@ export interface SpecialLevelSpec {
   readonly sporePar?: readonly [number, number];
   /** Maximum nets cast for [3 stars, 2 stars] in nets-only mode; above yields 1 star. */
   readonly netPar?: readonly [number, number];
+  /** Maximum laser shots for [3 stars, 2 stars] in lasers-only mode; above yields 1 star. */
+  readonly laserPar?: readonly [number, number];
   /** Effective level tier used for coin reward calculation (`levelReward`). */
   readonly rewardTier: number;
   readonly levelSpec: LevelSpec;
@@ -142,6 +144,28 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
       size: { x: 12, y: 12, z: 12 },
       colors: 6,
       seed: 20501,
+      kind: 'fun',
+    },
+  },
+  {
+    id: 206,
+    slug: 'laser-cut',
+    name: 'Laser-Schnitt',
+    subtitle: '∞ Laser',
+    icon: 'laser',
+    worldId: 6,
+    mode: 'lasers-only',
+    unlockAfterLevel: BALANCE.special.laserCut.unlockAfterLevel,
+    laserPar: BALANCE.special.laserCut.laserPar,
+    rewardTier: BALANCE.special.laserCut.rewardTier,
+    levelSpec: {
+      id: 206,
+      name: 'Laser-Schnitt',
+      shape: 'spaceship',
+      pattern: 'sectors',
+      size: { x: 12, y: 14, z: 12 },
+      colors: 6,
+      seed: 20601,
       kind: 'fun',
     },
   },

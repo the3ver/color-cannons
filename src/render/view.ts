@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
 import { shapeAngle, TICK_HZ } from '../core/game';
-import type { ItemId, SporeItemId } from '../core/items';
+import type { UsableItemId } from '../core/items';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
 import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
@@ -15,7 +15,7 @@ import { SEAM_COLOR, SeamInstances } from './cube-seams';
 import { attachCubeSymbolAttribute, createCubeSymbolMaterial, CUBE_SYMBOL_MIN_PX, cubeScreenPx } from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
-import { DrillEffects, Shockwave } from './fun-fx';
+import { DrillEffects, LaserBeam, Shockwave } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
@@ -31,7 +31,7 @@ import {
 } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
-export type ItemOrigins = Partial<Record<ItemId | SporeItemId, Vec3>>;
+export type ItemOrigins = Partial<Record<UsableItemId, Vec3>>;
 
 const MAX_PROJECTILES = 128;
 
@@ -142,6 +142,7 @@ export class GameView {
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   private readonly drills = new DrillEffects();
+  private readonly laserBeam = new LaserBeam();
   private readonly shockwave = new Shockwave();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpView = new THREE.Vector3();
@@ -214,7 +215,7 @@ export class GameView {
     this.scene.add(this.pivot);
     this.aimBox.renderOrder = this.aimFill.renderOrder = 10;
     this.aimBox.visible = this.aimFill.visible = false;
-    this.pivot.add(this.aimFill, this.aimBox, this.drills.object);
+    this.pivot.add(this.aimFill, this.aimBox, this.drills.object, this.laserBeam.object);
 
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
     this.ground.rotation.x = -Math.PI / 2;
@@ -375,6 +376,7 @@ export class GameView {
     this.flashes.clear();
     this.shockwave.clear();
     this.drills.clear();
+    this.laserBeam.clear();
     this.particles.clear();
     this.crumbs.clear();
     this.setAim(null);
@@ -726,6 +728,14 @@ export class GameView {
     return this.shockwave.active;
   }
 
+  /** Laser-Schnitt: glowing beam along the view line through the shape + debris bursts on cut cubes. */
+  laser(start: Vec3, end: Vec3, removed: readonly Voxel[], angle: number, tilt = 0): void {
+    if (this.state) this.laserBeam.spawn(start, end, this.state.level.size);
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
+    this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.5);
+    this.cubesRemoved(removed);
+  }
+
   /** Farb-Beben: this tick's cubes shatter in a burst of their own color; display removal follows. */
   quake(removed: readonly Voxel[], angle: number, tilt = 0): void {
     for (const v of burstSample(removed)) this.burst(v, angle, tilt);
@@ -811,6 +821,7 @@ export class GameView {
     if (this.stageOverlays.antenna) this.antennaFx.update(dt);
     this.flashes.update(dt);
     this.shockwave.update(dt, this.camera);
+    this.laserBeam.update(dt);
     this.pivot.getWorldQuaternion(this.tmpQuat).invert();
     const drilled = this.drills.update(
       dt,
@@ -885,6 +896,7 @@ export class GameView {
     this.flashes.dispose();
     this.shockwave.dispose();
     this.drills.dispose();
+    this.laserBeam.dispose();
     for (const o of [this.aimBox, this.aimFill]) {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();

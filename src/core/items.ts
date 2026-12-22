@@ -4,10 +4,20 @@ import { BALANCE } from './balance';
 export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'tractor' | 'net' | 'quake';
 
 /**
- * The Blüten-Sporen special level throws spores with the decay mechanic. Not a shop item and never
- * in the inventory or wallet: only `mode: 'spores-only'` may use it (`useItem`).
+ * Special-level-only items (not in the shop, inventory or wallet): only their matching item-only
+ * mode may use them (`useItem`).
  */
-export type SporeItemId = 'decay';
+export type SpecialItemId = 'decay' | 'laser';
+
+/** Any item that can be passed to `useItem` or dragged from the item bar. */
+export type UsableItemId = ItemId | SpecialItemId;
+
+/** Special-only item IDs in item-bar order. */
+export const SPECIAL_ITEM_IDS: readonly SpecialItemId[] = ['decay', 'laser'];
+
+export function isSpecialItem(id: UsableItemId): id is SpecialItemId {
+  return (SPECIAL_ITEM_IDS as readonly string[]).includes(id);
+}
 
 /** How an item is activated from the item bar: dragged onto a cube, or tapped for immediate effect/choice. */
 export type ItemTargeting = 'cube' | 'instant' | 'cannon' | 'color' | 'slot';

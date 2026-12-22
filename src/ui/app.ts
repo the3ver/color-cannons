@@ -23,11 +23,14 @@ import {
   type GameEvent,
   type GameMode,
   type GameState,
+  type ItemOnlyMode,
   type Lane,
   type SlotCannon,
   dragShape,
   isBackRowHidden,
+  isItemOnlyMode,
   isWaitingCannonHidden,
+  itemOnlySpec,
   setAiming,
   useItem,
   recolorCannon,
@@ -39,7 +42,18 @@ import {
   laneArc,
   laneTiltDeg,
 } from '../core/game';
-import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId, type SporeItemId } from '../core/items';
+import {
+  canAffordAnyItem,
+  emptyInventory,
+  isSpecialItem,
+  ITEM_IDS,
+  ITEMS,
+  SPECIAL_ITEM_IDS,
+  type Inventory,
+  type ItemId,
+  type SpecialItemId,
+  type UsableItemId,
+} from '../core/items';
 import { itemCard, itemSeenId } from './item-cards';
 import { itemUnlocked, unlockedItemIds } from './shop-unlock';
 import { paletteHex, PALETTE } from '../core/palette';
@@ -48,7 +62,13 @@ import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
-import { getSpecialLevel, getSpecialLevelBySlug, getSpecialLevelsForWorld, type SpecialLevelSpec } from '../levels/special';
+import {
+  getSpecialLevel,
+  getSpecialLevelBySlug,
+  getSpecialLevelsForWorld,
+  type SpecialIconId,
+  type SpecialLevelSpec,
+} from '../levels/special';
 import { getBonusDemoLevel } from '../levels/bonus-demo';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
@@ -176,7 +196,17 @@ const FOUND_ICON_MS = 800;
 /** The crosshair sits this far above the finger, so the finger does not cover the aimed cube. */
 export const AIM_OFFSET_PX = 48;
 /** The Blüten-Sporen special level throws spores from its own bar slot; never a shop item. */
-const SPORE_ITEM_DEF = { name: 'Blüten-Sporen', targeting: 'cube' as const };
+const SPECIAL_ITEM_DEFS: Readonly<Record<SpecialItemId, { name: string; icon: SpecialIconId; targeting: 'cube' }>> = {
+  decay: { name: 'Blüten-Sporen', icon: 'spores', targeting: 'cube' },
+  laser: { name: 'Laser-Schnitt', icon: 'laser', targeting: 'cube' },
+};
+
+const ITEM_ONLY_UI: Readonly<Record<ItemOnlyMode, { unit: string; winClass: string; ariaInfinite: string }>> = {
+  'rockets-only': { unit: 'Raketen', winClass: 'win-rockets', ariaInfinite: 'Rakete (unendlich)' },
+  'spores-only': { unit: 'Sporen', winClass: 'win-spores', ariaInfinite: 'Blüten-Sporen (unendlich)' },
+  'nets-only': { unit: 'Netze', winClass: 'win-nets', ariaInfinite: 'Fischernetz (unendlich)' },
+  'lasers-only': { unit: 'Laser', winClass: 'win-lasers', ariaInfinite: 'Laser (unendlich)' },
+};
 /** Duration of a cannon's shot recoil animation in ms (real-time at 1x speed). */
 export const RECOIL_ANIM_MS = 120;
 
@@ -273,14 +303,14 @@ export class App {
   private readonly fxLayer = el('div', 'fx-layer');
   /** Item bar at the left edge: one slot per item with its count. */
   private readonly itemBar = el('div', 'item-bar');
-  private readonly itemEls = new Map<ItemId | SporeItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
+  private readonly itemEls = new Map<UsableItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
   private readonly crosshair = el('div', 'crosshair');
   /** Item being aimed: the cell under the crosshair, or null beside the shape. */
   /** Umfärber / Farb-Beben in the making: the item, and for the Umfärber the chosen waiting cannon. Pauses the game. */
   private pick: { item: ItemId; cannon: WaitingCannonRef | null } | null = null;
   private pickOverlay: HTMLElement | null = null;
   private readonly pickHint = el('div', 'pick-hint');
-  private aim: { item: ItemId | SporeItemId; pointerId: number; cell: Vec3 | null } | null = null;
+  private aim: { item: UsableItemId; pointerId: number; cell: Vec3 | null } | null = null;
   /** Item projectiles start from their item slot (world point on the screen plane). */
   private itemOrigins: ItemOrigins = {};
   /** Event counters for the proof (root dataset). */
@@ -302,6 +332,7 @@ export class App {
   /** Proof hooks: Fischernetz casts and cubes caught in this level. */
   private nets = 0;
   private netCubes = 0;
+  private laserCubes = 0;
   private lastShotTickBySlot: (number | null)[] = Array<number | null>(SLOT_COUNT).fill(null);
   private normalShotGaps = 0;
   private normalShotGapSum = 0;
@@ -1426,12 +1457,12 @@ export class App {
     board.append(this.mechToast, this.endspurtBanner, this.comboBanner, this.pickHint);
     board.append(this.slotsEl, this.rowContainers[0], this.rowContainers[1]);
     this.buildLanes(LANES);
-    for (const id of [...ITEM_IDS, 'decay'] as const) {
-      const def = id === 'decay' ? SPORE_ITEM_DEF : ITEMS[id];
+    for (const id of [...ITEM_IDS, ...SPECIAL_ITEM_IDS] as const) {
+      const def = isSpecialItem(id) ? SPECIAL_ITEM_DEFS[id] : ITEMS[id];
       const slot = el('div', 'item-slot empty');
       slot.dataset.item = id;
       slot.setAttribute('aria-label', def.name);
-      slot.innerHTML = id === 'decay' ? specialIconSvg('spores') : itemSvg(id);
+      slot.innerHTML = isSpecialItem(id) ? specialIconSvg(SPECIAL_ITEM_DEFS[id].icon) : itemSvg(id);
       const count = el('span', 'item-count', '0');
       slot.append(count);
       let timer: HTMLElement | undefined;
@@ -1557,7 +1588,7 @@ export class App {
    * it lights up and the shape stops spinning. Release over a cube uses the item on it; release beside
    * the shape, cancel or lost capture use nothing.
    */
-  private bindItemGesture(slotEl: HTMLElement, item: ItemId | SporeItemId): void {
+  private bindItemGesture(slotEl: HTMLElement, item: UsableItemId): void {
     slotEl.addEventListener('pointerdown', (e) => {
       const state = this.state;
       if (this.aim || !state || this.bot || this.paused || this.isPvpInputBlocked() || state.status !== 'playing') return;
@@ -1565,12 +1596,8 @@ export class App {
         this.onTutorialBlocked();
         return;
       }
-      const hasStock =
-        (state.mode === 'rockets-only' && item === 'rocket') ||
-        (state.mode === 'spores-only' && item === 'decay') ||
-        (state.mode === 'nets-only' && item === 'net')
-          ? true
-          : item !== 'decay' && state.inventory[item] > 0;
+      const modeSpec = itemOnlySpec(state.mode);
+      const hasStock = modeSpec?.item === item ? true : !isSpecialItem(item) && state.inventory[item] > 0;
       if (!hasStock) {
         this.audio.play('blocked');
         return;
@@ -1716,21 +1743,16 @@ export class App {
   }
 
   private syncItemBarMode(mode: GameMode): void {
-    const rocketsOnly = mode === 'rockets-only';
-    const sporesOnly = mode === 'spores-only';
-    const netsOnly = mode === 'nets-only';
+    const modeSpec = itemOnlySpec(mode);
     const bonus = mode === 'bonus';
-    this.boardEl.hidden = rocketsOnly || sporesOnly || netsOnly;
+    this.boardEl.hidden = modeSpec !== null;
     let visibleSlots = 0;
     for (const [id, { slot, count }] of this.itemEls) {
-      const stock = id === 'decay' ? 0 : (this.state?.inventory[id] ?? 0);
-      if (rocketsOnly) {
-        slot.hidden = id !== 'rocket';
-      } else if (sporesOnly) {
-        slot.hidden = id !== 'decay';
-      } else if (netsOnly) {
-        slot.hidden = id !== 'net';
-      } else if (id === 'decay') {
+      const stock = isSpecialItem(id) ? 0 : (this.state?.inventory[id] ?? 0);
+      const isModeItem = modeSpec?.item === id;
+      if (modeSpec) {
+        slot.hidden = !isModeItem;
+      } else if (isSpecialItem(id)) {
         slot.hidden = true;
       } else if (bonus && !this.opts.items) {
         slot.hidden = id !== 'rocket';
@@ -1739,18 +1761,9 @@ export class App {
         slot.hidden = stock <= 0 && !itemUnlocked(id, this.isLevelOpen);
       }
       if (!slot.hidden) visibleSlots++;
-      if (id === 'rocket') {
-        slot.setAttribute('aria-label', rocketsOnly ? 'Rakete (unendlich)' : ITEMS.rocket.name);
-        count.classList.toggle('infinite', rocketsOnly);
-      }
-      if (id === 'decay') {
-        slot.setAttribute('aria-label', SPORE_ITEM_DEF.name + (sporesOnly ? ' (unendlich)' : ''));
-        count.classList.toggle('infinite', sporesOnly);
-      }
-      if (id === 'net') {
-        slot.setAttribute('aria-label', netsOnly ? 'Fischernetz (unendlich)' : ITEMS.net.name);
-        count.classList.toggle('infinite', netsOnly);
-      }
+      const baseName = isSpecialItem(id) ? SPECIAL_ITEM_DEFS[id].name : ITEMS[id].name;
+      slot.setAttribute('aria-label', isModeItem ? ITEM_ONLY_UI[mode as ItemOnlyMode].ariaInfinite : baseName);
+      count.classList.toggle('infinite', isModeItem);
     }
     this.itemBar.classList.toggle('two-col', visibleSlots >= 7);
   }
@@ -2043,6 +2056,7 @@ export class App {
     this.quakeCubes = 0;
     this.nets = 0;
     this.netCubes = 0;
+    this.laserCubes = 0;
     this.endPick();
     this.lastShotTickBySlot.fill(null);
     this.normalShotGaps = 0;
@@ -2077,10 +2091,16 @@ export class App {
     this.pvpHud.hidden = true;
     this.pvpCountdownOverlay.hidden = true;
     const { level } = getSpecialLevel(spec.slug);
-    this.state = createGame(level, { mode: spec.mode, rocketPar: spec.rocketPar, sporePar: spec.sporePar, netPar: spec.netPar });
+    this.state = createGame(level, {
+      mode: spec.mode,
+      rocketPar: spec.rocketPar,
+      sporePar: spec.sporePar,
+      netPar: spec.netPar,
+      laserPar: spec.laserPar,
+    });
     this.state.inventory = this.opts.items
       ? { ...emptyInventory(), ...this.opts.items }
-      : spec.mode === 'rockets-only' || spec.mode === 'spores-only' || spec.mode === 'nets-only'
+      : isItemOnlyMode(spec.mode)
         ? emptyInventory()
         : walletInventory(loadWallet(localStorage));
     this.syncItemBarMode(spec.mode);
@@ -2304,6 +2324,12 @@ export class App {
         vibrate(HAPTICS.activate);
         this.view.resonance(e.center, e.removed, state.angle, state.tilt);
         break;
+      case 'laser':
+        this.laserCubes += e.removed.length;
+        this.audio.play('explosion');
+        vibrate(HAPTICS.explosion);
+        this.view.laser(e.start, e.end, e.removed, state.angle, state.tilt);
+        break;
       case 'turboStart':
         if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
@@ -2498,12 +2524,10 @@ export class App {
     }
     const heading = isBonus ? (state.grid.count === 0 ? 'Bonus geschafft!' : 'Zeit um!') : 'Geschafft!';
     card.append(el('h2', '', heading), el('div', 'win-stars', starText(state.stars)));
-    if (state.mode === 'rockets-only') {
-      card.append(el('div', 'win-rockets', `${state.rocketsUsed} Raketen`));
-    } else if (state.mode === 'spores-only') {
-      card.append(el('div', 'win-spores', `${state.sporesUsed} Sporen`));
-    } else if (state.mode === 'nets-only') {
-      card.append(el('div', 'win-nets', `${state.netsUsed} Netze`));
+    const winModeSpec = itemOnlySpec(state.mode);
+    if (winModeSpec) {
+      const ui = ITEM_ONLY_UI[state.mode as ItemOnlyMode];
+      card.append(el('div', ui.winClass, `${winModeSpec.getUsed(state)} ${ui.unit}`));
     } else if (isBonus) {
       const total = state.level.voxels.length;
       const pct = total > 0 ? Math.round(((total - state.grid.count) / total) * 100) : 0;
@@ -2643,18 +2667,15 @@ export class App {
 
     // Phase 2 (DOM writes): HUD, proof hooks, and cell updates.
     this.hudStars.textContent = starText(state.stars);
-    this.hudLeft.textContent =
-      state.mode === 'rockets-only'
-        ? `${state.grid.count} Würfel · ${state.rocketsUsed} Raketen`
-        : state.mode === 'spores-only'
-          ? `${state.grid.count} Würfel · ${state.sporesUsed} Sporen`
-          : state.mode === 'nets-only'
-            ? `${state.grid.count} Würfel · ${state.netsUsed} Netze`
-            : `${state.grid.count} Würfel`;
+    const modeSpec = itemOnlySpec(state.mode);
+    this.hudLeft.textContent = modeSpec
+      ? `${state.grid.count} Würfel · ${modeSpec.getUsed(state)} ${ITEM_ONLY_UI[state.mode as ItemOnlyMode].unit}`
+      : `${state.grid.count} Würfel`;
     this.root.dataset.mode = state.mode;
     this.root.dataset.rocketsUsed = String(state.rocketsUsed);
     this.root.dataset.sporesUsed = String(state.sporesUsed);
     this.root.dataset.netsUsed = String(state.netsUsed);
+    this.root.dataset.lasersUsed = String(state.lasersUsed);
     this.root.dataset.projectiles = String(state.projectiles.length);
     this.root.dataset.tick = String(state.tick);
     this.root.dataset.drag = state.dragAngle.toFixed(3);
@@ -2681,10 +2702,11 @@ export class App {
     this.root.dataset.quakeCubes = String(this.quakeCubes);
     this.root.dataset.nets = String(this.nets);
     this.root.dataset.netCubes = String(this.netCubes);
+    this.root.dataset.laserCubes = String(this.laserCubes);
     this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {
-      const inf = (state.mode === 'rockets-only' && id === 'rocket') || (state.mode === 'nets-only' && id === 'net');
+      const inf = modeSpec?.item === id;
       return `${id}:${inf ? 'inf' : state.inventory[id]}`;
     }).join(',');
     this.root.dataset.turbo = String(state.turboTicks);
@@ -2814,11 +2836,8 @@ export class App {
       this.root.dataset.cubeColors = '';
     }
     for (const [id, { slot, count, timer }] of this.itemEls) {
-      const infinite =
-        (state.mode === 'rockets-only' && id === 'rocket') ||
-        (state.mode === 'spores-only' && id === 'decay') ||
-        (state.mode === 'nets-only' && id === 'net');
-      const n = id === 'decay' ? 0 : state.inventory[id];
+      const infinite = modeSpec?.item === id;
+      const n = isSpecialItem(id) ? 0 : state.inventory[id];
       const label = infinite ? '∞' : String(n);
       if (count.textContent !== label) count.textContent = label;
       count.classList.toggle('infinite', infinite);

@@ -3,7 +3,7 @@ import { floodSameColor } from './flood';
 import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, type DestroyCause } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { voxelDepths, VoxelGrid } from './grid';
-import { emptyInventory, type Inventory, type ItemId, type SporeItemId } from './items';
+import { emptyInventory, isSpecialItem, type Inventory, type ItemId, type UsableItemId } from './items';
 import { Rng } from './rng';
 import type { ColorId, Level, LockedColumnSpec, Vec3, Voxel } from './types';
 import { isVisible, VISIBILITY_ANGLES, visibleColorMask } from './visibility';
@@ -45,6 +45,10 @@ export const ROCKET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.rocketC
 export const SPORE_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.sporeCooldownSeconds);
 /** Minimum ticks between net casts in nets-only mode (0.25 s anti-spam cooldown). */
 export const NET_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.netCooldownSeconds);
+/** Minimum ticks between laser cuts in lasers-only mode (0.25 s anti-spam cooldown). */
+export const LASER_COOLDOWN_TICKS = Math.round(TICK_HZ * BALANCE.timing.laserCooldownSeconds);
+/** Laser beam radius in cubes (Euclidean distance from cube centre to the view-line ray). */
+export const LASER_RADIUS = BALANCE.items.laser.radius;
 /** Duration of the Turbo item in ticks (10 s of double fire rate). */
 export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
@@ -239,6 +243,8 @@ export type GameEvent =
   | { type: 'quakeStart'; color: ColorId; ticks: number; count: number }
   /** Fischernetz: connected `color` cubes from `center`; `removed` left the grid, `staged` took the hit and stayed (two-stage, ice). */
   | { type: 'net'; center: Voxel; removed: Voxel[]; staged: Voxel[] }
+  /** Laser-Schnitt: view-line beam through `target` from `start` to `end` (grid coords), removing every cube within `LASER_RADIUS`. */
+  | { type: 'laser'; target: Voxel; start: Vec3; end: Vec3; removed: Voxel[] }
   /** Farb-Beben: this tick's share of shattered cubes (outside in). */
   | { type: 'quake'; color: ColorId; removed: Voxel[] }
   /** Cubes caught the decay infection; they crumble DECAY_TICKS later. */
@@ -316,28 +322,97 @@ export function activeColorCombo(state: Pick<GameState, 'level' | 'slots'>): { c
   return { color: bestColor, count: bestCount, multiplier: colorComboMultiplier(bestCount) };
 }
 
-export type GameMode = 'normal' | 'rockets-only' | 'spores-only' | 'nets-only' | 'bonus';
+export type ItemOnlyMode = 'rockets-only' | 'spores-only' | 'nets-only' | 'lasers-only';
+export type GameMode = 'normal' | ItemOnlyMode | 'bonus';
+
+/** Configuration for an item-only special mode (no cannon deck/board, one infinite item with cooldown & par). */
+export interface ItemOnlyModeSpec {
+  readonly item: UsableItemId;
+  readonly cooldownTicks: number;
+  readonly getCooldown: (state: GameState) => number;
+  readonly setCooldown: (state: GameState, ticks: number) => void;
+  readonly getUsed: (state: GameState) => number;
+  readonly getPar: (state: GameState) => readonly [number, number] | null;
+}
+
+export const ITEM_ONLY_MODES: Readonly<Record<ItemOnlyMode, ItemOnlyModeSpec>> = {
+  'rockets-only': {
+    item: 'rocket',
+    cooldownTicks: ROCKET_COOLDOWN_TICKS,
+    getCooldown: (s) => s.rocketCooldownTicks,
+    setCooldown: (s, t) => {
+      s.rocketCooldownTicks = t;
+    },
+    getUsed: (s) => s.rocketsUsed,
+    getPar: (s) => s.rocketPar,
+  },
+  'spores-only': {
+    item: 'decay',
+    cooldownTicks: SPORE_COOLDOWN_TICKS,
+    getCooldown: (s) => s.sporeCooldownTicks,
+    setCooldown: (s, t) => {
+      s.sporeCooldownTicks = t;
+    },
+    getUsed: (s) => s.sporesUsed,
+    getPar: (s) => s.sporePar,
+  },
+  'nets-only': {
+    item: 'net',
+    cooldownTicks: NET_COOLDOWN_TICKS,
+    getCooldown: (s) => s.netCooldownTicks,
+    setCooldown: (s, t) => {
+      s.netCooldownTicks = t;
+    },
+    getUsed: (s) => s.netsUsed,
+    getPar: (s) => s.netPar,
+  },
+  'lasers-only': {
+    item: 'laser',
+    cooldownTicks: LASER_COOLDOWN_TICKS,
+    getCooldown: (s) => s.laserCooldownTicks,
+    setCooldown: (s, t) => {
+      s.laserCooldownTicks = t;
+    },
+    getUsed: (s) => s.lasersUsed,
+    getPar: (s) => s.laserPar,
+  },
+};
 
 /** True for special modes with no cannon deck/board and one infinite item. */
-function isItemOnlyMode(mode: GameMode): boolean {
-  return mode === 'rockets-only' || mode === 'spores-only' || mode === 'nets-only';
+export function isItemOnlyMode(mode: GameMode): mode is ItemOnlyMode {
+  return mode in ITEM_ONLY_MODES;
+}
+
+/** Returns the item-only mode spec if `mode` is an item-only mode, otherwise null. */
+export function itemOnlySpec(mode: GameMode): ItemOnlyModeSpec | null {
+  return isItemOnlyMode(mode) ? ITEM_ONLY_MODES[mode] : null;
+}
+
+/** Star rating in item-only modes based on uses vs [3-star max, 2-star max]. */
+export function starsForPar(used: number, par: readonly [number, number]): number {
+  if (used <= par[0]) return 3;
+  if (used <= par[1]) return 2;
+  return 1;
 }
 
 /** Star rating in rockets-only mode based on rockets launched vs [3-star max, 2-star max]. */
 export function starsForRockets(rocketsUsed: number, par: readonly [number, number]): number {
-  if (rocketsUsed <= par[0]) return 3;
-  if (rocketsUsed <= par[1]) return 2;
-  return 1;
+  return starsForPar(rocketsUsed, par);
 }
 
 /** Star rating in spores-only mode based on spores thrown vs [3-star max, 2-star max]. */
 export function starsForSpores(sporesUsed: number, par: readonly [number, number]): number {
-  return starsForRockets(sporesUsed, par);
+  return starsForPar(sporesUsed, par);
 }
 
 /** Star rating in nets-only mode based on nets cast vs [3-star max, 2-star max]. */
 export function starsForNets(netsUsed: number, par: readonly [number, number]): number {
-  return starsForRockets(netsUsed, par);
+  return starsForPar(netsUsed, par);
+}
+
+/** Star rating in lasers-only mode based on laser shots vs [3-star max, 2-star max]. */
+export function starsForLasers(lasersUsed: number, par: readonly [number, number]): number {
+  return starsForPar(lasersUsed, par);
 }
 
 /** Star rating in bonus mode based on cleared-cube share vs [3-star min, 2-star min]. */
@@ -361,6 +436,7 @@ export interface GameState {
   readonly rocketPar: readonly [number, number] | null;
   readonly sporePar: readonly [number, number] | null;
   readonly netPar: readonly [number, number] | null;
+  readonly laserPar: readonly [number, number] | null;
   tick: number;
   /** Shape rotation around Y in radians (logic angle at the current tick). */
   angle: number;
@@ -448,6 +524,10 @@ export interface GameState {
   netsUsed: number;
   /** Remaining anti-spam cooldown ticks before the next net can cast in nets-only mode. */
   netCooldownTicks: number;
+  /** Total laser shots fired during this run. */
+  lasersUsed: number;
+  /** Remaining anti-spam cooldown ticks before the next laser shot in lasers-only mode. */
+  laserCooldownTicks: number;
   projectiles: Projectile[];
   /** Grid indices targeted by projectiles in flight. */
   reserved: Set<number>;
@@ -754,6 +834,8 @@ export interface CreateGameOptions {
   sporePar?: readonly [number, number];
   /** Maximum nets cast for [3 stars, 2 stars] in 'nets-only' mode; above yields 1 star. */
   netPar?: readonly [number, number];
+  /** Maximum laser shots for [3 stars, 2 stars] in 'lasers-only' mode; above yields 1 star. */
+  laserPar?: readonly [number, number];
   /** Optional uint32 seed overriding level.seed for deck shuffling and rocket cubes (e.g. PvP match seed). */
   seed?: number;
   /** Enable automatic Endspurt turbo on the last remaining color (default true except rockets-only; false in PvP). */
@@ -1088,6 +1170,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   const rocketPar = opts?.rocketPar ?? null;
   const sporePar = opts?.sporePar ?? null;
   const netPar = opts?.netPar ?? null;
+  const laserPar = opts?.laserPar ?? null;
   if (isItemOnlyMode(mode) && opts?.presetDeck) {
     throw new RangeError(`presetDeck cannot be combined with ${mode} mode`);
   }
@@ -1120,6 +1203,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     rocketPar,
     sporePar,
     netPar,
+    laserPar,
     tick: 0,
     angle: 0,
     tilt: 0,
@@ -1176,6 +1260,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
     sporeCooldownTicks: 0,
     netsUsed: 0,
     netCooldownTicks: 0,
+    lasersUsed: 0,
+    laserCooldownTicks: 0,
     projectiles: [],
     reserved: new Set(),
     stars: mode === 'bonus' ? 0 : START_STARS,
@@ -1545,17 +1631,10 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
  * for `recolor`/`tractor`/`quake` (own inputs `recolorCannon`, `tractorBeam`, `colorQuake`), or in item-only modes (`rockets-only`, `spores-only`, `nets-only`)
  * for any other item or during that mode's cooldown.
  */
-export function useItem(state: GameState, item: ItemId | SporeItemId, target?: Vec3): boolean {
-  const infiniteRocket = state.mode === 'rockets-only' && item === 'rocket';
-  const infiniteSpore = state.mode === 'spores-only' && item === 'decay';
-  const infiniteNet = state.mode === 'nets-only' && item === 'net';
-  if (
-    (state.mode === 'rockets-only' && item !== 'rocket') ||
-    (state.mode === 'spores-only' && item !== 'decay') ||
-    (state.mode === 'nets-only' && item !== 'net') ||
-    // Spores exist only in their special level.
-    (item === 'decay' && !infiniteSpore)
-  ) {
+export function useItem(state: GameState, item: UsableItemId, target?: Vec3): boolean {
+  const modeSpec = itemOnlySpec(state.mode);
+  const infinite = modeSpec !== null && modeSpec.item === item;
+  if ((modeSpec && !infinite) || (isSpecialItem(item) && !infinite)) {
     state.events.push({ type: 'blocked' });
     return false;
   }
@@ -1571,43 +1650,53 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     case 'joker':
     case 'net':
     case 'decay':
+    case 'laser':
       break;
     default: {
       const unknown: never = item;
       throw new Error(`useItem: unknown item ${String(unknown)}`);
     }
   }
-  if (state.status !== 'playing' || (!infiniteRocket && !infiniteSpore && !infiniteNet && item !== 'decay' && state.inventory[item] <= 0)) {
+  if (state.status !== 'playing' || (!infinite && (isSpecialItem(item) || state.inventory[item] <= 0))) {
     state.events.push({ type: 'blocked' });
     return false;
   }
+  if (infinite && modeSpec.getCooldown(state) > 0) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  const recordInfinite = (): void => {
+    if (!infinite) return;
+    modeSpec.setCooldown(state, modeSpec.cooldownTicks);
+    const par = modeSpec.getPar(state);
+    if (par) state.stars = starsForPar(modeSpec.getUsed(state), par);
+  };
   if (item === 'decay') {
-    if (state.sporeCooldownTicks > 0) {
-      state.events.push({ type: 'blocked' });
-      return false;
-    }
     if (!launchDecay(state, target)) return false;
     state.sporesUsed++;
-    state.sporeCooldownTicks = SPORE_COOLDOWN_TICKS;
-    if (state.sporePar) state.stars = starsForSpores(state.sporesUsed, state.sporePar);
+    recordInfinite();
     return true;
   }
-  if (item === 'rocket') {
-    if (infiniteRocket && state.rocketCooldownTicks > 0) {
-      state.events.push({ type: 'blocked' });
-      return false;
-    }
+  if (item === 'laser') {
     const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
     if (!target || color === undefined) {
       state.events.push({ type: 'blocked' });
       return false;
     }
-    if (!infiniteRocket) state.inventory.rocket--;
-    state.rocketsUsed++;
-    if (infiniteRocket) {
-      state.rocketCooldownTicks = ROCKET_COOLDOWN_TICKS;
-      if (state.rocketPar) state.stars = starsForRockets(state.rocketsUsed, state.rocketPar);
+    state.lasersUsed++;
+    recordInfinite();
+    fireLaser(state, { x: target.x, y: target.y, z: target.z, color });
+    return true;
+  }
+  if (item === 'rocket') {
+    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+    if (!target || color === undefined) {
+      state.events.push({ type: 'blocked' });
+      return false;
     }
+    if (!infinite) state.inventory.rocket--;
+    state.rocketsUsed++;
+    recordInfinite();
     const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
     const projectile: Projectile = {
       kind: 'rocket',
@@ -1624,21 +1713,14 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
     return true;
   }
   if (item === 'net') {
-    if (infiniteNet && state.netCooldownTicks > 0) {
-      state.events.push({ type: 'blocked' });
-      return false;
-    }
     const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
     if (!target || color === undefined) {
       state.events.push({ type: 'blocked' });
       return false;
     }
-    if (!infiniteNet) state.inventory.net--;
+    if (!infinite) state.inventory.net--;
     state.netsUsed++;
-    if (infiniteNet) {
-      state.netCooldownTicks = NET_COOLDOWN_TICKS;
-      if (state.netPar) state.stars = starsForNets(state.netsUsed, state.netPar);
-    }
+    recordInfinite();
     castNet(state, { x: target.x, y: target.y, z: target.z, color });
     return true;
   }
@@ -1716,6 +1798,81 @@ function castNet(state: GameState, origin: Voxel): void {
  */
 function netStrike(state: GameState, v: Voxel): StrikeResult | null {
   return strikeCube(state, v);
+}
+
+/**
+ * All filled non-stone cubes in `grid` whose centre has Euclidean distance `<= radius` (`d² <= r² + 1e-9`)
+ * to the line through `eye` and the centre of `target`, in ascending grid-index order.
+ */
+export function laserHitCells(grid: VoxelGrid, eye: Vec3, target: Vec3, radius = LASER_RADIUS): Voxel[] {
+  const tx = target.x + 0.5;
+  const ty = target.y + 0.5;
+  const tz = target.z + 0.5;
+  const dx = tx - eye.x;
+  const dy = ty - eye.y;
+  const dz = tz - eye.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-9) return [];
+  const ux = dx / len;
+  const uy = dy / len;
+  const uz = dz / len;
+  const limit = radius * radius + 1e-9;
+  const { x: sx, y: sy, z: sz } = grid.size;
+  const raw = grid.rawCells;
+  const removed: Voxel[] = [];
+  let idx = 0;
+  for (let y = 0; y < sy; y++) {
+    const wy = y + 0.5 - eye.y;
+    for (let z = 0; z < sz; z++) {
+      const wz = z + 0.5 - eye.z;
+      for (let x = 0; x < sx; x++, idx++) {
+        const c = raw[idx]!;
+        if (c === 0 || c > 6) continue;
+        const wx = x + 0.5 - eye.x;
+        const proj = wx * ux + wy * uy + wz * uz;
+        const px = wx - proj * ux;
+        const py = wy - proj * uy;
+        const pz = wz - proj * uz;
+        if (px * px + py * py + pz * pz <= limit) {
+          removed.push({ x, y, z, color: (c - 1) as ColorId });
+        }
+      }
+    }
+  }
+  return removed;
+}
+
+/**
+ * Laser-Schnitt: cuts straight from the current camera position through `target` across the entire shape,
+ * removing every cube within `LASER_RADIUS` of the line in grid-index order (`cause = 'laser'`).
+ */
+function fireLaser(state: GameState, target: Voxel): void {
+  const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+  const removed = laserHitCells(state.grid, eye, target, LASER_RADIUS);
+  const tx = target.x + 0.5;
+  const ty = target.y + 0.5;
+  const tz = target.z + 0.5;
+  const dx = tx - eye.x;
+  const dy = ty - eye.y;
+  const dz = tz - eye.z;
+  const len = Math.hypot(dx, dy, dz) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const uz = dz / len;
+  let minProj = len;
+  let maxProj = len;
+  for (const v of removed) {
+    const p = (v.x + 0.5 - eye.x) * ux + (v.y + 0.5 - eye.y) * uy + (v.z + 0.5 - eye.z) * uz;
+    if (p < minProj) minProj = p;
+    if (p > maxProj) maxProj = p;
+  }
+  const pad = 3.5;
+  const p0 = Math.max(0, minProj - pad);
+  const p1 = maxProj + pad;
+  const start: Vec3 = { x: eye.x + ux * p0, y: eye.y + uy * p0, z: eye.z + uz * p0 };
+  const end: Vec3 = { x: eye.x + ux * p1, y: eye.y + uy * p1, z: eye.z + uz * p1 };
+  state.events.push({ type: 'laser', target, start, end, removed });
+  if (removed.length > 0) destroyCubes(state, removed, 'laser');
 }
 
 /** Position of a waiting cannon: `row` 0 = front (tappable), 1 = back. */
@@ -2273,9 +2430,11 @@ export function step(state: GameState): void {
     }
   }
   if (state.turboTicks > 0) state.turboTicks--;
-  if (state.rocketCooldownTicks > 0) state.rocketCooldownTicks--;
-  if (state.sporeCooldownTicks > 0) state.sporeCooldownTicks--;
-  if (state.netCooldownTicks > 0) state.netCooldownTicks--;
+  const modeSpec = itemOnlySpec(state.mode);
+  if (modeSpec) {
+    const cd = modeSpec.getCooldown(state);
+    if (cd > 0) modeSpec.setCooldown(state, cd - 1);
+  }
   if (state.coinChainTicks > 0) {
     state.coinChainTicks--;
     if (state.coinChainTicks === 0) state.coinChainCount = 0;

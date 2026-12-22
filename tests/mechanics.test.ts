@@ -106,6 +106,7 @@ describe('mechanic registry', () => {
       if (mode === 'rockets-only') expect(ids.has('rockets-only'), label).toBe(true);
       if (mode === 'spores-only') expect(ids.has('spores'), label).toBe(true);
       if (mode === 'nets-only') expect(ids.has('net-catch'), label).toBe(true);
+      if (mode === 'lasers-only') expect(ids.has('laser-cut'), label).toBe(true);
       for (const id of ids) expect(mechanicById(id)!.text.trim(), `${label}: ${id}`).not.toBe('');
     }
   });

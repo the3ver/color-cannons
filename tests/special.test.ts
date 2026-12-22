@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { botAct, newBotMemory, pickBestNetTarget } from '../src/core/bot';
+import { botAct, newBotMemory, pickBestLaserTarget, pickBestNetTarget } from '../src/core/bot';
 import { cameraInGrid } from '../src/core/camera';
 import {
   createGame,
   discard,
+  dragShape,
   EXPLOSION_RADIUS,
+  LASER_COOLDOWN_TICKS,
+  LASER_RADIUS,
+  laserHitCells,
   NET_COOLDOWN_TICKS,
   ROCKET_COOLDOWN_TICKS,
   ROCKET_TICKS,
@@ -13,6 +17,7 @@ import {
   shotsNeeded,
   SLOT_COUNT,
   SPORE_COOLDOWN_TICKS,
+  starsForLasers,
   starsForNets,
   starsForRockets,
   starsForSpores,
@@ -102,7 +107,7 @@ describe('special level specs', () => {
   });
 
   /** Worlds whose special level ships in a follow-up PR (empty: every world has its special level). */
-  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set([6]);
+  const PENDING_SPECIAL_WORLDS: ReadonlySet<number> = new Set();
 
   it('assigns every world exactly one special level, LEVEL_COUNT + WORLDS.length total levels, and wires themeWorldId', () => {
     const validWorldIds = new Set(WORLDS.map((w) => w.id));
@@ -613,6 +618,182 @@ describe('rockets-only core mode', () => {
     expect(state.slots.length).toBe(SLOT_COUNT);
     expect(state.slots.every((s) => s === null)).toBe(true);
     expect(state.projectiles).toEqual([]);
+  });
+});
+
+describe('lasers-only core mode', () => {
+  it('ships laser-cut (id 206) in world 6 (Weltraum), unlocks after L130, has its own icon, and bot wins within 3-star par', () => {
+    const { spec, level } = getSpecialLevel('laser-cut');
+    expect(spec.id).toBe(206);
+    expect(spec.worldId).toBe(6);
+    expect(spec.unlockAfterLevel).toBe(130);
+    expect(spec.icon).toBe('laser');
+    expect(specialIconSvg('laser')).not.toBe(specialIconSvg('rocket'));
+    expect(specialIconSvg('laser')).not.toBe(specialIconSvg('net'));
+    expect(getSpecialLevelBySlug('laser-cut')).toBe(spec);
+    expect(getSpecialLevelById(206)).toBe(spec);
+    expect(getSpecialLevelsForWorld(6)).toEqual([spec]);
+    expect(LEVELS.some((l) => l.id === spec.id)).toBe(false);
+
+    expect(validateLevelFormat(level)).toEqual([]);
+    expect(checkLevel(level)).toMatchObject({ ok: true, errors: [] });
+    expect(JSON.parse(JSON.stringify(level))).toEqual(level);
+
+    const state = createGame(level, { mode: spec.mode, laserPar: spec.laserPar });
+    const mem = newBotMemory();
+    let laserRemoved = 0;
+    for (let t = 0; t < 20 * 60 * TICK_HZ && state.status === 'playing'; t++) {
+      botAct(state, { allowDiscard: false }, mem);
+      step(state);
+      for (const e of state.events) {
+        if (e.type === 'laser') laserRemoved += e.removed.length;
+      }
+      state.events.length = 0;
+    }
+    expect(state.status).toBe('won');
+    expect(state.grid.count).toBe(0);
+    expect(laserRemoved).toBe(level.voxels.length);
+    expect(state.inventory).toEqual(emptyInventory());
+    expect(state.lasersUsed).toBeLessThanOrEqual(spec.laserPar![0]);
+    expect(state.stars).toBe(3);
+  });
+
+  it('starts with empty deck, rows, slots, and rocketCells and rejects presetDeck or laser outside lasers-only', () => {
+    const { spec, level } = getSpecialLevel('laser-cut');
+    const state = createGame(level, { mode: spec.mode, laserPar: spec.laserPar });
+    expect(state.mode).toBe('lasers-only');
+    expect(state.deck).toEqual([]);
+    expect(state.rows[0].every((c) => c === null)).toBe(true);
+    expect(state.rows[1].every((c) => c === null)).toBe(true);
+    expect(state.slots.every((s) => s === null)).toBe(true);
+    expect(state.rocketCells.size).toBe(0);
+    expect(state.allowEndspurt).toBe(false);
+    expect(state.inventory).toEqual(emptyInventory());
+    expect(() => createGame(level, { mode: 'lasers-only', presetDeck: [{ color: 0, shots: 5 }] })).toThrow(RangeError);
+
+    // Laser is rejected outside lasers-only mode.
+    const normal = createGame(LEVELS[0]!);
+    expect(useItem(normal, 'laser', LEVELS[0]!.voxels[0]!)).toBe(false);
+    expect(normal.lasersUsed).toBe(0);
+
+    const events = stepMany(state, 120);
+    expect(events.some((e) => e.type === 'refill')).toBe(false);
+    expect(state.deck).toEqual([]);
+  });
+
+  it('allows infinite lasers, enforces cooldown, blocks other items, and scores par stars', () => {
+    const { spec, level } = getSpecialLevel('laser-cut');
+    const state = createGame(level, { mode: spec.mode, laserPar: [2, 4] });
+    const target = level.voxels[0]!;
+
+    expect(useItem(state, 'rocket', target)).toBe(false);
+    expect(useItem(state, 'turbo')).toBe(false);
+    expect(useItem(state, 'joker')).toBe(false);
+    expect(useItem(state, 'net', target)).toBe(false);
+    expect(useItem(state, 'decay', target)).toBe(false);
+    expect(tapFront(state, 0)).toBe(false);
+    expect(discard(state, 0)).toBe(false);
+    state.events.length = 0;
+
+    expect(useItem(state, 'laser', target)).toBe(true);
+    expect(state.inventory).toEqual(emptyInventory());
+    expect(state.lasersUsed).toBe(1);
+    expect(state.stars).toBe(3);
+    expect(state.laserCooldownTicks).toBe(LASER_COOLDOWN_TICKS);
+
+    const nextVoxel = level.voxels.find((v) => state.grid.has(v.x, v.y, v.z))!;
+    expect(useItem(state, 'laser', nextVoxel)).toBe(false);
+    expect(state.lasersUsed).toBe(1);
+
+    stepMany(state, LASER_COOLDOWN_TICKS);
+    expect(state.laserCooldownTicks).toBe(0);
+    expect(useItem(state, 'laser', nextVoxel)).toBe(true);
+    expect(state.lasersUsed).toBe(2);
+    expect(state.stars).toBe(3);
+
+    for (let i = 0; i < 3; i++) {
+      stepMany(state, LASER_COOLDOWN_TICKS);
+      const anyVoxel = level.voxels.find((v) => state.grid.has(v.x, v.y, v.z));
+      if (!anyVoxel) break;
+      expect(useItem(state, 'laser', anyVoxel)).toBe(true);
+    }
+    expect(state.lasersUsed).toBe(5);
+    expect(state.stars).toBe(1);
+    expect(starsForLasers(2, [2, 4])).toBe(3);
+    expect(starsForLasers(3, [2, 4])).toBe(2);
+    expect(starsForLasers(5, [2, 4])).toBe(1);
+  });
+
+  it('cuts exact view-line cylinder within LASER_RADIUS in grid-index order, varies with angle, and is deterministic', () => {
+    const { spec, level } = getSpecialLevel('laser-cut');
+    const a = createGame(level, { mode: spec.mode, laserPar: spec.laserPar });
+    const b = createGame(level, { mode: spec.mode, laserPar: spec.laserPar });
+    const eyeA = cameraInGrid(a.level.size, a.angle, a.tilt);
+    const target = pickBestLaserTarget(a.grid, eyeA)!;
+    const expected = laserHitCells(a.grid, eyeA, target, LASER_RADIUS);
+    expect(expected.length).toBeGreaterThan(10);
+
+    // Every hit is within LASER_RADIUS of the camera->target line and in ascending grid-index order.
+    const tx = target.x + 0.5;
+    const ty = target.y + 0.5;
+    const tz = target.z + 0.5;
+    const len = Math.hypot(tx - eyeA.x, ty - eyeA.y, tz - eyeA.z);
+    const ux = (tx - eyeA.x) / len;
+    const uy = (ty - eyeA.y) / len;
+    const uz = (tz - eyeA.z) / len;
+    let prevIdx = -1;
+    for (const v of expected) {
+      const idx = a.grid.index(v.x, v.y, v.z);
+      expect(idx).toBeGreaterThan(prevIdx);
+      prevIdx = idx;
+      const wx = v.x + 0.5 - eyeA.x;
+      const wy = v.y + 0.5 - eyeA.y;
+      const wz = v.z + 0.5 - eyeA.z;
+      const proj = wx * ux + wy * uy + wz * uz;
+      const d2 = (wx - proj * ux) ** 2 + (wy - proj * uy) ** 2 + (wz - proj * uz) ** 2;
+      expect(d2).toBeLessThanOrEqual(LASER_RADIUS * LASER_RADIUS + 1e-9);
+    }
+
+    // Determinism across two fresh states.
+    expect(useItem(a, 'laser', target)).toBe(true);
+    expect(useItem(b, 'laser', target)).toBe(true);
+    const evA = a.events.find((e) => e.type === 'laser');
+    const evB = b.events.find((e) => e.type === 'laser');
+    expect(evA).toEqual(evB);
+    expect(evA?.type === 'laser' ? evA.removed : []).toEqual(expected);
+
+    // Rotating the shape changes the view-line ray and the cubes it cuts.
+    const rotated = createGame(level, { mode: spec.mode, laserPar: spec.laserPar });
+    dragShape(rotated, Math.PI / 2);
+    const eyeRot = cameraInGrid(rotated.level.size, rotated.angle, rotated.tilt);
+    const rotHits = laserHitCells(rotated.grid, eyeRot, target, LASER_RADIUS);
+    expect(rotHits.map((v) => rotated.grid.index(v.x, v.y, v.z))).not.toEqual(expected.map((v) => a.grid.index(v.x, v.y, v.z)));
+  });
+
+  it('random visible laser shots reach 3-star par in at most 10% of 100 seeds at 20, 60 and 150 ticks wait', () => {
+    const { spec, level } = getSpecialLevel('laser-cut');
+    for (const waitTicks of [20, 60, 150]) {
+      let threeStars = 0;
+      for (let seed = 1; seed <= 100; seed++) {
+        const rng = new Rng(seed);
+        const state = createGame(level, { mode: spec.mode, laserPar: spec.laserPar });
+        while (state.status === 'playing' && state.lasersUsed < 200) {
+          const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
+          const visible: { x: number; y: number; z: number }[] = [];
+          state.grid.forEachSurfaceCell(null, (_i, x, y, z) => {
+            if (isVisible(state.grid, x, y, z, eye)) visible.push({ x, y, z });
+          });
+          if (visible.length > 0) {
+            const pick = visible[Math.floor(rng.next() * visible.length)]!;
+            useItem(state, 'laser', pick);
+          }
+          stepMany(state, waitTicks);
+        }
+        expect(state.status).toBe('won');
+        if (state.stars === 3) threeStars++;
+      }
+      expect(threeStars, `wait=${waitTicks} ticks: ${threeStars}/100 reached 3★`).toBeLessThanOrEqual(10);
+    }
   });
 });
 

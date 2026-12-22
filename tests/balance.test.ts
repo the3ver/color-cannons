@@ -113,6 +113,12 @@ describe('centralized balance config', () => {
     expect(netCatch!.unlockAfterLevel).toBe(BALANCE.special.netCatch.unlockAfterLevel);
     expect(netCatch!.netPar).toEqual(BALANCE.special.netCatch.netPar);
     expect(netCatch!.rewardTier).toBe(BALANCE.special.netCatch.rewardTier);
+
+    const laserCut = getSpecialLevelBySlug('laser-cut');
+    expect(laserCut).toBeDefined();
+    expect(laserCut!.unlockAfterLevel).toBe(BALANCE.special.laserCut.unlockAfterLevel);
+    expect(laserCut!.laserPar).toEqual(BALANCE.special.laserCut.laserPar);
+    expect(laserCut!.rewardTier).toBe(BALANCE.special.laserCut.rewardTier);
   });
 
   it('keeps balancing invariants valid', () => {
@@ -139,5 +145,7 @@ describe('centralized balance config', () => {
     expect(BALANCE.special.spores.sporePar[0]).toBeLessThan(BALANCE.special.spores.sporePar[1]);
     expect(BALANCE.special.netCatch.unlockAfterLevel).toBe(105);
     expect(BALANCE.special.netCatch.netPar[0]).toBeLessThan(BALANCE.special.netCatch.netPar[1]);
+    expect(BALANCE.special.laserCut.unlockAfterLevel).toBe(130);
+    expect(BALANCE.special.laserCut.laserPar[0]).toBeLessThan(BALANCE.special.laserCut.laserPar[1]);
   });
 });

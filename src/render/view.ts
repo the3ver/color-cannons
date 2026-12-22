@@ -510,6 +510,42 @@ export class GameView {
     return worldToScreen(this.camera, this.width, this.height, v);
   }
 
+  /**
+   * Proof hook: projected 2D screen bounding box (CSS px) of all remaining surface cubes at the
+   * given rotation and tilt (defaults to current state). Null when no cubes remain.
+   */
+  shapeScreenBox(angle?: number, tilt?: number): { left: number; top: number; right: number; bottom: number } | null {
+    const state = this.state;
+    if (!state || state.grid.count === 0) return null;
+    const a = angle ?? state.angle;
+    const t = tilt ?? state.tilt;
+    const { size } = state.level;
+    const hx = size.x / 2;
+    const hy = size.y / 2;
+    const hz = size.z / 2;
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    const corner = this.tmpVec;
+    state.grid.forEachSurfaceCell(null, (_i, x, y, z) => {
+      for (let dx = 0; dx <= 1; dx++) {
+        for (let dy = 0; dy <= 1; dy++) {
+          for (let dz = 0; dz <= 1; dz++) {
+            corner.set(x + dx - hx, y + dy - hy, z + dz - hz);
+            applyShapeRotation(corner, a, t);
+            const s = this.worldToScreen(corner);
+            if (s.x < left) left = s.x;
+            if (s.x > right) right = s.x;
+            if (s.y < top) top = s.y;
+            if (s.y > bottom) bottom = s.y;
+          }
+        }
+      }
+    });
+    return left <= right ? { left, top, right, bottom } : null;
+  }
+
   /** World position of a cube centre at the given shape rotation and tilt. */
   cubeWorld(v: Vec3, angle: number, out: THREE.Vector3, tilt = 0): THREE.Vector3 {
     if (!this.state) return out.set(0, 0, 0);

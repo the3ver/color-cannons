@@ -427,6 +427,7 @@ export class LaserBeam {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   private age = Infinity;
   private length = 1;

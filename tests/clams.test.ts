@@ -8,6 +8,7 @@ import {
   countOpenClams,
   createGame,
   destroyCubes,
+  endspurtProgress,
   isClamOpen,
   PLACE_TICKS,
   PROJECTILE_TICKS,
@@ -19,7 +20,7 @@ import {
   type GameEvent,
   type GameState,
 } from '../src/core/game';
-import type { Level, LevelMechanics } from '../src/core/types';
+import { LEVEL_COUNT, type Level, type LevelMechanics } from '../src/core/types';
 import { getLevel } from '../src/levels';
 
 /** Kunstlevel: ein echtes Level mit eingeschalteten Muscheln (Welt-5-Level kommen erst mit PR C2). */
@@ -63,6 +64,53 @@ describe('Muschel: Takt', () => {
     expect(gcd(ROTATION_TICKS, CLAM_CYCLE_TICKS)).toBeLessThanOrEqual(maxStep);
     const endspurtRotationTicks = Math.round(BALANCE.endspurt.rotationPeriodSecondsEnd * TICK_HZ);
     expect(gcd(endspurtRotationTicks, CLAM_CYCLE_TICKS)).toBeLessThanOrEqual(maxStep);
+  });
+
+  it('im Endspurt bleibt jede sichtbare Muschel aller Muschel-Level bei mehreren Rampen-Fortschritten treffbar', () => {
+    const clamLevels: Level[] = [];
+    for (let id = 1; id <= LEVEL_COUNT; id++) {
+      const lvl = getLevel(id);
+      if (lvl?.mechanics?.clams) clamLevels.push(lvl);
+    }
+    expect(clamLevels.length).toBeGreaterThan(0);
+
+    // Endspurt only runs with 1 remaining color (spinSpeed ramps 1 -> 3 as cubes are cleared).
+    // Start at several progresses along the ramp, including resonant ratios (5/14 -> 840 ticks = 2*CLAM_CYCLE_TICKS, 9/14 -> 630 ticks = 1.5*CLAM_CYCLE_TICKS).
+    const progresses = [3 / 40, 5 / 14, 9 / 14];
+    const maxTicks = 10 * ROTATION_TICKS;
+    for (const level of clamLevels) {
+      const base = createGame(level);
+      const clamCounts = new Map<number, number>();
+      for (const v of base.grid.voxels()) {
+        if (base.clamCells.has(base.grid.index(v.x, v.y, v.z))) {
+          clamCounts.set(v.color, (clamCounts.get(v.color) ?? 0) + 1);
+        }
+      }
+      expect(clamCounts.size, `L${level.id}`).toBeGreaterThan(0);
+      for (const keepColor of clamCounts.keys()) {
+        for (const p of progresses) {
+          const state = createGame(level);
+          const toRemove = state.grid.voxels().filter((v) => v.color !== keepColor);
+          destroyCubes(state, toRemove, 'shot');
+          state.events.length = 0;
+          state.deck.length = 0;
+          for (const row of state.rows) row.fill(null);
+          state.slots.fill(null);
+          const shots = state.grid.count * 2 + 10;
+          state.slots[0] = { id: 9999, kind: 'cannon', color: null, shots, active: true, landingTicks: 0, cooldown: 0 };
+          state.endspurt = true;
+          state.endspurtCubes = state.grid.count / (1 - p);
+          expect(endspurtProgress(state)).toBeCloseTo(p, 6);
+          expect(state.clamCells.size, `L${level.id} c=${keepColor}`).toBeGreaterThan(0);
+
+          for (let t = 0; t < maxTicks && state.clamCells.size > 0 && state.status === 'playing'; t++) {
+            step(state);
+            state.events.length = 0;
+          }
+          expect(state.clamCells.size, `L${level.id} c=${keepColor} p=${p.toFixed(4)}`).toBe(0);
+        }
+      }
+    }
   });
 
   it('meldet clamOpen genau beim Öffnen', () => {

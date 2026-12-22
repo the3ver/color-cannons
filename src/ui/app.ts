@@ -2703,7 +2703,6 @@ export class App {
     this.root.dataset.nets = String(this.nets);
     this.root.dataset.netCubes = String(this.netCubes);
     this.root.dataset.laserCubes = String(this.laserCubes);
-    this.root.dataset.laserBeam = this.view.laserBeamActive() ? '1' : '0';
     this.root.dataset.shockwave = this.view.shockwaveActive() ? '1' : '0';
     this.root.dataset.infectedNow = String(state.infected.size);
     this.root.dataset.items = ITEM_IDS.map((id) => {

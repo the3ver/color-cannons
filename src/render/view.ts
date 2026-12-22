@@ -736,11 +736,6 @@ export class GameView {
     this.cubesRemoved(removed);
   }
 
-  /** Whether the Laser-Schnitt beam is on screen (proof hook). */
-  laserBeamActive(): boolean {
-    return this.laserBeam.active;
-  }
-
   /** Farb-Beben: this tick's cubes shatter in a burst of their own color; display removal follows. */
   quake(removed: readonly Voxel[], angle: number, tilt = 0): void {
     for (const v of burstSample(removed)) this.burst(v, angle, tilt);

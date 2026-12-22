@@ -1,7 +1,7 @@
 import { BALANCE } from './balance';
 
 /** Extra weapons the player holds outside the lanes (item bar). Pure data, no Three.js/DOM. */
-export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'net' | 'quake';
+export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'tractor' | 'net' | 'quake';
 
 /**
  * The Blüten-Sporen special level throws spores with the decay mechanic. Not a shop item and never
@@ -9,8 +9,8 @@ export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'net' | 'quake';
  */
 export type SporeItemId = 'decay';
 
-/** How an item is activated from the item bar: dragged onto a cube, or tapped for immediate effect. */
-export type ItemTargeting = 'cube' | 'instant' | 'cannon' | 'color';
+/** How an item is activated from the item bar: dragged onto a cube, or tapped for immediate effect/choice. */
+export type ItemTargeting = 'cube' | 'instant' | 'cannon' | 'color' | 'slot';
 
 export interface ItemDef {
   id: ItemId;
@@ -63,6 +63,14 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     effect: 'Tippe eine wartende Kanone an und wähle eine neue Farbe. Die Schüsse bleiben.',
     targeting: 'cannon',
     unlockWorld: BALANCE.items.unlockWorld.recolor,
+  },
+  tractor: {
+    id: 'tractor',
+    name: 'Traktorstrahl',
+    price: BALANCE.items.prices.tractor,
+    effect: 'Holt eine Kanone von ihrem Platz zurück ans Ende des Decks. Restschüsse bleiben, kein Stern weg.',
+    targeting: 'slot',
+    unlockWorld: BALANCE.items.unlockWorld.tractor,
   },
   net: {
     id: 'net',

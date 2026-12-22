@@ -13,11 +13,29 @@ export function itemSvg(id: ItemId): string {
       return jokerSvg();
     case 'recolor':
       return recolorSvg();
+    case 'tractor':
+      return tractorSvg();
     case 'net':
       return netSvg();
     case 'quake':
       return quakeSvg();
   }
+}
+
+/** Traktorstrahl: UFO with glowing tractor beam cone below. */
+function tractorSvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<defs><linearGradient id="tractorBeam" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0%" stop-color="#6fffe9" stop-opacity="0.95"/>' +
+    '<stop offset="100%" stop-color="#4db4ff" stop-opacity="0.18"/></linearGradient></defs>' +
+    '<polygon points="18,22 30,22 40,45 8,45" fill="url(#tractorBeam)"/>' +
+    '<path d="M15 30h18M12 37h24" stroke="#b8fff4" stroke-width="2" stroke-linecap="round" opacity="0.75"/>' +
+    '<path d="M16 15a8 8 0 0 1 16 0z" fill="#90e0ef" stroke="#fff" stroke-width="2"/>' +
+    '<ellipse cx="24" cy="18" rx="17" ry="6" fill="#7c5cff" stroke="#fff" stroke-width="2.2"/>' +
+    '<circle cx="14" cy="18" r="2" fill="#ffd60a"/><circle cx="24" cy="19.5" r="2.2" fill="#6fffe9"/><circle cx="34" cy="18" r="2" fill="#ffd60a"/>' +
+    '</svg>'
+  );
 }
 
 /** Umfärber: a cannon barrel with a two-colour swap arrow. */

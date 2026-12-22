@@ -233,6 +233,8 @@ export type GameEvent =
   | { type: 'decayLaunch'; projectile: Projectile }
   /** Umfärber: the waiting cannon at `row`/`column` changed from `from` to `to` (shots unchanged). */
   | { type: 'recolor'; row: 0 | 1; column: number; from: ColorId; to: ColorId }
+  /** Traktorstrahl: the cannon on `slot` returned to the end of the deck with its remaining shots. */
+  | { type: 'tractor'; slot: number; cannon: Cannon }
   /** Farb-Beben started: `count` cubes of `color` shatter over `ticks` ticks. */
   | { type: 'quakeStart'; color: ColorId; ticks: number; count: number }
   /** Fischernetz: connected `color` cubes from `center`; `removed` left the grid, `staged` took the hit and stayed (two-stage, ice). */
@@ -1540,7 +1542,7 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
  * - `net`: at once catches the connected cubes of the target's color (`castNet`).
  *   In `nets-only` mode, nets are infinite (inventory untouched) with a short anti-spam cooldown.
  * Rejected (`blocked`) without stock, outside play, on an empty cell or lock stone (rocket, net, decay), when all slots are full (joker),
- * for `recolor`/`quake` (own inputs `recolorCannon`, `colorQuake`), or in item-only modes (`rockets-only`, `spores-only`, `nets-only`)
+ * for `recolor`/`tractor`/`quake` (own inputs `recolorCannon`, `tractorBeam`, `colorQuake`), or in item-only modes (`rockets-only`, `spores-only`, `nets-only`)
  * for any other item or during that mode's cooldown.
  */
 export function useItem(state: GameState, item: ItemId | SporeItemId, target?: Vec3): boolean {
@@ -1559,8 +1561,9 @@ export function useItem(state: GameState, item: ItemId | SporeItemId, target?: V
   }
   switch (item) {
     case 'recolor':
+    case 'tractor':
     case 'quake':
-      // Own input path (`recolorCannon`, `colorQuake`), never via useItem.
+      // Own input path (`recolorCannon`, `tractorBeam`, `colorQuake`), never via useItem.
       state.events.push({ type: 'blocked' });
       return false;
     case 'rocket':
@@ -1754,6 +1757,28 @@ export function recolorCannon(state: GameState, ref: WaitingCannonRef, color: Co
   cannon.color = color;
   state.events.push({ type: 'recolor', row: ref.row, column: ref.column, from, to: color });
   refillIfNeeded(state);
+  return true;
+}
+
+/**
+ * Traktorstrahl: lifts the cannon off `slot` and puts it at the end of `state.deck` with its
+ * remaining shots intact, without losing a star. Calls `fillRows(state, true)` when any waiting
+ * cell is empty. Landing cannons are allowed; shots already in flight keep flying.
+ * Rejected (`blocked`) without stock, on an empty slot, for a Joker cannon, outside play, or
+ * outside `normal` mode.
+ */
+export function tractorBeam(state: GameState, slot: number): boolean {
+  const cannon = state.status === 'playing' && state.mode === 'normal' ? state.slots[slot] : null;
+  if (!cannon || cannon.color === null || state.inventory.tractor <= 0) {
+    state.events.push({ type: 'blocked' });
+    return false;
+  }
+  state.inventory.tractor--;
+  state.slots[slot] = null;
+  const returned: Cannon = { kind: 'cannon', id: cannon.id, color: cannon.color, shots: cannon.shots };
+  state.deck.push(returned);
+  if (hasEmptyRowCell(state)) fillRows(state, true);
+  state.events.push({ type: 'tractor', slot, cannon: returned });
   return true;
 }
 

@@ -49,26 +49,30 @@ function runTicks(state: GameState, n: number): number {
 describe('items catalog', () => {
   it('defines rocket (60), turbo (50), joker (70), and decay (80)', () => {
     // Prices moved to BALANCE (Shop C): Verfall is no shop item any more, only spores use it.
-    expect(ITEM_IDS).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'net', 'quake']);
+    expect(ITEM_IDS).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'tractor', 'net', 'quake']);
     expect(ITEM_IDS).not.toContain('decay');
     expect(Object.keys(ITEMS)).not.toContain('decay');
     expect(ITEMS.rocket.price).toBe(180);
     expect(ITEMS.turbo.price).toBe(150);
     expect(ITEMS.joker.price).toBe(220);
     expect(ITEMS.recolor.price).toBe(250);
+    expect(ITEMS.tractor.price).toBe(300);
+    expect(ITEMS.tractor.name).toBe('Traktorstrahl');
+    expect(ITEMS.tractor.targeting).toBe('slot');
     expect(ITEMS.net.price).toBe(400);
     expect(ITEMS.net.name).toBe('Fischernetz');
     expect(ITEMS.net.targeting).toBe('cube');
     expect(ITEMS.quake.price).toBe(2000);
-    expect(emptyInventory()).toEqual({ rocket: 0, turbo: 0, joker: 0, recolor: 0, net: 0, quake: 0 });
+    expect(emptyInventory()).toEqual({ rocket: 0, turbo: 0, joker: 0, recolor: 0, tractor: 0, net: 0, quake: 0 });
   });
 
   it('parses all item ids and ignores unknown or invalid entries', () => {
-    expect(parseInventory('rocket:2,turbo:1,joker:3,recolor:5,net:2,quake:1,decay:4,bogus:5,turbo:-1')).toEqual({
+    expect(parseInventory('rocket:2,turbo:1,joker:3,recolor:5,tractor:4,net:2,quake:1,decay:4,bogus:5,turbo:-1')).toEqual({
       rocket: 2,
       turbo: 1,
       joker: 3,
       recolor: 5,
+      tractor: 4,
       net: 2,
       quake: 1,
     });

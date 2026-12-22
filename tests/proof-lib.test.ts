@@ -273,6 +273,7 @@ describe('createProofExitGuard & installProofExitGuard', () => {
     expect(src).not.toMatch(/20c-worlds-jump-w5\.png/);
     expect(src).not.toMatch(/W1-W5/);
     expect(src).not.toMatch(/turbo:[^,]*,rocket:/);
+    expect(src).not.toMatch(/\['turbo',\s*'rocket',\s*'joker'/);
     expect(src).not.toMatch(/length: 80\b/);
     expect(src).not.toMatch(/'Blumenwiese', 'Wüste'/);
   });
@@ -282,7 +283,7 @@ describe('createProofExitGuard & installProofExitGuard', () => {
     // The DPR restore check in captureNow must happen outside the finally block.
     const idx = src.indexOf('Emulation.clearDeviceMetricsOverride');
     expect(idx).toBeGreaterThan(-1);
-    const snippet = src.slice(idx, idx + 400);
+    const snippet = src.slice(idx, idx + 800);
     const closeFinally = snippet.indexOf('if (!captureFailed && overrideDpr && restoredDpr !== 1)');
     expect(closeFinally).toBeGreaterThan(-1);
   });

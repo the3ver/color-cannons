@@ -115,33 +115,33 @@ export const BALANCE = {
   items: {
     /** Shop prices in gold coins. */
     prices: {
-      turbo: 150,
-      rocket: 180,
-      joker: 220,
-      recolor: 250,
-      tractor: 300,
-      net: 400,
-      quake: 2000,
       decay: 300,
+      recolor: 400,
       wind: 600,
+      joker: 900,
       icicle: 1000,
+      quake: 4000,
+      turbo: 900,
+      rocket: 1400,
       wave: 1500,
+      net: 1900,
+      tractor: 1500,
       laser: 2200,
     } as const,
-    /** World whose first level must be open before the shop sells the item (`WORLDS`); 0 = not sold yet. */
-    unlockWorld: {
-      rocket: 1,
-      joker: 1,
-      turbo: 2,
-      recolor: 2,
+    /** World (`WORLDS`) an item belongs to: sold, shown and usable only there. Two items per world. */
+    world: {
+      decay: 1,
+      recolor: 1,
+      wind: 2,
+      joker: 2,
+      icicle: 3,
       quake: 3,
+      turbo: 4,
+      rocket: 4,
+      wave: 5,
       net: 5,
       tractor: 6,
-      decay: 0,
-      wind: 0,
-      icicle: 0,
-      wave: 0,
-      laser: 0,
+      laser: 6,
     } as const,
     icicle: {
       /** The Eiszapfen breaks a full-height column reaching this many cubes sideways from the target (1 = 3x3). */
@@ -156,7 +156,7 @@ export const BALANCE = {
       maxCubes: 40,
     },
     quake: {
-      /** The Farb-Beben shatters all cubes of the chosen color, outside to inside, within this time. */
+      /** The Frost-Bruch shatters all cubes of the chosen color, outside to inside, within this time. */
       durationSeconds: 1.2,
     },
     rocket: {

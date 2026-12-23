@@ -17,8 +17,8 @@ export interface ItemDef {
   effect: string;
   /** Activation mode in the item bar. */
   targeting: ItemTargeting;
-  /** World (see `WORLDS`) whose first level must be open before the shop offers the item. */
-  unlockWorld: number;
+  /** World (see `WORLDS`) the item belongs to: sold, shown and usable only in its levels. */
+  world: number;
 }
 
 /** Item bar and shop order. */
@@ -35,7 +35,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.rocket,
     effect: `Sprengt alle Würfel im Radius ${BALANCE.items.rocket.explosionRadius} um den gewählten Würfel.`,
     targeting: 'cube',
-    unlockWorld: BALANCE.items.unlockWorld.rocket,
+    world: BALANCE.items.world.rocket,
   },
   turbo: {
     id: 'turbo',
@@ -43,7 +43,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.turbo,
     effect: `Doppelte Feuerrate für ${BALANCE.items.turbo.durationSeconds} Sekunden.`,
     targeting: 'instant',
-    unlockWorld: BALANCE.items.unlockWorld.turbo,
+    world: BALANCE.items.world.turbo,
   },
   joker: {
     id: 'joker',
@@ -51,7 +51,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.joker,
     effect: `Kanone mit ${BALANCE.items.joker.shots} Schuss, trifft jede Farbe.`,
     targeting: 'instant',
-    unlockWorld: BALANCE.items.unlockWorld.joker,
+    world: BALANCE.items.world.joker,
   },
   recolor: {
     id: 'recolor',
@@ -59,7 +59,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.recolor,
     effect: 'Tippe eine wartende Kanone an und wähle eine neue Farbe. Die Schüsse bleiben.',
     targeting: 'cannon',
-    unlockWorld: BALANCE.items.unlockWorld.recolor,
+    world: BALANCE.items.world.recolor,
   },
   tractor: {
     id: 'tractor',
@@ -67,7 +67,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.tractor,
     effect: 'Holt eine Kanone von ihrem Platz zurück ans Ende des Decks. Restschüsse bleiben, kein Stern weg.',
     targeting: 'slot',
-    unlockWorld: BALANCE.items.unlockWorld.tractor,
+    world: BALANCE.items.world.tractor,
   },
   net: {
     id: 'net',
@@ -75,15 +75,15 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.net,
     effect: `Fängt bis zu ${BALANCE.items.net.maxCubes} zusammenhängende Würfel in der Farbe des gewählten Würfels.`,
     targeting: 'cube',
-    unlockWorld: BALANCE.items.unlockWorld.net,
+    world: BALANCE.items.world.net,
   },
   quake: {
     id: 'quake',
-    name: 'Farb-Beben',
+    name: 'Frost-Bruch',
     price: BALANCE.items.prices.quake,
-    effect: 'Wähle eine Farbe: Alle Würfel dieser Farbe zerspringen von außen nach innen.',
+    effect: 'Wähle eine Farbe: Alle Würfel dieser Farbe gefrieren und zerspringen von außen nach innen.',
     targeting: 'color',
-    unlockWorld: BALANCE.items.unlockWorld.quake,
+    world: BALANCE.items.world.quake,
   },
   decay: {
     id: 'decay',
@@ -91,7 +91,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.decay,
     effect: 'Steckt den gewählten Würfel an. Die Sporen springen auf Nachbarn jeder Farbe über, befallene Würfel zerfallen.',
     targeting: 'cube',
-    unlockWorld: BALANCE.items.unlockWorld.decay,
+    world: BALANCE.items.world.decay,
   },
   wind: {
     id: 'wind',
@@ -99,7 +99,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.wind,
     effect: 'Weht alle wartenden Kanonen zurück ins Deck, neue rücken nach. Kein Schuss geht verloren.',
     targeting: 'instant',
-    unlockWorld: BALANCE.items.unlockWorld.wind,
+    world: BALANCE.items.world.wind,
   },
   icicle: {
     id: 'icicle',
@@ -107,7 +107,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.icicle,
     effect: `Durchschlägt die Form von oben bis unten: ${ICICLE_WIDTH}x${ICICLE_WIDTH} Würfel breit, jede Farbe.`,
     targeting: 'cube',
-    unlockWorld: BALANCE.items.unlockWorld.icicle,
+    world: BALANCE.items.world.icicle,
   },
   wave: {
     id: 'wave',
@@ -115,7 +115,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.wave,
     effect: `Spült die untersten ${BALANCE.items.wave.layers} Würfel-Ebenen weg, jede Farbe.`,
     targeting: 'instant',
-    unlockWorld: BALANCE.items.unlockWorld.wave,
+    world: BALANCE.items.world.wave,
   },
   laser: {
     id: 'laser',
@@ -123,16 +123,21 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     price: BALANCE.items.prices.laser,
     effect: 'Schneidet entlang deiner Blickrichtung durch die ganze Form. Dreh sie vorher günstig.',
     targeting: 'cube',
-    unlockWorld: BALANCE.items.unlockWorld.laser,
+    world: BALANCE.items.world.laser,
   },
 };
+
+/** The items of a world, cheapest first. */
+export function itemsOfWorld(worldId: number): ItemId[] {
+  return ITEM_IDS.filter((id) => ITEMS[id].world === worldId);
+}
 
 /** Lowest price among `ids` (default: all items), Infinity for an empty list. */
 export function minItemPrice(ids: readonly ItemId[] = ITEM_IDS): number {
   return Math.min(Infinity, ...ids.map((id) => ITEMS[id].price));
 }
 
-/** Whether the player can afford at least one of `ids` (the unlocked items) in the shop. */
+/** Whether the player can afford at least one of `ids` in the shop. */
 export function canAffordAnyItem(coins: number, ids: readonly ItemId[] = ITEM_IDS): boolean {
   return coins >= minItemPrice(ids);
 }
@@ -164,6 +169,3 @@ export function parseInventory(text: string): Inventory {
   }
   return inv;
 }
-
-/** Lowest price across all items in `ITEMS`. */
-export const MIN_ITEM_PRICE: number = minItemPrice();

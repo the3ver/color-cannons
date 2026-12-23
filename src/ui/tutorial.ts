@@ -99,7 +99,7 @@ export function shouldAutoStartTutorial(storage: Pick<Storage, 'getItem'>, clear
 }
 
 /** Item the tutorial sells and lets the player try: dragged onto a cube. */
-export const TUTORIAL_ITEM: ItemId = 'rocket';
+export const TUTORIAL_ITEM: ItemId = 'decay';
 
 /** Exact coin grant for the guided tutorial shop step (always equals the price of `TUTORIAL_ITEM`). */
 export const TUTORIAL_SHOP_COINS = ITEMS[TUTORIAL_ITEM].price;
@@ -154,7 +154,7 @@ export const TUTORIAL_STEPS: Readonly<Record<TutorialStepId, TutorialStepSpec>> 
     stage: 2,
     target: { kind: 'shop-buy', item: TUTORIAL_ITEM },
     motion: 'tap',
-    text: 'Hier kannst du für Münzen eine Rakete kaufen. Tippe zum Kaufen!',
+    text: 'Hier kannst du für Münzen Blüten-Sporen kaufen. Tippe zum Kaufen!',
   },
   'shop-start': {
     id: 'shop-start',
@@ -162,7 +162,7 @@ export const TUTORIAL_STEPS: Readonly<Record<TutorialStepId, TutorialStepSpec>> 
     stage: 2,
     target: { kind: 'shop-start' },
     motion: 'tap',
-    text: 'Tippe auf Start, um die Rakete auszuprobieren.',
+    text: 'Tippe auf Start, um die Blüten-Sporen auszuprobieren.',
   },
   't3-use-item': {
     id: 't3-use-item',
@@ -170,7 +170,7 @@ export const TUTORIAL_STEPS: Readonly<Record<TutorialStepId, TutorialStepSpec>> 
     stage: 3,
     target: { kind: 'item-slot', item: TUTORIAL_ITEM },
     motion: 'drag-item',
-    text: 'Ziehe die Rakete auf die Form und lass über einem Würfel los!',
+    text: 'Ziehe die Blüten-Sporen auf die Form und lass über einem Würfel los!',
   },
   't3-free': {
     id: 't3-free',

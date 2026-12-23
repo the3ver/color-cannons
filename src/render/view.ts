@@ -771,7 +771,7 @@ export class GameView {
     this.cubesRemoved(removed);
   }
 
-  /** Farb-Beben start: ring contracting around the shape over `seconds` in the quake color, plus a first shake. */
+  /** Frost-Bruch start: ring contracting around the shape over `seconds` in the quake color, plus a first shake. */
   quakeStart(color: ColorId, seconds: number): void {
     const size = this.state?.level.size;
     const radius = size ? Math.max(size.x, size.y, size.z) * 0.75 : 4;
@@ -779,7 +779,7 @@ export class GameView {
     this.shake = Math.max(this.shake, SHAKE_SECONDS);
   }
 
-  /** Whether the Farb-Beben ring is on screen (proof hook). */
+  /** Whether the Frost-Bruch ring is on screen (proof hook). */
   shockwaveActive(): boolean {
     return this.shockwave.active;
   }
@@ -792,7 +792,7 @@ export class GameView {
     this.cubesRemoved(removed);
   }
 
-  /** Farb-Beben: this tick's cubes shatter in a burst of their own color; display removal follows. */
+  /** Frost-Bruch: this tick's cubes shatter in a burst of their own color; display removal follows. */
   quake(removed: readonly Voxel[], angle: number, tilt = 0): void {
     for (const v of burstSample(removed)) this.burst(v, angle, tilt);
     this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.5);

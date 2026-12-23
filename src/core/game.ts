@@ -53,7 +53,7 @@ export const LASER_RADIUS = BALANCE.items.laser.radius;
 export const TURBO_TICKS = BALANCE.items.turbo.durationSeconds * TICK_HZ;
 /** Shots in a Joker-Kanone (hits any color). */
 export const JOKER_SHOTS = BALANCE.items.joker.shots;
-/** Farb-Beben: all cubes of the chosen color shatter within this many ticks. */
+/** Frost-Bruch: all cubes of the chosen color shatter within this many ticks. */
 export const QUAKE_TICKS = Math.round(TICK_HZ * BALANCE.items.quake.durationSeconds);
 /** Fischernetz: at most this many cubes per cast (target included). */
 export const NET_MAX_CUBES = BALANCE.items.net.maxCubes;
@@ -241,13 +241,13 @@ export type GameEvent =
   | { type: 'recolor'; row: 0 | 1; column: number; from: ColorId; to: ColorId }
   /** Traktorstrahl: the cannon on `slot` returned to the end of the deck with its remaining shots. */
   | { type: 'tractor'; slot: number; cannon: Cannon }
-  /** Farb-Beben started: `count` cubes of `color` shatter over `ticks` ticks. */
+  /** Frost-Bruch started: `count` cubes of `color` shatter over `ticks` ticks. */
   | { type: 'quakeStart'; color: ColorId; ticks: number; count: number }
   /** Fischernetz: connected `color` cubes from `center`; `removed` left the grid, `staged` took the hit and stayed (two-stage, ice). */
   | { type: 'net'; center: Voxel; removed: Voxel[]; staged: Voxel[] }
   /** Laser-Schnitt: view-line beam through `target` from `start` to `end` (grid coords), removing every cube within `LASER_RADIUS`. */
   | { type: 'laser'; target: Voxel; start: Vec3; end: Vec3; removed: Voxel[] }
-  /** Farb-Beben: this tick's share of shattered cubes (outside in). */
+  /** Frost-Bruch: this tick's share of shattered cubes (outside in). */
   | { type: 'quake'; color: ColorId; removed: Voxel[] }
   /** Wüstenwind: these waiting cannons went back to the end of the deck, others moved up. */
   | { type: 'wind'; returned: Cannon[] }
@@ -518,7 +518,7 @@ export interface GameState {
   allowEndspurt: boolean;
   /** Decay item: infected cubes by grid index, in infection order. */
   infected: Map<number, Infection>;
-  /** Running Farb-Beben (null when none): cubes of `color` shatter from outside in, `next` = how many are done. */
+  /** Running Frost-Bruch (null when none): cubes of `color` shatter from outside in, `next` = how many are done. */
   quake: { color: ColorId; startTick: number; voxels: Voxel[]; next: number } | null;
   /** Total rockets launched during this run. */
   rocketsUsed: number;
@@ -1960,7 +1960,7 @@ export interface WaitingCannonRef {
   column: number;
 }
 
-/** Colors that still have cubes (lock stones carry no color); the only valid choices for Umfärber and Farb-Beben. */
+/** Colors that still have cubes (lock stones carry no color); the only valid choices for Umfärber and Frost-Bruch. */
 export function colorsInPlay(state: Pick<GameState, 'remaining' | 'grid' | 'innerColors' | 'iceCells'>): ColorId[] {
   const need = activeColorCounts(state);
   const out: ColorId[] = [];
@@ -2034,7 +2034,7 @@ function quakeOrder(state: GameState, color: ColorId): Voxel[] {
 }
 
 /**
- * Farb-Beben: every cube of `color` shatters from the outside in over QUAKE_TICKS (`state.quake`,
+ * Frost-Bruch: every cube of `color` shatters from the outside in over QUAKE_TICKS (`state.quake`,
  * removal only via `destroyCubes`, cause 'quake', so rocket/coin marks, ice and lock stones behave as
  * usual). Two-stage cubes with `color` as inner color lose that inner color at once; two-stage cubes
  * with `color` outside shatter whole. Afterwards the color counts as finished (cannons vanish, Endspurt).

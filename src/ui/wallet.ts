@@ -3,9 +3,6 @@ import { emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '..
 /** Saved player wallet (coins and item counts). Format v1 in localStorage under WALLET_KEY. */
 export const WALLET_KEY = 'color-cannons.wallet.v1';
 
-/** Items that left the shop; old saves may still carry their counts, which are dropped on load (and so vanish at the next write). */
-const RETIRED_ITEMS: readonly string[] = ['decay'];
-
 export interface Wallet {
   coins: number;
   items: Record<string, number>;
@@ -32,7 +29,7 @@ export function loadWallet(storage: Pick<Storage, 'getItem'>): Wallet {
     const items: Record<string, number> = {};
     if (rec.items && typeof rec.items === 'object' && !Array.isArray(rec.items)) {
       for (const [k, v] of Object.entries(rec.items as Record<string, unknown>)) {
-        if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && !RETIRED_ITEMS.includes(k) && isNonNegativeInt(v)) {
+        if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && isNonNegativeInt(v)) {
           items[k] = v;
         }
       }
@@ -68,10 +65,10 @@ export function addCoins(storage: Pick<Storage, 'getItem' | 'setItem'>, amount: 
   return updated;
 }
 
-/** Extracts a full gameplay Inventory from a stored Wallet (missing or invalid entries default to 0). */
-export function walletInventory(wallet: Wallet): Inventory {
+/** Gameplay inventory from a stored wallet: the stock of `ids`, every other item 0. Items outside `ids` stay in the wallet. */
+export function walletInventory(wallet: Wallet, ids: readonly ItemId[] = ITEM_IDS): Inventory {
   const inv = emptyInventory();
-  for (const id of ITEM_IDS) {
+  for (const id of ids) {
     const n = wallet.items[id];
     if (isNonNegativeInt(n)) inv[id] = n;
   }

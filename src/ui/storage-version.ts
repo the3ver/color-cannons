@@ -1,5 +1,5 @@
 /** Speicherformat-Version. Weicht der gespeicherte Wert ab, verwirft `resetOldStorage` den kompletten alten Stand (Spielstand, Geldbeutel, gesehene Karten, Einstellungen, Tutorial). */
-export const STORAGE_VERSION = 2;
+export const STORAGE_VERSION = 3;
 export const STORAGE_VERSION_KEY = 'color-cannons.storage';
 const PREFIX = 'color-cannons.';
 

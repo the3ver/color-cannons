@@ -136,33 +136,33 @@ describe('tutorial state machine', () => {
     s = advanceTutorial(s, { type: 'winNext' });
     expect(s.step).toBe('shop-buy-item');
     expect(s.wallet.coins).toBe(TUTORIAL_SHOP_COINS);
-    expect(s.wallet.coins).toBe(ITEMS.rocket.price);
-    expect(s.wallet.items.rocket).toBe(0);
+    expect(s.wallet.coins).toBe(ITEMS.decay.price);
+    expect(s.wallet.items.decay).toBe(0);
 
-    // Non-rocket items and Start are blocked until rocket is bought
+    // Other items and Start are blocked until the Blüten-Sporen are bought
     expect(isTutorialActionAllowed(s, { type: 'shopBuy', item: 'turbo' })).toBe(false);
     expect(isTutorialActionAllowed(s, { type: 'shopStart' })).toBe(false);
 
-    // Buy rocket -> shop-start
-    s = advanceTutorial(s, { type: 'shopBuy', item: 'rocket' });
+    // Buy Blüten-Sporen -> shop-start
+    s = advanceTutorial(s, { type: 'shopBuy', item: 'decay' });
     expect(s.step).toBe('shop-start');
     expect(s.wallet.coins).toBe(0);
-    expect(s.wallet.items.rocket).toBe(1);
-    expect(isTutorialActionAllowed(s, { type: 'shopBuy', item: 'rocket' })).toBe(false);
+    expect(s.wallet.items.decay).toBe(1);
+    expect(isTutorialActionAllowed(s, { type: 'shopBuy', item: 'decay' })).toBe(false);
 
-    // Start -> T3 rocket step
+    // Start -> T3 item step
     s = advanceTutorial(s, { type: 'shopStart' });
     expect(s.step).toBe('t3-use-item');
     expect(s.stage).toBe(3);
     expect(isTutorialActionAllowed(s, { type: 'tapFront', column: 0 })).toBe(false);
-    expect(isTutorialActionAllowed(s, { type: 'aimItem', item: 'rocket' })).toBe(true);
+    expect(isTutorialActionAllowed(s, { type: 'aimItem', item: 'decay' })).toBe(true);
     expect(isTutorialActionAllowed(s, { type: 'aimItem', item: 'turbo' })).toBe(false);
 
-    // Aiming does not advance yet; launching rocket advances to t3-free
-    expect(advanceTutorial(s, { type: 'aimItem', item: 'rocket' })).toBe(s);
-    s = advanceTutorial(s, { type: 'useItem', item: 'rocket' });
+    // Aiming does not advance yet; throwing the spores advances to t3-free
+    expect(advanceTutorial(s, { type: 'aimItem', item: 'decay' })).toBe(s);
+    s = advanceTutorial(s, { type: 'useItem', item: 'decay' });
     expect(s.step).toBe('t3-free');
-    expect(s.wallet.items.rocket).toBe(0);
+    expect(s.wallet.items.decay).toBe(0);
 
     // T3 win -> done
     s = advanceTutorial(s, { type: 'winNext' });
@@ -178,9 +178,9 @@ describe('tutorial state machine', () => {
       { step: 't1-free', next: { type: 'winNext' } },
       { step: 't2-drag-shape', next: { type: 'dragShape', deltaRad: 1 } },
       { step: 't2-free', next: { type: 'winNext' } },
-      { step: 'shop-buy-item', next: { type: 'shopBuy', item: 'rocket' } },
+      { step: 'shop-buy-item', next: { type: 'shopBuy', item: 'decay' } },
       { step: 'shop-start', next: { type: 'shopStart' } },
-      { step: 't3-use-item', next: { type: 'useItem', item: 'rocket' } },
+      { step: 't3-use-item', next: { type: 'useItem', item: 'decay' } },
       { step: 't3-free' },
     ];
 

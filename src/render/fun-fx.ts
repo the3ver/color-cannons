@@ -374,12 +374,12 @@ export class DrillEffects {
   }
 }
 
-/** Farb-Beben ring: sweeps inwards with the shattering (outside to inside), then flashes outwards. */
+/** Frost-Bruch ring: sweeps inwards with the shattering (outside to inside), then flashes outwards. */
 const SHOCK_IN_SHARE = 0.8;
 const SHOCK_OUT_SECONDS = 0.35;
 
 /**
- * Shockwave of the Farb-Beben: one camera-facing additive ring mesh (one draw call). Contracts from
+ * Shockwave of the Frost-Bruch: one camera-facing additive ring mesh (one draw call). Contracts from
  * `radius` to the centre while the cubes shatter, then a short outward flash.
  */
 export class Shockwave {

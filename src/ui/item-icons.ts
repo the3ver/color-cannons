@@ -93,7 +93,7 @@ function recolorSvg(): string {
   );
 }
 
-/** Farb-Beben: shattering cube inside shock rings. */
+/** Frost-Bruch: shattering cube inside shock rings. */
 function quakeSvg(): string {
   return (
     '<svg viewBox="0 0 48 48" aria-hidden="true">' +

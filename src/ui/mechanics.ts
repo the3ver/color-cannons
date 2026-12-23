@@ -27,7 +27,7 @@ const svg = (inner: string): string => `<svg ${FRAME}>${inner}</svg>`;
 const cube = (fill: string, x = 8, y = 8, s = 32): string =>
   `<rect x="${x}" y="${y}" width="${s}" height="${s}" rx="6" fill="${fill}" stroke="#fff" stroke-width="2"/>`;
 
-/** Mark kinds enabled for a level: absent `marks` = every non-opt-in kind (currently none, all kinds are opt-in). */
+/** Mark kinds enabled for a level: absent `marks` = every non-opt-in kind (currently only `coin`, in bonus levels). */
 function marks(level: Level): readonly CellMarkId[] | undefined {
   return level.mechanics?.marks;
 }
@@ -76,7 +76,7 @@ export const MECHANICS: readonly MechanicDef[] = [
   {
     id: 'clam',
     name: 'Muschel',
-    text: `Manche Würfel sitzen in Muscheln. Eine Muschel ist abwechselnd ${fmt(clamOpen)} Sekunden offen und ${fmt(clamClosed)} Sekunden zu. Nur offene Muscheln kannst du abschießen, Raketen sprengen auch geschlossene.`,
+    text: `Manche Würfel sitzen in Muscheln. Eine Muschel ist abwechselnd ${fmt(clamOpen)} Sekunden offen und ${fmt(clamClosed)} Sekunden zu. Nur offene Muscheln kannst du abschießen, Flutwelle und Fischernetz entfernen auch geschlossene.`,
     icon: svg(
       `<path d="M24 40L7 20a17 13 0 0134 0z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 40L13 12M24 40L19 8M24 40V7M24 40l5-32M24 40l11-28" stroke="#8a5a32" stroke-width="2"/><path d="M18 40h12l-6 4z" fill="#e9cfa3" stroke="#3b2414" stroke-width="2" stroke-linejoin="round"/>`,
     ),
@@ -86,7 +86,7 @@ export const MECHANICS: readonly MechanicDef[] = [
   {
     id: 'shield',
     name: 'Kraftfeld',
-    text: 'Ein Kraftfeld schützt die Würfel rund um seinen Generator. Kanonen treffen sie erst, wenn der Generator mit der Antenne weg ist. Raketen gehen hindurch.',
+    text: 'Ein Kraftfeld schützt die Würfel rund um seinen Generator. Kanonen treffen sie erst, wenn der Generator mit der Antenne weg ist. Der Laser-Schnitt geht hindurch.',
     icon: svg(
       `<path d="M4 40a20 20 0 0140 0z" fill="#8fdcff" fill-opacity=".35" stroke="#8fdcff" stroke-width="3" stroke-linejoin="round"/><path d="M11 27l5 3v6M37 27l-5 3v6M19 21l5 3 5-3" fill="none" stroke="#e3f7ff" stroke-width="1.8" stroke-linecap="round"/><rect x="18" y="32" width="12" height="10" rx="2" fill="#ffd43b" stroke="#fff" stroke-width="2"/><path d="M24 32V13" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="10" r="4" fill="#ff6b6b" stroke="#fff" stroke-width="2"/>`,
     ),

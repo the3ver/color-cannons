@@ -42,9 +42,8 @@ import {
   laneArc,
   laneTiltDeg,
 } from '../core/game';
-import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
+import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, itemsOfWorld, type Inventory, type ItemId } from '../core/items';
 import { itemCard, itemSeenId } from './item-cards';
-import { itemUnlocked, unlockedItemIds } from './shop-unlock';
 import { paletteHex, PALETTE } from '../core/palette';
 import type { CellMarkId, ColorId, Level, LevelMechanics, Vec3 } from '../core/types';
 import { isVisible } from '../core/visibility';
@@ -137,6 +136,7 @@ import {
   shouldAutoStartTutorial,
   type TutorialAction,
   type TutorialState,
+  TUTORIAL_ITEM,
 } from './tutorial';
 import { addCoins, buyItem, changeItemCount, loadWallet, walletInventory, type Wallet } from './wallet';
 import { createTapCounter, stepTapCounter } from './tap-counter';
@@ -172,6 +172,17 @@ export interface AppOptions {
   tutorial?: boolean;
   /** Start a special level directly by slug (`?special=rockets-only`). */
   special?: string;
+}
+
+/** Items of the world level `levelId` belongs to; levels outside the worlds (tutorial, demo) count as world 1. */
+const itemsOfLevel = (levelId: number): ItemId[] => itemsOfWorld(themeWorldId(levelId) ?? 1);
+
+/** PvP start inventory: one of the cheaper item of the level's world for each player, whatever they own. */
+function pvpInventory(levelId: number): Inventory {
+  const inventory = emptyInventory();
+  const cheapest = itemsOfLevel(levelId)[0];
+  if (cheapest) inventory[cheapest] = 1;
+  return inventory;
 }
 
 /** Flight time of the rising rocket icon after a rocket cube was destroyed (game seconds). */
@@ -284,7 +295,7 @@ export class App {
   private readonly itemEls = new Map<ItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
   private readonly crosshair = el('div', 'crosshair');
   /** Item being aimed: the cell under the crosshair, or null beside the shape. */
-  /** Umfärber / Farb-Beben in the making: the item, and for the Umfärber the chosen waiting cannon. Pauses the game. */
+  /** Umfärber / Frost-Bruch in the making: the item, and for the Umfärber the chosen waiting cannon. Pauses the game. */
   private pick: { item: ItemId; cannon: WaitingCannonRef | null } | null = null;
   private pickOverlay: HTMLElement | null = null;
   private readonly pickHint = el('div', 'pick-hint');
@@ -302,7 +313,7 @@ export class App {
   /** Proof hooks: cubes infected and crumbled by the decay item in this level. */
   private infected = 0;
   private decayed = 0;
-  /** Proof hooks: Umfärber uses, Traktorstrahl uses, Farb-Beben starts and cubes shattered by quakes in this level. */
+  /** Proof hooks: Umfärber uses, Traktorstrahl uses, Frost-Bruch starts and cubes shattered by quakes in this level. */
   private recolors = 0;
   private tractors = 0;
   private quakes = 0;
@@ -1023,24 +1034,16 @@ export class App {
 
   // ---------- shop screen ----------
 
-  /** Opens the shop if the player can afford at least one item; bonus levels always skip the shop. */
+  /** Opens the shop if the player can afford at least one item of the level's world; bonus levels always skip the shop. */
   private openLevel(levelId: number): void {
     const spec = LEVEL_SPECS.find((s) => s.id === levelId);
     const wallet = loadWallet(localStorage);
-    if (spec?.kind !== 'bonus' && canAffordAnyItem(wallet.coins, this.unlockedShopItems())) {
+    if (spec?.kind !== 'bonus' && canAffordAnyItem(wallet.coins, itemsOfLevel(levelId))) {
       this.showShop(levelId);
       return;
     }
     const level = getLevel(levelId);
     if (level) this.startLevel(level);
-  }
-
-  /** Level is open for the player (progress, unlock-all or the proof's all-open mode). */
-  private isLevelOpen = (levelId: number): boolean => this.allOpen || isUnlocked(loadProgress(localStorage), levelId, localStorage);
-
-  /** Items the shop sells: those whose world has its first level open (`unlockWorld`). */
-  private unlockedShopItems(): ItemId[] {
-    return unlockedItemIds(this.isLevelOpen);
   }
 
   private showShop(levelId: number, tutorialMode = false): void {
@@ -1096,12 +1099,12 @@ export class App {
 
     const header = el('div', 'shop-header');
     header.append(
-      el('div', 'shop-level', tutorialMode ? 'Tutorial · Rakete kaufen' : `Level ${spec!.id} · ${spec!.name}`),
+      el('div', 'shop-level', tutorialMode ? `Tutorial · ${ITEMS[TUTORIAL_ITEM].name} kaufen` : `Level ${spec!.id} · ${spec!.name}`),
       el('h2', 'shop-title', 'Shop'),
     );
 
     const list = el('div', 'shop-items');
-    const shopItems: readonly ItemId[] = this.unlockedShopItems();
+    const shopItems: readonly ItemId[] = itemsOfLevel(tutorialMode ? getTutorialLevel(3).level.id : levelId);
     const rows = new Map<ItemId, { owned: HTMLElement; buy: HTMLButtonElement }>();
     let currentCoins = wallet.coins;
     let displayedCoins = wallet.coins;
@@ -1354,11 +1357,11 @@ export class App {
     }
   }
 
-  /** First shop visit after an unlock: one card per item not seen yet (`item:<id>` in seen.v1, `*` = all seen). */
-  private introduceShopItems(unlocked: readonly ItemId[]): void {
+  /** First shop visit in a world: one card per item not seen yet (`item:<id>` in seen.v1, `*` = all seen). */
+  private introduceShopItems(items: readonly ItemId[]): void {
     const seen = loadSeen(localStorage);
     if (seen.has(SEEN_ALL)) return;
-    const fresh = unlocked.filter((id) => !seen.has(itemSeenId(id)));
+    const fresh = items.filter((id) => !seen.has(itemSeenId(id)));
     if (fresh.length > 0) this.openMechanicCards(fresh.map(itemCard), 'intro');
   }
 
@@ -1740,17 +1743,19 @@ export class App {
     const modeSpec = itemOnlySpec(mode);
     const bonus = mode === 'bonus';
     this.boardEl.hidden = modeSpec !== null;
+    const worldItems = this.state ? itemsOfLevel(this.state.level.id) : [];
+    const hasRocketCubes = (this.state?.rocketCells.size ?? 0) > 0;
     let visibleSlots = 0;
     for (const [id, { slot, count }] of this.itemEls) {
       const stock = this.state?.inventory[id] ?? 0;
       const isModeItem = modeSpec?.item === id;
       if (modeSpec) {
         slot.hidden = !isModeItem;
-      } else if (bonus && !this.opts.items) {
-        slot.hidden = id !== 'rocket';
       } else {
-        // Locked items stay out of the bar unless the player holds some (proof inventory, old stock).
-        slot.hidden = stock <= 0 && !itemUnlocked(id, this.isLevelOpen);
+        // Two items of the level's world; bonus levels start without items. A level with rocket cubes always shows the
+        // rocket, and a proof inventory (`?items=`) can bring in items of other worlds.
+        const ofWorld = worldItems.includes(id) && (!bonus || Boolean(this.opts.items));
+        slot.hidden = !ofWorld && stock <= 0 && !(id === 'rocket' && hasRocketCubes);
       }
       if (!slot.hidden) visibleSlots++;
       const baseName = ITEMS[id].name;
@@ -1760,7 +1765,7 @@ export class App {
     this.itemBar.classList.toggle('two-col', visibleSlots >= 7);
   }
 
-  // ---------- Umfärber, Traktorstrahl and Farb-Beben (choice items) ----------
+  // ---------- Umfärber, Traktorstrahl and Frost-Bruch (choice items) ----------
 
   /** Tap on a choice item slot: starts the choice (game paused), a second tap cancels. */
   private beginPick(item: ItemId): void {
@@ -1861,7 +1866,7 @@ export class App {
     });
     const card = el('div', 'pick-card');
     card.append(
-      el('h2', 'pick-title', pick.item === 'recolor' ? 'Neue Farbe für die Kanone' : 'Farb-Beben: Farbe wählen'),
+      el('h2', 'pick-title', pick.item === 'recolor' ? 'Neue Farbe für die Kanone' : `${ITEMS.quake.name}: Farbe wählen`),
       el('p', 'pick-text', pick.item === 'recolor' ? 'Die Schüsse der Kanone bleiben.' : ITEMS[pick.item].effect),
     );
     const grid = el('div', 'pick-colors');
@@ -1951,7 +1956,7 @@ export class App {
         ? { ...emptyInventory(), ...this.opts.items }
         : this.state.mode === 'bonus'
           ? emptyInventory()
-          : walletInventory(loadWallet(localStorage));
+          : walletInventory(loadWallet(localStorage), itemsOfLevel(level.id));
     } else {
       const spec = getTutorialLevel(tutorialStage);
       this.state = createGame(spec.level, { presetDeck: spec.presetDeck });
@@ -2093,7 +2098,7 @@ export class App {
       ? { ...emptyInventory(), ...this.opts.items }
       : isItemOnlyMode(spec.mode)
         ? emptyInventory()
-        : walletInventory(loadWallet(localStorage));
+        : walletInventory(loadWallet(localStorage), itemsOfLevel(level.id));
     this.syncItemBarMode(spec.mode);
     this.resetLevelCounters();
     this.cancelAllAnims();
@@ -3323,7 +3328,7 @@ export class App {
     this.pvpMatchLevelTotal = level.voxels.length;
     this.bonusHud.hidden = true;
     this.state = createGame(level, { seed: snap.matchSeed ?? level.seed, allowEndspurt: false });
-    this.state.inventory = emptyInventory();
+    this.state.inventory = pvpInventory(level.id);
     this.syncItemBarMode('normal');
     this.resetLevelCounters();
     this.cancelAllAnims();
@@ -3863,7 +3868,7 @@ export class App {
       stage === 1
         ? 'Kanonen schießen immer nur auf Würfel derselben Farbe.'
         : stage === 2
-          ? 'Als Nächstes kaufst du im Shop eine Rakete für Münzen.'
+          ? 'Als Nächstes kaufst du im Shop Blüten-Sporen für Münzen.'
           : 'Du kennst alle Grundlagen. Jetzt geht es los mit Level 1!';
     card.append(el('h2', '', title), el('p', 'tutorial-win-desc', desc));
     const buttons = el('div', 'win-buttons');

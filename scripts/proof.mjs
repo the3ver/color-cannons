@@ -3523,15 +3523,12 @@ try {
         const checkVp = async (vp) => {
           const m = await measureLevelHud();
           if (id === 111 && vp.width === 360) {
-            await lp.evaluate(() => window.__redraw?.());
             await capture(lp, { path: `${OUT}/28m-key-l111-360x640.png` });
           }
           if (id === 121 && vp.width === 360) {
-            await lp.evaluate(() => window.__redraw?.());
             await capture(lp, { path: `${OUT}/28n-key-l121-360x640.png` });
           }
           if (id === 111 && vp.width === 412) {
-            await lp.evaluate(() => window.__redraw?.());
             await capture(lp, { path: `${OUT}/28o-key-l111-412x915.png` });
           }
           if (
@@ -6138,7 +6135,10 @@ try {
     p.on('pageerror', (e) => errors.push(`color-symbols pageerror: ${e.message}`));
     p.on('console', (m) => m.type() === 'error' && errors.push(`color-symbols console: ${m.text()}`));
     const readPerf = async () => {
-      await p.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf), { timeout: 5000 });
+      // Without draws the overlay reports 0 calls, and comparing two such readings would check nothing.
+      await p.waitForFunction(() => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, null, {
+        timeout: 15000,
+      });
       return p.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
     };
     const checkCannons = async (expectOn) =>
@@ -6530,10 +6530,7 @@ corner.resize((corner.width * 4, corner.height * 4), Image.Resampling.NEAREST).s
       const canvas = p.locator('canvas').first();
       const summary = [];
       for (const a of angles) {
-        await p.evaluate(({ angle, tilt }) => {
-          window.__seamInspect?.({ cubeHex: 0x20a0ff, bgHex: 0xff00ff, angle, tilt });
-          window.__redraw();
-        }, a);
+        await p.evaluate(({ angle, tilt }) => window.__seamInspect?.({ cubeHex: 0x20a0ff, bgHex: 0xff00ff, angle, tilt }), a);
         const inspectPath = `${OUT}/63-inspect-${a.name}.png`;
         await canvas.screenshot({ path: inspectPath });
         const check = spawnSync(

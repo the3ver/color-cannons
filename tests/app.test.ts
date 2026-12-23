@@ -2337,6 +2337,53 @@ describe('App (jsdom)', () => {
     });
   });
 
+  describe('proof start without draws (__skipRenderAtStart) and fixed view angle', () => {
+    const w = window as unknown as {
+      __skipRenderAtStart?: boolean;
+      __redraw?: () => void;
+      __setShapeAngle?: (angle: number) => void;
+    };
+    afterEach(() => {
+      delete w.__skipRenderAtStart;
+      vi.unstubAllGlobals();
+    });
+
+    it('neither the frame loop nor a layout change draws until __redraw', () => {
+      const observers: Array<() => void> = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(cb: () => void) {
+            observers.push(cb);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      w.__skipRenderAtStart = true;
+      viewCalls.length = 0;
+      new App(root, { level: 1 });
+      flushFrames(1000);
+      for (const cb of observers) cb();
+      expect(viewCalls).toContain('render skip');
+      expect(viewCalls.filter((c) => c.startsWith('render') && c !== 'render skip')).toEqual([]);
+
+      viewCalls.length = 0;
+      w.__redraw?.();
+      expect(viewCalls).toEqual(['resize', 'render dt=0']);
+    });
+
+    it('__setShapeAngle turns the shape and the spin continues from there', () => {
+      const app = new App(root, { level: 1 }) as unknown as { state: { angle: number } };
+      flushFrames(1000);
+      w.__setShapeAngle?.(2);
+      expect(app.state.angle).toBeCloseTo(2);
+      flushFrames(1100);
+      expect(app.state.angle).toBeGreaterThan(2);
+      expect(app.state.angle).toBeLessThan(2.2);
+    });
+  });
+
   describe('endspurt UI and turbo visuals', () => {
     it('shows Endspurt banner and board turbo-fire optics without consuming turbo item, then hides on win', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { turbo: 1 } }));

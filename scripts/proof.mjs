@@ -181,6 +181,17 @@ try {
     p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     return p;
   };
+  /** Every proof context comes from here, so defaults for all pages have one place. */
+  // Pages start without WebGL draws (SwiftShader would render every rAF frame); `capture` draws the frame it needs
+  // with `__redraw()`. Sections that need the live frame loop to draw switch it on with `setLiveRender` after each load.
+  const newContext = async (options) => {
+    const ctx = await browser.newContext(options);
+    await ctx.addInitScript(() => {
+      window.__skipRenderAtStart = true;
+    });
+    return ctx;
+  };
+  const setLiveRender = (p, on = true) => p.evaluate((live) => window.__setSkipRender(!live), on);
   // Evidence screenshots at device pixel ratio 2 (824 px wide at 412 CSS px). Playwright fixes the ratio per context,
   // so switch it over CDP for the capture only, redraw the canvas without advancing time (`__redraw`), and clear the override again.
   // Page coordinates (`clip`) stay CSS pixels. `animations: 'disabled'` finishes running animations first.
@@ -239,10 +250,7 @@ try {
           await p.setViewportSize({ width, height: height + 1 });
           await p.setViewportSize({ width, height });
         }
-        restoredDpr = await p.evaluate(() => {
-          window.__redraw?.();
-          return window.devicePixelRatio;
-        });
+        restoredDpr = await p.evaluate(() => window.devicePixelRatio);
       }
     }
     if (!captureFailed && overrideDpr && restoredDpr !== 1) {
@@ -288,7 +296,7 @@ try {
         localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
       }
     }, PROOF_LEVELS.storageVersion);
-  const context = await browser.newContext(phone);
+  const context = await newContext(phone);
   await seedSeenAll(context);
   const page = watch(await context.newPage());
   section('1', 'level-list', 'page', async () => {
@@ -400,6 +408,7 @@ try {
     // Game page at a mid-sized fun level on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
     await page.goto(`${BASE}?level=${PROOF_LEVELS.fun}&perf=1`);
     await page.waitForSelector('#app[data-screen="game"]');
+    await setLiveRender(page);
     await page.waitForFunction(() => (document.querySelector('.perf-overlay')?.textContent?.trim().length ?? 0) > 0, null, {
       timeout: 5000,
     });
@@ -469,7 +478,7 @@ try {
   let gameContext;
   let gp;
   const openGame = async () => {
-    gameContext = await browser.newContext(phone);
+    gameContext = await newContext(phone);
     await seedSeenAll(gameContext);
     gp = watch(await gameContext.newPage());
     await gp.clock.install({ time: 0 });
@@ -482,12 +491,9 @@ try {
   const load = async (query) => {
     await gp.goto(`${BASE}${query}`);
     await gp.waitForSelector('#app[data-screen="game"]');
-    // Skip WebGL draw calls during fake-clock fast-forward; simulation, DOM and CPU-side effects still
-    // advance every frame, and `shot()` draws the exact target frame via `__redraw()`.
-    await gp.evaluate(() => window.__setSkipRender?.(true));
     await gp.clock.pauseAt((await gp.evaluate(() => Date.now())) + 250);
   };
-  // Advance the fake clock without WebGL draws (`__setSkipRender(true)` in `load`), so SwiftShader never
+  // Advance the fake clock without WebGL draws (see `newContext`), so SwiftShader never
   // queues intermediate frames and no `gl.readPixels` drain is needed. Running WAAPI animations (card FLIPs,
   // `.found-icon`) use Chromium's real compositor clock, so advance those that were already running in lockstep.
   const run = async (ms) => {
@@ -1175,6 +1181,8 @@ try {
     // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
     await page.goto(`${BASE}?level=${PROOF_LEVELS.fun}`);
     await page.waitForSelector('#app[data-screen="game"]');
+    // The frame loop must draw through loss and restore, or a broken restore would go unnoticed.
+    await setLiveRender(page);
     await page.evaluate(() => {
       const gl = document.querySelector('canvas').getContext('webgl2');
       window.__loseCtx = gl.getExtension('WEBGL_lose_context');
@@ -1892,7 +1900,7 @@ try {
   section('57', 'shop-world3', 'page', async () => {
     // 57. Shop world 3: the Farb-Beben unlock card and shop card show up, price PRICES.quake (2000).
     // Own context: seen.v1, wallet and progress must not leak into later sections.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
@@ -2064,7 +2072,7 @@ try {
       console.log('shop 61: skipped, world 5 not in WORLDS yet (Fischernetz stays locked)');
       return;
     }
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
@@ -3066,7 +3074,7 @@ try {
   section('26', 'shop-feedback', 'page', async () => {
     // 26. Issue #61: Shop purchase & rejection feedback with Fake-Clock mid-animation screenshots,
     // class addition/removal checks, visible coin countdown, and prefers-reduced-motion check.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const sp = watch(await ctx.newPage());
     try {
@@ -3250,7 +3258,7 @@ try {
   section('28', 'level-labels', 'page', async () => {
     // 28. Level labels: every level card (1..LEVEL_COUNT + special) and in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const lp = watch(await ctx.newPage());
     try {
@@ -3504,59 +3512,51 @@ try {
         });
       const vp360 = { width: 360, height: 640 };
       const vp412 = { width: 412, height: 915 };
-      await lp.evaluate(() => window.__setSkipRender?.(true));
-      try {
-        await lp.setViewportSize(vp360);
-        for (let idx = 0; idx < PROOF_LEVELS.keyLevels.length; idx++) {
-          const id = PROOF_LEVELS.keyLevels[idx];
-          await lp.evaluate((n) => document.querySelector(`.level-btn[data-level="${n}"]`)?.click(), id);
-          await lp.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
-          await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
-          const firstVp = idx % 2 === 0 ? vp360 : vp412;
-          const secondVp = idx % 2 === 0 ? vp412 : vp360;
-          const checkVp = async (vp) => {
-            const m = await measureLevelHud();
-            if (id === 111 && vp.width === 360) {
-              await lp.evaluate(() => window.__redraw?.());
-              await capture(lp, { path: `${OUT}/28m-key-l111-360x640.png` });
-            }
-            if (id === 121 && vp.width === 360) {
-              await lp.evaluate(() => window.__redraw?.());
-              await capture(lp, { path: `${OUT}/28n-key-l121-360x640.png` });
-            }
-            if (id === 111 && vp.width === 412) {
-              await lp.evaluate(() => window.__redraw?.());
-              await capture(lp, { path: `${OUT}/28o-key-l111-412x915.png` });
-            }
-            if (
-              m.hudHeight > 56 ||
-              m.leftClipped ||
-              m.keyCount === 0 ||
-              m.keyClipped ||
-              m.keyOutsideMid ||
-              m.keyOverlapsButton ||
-              m.badgeHidden ||
-              !m.badgeAria ||
-              m.badgeClipped ||
-              !m.badgeInsideMid ||
-              m.badgeOverlapsButton ||
-              m.starsClipped ||
-              m.nameOverlapsStars ||
-              m.subOverlapsStars ||
-              m.minTouch < 44
-            ) {
-              keyLevelsFailures.push({ level: id, vp: `${vp.width}x${vp.height}`, ...m });
-            }
-            return m;
-          };
-          await checkVp(firstVp);
-          await lp.setViewportSize(secondVp);
-          await checkVp(secondVp);
-          await lp.evaluate(() => document.querySelector('.hud .hud-back')?.click());
-          await lp.waitForSelector('#app[data-screen="list"]');
-        }
-      } finally {
-        await lp.evaluate(() => window.__setSkipRender?.(false));
+      await lp.setViewportSize(vp360);
+      for (let idx = 0; idx < PROOF_LEVELS.keyLevels.length; idx++) {
+        const id = PROOF_LEVELS.keyLevels[idx];
+        await lp.evaluate((n) => document.querySelector(`.level-btn[data-level="${n}"]`)?.click(), id);
+        await lp.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
+        await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+        const firstVp = idx % 2 === 0 ? vp360 : vp412;
+        const secondVp = idx % 2 === 0 ? vp412 : vp360;
+        const checkVp = async (vp) => {
+          const m = await measureLevelHud();
+          if (id === 111 && vp.width === 360) {
+            await capture(lp, { path: `${OUT}/28m-key-l111-360x640.png` });
+          }
+          if (id === 121 && vp.width === 360) {
+            await capture(lp, { path: `${OUT}/28n-key-l121-360x640.png` });
+          }
+          if (id === 111 && vp.width === 412) {
+            await capture(lp, { path: `${OUT}/28o-key-l111-412x915.png` });
+          }
+          if (
+            m.hudHeight > 56 ||
+            m.leftClipped ||
+            m.keyCount === 0 ||
+            m.keyClipped ||
+            m.keyOutsideMid ||
+            m.keyOverlapsButton ||
+            m.badgeHidden ||
+            !m.badgeAria ||
+            m.badgeClipped ||
+            !m.badgeInsideMid ||
+            m.badgeOverlapsButton ||
+            m.starsClipped ||
+            m.nameOverlapsStars ||
+            m.subOverlapsStars ||
+            m.minTouch < 44
+          ) {
+            keyLevelsFailures.push({ level: id, vp: `${vp.width}x${vp.height}`, ...m });
+          }
+          return m;
+        };
+        await checkVp(firstVp);
+        await lp.setViewportSize(secondVp);
+        await checkVp(secondVp);
+        await lp.evaluate(() => document.querySelector('.hud .hud-back')?.click());
+        await lp.waitForSelector('#app[data-screen="list"]');
       }
 
       // Verify all special levels for HUD text clipping and board bottom fit on compact viewports.
@@ -3798,7 +3798,7 @@ try {
     // 29. Level list world themes: each .world-section carries its data-world (WORLDS) with its themed
     // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d, then 29f..,
     // letter e skipped) and tablet 768x1024 (29e, last world).
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const wp = watch(await ctx.newPage());
     try {
@@ -3884,7 +3884,7 @@ try {
     // 30. World-pill jump: tapping each world pill 1..4 scrolls its .world-header cleanly below
     // the sticky .world-nav (top >= nav.bottom - 1 px) on both phone (412x915) and tablet (768x1024),
     // with safe-area-inset-top 0 px and 48 px (Android status bar / cutout).
-    const ctx = await browser.newContext({ ...phone, reducedMotion: 'reduce' });
+    const ctx = await newContext({ ...phone, reducedMotion: 'reduce' });
     await seedSeenAll(ctx);
     const jp = watch(await ctx.newPage());
     try {
@@ -4345,16 +4345,11 @@ try {
     ).jsonValue();
     await capture(page, { path: `${OUT}/37e-frost-ice-break.png` });
 
-    // 37f: Frost-Panzer autoplay win (skip WebGL draws while fast-forwarding on SwiftShader, then redraw for capture).
+    // 37f: Frost-Panzer autoplay win (fast-forward, `capture` draws the end frame).
     await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     const frostWin = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       iceLeft: Number(document.getElementById('app')?.dataset.iceLeft ?? -1),
@@ -4573,16 +4568,11 @@ try {
       throw new Error(`special-sandstorm 39c post-storm calm check failed: ${JSON.stringify(afterInfo)}`);
     }
 
-    // 39d: Autoplay win (fast-forward with skipRender, then redraw for capture).
+    // 39d: Autoplay win (fast-forward, `capture` draws the end frame).
     await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="203"]');
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       sandstormStarts: Number(document.getElementById('app')?.dataset.sandstormStarts ?? 0),
@@ -4800,13 +4790,8 @@ try {
     // 40d: Autoplay win at speed=8 -> win card, progress.v1[204] saved, wallet.v1.items untouched.
     await page.goto(`${BASE}?special=spores&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"]');
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     const winInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
@@ -4880,13 +4865,8 @@ try {
       if (sp.auto === 'bot') {
         await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=8`);
         await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
-        await page.evaluate(() => window.__setSkipRender?.(true));
         await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
         await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-        await page.evaluate(() => {
-          window.__setSkipRender?.(false);
-          window.__redraw?.();
-        });
       } else {
         await page.goto(`${BASE}?special=${sp.slug}&speed=8`);
         await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
@@ -4978,13 +4958,8 @@ try {
     await capture(page, { path: `${OUT}/42b-lock-stones-unlocked.png` });
 
     // 42c: Autoplay finishes the level after unlocking.
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       lockStonesLeft: Number(document.getElementById('app')?.dataset.lockStonesLeft ?? -1),
@@ -5230,13 +5205,8 @@ try {
     // 43b: Autoplay wins L5 with 3 stars and >= 1 triggered colorCombo.
     await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=16`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     const winInfo = await page.evaluate(() => {
       const starsText = document.querySelector('.overlay:not([hidden]) .win-stars')?.textContent?.trim() ?? '';
       return {
@@ -5389,13 +5359,8 @@ try {
     await capture(page, { path: `${OUT}/44b-locked-column-unlocked.png` });
 
     // 44c: Autoplay wins the level after unlocking.
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 90000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       lockedColumn: document.getElementById('app')?.dataset.lockedColumn ?? '',
@@ -5420,7 +5385,7 @@ try {
       [phone.viewport, '412'],
       [{ width: 360, height: 780 }, '360'],
     ]) {
-      const ctx = await browser.newContext({ ...phone, viewport });
+      const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       try {
@@ -5432,6 +5397,7 @@ try {
         const cardLevel = 4; // first level with an intro card (a puzzle level; the card is the point)
         await p.goto(`${BASE}?level=${cardLevel}&speed=0.05`);
         await p.waitForSelector('.mech-ok');
+        await setLiveRender(p);
         while (await p.locator('.mech-ok').count()) await p.click('.mech-ok');
         const lanes = await p.locator('.row-front .cell').count();
         for (let c = 0; c < lanes; c++) await p.tap(`.row-front .cell[data-col="${c}"]`);
@@ -5480,6 +5446,7 @@ try {
       await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
       const ice = Number(await page.evaluate(() => document.getElementById('app')?.dataset.iceLeft ?? 0));
       if (ice <= 0) throw new Error(`ice-shell-look 49: no ice cells at ${tag}`);
+      await setLiveRender(page);
       await page.waitForFunction(
         () =>
           Boolean(
@@ -5508,6 +5475,7 @@ try {
       await page.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.twoStage}"]`);
       const cells = Number(await page.evaluate(() => document.getElementById('app')?.dataset.twoStageLeft ?? 0));
       if (cells <= 0) throw new Error(`two-stage-look 50: no two-stage cells at ${tag}`);
+      await setLiveRender(page);
       await page.waitForFunction(
         () =>
           Boolean(
@@ -5532,14 +5500,13 @@ try {
     // The lower value is the reference; the check fails below 75 % of it (0.045), so render noise (+-0.03) passes
     // but a body that no longer shows beside the padlock fails.
     // Own context with fresh storage: nothing from earlier sections (seen.v1, wallet, progress) leaks in.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
-      // Level 27 is large and rotates: the share swings 0.00..0.11 with the angle at capture time, so the best median of STONE_SAMPLES angles is checked.
-      const STONE_MIN = 0.2; // best p90 over 8 angles; measured 0.62 (412) / 0.58 (360), 2026-12-20
+      // The share depends on the view angle, so the best value over STONE_SAMPLES fixed angles (evenly spread) is checked.
+      const STONE_MIN = 0.2; // best p90 over the 8 fixed angles; measured 0.34 (412) / 0.36 (360), 2026-12-23
       const STONE_SAMPLES = 8;
-      const STONE_SAMPLE_GAP_MS = 900;
       const lockLevel = PROOF_LEVELS.lockStones;
       for (const [viewport, tag] of [
         [phone.viewport, '412'],
@@ -5548,6 +5515,7 @@ try {
         await page.setViewportSize(viewport);
         await page.goto(`${BASE}?level=${lockLevel}&perf=1`);
         await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
+        await setLiveRender(page);
         const stones = Number(await page.evaluate(() => document.getElementById('app')?.dataset.lockStonesLeft ?? 0));
         if (stones <= 0) throw new Error(`lock-stone-look 51: no lock stones at ${tag}`);
         await page.waitForFunction(
@@ -5561,13 +5529,13 @@ try {
         );
         await page.waitForTimeout(600);
         const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
+        await setLiveRender(page, false);
         const file = `${OUT}/51-lock-stone-${tag}.png`;
-        // The shape rotates, so the share depends on the angle at capture time: sample several angles, take the best median.
         let minSymbol = Infinity;
         let overhang = Infinity;
         let median = 0;
         for (let sample = 0; sample < STONE_SAMPLES; sample++) {
-          if (sample > 0) await page.waitForTimeout(STONE_SAMPLE_GAP_MS);
+          await page.evaluate((angle) => window.__setShapeAngle(angle), (sample * 2 * Math.PI) / STONE_SAMPLES);
           await capture(page, { path: file });
           const screens = await page.evaluate(() => window.__lockStoneScreens());
           const front = screens.slice(0, 12);
@@ -5633,7 +5601,7 @@ try {
     const PULSE_MIN_LUMA_DIFF = 60; // 0..255, mean over the pulsing cells
     const avoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.board'];
     const run = async (width, height, tag) => {
-      const ctx = await browser.newContext({ ...phone, viewport: { width, height } });
+      const ctx = await newContext({ ...phone, viewport: { width, height } });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       try {
@@ -5754,9 +5722,11 @@ try {
             },
             [buf.toString('base64'), centers],
           );
+        await p.evaluate(() => window.__redraw());
         const onPng = await p.screenshot();
         await p.evaluate(() => window.__pulseForce(0));
         await p.waitForTimeout(80);
+        await p.evaluate(() => window.__redraw());
         const offPng = await p.screenshot();
         await p.evaluate(() => {
           document.querySelector('.pulse-layer').style.visibility = '';
@@ -5818,7 +5788,7 @@ try {
       if (!cond) throw new Error(`mechanic-tile-icons 53: ${msg}`);
     };
     const open = async (viewport, seen) => {
-      const ctx = await browser.newContext({ ...phone, viewport });
+      const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       await p.goto(BASE);
@@ -5988,7 +5958,7 @@ try {
   section('45', 'mechanic-intro', 'page', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {
-      const ctx = await browser.newContext({ ...phone, viewport });
+      const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       await p.goto(BASE);
@@ -6155,7 +6125,7 @@ try {
 
   section('56', 'color-symbols', 'page', async () => {
     const GLYPH_NAMES = ['circle', 'triangle', 'square', 'diamond', 'star', 'plus'];
-    const ctx = await browser.newContext({ ...phone });
+    const ctx = await newContext({ ...phone });
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -6165,7 +6135,10 @@ try {
     p.on('pageerror', (e) => errors.push(`color-symbols pageerror: ${e.message}`));
     p.on('console', (m) => m.type() === 'error' && errors.push(`color-symbols console: ${m.text()}`));
     const readPerf = async () => {
-      await p.waitForFunction(() => Boolean(document.querySelector('.perf-overlay')?.dataset.perf), { timeout: 5000 });
+      // Without draws the overlay reports 0 calls, and comparing two such readings would check nothing.
+      await p.waitForFunction(() => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, null, {
+        timeout: 15000,
+      });
       return p.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
     };
     const checkCannons = async (expectOn) =>
@@ -6200,6 +6173,7 @@ try {
       // 56a: L1 phone with color symbols ON (default); measure perf while idle so cube count stays constant.
       await p.goto(`${BASE}?level=1&perf=1`);
       await p.waitForSelector('#app[data-screen="game"][data-level="1"]');
+      await setLiveRender(p);
       await p.waitForTimeout(350);
       const perfOn = await readPerf();
       const attrOn = await p.getAttribute('#app', 'data-color-symbols');
@@ -6281,7 +6255,7 @@ try {
   });
 
   section('58', 'hidden-back-row', 'page', async () => {
-    const ctx = await browser.newContext({ ...phone });
+    const ctx = await newContext({ ...phone });
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -6342,7 +6316,7 @@ try {
   });
 
   section('59', 'clam', 'page', async () => {
-    const ctx = await browser.newContext({ ...phone });
+    const ctx = await newContext({ ...phone });
     // Only the clam card is new (rocket cubes already known).
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
@@ -6482,13 +6456,8 @@ try {
     // Autoplay win at speed=8 -> .win-nets, progress.v1[205] stars saved, wallet.v1.items untouched.
     await page.goto(`${BASE}?special=net-catch&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     await page.waitForTimeout(150);
     const winInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
@@ -6512,7 +6481,7 @@ try {
 
   section('63', 'cube-seams', 'page', async () => {
     // 63: CUBE_EDGE = 1.0 + 4-way edge plugs seal all seams and corner channels with 0 see-through background pixels.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -6642,7 +6611,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       [phone.viewport, ''],
       [{ width: 360, height: 640 }, '-360'],
     ]) {
-      const ctx = await browser.newContext({ ...phone, viewport: size });
+      const ctx = await newContext({ ...phone, viewport: size });
       // Only the shield card is new (rocket cubes already known).
       await ctx.addInitScript((v) => {
         localStorage.setItem('color-cannons.storage', String(v));
@@ -6800,7 +6769,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       console.log('shop 66: skipped, world 6 not in WORLDS yet (Traktorstrahl stays locked)');
       return;
     }
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
@@ -6964,13 +6933,8 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     // Autoplay win at speed=8 -> .win-lasers, progress.v1[206] stars saved, wallet.v1.items untouched.
     await page.goto(`${BASE}?special=laser-cut&autoplay=1&speed=8`);
     await page.waitForSelector('#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]');
-    await page.evaluate(() => window.__setSkipRender?.(true));
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.evaluate(() => {
-      window.__setSkipRender?.(false);
-      window.__redraw?.();
-    });
     await page.waitForTimeout(150);
     const winInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
@@ -7035,7 +6999,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       must(issues.length === 0, `${label}: ${issues.join(', ')}`);
     };
 
-    const ctx = await browser.newContext({ ...phone, viewport: phone.viewport });
+    const ctx = await newContext({ ...phone, viewport: phone.viewport });
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -7198,7 +7162,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     const results = [];
     for (const world of PROOF_LEVELS.worlds.filter((w) => w.id === 5 || w.id === 6)) {
       // One page per world (loading a level under SwiftShader is the slow part); only the viewport changes.
-      const ctx = await browser.newContext(phone);
+      const ctx = await newContext(phone);
       await seedSeenAll(ctx);
       await ctx.addInitScript(() => {
         localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));

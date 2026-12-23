@@ -41,7 +41,7 @@ describe('cell-mark registry', () => {
 
   it('level.mechanics.marks limits the picked kinds', () => {
     const lvl = bonusLevel();
-    expect(createGame(lvl).rocketCells.size).toBeGreaterThan(0);
+    expect(createGame({ ...lvl, mechanics: { marks: ['rocket', 'coin'] } }).rocketCells.size).toBeGreaterThan(0);
     const none = createGame({ ...lvl, mechanics: { marks: [] } });
     expect(none.rocketCells.size).toBe(0);
     expect(none.coinCells.size).toBe(0);
@@ -53,7 +53,9 @@ describe('cell-mark registry', () => {
   it('a level without mechanics keeps default marks', () => {
     const lvl = getLevel(6)!;
     expect(lvl.mechanics).toBeUndefined();
-    expect(createGame(lvl).rocketCells.size).toBeGreaterThan(0);
+    // Rocket cubes are opt-in (volcano world only), coins belong to bonus mode: nothing is marked here.
+    expect(createGame(lvl).rocketCells.size).toBe(0);
+    expect(createGame({ ...lvl, mechanics: { marks: ['rocket'] } }).rocketCells.size).toBeGreaterThan(0);
   });
 
   it('generator passes spec.mechanics through and leaves it out otherwise', () => {

@@ -294,7 +294,7 @@ describe('shipped bonus levels (L15, 26, 39, 49, 61, 73, 81, 96)', () => {
       // Runtime marks spawn as configured and stay disjoint.
       const s = createGame(lvl);
       expect(s.timeLeftTicks).toBe(BONUS_TICKS);
-      expect(s.marks.rocket.size).toBeGreaterThan(0);
+      expect(s.marks.rocket.size > 0, `L${id} rocket cubes only in world 4`).toBe(w === 4);
       expect(s.marks.coin.size).toBeGreaterThan(0);
       if (active.has('B2')) expect(s.marks.time.size).toBeGreaterThanOrEqual(BALANCE.bonus.minTimeCells);
       else expect(s.marks.time.size).toBe(0);

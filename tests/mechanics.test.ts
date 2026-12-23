@@ -115,10 +115,11 @@ describe('mechanic registry', () => {
     const ids = (id: number) => mechanicsOf(getLevel(id)!, 'normal').map((m) => m.id);
     expect(ids(27)).toContain('lock-stone');
     expect(ids(8)).toContain('color-combo');
-    expect(ids(35)).toContain('three-slots');
+    expect(ids(130)).toContain('three-slots');
     expect(ids(31)).toContain('locked-column');
     expect(ids(13)).toContain('pinata');
-    expect(ids(64)).toContain('hidden-back-row');
+    expect(ids(105)).toContain('hidden-back-row');
+    expect(ids(76)).toEqual(['rocket-cube']);
     expect(ids(1)).toEqual([]);
   });
 

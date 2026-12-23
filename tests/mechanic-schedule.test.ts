@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_SPECS, getLevel } from '../src/levels/index';
+import { worldForLevel, WORLDS } from '../src/levels/worlds';
+import { createGame } from '../src/core/game';
 import { mechanicsOf } from '../src/ui/mechanics';
 
-/** Einführungs-Zeitplan (Beschluss 2026-12-18): Level -> Mechanik, die dort erstmals vorkommt. */
+/** Einführungs-Zeitplan (Beschluss 2026-12-23): Level -> Mechanik, die dort erstmals vorkommt. */
 const EXPECTED_INTRO: Readonly<Record<number, string>> = {
-  3: 'rocket-cube',
   4: 'puzzle',
   8: 'color-combo',
   13: 'pinata',
@@ -13,17 +14,31 @@ const EXPECTED_INTRO: Readonly<Record<number, string>> = {
   26: 'time-cube',
   27: 'lock-stone',
   31: 'locked-column',
-  35: 'three-slots',
   39: 'treasure',
   52: 'two-stage',
   56: 'niche-tilt',
   60: 'resonance',
-  64: 'hidden-back-row',
+  76: 'rocket-cube',
   77: 'drill',
   81: 'chain-rockets',
   103: 'clam',
+  105: 'hidden-back-row',
   128: 'shield',
+  130: 'three-slots',
 };
+
+/** Jede Mechanik gehört genau einer Welt (Beschluss Frank 2026-12-23). */
+const WORLD_MECHANICS: Readonly<Record<number, readonly string[]>> = {
+  1: ['color-combo', 'pinata'],
+  2: ['lock-stone', 'locked-column'],
+  3: ['two-stage', 'niche-tilt', 'resonance'],
+  4: ['rocket-cube', 'drill', 'chain-rockets'],
+  5: ['clam', 'hidden-back-row'],
+  6: ['shield', 'three-slots'],
+};
+
+/** Regeln, die in jeder Welt vorkommen dürfen. */
+const EVERYWHERE: readonly string[] = ['puzzle', 'sixth-color', 'coin-chain', 'time-cube', 'treasure'];
 
 /** Mechanik-Ids je Level. `bonus-coins` ist die Rahmenkarte der Bonus-Art und zählt nicht, `puzzle` und `sixth-color` haben keine Karte. */
 function featuresOf(id: number): string[] {
@@ -76,6 +91,33 @@ describe('Mechanik-Zeitplan', () => {
     const actual: Record<number, string> = {};
     for (const [id, fresh] of intro) if (fresh[0]) actual[id] = fresh[0];
     expect(actual).toEqual(EXPECTED_INTRO);
+  });
+
+  it('jede Mechanik kommt nur in ihrer Welt vor', () => {
+    const bad: string[] = [];
+    for (const spec of LEVEL_SPECS) {
+      const world = worldForLevel(spec.id).id;
+      const allowed = [...EVERYWHERE, ...WORLD_MECHANICS[world]!];
+      for (const f of featuresOf(spec.id)) if (!allowed.includes(f)) bad.push(`L${spec.id} (Welt ${world}): ${f}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('jede Welt nutzt jede ihrer Mechaniken in mindestens 2 Leveln', () => {
+    for (const world of WORLDS) {
+      const used = LEVEL_SPECS.filter((s) => s.id >= world.start && s.id <= world.end).flatMap((s) => featuresOf(s.id));
+      for (const id of WORLD_MECHANICS[world.id]!) {
+        expect(used.filter((f) => f === id).length, `Welt ${world.id}: ${id}`).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
+  it('jedes normale Level der Vulkanwelt hat genau 1 Raketen-Würfel, alle anderen Welten keinen', () => {
+    for (const spec of LEVEL_SPECS) {
+      if (spec.kind === 'bonus') continue;
+      const cells = createGame(getLevel(spec.id)!).marks.rocket.size;
+      expect(cells, `L${spec.id}`).toBe(worldForLevel(spec.id).id === 4 ? 1 : 0);
+    }
   });
 
   it('erstes Bonus-Level hat nur Münz-Kette, Zeit-Würfel erst im nächsten', () => {

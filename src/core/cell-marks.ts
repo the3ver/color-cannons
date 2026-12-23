@@ -68,6 +68,7 @@ function collectBonusCoin(state: GameState, voxel: Voxel, baseValue: number, bat
 /** Rocket cubes: normal mode uses min(MAX_ROCKET_CELLS, round(cubes / CUBES_PER_ROCKET)), bonus mode spawns more for chains. */
 const rocketMark: CellMarkDef = {
   id: 'rocket',
+  optIn: true,
   pick({ level, grid, seed, mode, taken }) {
     if (isItemOnlyMode(mode)) return new Set();
     const n = level.voxels.length;

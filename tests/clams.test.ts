@@ -151,7 +151,7 @@ describe('Muschel: Auswahl', () => {
   });
 
   it('Schloss-Steine werden nie Muscheln', () => {
-    const state = createGame(withClams(94));
+    const state = createGame(withClams(48));
     expect(state.lockStones.size).toBeGreaterThan(0);
     expect(state.clamCells.size).toBeGreaterThan(0);
     for (const idx of state.clamCells) expect(state.lockStones.has(idx)).toBe(false);

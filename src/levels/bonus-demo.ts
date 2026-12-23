@@ -15,6 +15,7 @@ export const BONUS_DEMO_SPEC: LevelSpec = {
   colors: 6,
   seed: 90101,
   kind: 'bonus',
+  mechanics: { marks: ['rocket', 'coin'] },
 };
 
 let cached: Level | null = null;

@@ -2253,6 +2253,9 @@ export class App {
         break;
       case 'refill':
         break;
+      case 'itemUsed':
+        if (this.persistsItems(state)) changeItemCount(localStorage, e.item, -1);
+        break;
       case 'itemFound':
         this.found++;
         if (this.persistsItems(state)) changeItemCount(localStorage, e.item, 1);
@@ -2288,7 +2291,6 @@ export class App {
         this.view.drill(e.start, e.end, e.removed, state.angle, state.tilt);
         break;
       case 'rocketLaunch':
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
@@ -2307,20 +2309,17 @@ export class App {
         break;
       case 'recolor':
         this.recolors++;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'recolor', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;
       case 'tractor':
         this.tractors++;
         this.lastShotTickBySlot[e.slot] = null;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'tractor', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'quakeStart':
         this.quakes++;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'quake', -1);
         this.audio.play('explosion');
         vibrate(HAPTICS.explosion);
         this.view.quakeStart(e.color, e.ticks / TICK_HZ);
@@ -2333,7 +2332,6 @@ export class App {
       case 'net':
         this.nets++;
         this.netCubes += e.removed.length;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'net', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         this.view.resonance(e.center, e.removed, state.angle, state.tilt);
@@ -2345,13 +2343,11 @@ export class App {
         this.view.laser(e.start, e.end, e.removed, state.angle, state.tilt);
         break;
       case 'turboStart':
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'jokerPlace':
         this.lastShotTickBySlot[e.slot] = null;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'joker', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;

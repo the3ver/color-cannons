@@ -220,6 +220,8 @@ export type GameEvent =
   | { type: 'discard'; slot: number }
   | { type: 'blocked' }
   | { type: 'refill'; cannons: Cannon[] }
+  /** One item left the inventory (never for the infinite item of an item-only mode). Followed by the item's own event. */
+  | { type: 'itemUsed'; item: ItemId }
   /** A destroyed cube held an item: it went into the inventory. */
   | { type: 'itemFound'; item: ItemId; voxel: Voxel }
   /** A destroyed cube held a bonus coin or treasure (bonus mode). */
@@ -1597,17 +1599,16 @@ function syncBonusStars(state: GameState): void {
  * Returns false (`blocked`) on an empty cell.
  */
 export function launchDecay(state: GameState, target?: Vec3): boolean {
-  const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-  if (!target || color === undefined) {
+  const voxel = targetVoxel(state, target);
+  if (!voxel) {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
   const projectile: Projectile = {
     kind: 'decay',
     id: state.nextId++,
     slot: -1,
-    color,
+    color: voxel.color,
     target: voxel,
     firedTick: state.tick,
     hitTick: state.tick + ROCKET_TICKS,
@@ -1616,6 +1617,33 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
   state.reserved.add(state.grid.index(voxel.x, voxel.y, voxel.z));
   state.events.push({ type: 'decayLaunch', projectile });
   return true;
+}
+
+/** Takes one `item` out of the inventory; the caller has checked the stock. */
+function consumeItem(state: GameState, item: ItemId): void {
+  state.inventory[item]--;
+  state.events.push({ type: 'itemUsed', item });
+}
+
+/** The colored cube at `target`, or null on an empty cell or a lock stone. */
+function targetVoxel(state: GameState, target?: Vec3): Voxel | null {
+  const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+  return target && color !== undefined ? { x: target.x, y: target.y, z: target.z, color } : null;
+}
+
+/**
+ * Runs an item effect that changes the shape at once, between two ticks, then does what `step` does after
+ * hits: refills a deferred deck when the shape changed and starts the Endspurt when one color is left.
+ * `effect` returns true if cubes changed color without leaving.
+ */
+function applyInstantEffect(state: GameState, effect: () => boolean): void {
+  const beforeCount = state.grid.count;
+  const colorsBefore = remainingColorCount(activeColorCounts(state));
+  const recolored = effect();
+  if (state.deckDeferred && (state.grid.count < beforeCount || recolored) && state.deck.length > 0 && hasEmptyRowCell(state)) {
+    fillRows(state);
+  }
+  maybeStartEndspurt(state, colorsBefore);
 }
 
 /**
@@ -1678,31 +1706,30 @@ export function useItem(state: GameState, item: UsableItemId, target?: Vec3): bo
     return true;
   }
   if (item === 'laser') {
-    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-    if (!target || color === undefined) {
+    const voxel = targetVoxel(state, target);
+    if (!voxel) {
       state.events.push({ type: 'blocked' });
       return false;
     }
     state.lasersUsed++;
     recordInfinite();
-    fireLaser(state, { x: target.x, y: target.y, z: target.z, color });
+    fireLaser(state, voxel);
     return true;
   }
   if (item === 'rocket') {
-    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-    if (!target || color === undefined) {
+    const voxel = targetVoxel(state, target);
+    if (!voxel) {
       state.events.push({ type: 'blocked' });
       return false;
     }
-    if (!infinite) state.inventory.rocket--;
+    if (!infinite) consumeItem(state, 'rocket');
     state.rocketsUsed++;
     recordInfinite();
-    const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
     const projectile: Projectile = {
       kind: 'rocket',
       id: state.nextId++,
       slot: -1,
-      color,
+      color: voxel.color,
       target: voxel,
       firedTick: state.tick,
       hitTick: state.tick + ROCKET_TICKS,
@@ -1713,19 +1740,19 @@ export function useItem(state: GameState, item: UsableItemId, target?: Vec3): bo
     return true;
   }
   if (item === 'net') {
-    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-    if (!target || color === undefined) {
+    const voxel = targetVoxel(state, target);
+    if (!voxel) {
       state.events.push({ type: 'blocked' });
       return false;
     }
-    if (!infinite) state.inventory.net--;
+    if (!infinite) consumeItem(state, 'net');
     state.netsUsed++;
     recordInfinite();
-    castNet(state, { x: target.x, y: target.y, z: target.z, color });
+    castNet(state, voxel);
     return true;
   }
   if (item === 'turbo') {
-    state.inventory.turbo--;
+    consumeItem(state, 'turbo');
     state.turboTicks += TURBO_TICKS;
     state.events.push({ type: 'turboStart', ticks: state.turboTicks });
     return true;
@@ -1736,7 +1763,7 @@ export function useItem(state: GameState, item: UsableItemId, target?: Vec3): bo
       state.events.push({ type: 'blocked' });
       return false;
     }
-    state.inventory.joker--;
+    consumeItem(state, 'joker');
     const cannon: SlotCannon = {
       kind: 'cannon',
       id: state.nextId++,
@@ -1774,22 +1801,19 @@ function maybeStartEndspurt(state: GameState, colorsBefore: number): void {
 }
 
 function castNet(state: GameState, origin: Voxel): void {
-  const beforeCount = state.grid.count;
-  const colorsBefore = remainingColorCount(activeColorCounts(state));
-  const area = [origin, ...floodSameColor(state.grid, origin, origin.color, { limit: NET_MAX_CUBES - 1 })];
-  const removed: Voxel[] = [];
-  const staged: Voxel[] = [];
-  for (const v of area) {
-    const result = netStrike(state, v);
-    if (result === 'destroy') removed.push(v);
-    else if (result !== null) staged.push(v);
-  }
-  state.events.push({ type: 'net', center: origin, removed, staged });
-  if (removed.length > 0) destroyCubes(state, removed, 'net');
-  if (state.deckDeferred && (state.grid.count < beforeCount || staged.length > 0) && state.deck.length > 0 && hasEmptyRowCell(state)) {
-    fillRows(state);
-  }
-  maybeStartEndspurt(state, colorsBefore);
+  applyInstantEffect(state, () => {
+    const area = [origin, ...floodSameColor(state.grid, origin, origin.color, { limit: NET_MAX_CUBES - 1 })];
+    const removed: Voxel[] = [];
+    const staged: Voxel[] = [];
+    for (const v of area) {
+      const result = netStrike(state, v);
+      if (result === 'destroy') removed.push(v);
+      else if (result !== null) staged.push(v);
+    }
+    state.events.push({ type: 'net', center: origin, removed, staged });
+    if (removed.length > 0) destroyCubes(state, removed, 'net');
+    return staged.length > 0;
+  });
 }
 
 /**
@@ -1909,7 +1933,7 @@ export function recolorCannon(state: GameState, ref: WaitingCannonRef, color: Co
     state.events.push({ type: 'blocked' });
     return false;
   }
-  state.inventory.recolor--;
+  consumeItem(state, 'recolor');
   const from = cannon.color;
   cannon.color = color;
   state.events.push({ type: 'recolor', row: ref.row, column: ref.column, from, to: color });
@@ -1930,7 +1954,7 @@ export function tractorBeam(state: GameState, slot: number): boolean {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  state.inventory.tractor--;
+  consumeItem(state, 'tractor');
   state.slots[slot] = null;
   const returned: Cannon = { kind: 'cannon', id: cannon.id, color: cannon.color, shots: cannon.shots };
   state.deck.push(returned);
@@ -1973,7 +1997,7 @@ export function colorQuake(state: GameState, color: ColorId): boolean {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  state.inventory.quake--;
+  consumeItem(state, 'quake');
   for (const [idx, inner] of state.innerColors) {
     if (inner === color) state.innerColors.delete(idx);
   }

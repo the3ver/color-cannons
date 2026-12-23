@@ -191,7 +191,7 @@ describe('item registry', () => {
 
   it('parseInventory reads rocket:3 and skips junk', () => {
     expect(parseInventory('rocket:3')).toEqual({ ...emptyInventory(), rocket: 3 });
-    expect(parseInventory('rocket:-1,laser:2,rocket')).toEqual(emptyInventory());
+    expect(parseInventory('rocket:-1,bogus:2,rocket')).toEqual(emptyInventory());
     expect(parseInventory('rocket:1.5')).toEqual(emptyInventory());
   });
 });

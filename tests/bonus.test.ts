@@ -63,6 +63,8 @@ vi.mock('../src/render/view', () => ({
     cubesInfected() {}
     decay() {}
     quakeStart() {}
+    icicle() {}
+    wave() {}
     quake() {}
     shockwaveActive() {
       return false;

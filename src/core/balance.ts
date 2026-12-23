@@ -122,8 +122,13 @@ export const BALANCE = {
       tractor: 300,
       net: 400,
       quake: 2000,
+      decay: 300,
+      wind: 600,
+      icicle: 1000,
+      wave: 1500,
+      laser: 2200,
     } as const,
-    /** World whose first level must be open before the shop sells the item (`WORLDS`). */
+    /** World whose first level must be open before the shop sells the item (`WORLDS`); 0 = not sold yet. */
     unlockWorld: {
       rocket: 1,
       joker: 1,
@@ -132,7 +137,20 @@ export const BALANCE = {
       quake: 3,
       net: 5,
       tractor: 6,
+      decay: 0,
+      wind: 0,
+      icicle: 0,
+      wave: 0,
+      laser: 0,
     } as const,
+    icicle: {
+      /** The Eiszapfen breaks a full-height column reaching this many cubes sideways from the target (1 = 3x3). */
+      reach: 1,
+    },
+    wave: {
+      /** The Flutwelle washes away this many cube layers, from the lowest layer that still has cubes. */
+      layers: 2,
+    },
     net: {
       /** The Fischernetz removes at most this many connected same-color cubes (target included). */
       maxCubes: 40,

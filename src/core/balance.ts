@@ -165,7 +165,7 @@ export const BALANCE = {
       /** About one rocket cube per this many cubes (rounded). */
       cubesPerRocket: 500,
       /** Maximum rocket cubes spawned in a single level. */
-      maxRocketCells: 3,
+      maxRocketCells: 1,
     },
     turbo: {
       /** Duration of double fire rate in seconds. */

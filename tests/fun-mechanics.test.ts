@@ -18,7 +18,7 @@ import type { ColorId, Level, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels/index';
 import { WORLDS } from '../src/levels/worlds';
 
-const MOTIF_LEVEL_IDS = new Set([12, 17, 20, 34, 40, 44, 55, 58, 66, 79, 82, 93]);
+const MOTIF_LEVEL_IDS = new Set(LEVEL_SPECS.filter((s) => s.pattern === 'motif').map((s) => s.id));
 
 function makeBoxLevel(
   voxels: Voxel[],
@@ -258,17 +258,15 @@ describe('shipped Fun level distribution for F1/F2', () => {
     const funSpecialSpecs = LEVEL_SPECS.filter((s) => s.mechanics?.marks?.includes('resonance') || s.mechanics?.marks?.includes('drill'));
     expect(funSpecialSpecs.length).toBeGreaterThanOrEqual(2);
 
-    // Einführungstakt: Resonanz ab L60 (Welt 3), Bohrer ab L77 (Welt 4), davor keine.
+    // Einführungstakt: Resonanz nur in Welt 3 (ab L60), Bohrer nur in Welt 4 (ab L77).
     for (const world of WORLDS) {
       const inWorld = funSpecialSpecs.filter((s) => s.id >= world.start && s.id <= world.end);
-      const lo = world.id >= 3 ? 1 : 0;
-      expect(inWorld.length, `Welt ${world.id} F1/F2 levels`).toBeGreaterThanOrEqual(lo);
-      expect(inWorld.length, `Welt ${world.id} F1/F2 levels`).toBeLessThanOrEqual(world.id >= 3 ? 4 : 0);
+      const own = world.id === 3 || world.id === 4;
+      expect(inWorld.length, `Welt ${world.id} F1/F2 levels`).toBeGreaterThanOrEqual(own ? 4 : 0);
+      expect(inWorld.length, `Welt ${world.id} F1/F2 levels`).toBeLessThanOrEqual(own ? 10 : 0);
     }
 
     for (const spec of funSpecialSpecs) {
-      // L60 und L77 führen die Mechanik in einem Rätsel-Level ein.
-      if (spec.id !== 60 && spec.id !== 77) expect(spec.kind, `L${spec.id} is fun`).toBe('fun');
       expect(MOTIF_LEVEL_IDS.has(spec.id), `L${spec.id} is not a motif level`).toBe(false);
 
       const level = getLevel(spec.id)!;
@@ -483,12 +481,12 @@ describe('F5 Farb-Combo', () => {
 
   it('assigns 1-2 non-motif/non-F1/F2 Fun levels per world and bot wins all with 3 stars triggering colorCombo', () => {
     const comboSpecs = LEVEL_SPECS.filter((s) => s.mechanics?.colorCombo);
-    expect(comboSpecs.length).toBeGreaterThanOrEqual(WORLDS.length);
+    expect(comboSpecs.length).toBeGreaterThanOrEqual(3);
 
     for (const world of WORLDS) {
       const inWorld = comboSpecs.filter((s) => s.id >= world.start && s.id <= world.end);
-      expect(inWorld.length, `Welt ${world.id} has 1-3 F5 Farb-Combo levels`).toBeGreaterThanOrEqual(1);
-      expect(inWorld.length, `Welt ${world.id} has 1-3 F5 Farb-Combo levels`).toBeLessThanOrEqual(3);
+      expect(inWorld.length, `Welt ${world.id} F5 Farb-Combo levels`).toBeGreaterThanOrEqual(world.id === 1 ? 3 : 0);
+      expect(inWorld.length, `Welt ${world.id} F5 Farb-Combo levels`).toBeLessThanOrEqual(world.id === 1 ? 5 : 0);
     }
 
     let totalCombos = 0;

@@ -15,6 +15,7 @@ import { LEVELS } from '../src/levels';
  * All re-pinned in v0.4.9: automatic turbo fire rate on the last remaining color ("Endspurt", Issue #60).
  * L12/L20 re-pinned in v0.4.21: Fun world-motif shapes (flower).
  * All re-pinned in v0.4.50 (PR A Tempo): fire rate scales with level size, Endspurt ramp, cube cap ~5200 (L50), L8 seed.
+ * L12/L50 re-pinned in v0.4.86: exclusive mechanics per world (L12 Farb-Combo, L50 lock stones + locked column).
  * L8/L12 re-pinned in v0.4.48: Farb-Combo moves to L8, L12 flower uses sectors (5 colors).
  */
 function trace(level: Level, opts: BotOptions): { hash: string; won: boolean; ticks: number; shots: number; discards: number } {
@@ -75,7 +76,7 @@ const CASES: { name: string; level: Level; opts: BotOptions; expected: string }[
     opts: { allowDiscard: true },
     expected: 'c942a5f9 ticks=48568 shots=673 discards=9',
   },
-  { name: 'L12', level: byId(12), opts: { allowDiscard: false }, expected: 'aef7ee68 ticks=13871 shots=605 discards=0' },
+  { name: 'L12', level: byId(12), opts: { allowDiscard: false }, expected: '099e7e8a ticks=14537 shots=605 discards=0' },
   { name: 'L19', level: byId(19), opts: { allowDiscard: false }, expected: '8fde487b ticks=66570 shots=2263 discards=0' },
   { name: 'L20', level: byId(20), opts: { allowDiscard: false }, expected: 'f563458f ticks=28391 shots=1206 discards=0' },
   { name: 'L20 discard', level: byId(20), opts: { allowDiscard: true }, expected: 'f563458f ticks=28391 shots=1206 discards=0' },
@@ -88,7 +89,7 @@ const CASES: { name: string; level: Level; opts: BotOptions; expected: string }[
   },
   { name: 'L28', level: byId(28), opts: { allowDiscard: false }, expected: '2f11db4f ticks=58048 shots=3424 discards=0' },
   { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '071d2460 ticks=56188 shots=3584 discards=0' },
-  { name: 'L50', level: byId(50), opts: { allowDiscard: false }, expected: '6972fdf0 ticks=68030 shots=5040 discards=0' },
+  { name: 'L50', level: byId(50), opts: { allowDiscard: false }, expected: '4b3851fe ticks=50893 shots=4523 discards=0' },
 ];
 
 describe('characterization: target sequence and bot result', () => {

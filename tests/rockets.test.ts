@@ -18,6 +18,7 @@ import {
 import { emptyInventory, ITEMS, parseInventory } from '../src/core/items';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { LEVELS } from '../src/levels';
+import { worldForLevel } from '../src/levels/worlds';
 
 function level(voxels: Voxel[], size = { x: 5, y: 5, z: 5 }): Level {
   return { format: 1, id: 1, name: 't', size, voxels, seed: 7 };
@@ -71,10 +72,14 @@ describe('rocket cubes', () => {
       const b = createGame(l);
       const cells = new Set(l.voxels.map((v) => a.grid.index(v.x, v.y, v.z)));
       if (l.kind === 'bonus') {
-        expect(a.rocketCells.size, `bonus level ${l.id}`).toBeGreaterThanOrEqual(6);
-        expect(a.rocketCells.size, `bonus level ${l.id}`).toBeLessThanOrEqual(18);
+        // Raketen-Würfel gibt es nur in der Vulkanwelt.
+        const volcano = worldForLevel(l.id).id === 4;
+        expect(a.rocketCells.size, `bonus level ${l.id}`).toBeGreaterThanOrEqual(volcano ? 6 : 0);
+        expect(a.rocketCells.size, `bonus level ${l.id}`).toBeLessThanOrEqual(volcano ? 18 : 0);
       } else {
-        expect(a.rocketCells.size, `level ${l.id}`).toBe(Math.min(MAX_ROCKET_CELLS, Math.round(l.voxels.length / CUBES_PER_ROCKET)));
+        expect(a.rocketCells.size, `level ${l.id}`).toBe(
+          l.mechanics?.marks?.includes('rocket') ? Math.min(MAX_ROCKET_CELLS, Math.round(l.voxels.length / CUBES_PER_ROCKET)) : 0,
+        );
         expect(a.rocketCells.size).toBeLessThanOrEqual(3);
         total += a.rocketCells.size;
         cubes += l.voxels.length;
@@ -83,12 +88,12 @@ describe('rocket cubes', () => {
       expect([...b.rocketCells]).toEqual([...a.rocketCells]);
     }
     expect(CUBES_PER_ROCKET).toBe(500);
-    expect(MAX_ROCKET_CELLS).toBe(3);
+    expect(MAX_ROCKET_CELLS).toBe(1);
     // Rare: well below the old one per 80 cubes, but rockets still turn up in larger levels.
     expect(total).toBeGreaterThan(0);
     expect(total).toBeLessThanOrEqual(cubes / 500 + LEVELS.length);
     // Small shapes (below 250 cubes) hold none.
-    expect(createGame(level([{ x: 0, y: 0, z: 0, color: 0 }])).rocketCells.size).toBe(0);
+    expect(createGame({ ...level([{ x: 0, y: 0, z: 0, color: 0 }]), mechanics: { marks: ['rocket'] } }).rocketCells.size).toBe(0);
   });
 
   it('do not change the deck: same cannons as before rockets existed (own Rng)', () => {

@@ -33,8 +33,8 @@ describe('tileMechanics', () => {
   });
 
   it('keeps registry order and marks unseen ones as new, seen ones as known', () => {
-    const r = tileMechanics(spec(27), 'normal', new Set(['lock-stone']));
-    expect(ids(r)).toEqual(['lock-stone', 'rocket-cube']);
+    const r = tileMechanics(spec(48), 'normal', new Set(['lock-stone', 'locked-column']));
+    expect(ids(r)).toEqual(['lock-stone', 'locked-column']);
     expect(r.shown.map((t) => t.isNew)).toEqual([false, false]);
     expect(r.more).toBe(0);
   });

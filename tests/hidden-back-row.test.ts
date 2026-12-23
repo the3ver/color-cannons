@@ -13,6 +13,7 @@ import {
 } from '../src/core/game';
 import type { ColorId, Level } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels/index';
+import { worldForLevel } from '../src/levels/worlds';
 
 function hiddenTestLevel(): Level {
   return {
@@ -73,11 +74,12 @@ describe('Verdeckte Kanonen (hiddenBackRow)', () => {
       }
     }
     expect(withHidden.length).toBeGreaterThanOrEqual(3);
-    expect(withHidden[0]).toBe(64);
+    expect(withHidden[0]).toBe(105);
+    expect(withHidden.every((id) => worldForLevel(id).id === 5)).toBe(true);
   }, 60000);
 
   it('Umfärber lehnt verdeckte Kanonen hinten ab (blocked), funktioniert aber vorne und nach dem Vorrücken', () => {
-    const level = getLevel(64)!;
+    const level = getLevel(105)!;
     const state = createGame(level);
     state.inventory.recolor = 2;
     const col = state.rows[0].findIndex((f, c) => f !== null && !isColumnLocked(state, c));

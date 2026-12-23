@@ -338,7 +338,7 @@ describe('App (jsdom)', () => {
     const clickOk = () => root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
 
     it('first start of a level with lock stones pauses behind a card; "Verstanden" runs it and saves the ids', () => {
-      const app = new App(root, { level: 27 }) as unknown as Inner;
+      const app = new App(root, { level: 48 }) as unknown as Inner;
       flushFrames(16);
       expect(card()?.dataset.mechanic).toBe('lock-stone');
       expect(root.dataset.paused).toBe('true');
@@ -347,25 +347,25 @@ describe('App (jsdom)', () => {
       flushFrames(600);
       expect(app.state.tick).toBe(tick);
       clickOk();
-      expect(card()?.dataset.mechanic).toBe('rocket-cube');
+      expect(card()?.dataset.mechanic).toBe('locked-column');
       expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual(['lock-stone']);
       clickOk();
       expect(root.querySelector('.info-dialog')).toBeNull();
       expect(root.dataset.paused).toBe('false');
-      expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual(['lock-stone', 'rocket-cube']);
+      expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual(['lock-stone', 'locked-column']);
       flushFrames(1000);
       flushFrames(2000);
       expect(app.state.tick).toBeGreaterThan(tick);
     });
 
     it('does not show the card again after a reload', () => {
-      new App(root, { level: 27 });
+      new App(root, { level: 48 });
       flushFrames(16);
       clickOk();
       clickOk();
       root = document.createElement('div');
       document.body.replaceChildren(root);
-      new App(root, { level: 27 });
+      new App(root, { level: 48 });
       flushFrames(16);
       expect(card()).toBeNull();
       expect(root.dataset.paused).not.toBe('true');
@@ -380,15 +380,15 @@ describe('App (jsdom)', () => {
         expect(root.dataset.paused).toBe('true');
         root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
       }
-      expect(seen).toEqual(['lock-stone', 'locked-column', 'rocket-cube']);
+      expect(seen).toEqual(['lock-stone', 'locked-column']);
       expect(root.dataset.paused).toBe('false');
     });
 
     it('Android back dismisses the current intro card like "Verstanden"', () => {
-      new App(root, { level: 27 });
+      new App(root, { level: 48 });
       flushFrames(16);
       for (const cb of appListeners.get('backButton') ?? []) cb({ canGoBack: false });
-      expect(card()?.dataset.mechanic).toBe('rocket-cube');
+      expect(card()?.dataset.mechanic).toBe('locked-column');
       expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual(['lock-stone']);
       expect(root.dataset.screen).toBe('game');
     });
@@ -415,11 +415,11 @@ describe('App (jsdom)', () => {
         new App(root);
         expect(tileIds(1)).toEqual([]);
         expect(tile(1).querySelector('.level-mechs')).toBeNull();
-        expect(tileIds(27)).toEqual(['lock-stone', 'rocket-cube']);
+        expect(tileIds(27)).toEqual(['lock-stone']);
         expect(tile(27).classList.contains('locked')).toBe(true);
         expect(tile(27).querySelectorAll('.level-mech[data-new]')).toHaveLength(1);
-        expect(tile(3).querySelectorAll('.level-mech[data-mechanic="rocket-cube"]')).toHaveLength(1);
-        expect(tile(3).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
+        expect(tile(76).querySelectorAll('.level-mech[data-mechanic="rocket-cube"]')).toHaveLength(1);
+        expect(tile(76).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
         expect(tileIds(81)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
         expect(tile(81).querySelector('.level-mech-more')?.textContent).toBe('+2');
         const first = tile(27).querySelector<HTMLElement>('.level-mech')!;
@@ -432,7 +432,7 @@ describe('App (jsdom)', () => {
         localStorage.setItem(SEEN_KEY, JSON.stringify(['lock-stone']));
         new App(root);
         expect(tile(27).querySelector('.level-mech[data-mechanic="lock-stone"]')?.hasAttribute('data-new')).toBe(false);
-        expect(tile(27).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(false);
+        expect(tile(76).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(false);
         localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
         root.replaceChildren();
         new App(root);
@@ -461,7 +461,7 @@ describe('App (jsdom)', () => {
       });
 
       it('shop row before level 3 does not list rocket-cube and is absent when only it is unseen', () => {
-        openShopFor(3);
+        openShopFor(76);
         expect(root.querySelector('.shop-fresh')).toBeNull();
         expect(root.querySelector('.shop-fresh-item[data-mechanic="rocket-cube"]')).toBeNull();
       });
@@ -488,7 +488,7 @@ describe('App (jsdom)', () => {
     });
 
     it('lexicon in settings lists only seen cards; the HUD "i" lists the level cards', () => {
-      new App(root, { level: 27 });
+      new App(root, { level: 48 });
       flushFrames(16);
       root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
       root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
@@ -496,7 +496,7 @@ describe('App (jsdom)', () => {
       root.querySelector<HTMLButtonElement>('.settings-lexicon')!.click();
       expect([...root.querySelectorAll<HTMLElement>('.mech-lexicon .mech-card')].map((c) => c.dataset.mechanic)).toEqual([
         'lock-stone',
-        'rocket-cube',
+        'locked-column',
       ]);
       expect(root.querySelector('.mech-count')?.textContent).toMatch(/^2 von \d+ entdeckt$/);
       expect(root.dataset.paused).toBe('true');
@@ -513,7 +513,7 @@ describe('App (jsdom)', () => {
     });
 
     it('PvP after a solo level with mechanics hides the "i" and any leftover toast', () => {
-      const app = new App(root, { level: 27 }) as unknown as Inner & {
+      const app = new App(root, { level: 48 }) as unknown as Inner & {
         startPvpMatch(snap: unknown): void;
         onEvent(s: unknown, e: unknown): void;
       };
@@ -2746,7 +2746,7 @@ describe('App (jsdom)', () => {
     });
 
     it('toggles .hud-has-stars and .hud-has-keys classes on .hud and preserves key-chip aria-label', () => {
-      new App(root, { level: 111 });
+      new App(root, { level: 48 });
       flushFrames(1000);
       const hud = root.querySelector<HTMLElement>('.hud')!;
       expect(hud.classList.contains('hud-has-stars')).toBe(true);

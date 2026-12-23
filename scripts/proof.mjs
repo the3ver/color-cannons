@@ -4086,7 +4086,7 @@ try {
 
     // 36b: B2 hourglass time-cube "+5 s" toast in HUD (L15 Münzrausch)
     // Start fresh with rockets (no autoplay so player rocket input is enabled) and aim toward a buried time cube.
-    await load(`?level=${PROOF_LEVELS.bonusChainTime}&items=rocket:20&speed=1`);
+    await load(`?level=${PROOF_LEVELS.bonusChainTime}&items=rocket:99&speed=1`);
     let gotToast = false;
     let lastRocketLaunch = 0;
     for (let stepIdx = 0; stepIdx < 400; stepIdx++) {
@@ -5480,7 +5480,7 @@ try {
           localStorage.clear();
           localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
         });
-        const cardLevel = 4; // first level with an intro card (a puzzle level; the card is the point)
+        const cardLevel = PROOF_LEVELS.colorCombo; // first level with an intro card (the card is the point)
         await p.goto(`${BASE}?level=${cardLevel}&speed=0.05`);
         await p.waitForSelector('.mech-ok');
         await setLiveRender(p);
@@ -5683,7 +5683,7 @@ try {
       if (!cond) throw new Error(`mechanic-pulse 52: ${msg}`);
     };
     const data = (p, key) => p.evaluate((k) => document.getElementById('app')?.dataset[k] ?? '', key);
-    const pulseLevel = PROOF_LEVELS.lockStones; // Schloss-Steine + Raketen-Würfel
+    const pulseLevel = PROOF_LEVELS.lockStones; // one card on a fresh save: Schloss-Stein
     const PULSE_MIN_LUMA_DIFF = 60; // 0..255, mean over the pulsing cells
     const avoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.board'];
     const run = async (width, height, tag) => {
@@ -5699,8 +5699,6 @@ try {
         await p.goto(`${BASE}?level=${pulseLevel}&speed=0.5`);
         await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
         must((await data(p, 'pulse')) === '', 'pulse before the card is confirmed');
-        await p.click('.mech-ok');
-        await p.waitForSelector('.info-dialog .mech-card[data-mechanic="rocket-cube"]');
         await p.click('.mech-ok');
         await p.waitForSelector('.info-dialog', { state: 'detached' });
         await p.waitForFunction(
@@ -5834,7 +5832,6 @@ try {
         await p.waitForFunction(
           () => {
             const d = document.getElementById('app')?.dataset;
-            if (d?.pulse === 'rocket-cube' && !window.__sawRocket) window.__sawRocket = `${d.pulseCells} cells`;
             return d?.pulse === '';
           },
           undefined,
@@ -5842,13 +5839,9 @@ try {
         );
         const endTick = Number(await data(p, 'tick'));
         const left = endTick - releaseTick;
-        const sawRocket = await p.evaluate(() => window.__sawRocket);
-        must(!sawRocket?.startsWith('0 '), `rocket-cube step started without a visible cell (dead 2 s), saw ${sawRocket}`);
-        must(left <= 190, `after the peak at most 1 s + one 2 s step remain, saw ${left} ticks`);
+        must(left <= 70, `after the peak at most 1 s remains, saw ${left} ticks`);
         must((await p.locator('.pulse-bubble:visible').count()) === 0, 'bubble still visible after the pulse');
-        console.log(
-          `mechanic-pulse 52 ${tag}: pulse ended ${left} ticks after the peak, no dead step (rocket-cube: ${sawRocket ?? 'skipped'}), bubble gone`,
-        );
+        console.log(`mechanic-pulse 52 ${tag}: pulse ended ${left} ticks after the peak, bubble gone`);
         await p.reload();
         await p.waitForSelector(`#app[data-screen="game"][data-level="${pulseLevel}"]`);
         await p.waitForTimeout(1200);
@@ -5940,7 +5933,7 @@ try {
       try {
         const p = c.p;
         const t10 = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
-        must(t10.ids.join() === 'lock-stone,rocket-cube', `${tag} lock-stone level symbols: ${t10.ids}`);
+        must(t10.ids.join() === 'lock-stone', `${tag} lock-stone level symbols: ${t10.ids}`);
         must(t10.newIds.join() === 'lock-stone', `${tag} lock-stone level expected only lock-stone new, got ${t10.newIds}`);
         // Noise check with empty seen: highlighted tiles 1..30 = tiles with any symbol besides rocket-cube (derived from the rendered ids).
         const noise = await p.evaluate(() => {
@@ -6029,7 +6022,7 @@ try {
     try {
       const p = k.p;
       const r = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
-      must(r.ids.length === 2 && r.newIds.length === 0, `seen: expected known symbols, got new=${r.newIds}`);
+      must(r.ids.length === 1 && r.newIds.length === 0, `seen: expected known symbols, got new=${r.newIds}`);
       await clipTile(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`, `${OUT}/53e-tile-lock-known-412.png`);
       await p.click(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
       await p.waitForSelector('#app[data-screen="shop"]');
@@ -6076,19 +6069,19 @@ try {
         },
         [selector, avoid],
       );
-    const lockLevel = PROOF_LEVELS.lockStones; // Schloss-Steine + Raketen-Würfel
+    const introLevel = PROOF_LEVELS.funDrill; // two cards on a fresh save: Bohrer, Raketen-Würfel
     const comboLevel = PROOF_LEVELS.colorCombo; // Farb-Combo
     const must = (cond, msg) => {
       if (!cond) throw new Error(`mechanic-intro 45: ${msg}`);
     };
     const toastAvoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.endspurt-banner', '.combo-banner'];
 
-    // 45a/45b/45c at 412 px: fresh save, first lockStones level (lock stones + rocket cubes).
+    // 45a/45b/45c at 412 px: fresh save, first drill level (drill + rocket cubes).
     const a = await fresh(phone.viewport);
     try {
       const p = a.p;
-      await p.goto(`${BASE}?level=${lockLevel}`);
-      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+      await p.goto(`${BASE}?level=${introLevel}`);
+      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="drill"]');
       await p.waitForTimeout(400);
       const t0 = await tickOf(p);
       await p.waitForTimeout(500);
@@ -6097,7 +6090,7 @@ try {
         (await tickOf(p)) === t0 && paused === 'true',
         `game must stand still behind the card (tick ${t0} -> ${await tickOf(p)}, paused=${paused})`,
       );
-      await capture(p, { path: `${OUT}/45a-intro-lock-stone.png` });
+      await capture(p, { path: `${OUT}/45a-intro-drill.png` });
 
       await p.click('.mech-ok'); // next card: rocket cube
       await p.waitForSelector('.info-dialog .mech-card[data-mechanic="rocket-cube"]');
@@ -6107,11 +6100,11 @@ try {
       const t1 = await tickOf(p);
       await p.waitForFunction((t) => Number(document.getElementById('app')?.dataset.tick) > t + 20, t1, { timeout: 10000 });
       const seen = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
-      must(seen === '["lock-stone","rocket-cube"]', `seen.v1 after both cards: ${seen}`);
+      must(seen === '["drill","rocket-cube"]', `seen.v1 after both cards: ${seen}`);
       await capture(p, { path: `${OUT}/45b-running-after-ok.png` });
 
       await p.reload();
-      await p.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
+      await p.waitForSelector(`#app[data-screen="game"][data-level="${introLevel}"]`);
       await p.waitForTimeout(600);
       must((await p.locator('.info-dialog').count()) === 0, 'card shown again after reload');
       const r1 = await tickOf(p);
@@ -6124,11 +6117,11 @@ try {
       await p.click('.settings-lexicon');
       await p.waitForSelector('.mech-lexicon .mech-card');
       const lex = await p.evaluate(() => [...document.querySelectorAll('.mech-lexicon .mech-card')].map((c) => c.dataset.mechanic));
-      must(lex.join() === 'lock-stone,rocket-cube', `lexicon cards ${lex}`);
+      must(lex.join() === 'drill,rocket-cube', `lexicon cards ${lex}`);
       await capture(p, { path: `${OUT}/45c-lexicon.png` });
       await p.click('.mech-close');
       await p.click('.info-btn');
-      await p.waitForSelector('.mech-info .mech-card[data-mechanic="lock-stone"]');
+      await p.waitForSelector('.mech-info .mech-card[data-mechanic="drill"]');
       must((await p.evaluate(() => document.getElementById('app')?.dataset.paused)) === 'true', 'info dialog must pause');
       await capture(p, { path: `${OUT}/45c-hud-info.png` });
       await p.click('.mech-close');
@@ -6141,8 +6134,8 @@ try {
     const c = await fresh({ width: 360, height: 780 });
     try {
       const p = c.p;
-      await p.goto(`${BASE}?level=${lockLevel}`);
-      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+      await p.goto(`${BASE}?level=${introLevel}`);
+      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="drill"]');
       const card = await layoutCheck(p, '.mech-dialog', []);
       must(!card.missing && card.inside, `intro card outside the 360 px screen: ${JSON.stringify(card)}`);
       await capture(p, { path: `${OUT}/45e-360-intro-card.png` });
@@ -6197,8 +6190,8 @@ try {
     // 45f: autoplay URL shows no card and writes nothing.
     const f = await fresh(phone.viewport);
     try {
-      await f.p.goto(`${BASE}?level=${lockLevel}&autoplay=1`);
-      await f.p.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
+      await f.p.goto(`${BASE}?level=${introLevel}&autoplay=1`);
+      await f.p.waitForSelector(`#app[data-screen="game"][data-level="${introLevel}"]`);
       await f.p.waitForTimeout(500);
       must((await f.p.locator('.info-dialog').count()) === 0, 'autoplay showed a card');
       must((await f.p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'))) === null, 'autoplay wrote seen.v1');

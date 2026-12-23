@@ -151,7 +151,7 @@ describe('shipped LEVELS', () => {
       12,
       ...LEVEL_SPECS.filter((s) => s.kind === 'fun' && (s.pattern === 'motif' || s.pattern === 'pinata')).map((s) => s.id),
     ];
-    expect(motifIds).toEqual(expect.arrayContaining([12, 13, 20, 34, 40, 44, 55, 58, 66, 79, 82, 93, 102, 104, 106, 112, 124]));
+    expect(motifIds).toEqual(expect.arrayContaining([12, 13, 20, 23, 34, 44, 55, 66, 79, 93, 102, 104, 106, 124]));
     const seeds = 20;
     for (const id of motifIds) {
       const level = getLevel(id)!;
@@ -165,7 +165,7 @@ describe('shipped LEVELS', () => {
 
   it('reveals at least one hidden niche color on MAX_TILT for every niche-shells level', () => {
     const nicheSpecs = LEVEL_SPECS.filter((s) => s.pattern === 'niche-shells');
-    expect(nicheSpecs.map((s) => s.id)).toEqual([56, 64, 78, 86]);
+    expect(nicheSpecs.map((s) => s.id)).toEqual([56, 64, 65, 69]);
     for (const spec of nicheSpecs) {
       const level = getLevel(spec.id)!;
       const grid = VoxelGrid.fromLevel(level);
@@ -201,7 +201,7 @@ describe('shipped LEVELS', () => {
       '20:a85cd22627add723',
       '21:c2298010e9e8c1f1',
       '22:e7bd6bb816112394',
-      '23:e2e7ff0914d73894',
+      '23:803a3d63efe808a3',
       '24:a249e19fd349f5b5',
       '25:f4a1ea8385154586',
       '26:411e7162a4c847e7',
@@ -218,7 +218,7 @@ describe('shipped LEVELS', () => {
       '37:2aa4e6e4f92f6af6',
       '38:4c4bdab6b0736475',
       '39:df21a0a40704ac16',
-      '40:fdd9fe4fe3e2e37a',
+      '40:b53771a4df87a1d5',
       '41:fcf3b1f55df686af',
       '42:146b3bc78f453946',
       '43:3d0904c97bfd1be0',
@@ -236,18 +236,18 @@ describe('shipped LEVELS', () => {
       '55:95bcbf1d0b18e221',
       '56:ec8bb6df3034f69c',
       '57:343ed5cc28c8a5d8',
-      '58:c20ec63c9175a9a1',
+      '58:9c45e646085627ab',
       '59:774d96d7e2a74264',
       '60:4627becd2fa605d3',
       '61:077b3bdb9d4baba2',
       '62:2c7758fc2a7b34e9',
       '63:829a5b2c0cbf5df8',
       '64:1a7cac1e3f55fbb7',
-      '65:c62c5607fedb4270',
+      '65:38f69efb4d3c4062',
       '66:1e3aa8171f75b80f',
       '67:a8257d4737966911',
       '68:5421a740ff5e588e',
-      '69:f5a7ec2b1f07e82e',
+      '69:bb78bacf16561962',
       '70:ccea4456b3a151a5',
       '71:6be5396120d4210a',
       '72:a29330f87ce95c0c',
@@ -256,15 +256,15 @@ describe('shipped LEVELS', () => {
       '75:3d57ca338d9bf7f3',
       '76:e5e8dbec4fad1c0b',
       '77:5cdff742a3ca8aeb',
-      '78:7557dec7ba6694f1',
+      '78:e8501c52cdf944c9',
       '79:5898bf6dc3cd0ecd',
       '80:65dca9cc6928f789',
       '81:baf75d8547d3899d',
-      '82:8b33a7f8af4f1e7b',
+      '82:5891136244d0e902',
       '83:2f09a19510ee087d',
       '84:24c411976469599b',
       '85:986cd721418791fb',
-      '86:87c3b595ca211a99',
+      '86:64325d2f6611866f',
       '87:7fb6fab123f4f823',
       '88:1ff2695877ab3563',
       '89:b100252a07533d34',
@@ -290,11 +290,11 @@ describe('shipped LEVELS', () => {
       '109:ed34e5239a35d1f6',
       '110:93cf06f262325cc8',
       '111:11ac8f20508bde57',
-      '112:1bf81b2bbe261f0c',
+      '112:d074ed398d19cd71',
       '113:34fc469a8547005b',
       '114:0941564013d90cad',
       '115:d9930fea08cd0c85',
-      '116:9cff8bb4dc34f674',
+      '116:853534b080555e9e',
       '117:5a3b1d3096e9597d',
       '118:2ce8af1cdea9388f',
       '119:6d61d44c8d0faebc',
@@ -315,7 +315,7 @@ describe('shipped LEVELS', () => {
       '134:efbd87535db28aad',
       '135:f30d1f7b36c74347',
       '136:fc2937a46fe7d9f5',
-      '137:a242a8300af31c49',
+      '137:b209ae17cd26e8a7',
       '138:2ba8bf66bd1b3458',
       '139:b59aa57aadc38ca3',
       '140:bb7849bf6265e981',
@@ -325,10 +325,10 @@ describe('shipped LEVELS', () => {
       '144:fc8aea7a6e8f3e29',
       '145:018678749880668b',
       '146:ee0392c46a88d8b4',
-      '147:80a2339bdec04116',
+      '147:d44a0197d98a8d53',
       '148:63563d1a8aadbabf',
       '149:050beb11d77c4b1a',
-      '150:1cf4a4274f490187',
+      '150:179c5c2e21559a46',
     ]);
   });
 

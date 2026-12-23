@@ -228,7 +228,7 @@ describe('pickMechanicLevels', () => {
       lockStones: 27,
       lockedColumn: 31,
       colorCombo: 8,
-      hiddenBackRow: 64,
+      hiddenBackRow: 105,
     });
   });
 

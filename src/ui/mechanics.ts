@@ -27,18 +27,17 @@ const svg = (inner: string): string => `<svg ${FRAME}>${inner}</svg>`;
 const cube = (fill: string, x = 8, y = 8, s = 32): string =>
   `<rect x="${x}" y="${y}" width="${s}" height="${s}" rx="6" fill="${fill}" stroke="#fff" stroke-width="2"/>`;
 
-/** Mark kinds enabled for a level: absent `marks` = every non-opt-in kind (rocket by default). */
+/** Mark kinds enabled for a level: absent `marks` = every non-opt-in kind (currently none, all kinds are opt-in). */
 function marks(level: Level): readonly CellMarkId[] | undefined {
   return level.mechanics?.marks;
 }
 const hasMark = (level: Level, id: CellMarkId): boolean => marks(level)?.includes(id) ?? false;
 const isPinata = (level: Level): boolean => LEVEL_SPECS.find((s) => s.id === level.id)?.pattern === 'pinata';
-/** Normal and bonus levels carry rocket cubes when the shape is big enough (see rocketMark). */
+/** Normal levels carry a listed rocket cube only when the shape is big enough (see rocketMark). */
 function hasRocketCubes(level: Level, mode: GameMode): boolean {
-  if (mode !== 'normal' && mode !== 'bonus') return false;
-  const m = marks(level);
-  if (m && !m.includes('rocket')) return false;
-  return mode === 'bonus' || Math.round(level.voxels.length / BALANCE.items.rocket.cubesPerRocket) > 0;
+  if (!hasMark(level, 'rocket')) return false;
+  if (mode === 'bonus') return true;
+  return mode === 'normal' && Math.round(level.voxels.length / BALANCE.items.rocket.cubesPerRocket) > 0;
 }
 
 const { coinChainWindowSeconds, coinChainMultipliers, timeCubeSeconds, maxTimeSeconds } = BALANCE.bonus;

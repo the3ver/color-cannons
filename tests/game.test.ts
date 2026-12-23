@@ -674,7 +674,7 @@ describe('cannon targeting', () => {
 
 describe('createGame seed override', () => {
   it('uses level.seed by default and produces identical deck + rocketCells for the same explicit seed', () => {
-    const lvl = LEVELS[5]!; // Level 6 has >= 250 cubes so rocketCells is non-empty
+    const lvl = LEVELS[75]!; // Level 76 (volcano world) carries a rocket cube
     const def = createGame(lvl);
     const sameAsLevel = createGame(lvl, { seed: lvl.seed });
     expect(sameAsLevel.rows).toEqual(def.rows);

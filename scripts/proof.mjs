@@ -26,7 +26,8 @@ import {
 const exitGuard = installProofExitGuard();
 
 async function loadProofLevels() {
-  const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  // No HMR websocket: parallel shards would all claim its port.
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
   try {
     const { LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
     const { STORAGE_VERSION } = await vite.ssrLoadModule('/src/ui/storage-version.ts');

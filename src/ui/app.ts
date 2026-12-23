@@ -474,11 +474,12 @@ export class App {
     };
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
-    // Proof helper: turn the shape to a fixed angle (radians); the spin continues from there.
+    // Proof helper: turn the shape to a fixed angle (radians) and hold it there, so a capture does not depend on its duration.
     (window as unknown as { __setShapeAngle?: (angle: number) => void }).__setShapeAngle = (angle: number) => {
       if (!this.state) return;
       this.state.dragAngle += angle - this.state.angle;
       this.state.angle = angle;
+      this.state.dragPauseTicks = Number.MAX_SAFE_INTEGER;
     };
     // Proof helper: projected 2D screen bounding box (CSS px) of the shape at the given or current rotation.
     (

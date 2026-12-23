@@ -2373,14 +2373,14 @@ describe('App (jsdom)', () => {
       expect(viewCalls).toEqual(['resize', 'render dt=0']);
     });
 
-    it('__setShapeAngle turns the shape and the spin continues from there', () => {
+    it('__setShapeAngle turns the shape and holds it there', () => {
       const app = new App(root, { level: 1 }) as unknown as { state: { angle: number } };
       flushFrames(1000);
       w.__setShapeAngle?.(2);
       expect(app.state.angle).toBeCloseTo(2);
       flushFrames(1100);
-      expect(app.state.angle).toBeGreaterThan(2);
-      expect(app.state.angle).toBeLessThan(2.2);
+      expect(Number(root.dataset.tick)).toBeGreaterThan(0);
+      expect(app.state.angle).toBeCloseTo(2);
     });
   });
 

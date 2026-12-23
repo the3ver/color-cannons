@@ -47,7 +47,7 @@ async function loadProofLevels() {
       throw new Error('proof requires fun levels covering resonance and drill');
     }
     const { BALANCE } = await vite.ssrLoadModule('/src/core/balance.ts');
-    const { ITEM_IDS, ITEMS } = await vite.ssrLoadModule('/src/core/items.ts');
+    const { ITEM_IDS, ITEMS, itemsText } = await vite.ssrLoadModule('/src/core/items.ts');
     const { WORLDS } = await vite.ssrLoadModule('/src/levels/worlds.ts');
     const { SPECIAL_LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/special.ts');
     // First level of each world that is not a bonus level (bonus levels skip the shop); Shop C unlocks follow WORLDS.
@@ -84,6 +84,7 @@ async function loadProofLevels() {
       prices: BALANCE.items.prices,
       // Items the shop sells (unlockWorld 0 = not sold yet).
       itemIds: ITEM_IDS.filter((id) => ITEMS[id].unlockWorld > 0),
+      itemsText,
       netMax: BALANCE.items.net.maxCubes,
       worldStarts: WORLDS.map((w) => w.start),
       worlds: WORLDS.map(({ id, name, start, end }) => ({
@@ -118,7 +119,7 @@ async function loadProofLevels() {
 }
 
 const PROOF_LEVELS = await loadProofLevels();
-const itemsText = (counts = {}) => PROOF_LEVELS.itemIds.map((id) => `${id}:${counts[id] ?? 0}`).join(',');
+const { itemsText } = PROOF_LEVELS;
 
 const PORT = Number(process.env.PROOF_PORT ?? 4179);
 const BASE = `http://127.0.0.1:${PORT}/`;

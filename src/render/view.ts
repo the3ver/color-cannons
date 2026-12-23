@@ -142,7 +142,7 @@ export class GameView {
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   private readonly drills = new DrillEffects();
-  private readonly icicles = new DrillEffects(buildIcicleParts(), 0);
+  private readonly icicles = new DrillEffects(buildIcicleParts(), 0, { x: 0, y: -1, z: 0 });
   private readonly water = new FloodWater();
   private readonly laserBeam = new LaserBeam();
   private readonly shockwave = new Shockwave();

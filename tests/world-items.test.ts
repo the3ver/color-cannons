@@ -125,6 +125,17 @@ describe('Eiszapfen (icicle)', () => {
 });
 
 describe('Flutwelle (wave)', () => {
+  it('is blocked and keeps its stock once no cube is left', () => {
+    const lv = block();
+    const s = withItem('wave', { ...lv, voxels: lv.voxels.filter((v) => v.y < 2) });
+    s.inventory.wave = 2;
+    expect(useItem(s, 'wave')).toBe(true);
+    s.events.length = 0;
+    expect(useItem(s, 'wave')).toBe(false);
+    expect(s.events.map((e) => e.type)).toEqual(['blocked']);
+    expect(s.inventory.wave).toBe(1);
+  });
+
   it('removes the two lowest layers, a second one the next two', () => {
     const s = withItem('wave');
     s.inventory.wave = 2;

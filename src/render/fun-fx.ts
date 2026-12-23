@@ -286,10 +286,11 @@ export class DrillEffects {
   readonly object = new THREE.Group();
   private readonly active: ActiveDrill[] = [];
 
-  /** `spin`: turns of the body around its axis in rad/s. */
+  /** `spin`: turns of the body around its axis in rad/s. `flatDir`: flight direction of a tunnel of one cell. */
   constructor(
     private readonly parts: BorerParts = buildDrillParts(),
     private readonly spin = 40,
+    private readonly flatDir: Vec3 = { x: 1, y: 0, z: 0 },
   ) {}
 
   /** Spawns a drill through the tunnel; `removed` cells get their display removal scheduled along the path. */
@@ -298,7 +299,7 @@ export class DrillEffects {
     const a = off(start);
     const b = off(end);
     const dir = b.clone().sub(a);
-    if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+    if (dir.lengthSq() < 1e-6) dir.set(this.flatDir.x, this.flatDir.y, this.flatDir.z);
     dir.normalize();
     const from = a.clone().addScaledVector(dir, -DRILL_LEAD_CELLS - DRILL_ORIGIN_BACK);
     const to = b.clone().addScaledVector(dir, DRILL_LEAD_CELLS - DRILL_ORIGIN_BACK);

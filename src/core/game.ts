@@ -1653,7 +1653,9 @@ function applyInstantEffect(state: GameState, effect: () => boolean): void {
 }
 
 /** Items with their own input function (`recolorCannon`, `tractorBeam`, `colorQuake`), never used via `useItem`. */
-const OWN_INPUT_ITEMS: readonly ItemId[] = ['recolor', 'tractor', 'quake'];
+const OWN_INPUT_ITEMS = ['recolor', 'tractor', 'quake'] as const satisfies readonly ItemId[];
+type OwnInputItem = (typeof OWN_INPUT_ITEMS)[number];
+const hasOwnInput = (item: ItemId): item is OwnInputItem => (OWN_INPUT_ITEMS as readonly ItemId[]).includes(item);
 
 /**
  * Uses an item from the inventory.
@@ -1668,7 +1670,7 @@ const OWN_INPUT_ITEMS: readonly ItemId[] = ['recolor', 'tractor', 'quake'];
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
  * In an item-only mode its own item is infinite (inventory untouched) with a short cooldown, every other item is `blocked`.
  * Rejected (`blocked`) without stock, outside play, for cube items on an empty cell or lock stone, for a joker
- * with all slots full, for a wind that would change nothing, and for `OWN_INPUT_ITEMS`.
+ * with all slots full, for a wind that would change nothing, for a wave without cubes, and for `OWN_INPUT_ITEMS`.
  */
 export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean {
   const modeSpec = itemOnlySpec(state.mode);
@@ -1676,11 +1678,12 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
   const voxel = targetVoxel(state, target);
   if (
     state.status !== 'playing' ||
-    OWN_INPUT_ITEMS.includes(item) ||
+    hasOwnInput(item) ||
     (modeSpec ? !infinite || modeSpec.getCooldown(state) > 0 : state.inventory[item] <= 0) ||
     (ITEMS[item].targeting === 'cube' && !voxel) ||
     (item === 'joker' && firstFreeSlot(state) < 0) ||
-    (item === 'wind' && !canBlowWind(state))
+    (item === 'wind' && !canBlowWind(state)) ||
+    (item === 'wave' && state.grid.count === 0)
   ) {
     state.events.push({ type: 'blocked' });
     return false;
@@ -1719,8 +1722,10 @@ export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean 
     case 'joker':
       placeJoker(state);
       break;
-    default:
-      throw new Error(`useItem: unhandled item ${item}`);
+    default: {
+      const unhandled: never = item;
+      throw new Error(`useItem: unhandled item ${unhandled}`);
+    }
   }
   if (modeSpec) {
     modeSpec.setCooldown(state, modeSpec.cooldownTicks);

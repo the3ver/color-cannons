@@ -74,4 +74,17 @@ describe('drill schedule', () => {
     expect(meshes).toBe(1);
     fx.dispose();
   });
+
+  it('flies a one-cell tunnel along the given fallback direction (icicle through a flat column)', () => {
+    const fx = new DrillEffects(undefined, 0, { x: 0, y: -1, z: 0 });
+    const cell = { x: 1, y: 1, z: 1 };
+    fx.spawn(cell, cell, { x: 3, y: 3, z: 3 });
+    const root = fx.object.children[0]!;
+    const before = root.position.clone();
+    fx.update(DRILL_TRAVEL_SECONDS / 2);
+    const moved = root.position.clone().sub(before);
+    expect(moved.y).toBeLessThan(0);
+    expect(moved.x).toBeCloseTo(0);
+    expect(moved.z).toBeCloseTo(0);
+  });
 });

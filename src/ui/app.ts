@@ -343,7 +343,8 @@ export class App {
   private last = 0;
   /** JS time of the previous frame (ms), fed to the pixel-ratio controller before the next render. */
   private lastCpuMs = 0;
-  private skipRender = false;
+  /** Proof hooks: no WebGL draw in the frame loop (`__setSkipRender`, preset per page with `__skipRenderAtStart`). */
+  private skipRender = (window as unknown as { __skipRenderAtStart?: boolean }).__skipRenderAtStart === true;
   private paused = false;
   private lifecyclePaused = false;
   private settings: Settings;
@@ -413,7 +414,7 @@ export class App {
     // Rotation, split screen and screen changes (game shown, board hidden) move the stage: redraw right away,
     // since resizing clears the canvas.
     if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(() => this.redraw());
+      const ro = new ResizeObserver(() => this.redraw(!this.skipRender));
       for (const e of [this.root, this.gameScreen, this.boardEl, this.itemBar]) ro.observe(e);
     }
     window.addEventListener('pagehide', () => this.pvpSession?.leave());
@@ -473,6 +474,12 @@ export class App {
     };
     // Proof helper: draw the current state again at the current size and pixel ratio, without advancing time.
     (window as unknown as { __redraw?: () => void }).__redraw = () => this.redraw();
+    // Proof helper: turn the shape to a fixed angle (radians); the spin continues from there.
+    (window as unknown as { __setShapeAngle?: (angle: number) => void }).__setShapeAngle = (angle: number) => {
+      if (!this.state) return;
+      this.state.dragAngle += angle - this.state.angle;
+      this.state.angle = angle;
+    };
     // Proof helper: projected 2D screen bounding box (CSS px) of the shape at the given or current rotation.
     (
       window as unknown as {
@@ -712,9 +719,9 @@ export class App {
     if (this.paused) anim.pause?.();
   }
 
-  private redraw(): void {
+  private redraw(draw = true): void {
     this.resize();
-    if (this.state) this.view.render(Math.min(1, this.acc / DT), 0, this.slotOrigins, this.itemOrigins, true);
+    if (this.state) this.view.render(Math.min(1, this.acc / DT), 0, this.slotOrigins, this.itemOrigins, draw);
   }
 
   private resize(): void {

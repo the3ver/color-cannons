@@ -12,7 +12,7 @@ import {
   useItem,
   type GameState,
 } from '../src/core/game';
-import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, MIN_ITEM_PRICE, parseInventory } from '../src/core/items';
+import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, minItemPrice, parseInventory } from '../src/core/items';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 
 function makeMultiColorBox(size = 5): Level {
@@ -50,31 +50,31 @@ describe('items catalog', () => {
   it('defines rocket (60), turbo (50), joker (70), and decay (80)', () => {
     // Prices moved to BALANCE; order by price.
     expect(ITEM_IDS).toEqual([
-      'turbo',
-      'rocket',
-      'joker',
-      'recolor',
-      'tractor',
       'decay',
-      'net',
+      'recolor',
       'wind',
+      'joker',
+      'turbo',
       'icicle',
+      'rocket',
       'wave',
-      'quake',
+      'tractor',
+      'net',
       'laser',
+      'quake',
     ]);
     expect(ITEMS.decay).toMatchObject({ name: 'Blüten-Sporen', price: 300, targeting: 'cube' });
-    expect(ITEMS.rocket.price).toBe(180);
-    expect(ITEMS.turbo.price).toBe(150);
-    expect(ITEMS.joker.price).toBe(220);
-    expect(ITEMS.recolor.price).toBe(250);
-    expect(ITEMS.tractor.price).toBe(300);
+    expect(ITEMS.rocket.price).toBe(1400);
+    expect(ITEMS.turbo.price).toBe(900);
+    expect(ITEMS.joker.price).toBe(900);
+    expect(ITEMS.recolor.price).toBe(400);
+    expect(ITEMS.tractor.price).toBe(1500);
     expect(ITEMS.tractor.name).toBe('Traktorstrahl');
     expect(ITEMS.tractor.targeting).toBe('slot');
-    expect(ITEMS.net.price).toBe(400);
+    expect(ITEMS.net.price).toBe(1900);
     expect(ITEMS.net.name).toBe('Fischernetz');
     expect(ITEMS.net.targeting).toBe('cube');
-    expect(ITEMS.quake.price).toBe(2000);
+    expect(ITEMS.quake.price).toBe(4000);
     expect(emptyInventory()).toEqual(Object.fromEntries(ITEM_IDS.map((id) => [id, 0])));
   });
 
@@ -94,12 +94,12 @@ describe('items catalog', () => {
 
   it('computes cheapest item price from ITEMS and checks affordability at the exact boundary', () => {
     const cheapest = Math.min(...ITEM_IDS.map((id) => ITEMS[id].price));
-    expect(MIN_ITEM_PRICE).toBe(cheapest);
-    expect(MIN_ITEM_PRICE).toBe(150);
+    expect(minItemPrice()).toBe(cheapest);
+    expect(minItemPrice()).toBe(300);
     expect(canAffordAnyItem(0)).toBe(false);
-    expect(canAffordAnyItem(MIN_ITEM_PRICE - 1)).toBe(false);
-    expect(canAffordAnyItem(MIN_ITEM_PRICE)).toBe(true);
-    expect(canAffordAnyItem(MIN_ITEM_PRICE + 1)).toBe(true);
+    expect(canAffordAnyItem(minItemPrice() - 1)).toBe(false);
+    expect(canAffordAnyItem(minItemPrice())).toBe(true);
+    expect(canAffordAnyItem(minItemPrice() + 1)).toBe(true);
   });
 });
 

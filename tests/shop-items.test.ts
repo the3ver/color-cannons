@@ -12,10 +12,9 @@ import {
   type GameEvent,
   type GameState,
 } from '../src/core/game';
-import { ITEM_IDS, ITEMS, canAffordAnyItem, minItemPrice } from '../src/core/items';
+import { ITEM_IDS, ITEMS, canAffordAnyItem, itemsOfWorld, minItemPrice } from '../src/core/items';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { WORLDS } from '../src/levels/worlds';
-import { itemUnlocked, itemWorldExists, unlockedItemIds, unlockWorldStart } from '../src/ui/shop-unlock';
 
 function level(voxels: Voxel[], size = { x: 6, y: 6, z: 6 }, kind: Level['kind'] = 'fun'): Level {
   return { format: 1, id: 1, name: 'shop', size, voxels, seed: 11, kind };
@@ -46,89 +45,39 @@ function cannonsOf(s: GameState, color: ColorId): number {
 describe('shop prices and unlocks (data)', () => {
   it('prices follow the Shop C table and the shop lists items by price', () => {
     expect(BALANCE.items.prices).toEqual({
-      turbo: 150,
-      rocket: 180,
-      joker: 220,
-      recolor: 250,
-      tractor: 300,
-      net: 400,
-      quake: 2000,
       decay: 300,
+      recolor: 400,
       wind: 600,
+      joker: 900,
       icicle: 1000,
+      quake: 4000,
+      turbo: 900,
+      rocket: 1400,
       wave: 1500,
+      net: 1900,
+      tractor: 1500,
       laser: 2200,
     });
     const prices = ITEM_IDS.map((id) => ITEMS[id].price);
     expect(prices).toEqual([...prices].sort((a, b) => a - b));
   });
 
-  it('every item unlocks with the first level of its world, read from WORLDS', () => {
-    expect(ITEM_IDS.map((id) => [id, ITEMS[id].unlockWorld])).toEqual([
-      ['turbo', 2],
-      ['rocket', 1],
-      ['joker', 1],
-      ['recolor', 2],
-      ['tractor', 6],
-      ['decay', 0],
-      ['net', 5],
-      ['wind', 0],
-      ['icicle', 0],
-      ['wave', 0],
-      ['quake', 3],
-      ['laser', 0],
+  it('every world has exactly two items of its own, cheapest first, and no item is without a world', () => {
+    expect(WORLDS.map((w) => itemsOfWorld(w.id))).toEqual([
+      ['decay', 'recolor'],
+      ['wind', 'joker'],
+      ['icicle', 'quake'],
+      ['turbo', 'rocket'],
+      ['wave', 'net'],
+      ['tractor', 'laser'],
     ]);
-    for (const id of ITEM_IDS) {
-      if (itemWorldExists(id)) expect(unlockWorldStart(id)).toBe(WORLDS[ITEMS[id].unlockWorld - 1]!.start);
-    }
-  });
-
-  it('Traktorstrahl unlocks with the first level of world 6 (126), never before the world exists', () => {
-    const open = (upTo: number) => (id: number) => id <= upTo;
-    if (itemWorldExists('tractor')) {
-      expect(unlockWorldStart('tractor')).toBe(126);
-      expect(itemUnlocked('tractor', open(125))).toBe(false);
-      expect(itemUnlocked('tractor', open(126))).toBe(true);
-      expect(unlockedItemIds(open(126))).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'tractor', 'net', 'quake']);
-    } else {
-      // Until world 6 (Weltraum) is in WORLDS the tractor beam stays out of the shop, whatever is open.
-      expect(itemUnlocked('tractor', () => true)).toBe(false);
-      expect(unlockedItemIds(() => true)).not.toContain('tractor');
-    }
-  });
-
-  it('Fischernetz unlocks with the first level of world 5 (101), never before the world exists', () => {
-    const open = (upTo: number) => (id: number) => id <= upTo;
-    if (itemWorldExists('net')) {
-      expect(unlockWorldStart('net')).toBe(101);
-      expect(itemUnlocked('net', open(100))).toBe(false);
-      expect(itemUnlocked('net', open(101))).toBe(true);
-      expect(unlockedItemIds(open(101))).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'net', 'quake']);
-    } else {
-      // Until world 5 (Korallenriff) is in WORLDS the net stays out of the shop, whatever is open.
-      expect(itemUnlocked('net', () => true)).toBe(false);
-      expect(unlockedItemIds(() => true)).not.toContain('net');
-    }
-  });
-
-  it('world 1 sells rocket and joker, world 2 adds turbo and recolor, world 3 adds quake', () => {
-    const open = (upTo: number) => (id: number) => id <= upTo;
-    const ids = (upTo: number) => unlockedItemIds(open(upTo));
-    expect(ids(1)).toEqual(['rocket', 'joker']);
-    expect(ids(WORLDS[1]!.start - 1)).toEqual(['rocket', 'joker']);
-    expect(ids(WORLDS[1]!.start)).toEqual(['turbo', 'rocket', 'joker', 'recolor']);
-    expect(ids(WORLDS[2]!.start)).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'quake']);
-    expect(itemUnlocked('quake', open(WORLDS[2]!.start - 1))).toBe(false);
-  });
-
-  it('items without a world (unlockWorld 0) are never sold', () => {
-    for (const id of ['decay', 'wind', 'icicle', 'wave', 'laser'] as const) expect(unlockedItemIds(() => true)).not.toContain(id);
+    expect(WORLDS.flatMap((w) => itemsOfWorld(w.id)).sort()).toEqual([...ITEM_IDS].sort());
   });
 
   it('skipping the shop looks only at unlocked items', () => {
-    expect(minItemPrice(['rocket', 'joker'])).toBe(BALANCE.items.prices.rocket);
-    expect(canAffordAnyItem(BALANCE.items.prices.turbo, ['rocket', 'joker'])).toBe(false);
-    expect(canAffordAnyItem(BALANCE.items.prices.rocket, ['rocket', 'joker'])).toBe(true);
+    expect(minItemPrice(['decay', 'recolor'])).toBe(BALANCE.items.prices.decay);
+    expect(canAffordAnyItem(BALANCE.items.prices.decay - 1, ['decay', 'recolor'])).toBe(false);
+    expect(canAffordAnyItem(BALANCE.items.prices.decay, ['decay', 'recolor'])).toBe(true);
     expect(canAffordAnyItem(0, [])).toBe(false);
   });
 });

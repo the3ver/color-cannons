@@ -70,7 +70,7 @@ export const TUTORIAL_LEVELS: readonly TutorialLevelSpec[] = [
     level: {
       format: 1,
       id: 303,
-      name: 'Raketen',
+      name: 'Blüten-Sporen',
       size: { x: 4, y: 3, z: 4 },
       voxels: buildBox({ x: 4, y: 3, z: 4 }, (_x, y) => (y === 2 ? RED : y === 1 ? YELLOW : BLUE)),
       seed: 103,

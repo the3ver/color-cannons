@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCE } from '../src/core/balance';
 import { botAct, newBotMemory } from '../src/core/bot';
 import { createGame, PLACE_TICKS, SLOT_COUNT, step, tapFront, tractorBeam, useItem, type GameState } from '../src/core/game';
 import { ITEMS } from '../src/core/items';
 import type { ColorId, Level, Voxel } from '../src/core/types';
-import { itemUnlocked, itemWorldExists } from '../src/ui/shop-unlock';
 
 function stripes(colors: ColorId[] = [0, 1, 2], mechanics?: Level['mechanics']): Level {
   const voxels: Voxel[] = [];
@@ -160,12 +158,7 @@ describe('Traktorstrahl (tractorBeam)', () => {
     expect(s.inventory.tractor).toBe(5);
   });
 
-  it('has price 300, targeting slot, unlockWorld 6, and stays hidden until world 6 exists', () => {
-    expect(BALANCE.items.prices.tractor).toBe(300);
-    expect(ITEMS.tractor.targeting).toBe('slot');
-    expect(ITEMS.tractor.unlockWorld).toBe(6);
-    if (!itemWorldExists('tractor')) {
-      expect(itemUnlocked('tractor', () => true)).toBe(false);
-    }
+  it('has price 1500, targeting slot and belongs to world 6', () => {
+    expect(ITEMS.tractor).toMatchObject({ price: 1500, targeting: 'slot', world: 6 });
   });
 });

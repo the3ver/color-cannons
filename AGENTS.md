@@ -21,7 +21,7 @@ src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
 src/core/balance.ts Zentrale Balancing-Konfiguration (`BALANCE`: Timings, Feuerrate, Dreh-/Ziehgeschwindigkeit, Lanes, Deck, Shop-Preise, Items, Münzformel, Spezial-Level)
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/discard/useItem/setAiming, Ereignisse
-src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung, `unlockWorld`, Reihenfolge `ITEM_IDS` nach Preis), `Inventory`, `parseInventory`, `SporeItemId`
+src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung, `world` = einzige Welt des Items, Reihenfolge `ITEM_IDS` nach Preis), `itemsOfWorld`, `Inventory`, `parseInventory`
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
 src/pvp/     Online-PvP: Protokoll, Raumcodes, STUN-ICE-Config, Transport-Interface + Trystero-/BroadcastChannel-Transports (`?pvpTransport=broadcast`), Session-Zustandsautomat (ohne Three.js/DOM)
 src/render/  Three.js-Ansicht (GameView), liest GameState; `framing.ts`: Kamera-Rahmung (FOV, View-Offset) als reine Funktion

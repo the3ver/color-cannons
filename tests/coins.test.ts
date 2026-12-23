@@ -129,18 +129,18 @@ describe('wallet storage', () => {
   });
 
   it('buys items when coins are sufficient and persists to wallet.v1.items', () => {
-    const s = memoryStorage({ [WALLET_KEY]: JSON.stringify({ coins: 1000, items: {} }) });
+    const s = memoryStorage({ [WALLET_KEY]: JSON.stringify({ coins: 4000, items: {} }) });
 
-    const r1 = buyItem(s, 'rocket'); // 180
-    expect(r1).toEqual({ ok: true, wallet: { coins: 820, items: { rocket: 1 } } });
+    const r1 = buyItem(s, 'rocket'); // 1400
+    expect(r1).toEqual({ ok: true, wallet: { coins: 2600, items: { rocket: 1 } } });
 
-    const r2 = buyItem(s, 'turbo'); // 150
-    expect(r2).toEqual({ ok: true, wallet: { coins: 670, items: { rocket: 1, turbo: 1 } } });
+    const r2 = buyItem(s, 'turbo'); // 900
+    expect(r2).toEqual({ ok: true, wallet: { coins: 1700, items: { rocket: 1, turbo: 1 } } });
 
-    const r3 = buyItem(s, 'joker'); // 220
-    expect(r3).toEqual({ ok: true, wallet: { coins: 450, items: { rocket: 1, turbo: 1, joker: 1 } } });
+    const r3 = buyItem(s, 'joker'); // 900
+    expect(r3).toEqual({ ok: true, wallet: { coins: 800, items: { rocket: 1, turbo: 1, joker: 1 } } });
 
-    expect(loadWallet(s)).toEqual({ coins: 450, items: { rocket: 1, turbo: 1, joker: 1 } });
+    expect(loadWallet(s)).toEqual({ coins: 800, items: { rocket: 1, turbo: 1, joker: 1 } });
   });
 
   it('rejects purchase without enough coins and leaves storage unchanged', () => {
@@ -161,13 +161,11 @@ describe('wallet storage', () => {
   });
 });
 
-describe('wallet with retired items', () => {
-  it('an old wallet with a decay count loads, ignores decay and writes it away with the next change', () => {
-    const s = memoryStorage({ [WALLET_KEY]: JSON.stringify({ coins: 500, items: { rocket: 2, decay: 3, laser: 1 } }) });
-    expect(loadWallet(s)).toEqual({ coins: 500, items: { rocket: 2, laser: 1 } });
-    expect(walletInventory(loadWallet(s))).toEqual({ ...emptyInventory(), rocket: 2, laser: 1 });
-    buyItem(s, 'turbo');
-    expect(s.getItem(WALLET_KEY)).not.toContain('decay');
-    expect(JSON.parse(s.getItem(WALLET_KEY)!)).toEqual({ coins: 350, items: { rocket: 2, laser: 1, turbo: 1 } });
+describe('wallet stock per world', () => {
+  it('walletInventory loads only the asked items, the rest stays in the wallet', () => {
+    const s = memoryStorage({ [WALLET_KEY]: JSON.stringify({ coins: 0, items: { rocket: 2, decay: 3 } }) });
+    expect(walletInventory(loadWallet(s), ['decay', 'recolor'])).toEqual({ ...emptyInventory(), decay: 3 });
+    changeItemCount(s, 'decay', -1);
+    expect(loadWallet(s).items).toEqual({ rocket: 2, decay: 2 });
   });
 });

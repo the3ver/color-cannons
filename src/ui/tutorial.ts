@@ -7,9 +7,9 @@ export type TutorialStepId =
   | 't1-free'
   | 't2-drag-shape'
   | 't2-free'
-  | 'shop-buy-rocket'
+  | 'shop-buy-item'
   | 'shop-start'
-  | 't3-use-rocket'
+  | 't3-use-item'
   | 't3-free'
   | 'done';
 
@@ -20,7 +20,7 @@ export type TutorialTarget =
   | { kind: 'shop-start' }
   | { kind: 'item-slot'; item: ItemId };
 
-export type TutorialMotion = 'tap' | 'drag-shape' | 'drag-rocket';
+export type TutorialMotion = 'tap' | 'drag-shape' | 'drag-item';
 
 export interface TutorialStepSpec {
   readonly id: TutorialStepId;
@@ -98,8 +98,11 @@ export function shouldAutoStartTutorial(storage: Pick<Storage, 'getItem'>, clear
   return clearedLevelCount === 0 && loadTutorialRecord(storage) === null;
 }
 
-/** Exact coin grant for the guided tutorial shop step (always equals rocket price). */
-export const TUTORIAL_SHOP_COINS = ITEMS.rocket.price;
+/** Item the tutorial sells and lets the player try: dragged onto a cube. */
+export const TUTORIAL_ITEM: ItemId = 'decay';
+
+/** Exact coin grant for the guided tutorial shop step (always equals the price of `TUTORIAL_ITEM`). */
+export const TUTORIAL_SHOP_COINS = ITEMS[TUTORIAL_ITEM].price;
 
 /** Cumulative shape rotation/tilt (rad) required to complete `t2-drag-shape`. */
 export const TUTORIAL_DRAG_THRESHOLD_RAD = 0.35;
@@ -145,13 +148,13 @@ export const TUTORIAL_STEPS: Readonly<Record<TutorialStepId, TutorialStepSpec>> 
     motion: null,
     text: null,
   },
-  'shop-buy-rocket': {
-    id: 'shop-buy-rocket',
+  'shop-buy-item': {
+    id: 'shop-buy-item',
     screen: 'shop',
     stage: 2,
-    target: { kind: 'shop-buy', item: 'rocket' },
+    target: { kind: 'shop-buy', item: TUTORIAL_ITEM },
     motion: 'tap',
-    text: 'Hier kannst du für Münzen eine Rakete kaufen. Tippe zum Kaufen!',
+    text: 'Hier kannst du für Münzen Blüten-Sporen kaufen. Tippe zum Kaufen!',
   },
   'shop-start': {
     id: 'shop-start',
@@ -159,15 +162,15 @@ export const TUTORIAL_STEPS: Readonly<Record<TutorialStepId, TutorialStepSpec>> 
     stage: 2,
     target: { kind: 'shop-start' },
     motion: 'tap',
-    text: 'Tippe auf Start, um die Rakete auszuprobieren.',
+    text: 'Tippe auf Start, um die Blüten-Sporen auszuprobieren.',
   },
-  't3-use-rocket': {
-    id: 't3-use-rocket',
+  't3-use-item': {
+    id: 't3-use-item',
     screen: 'game',
     stage: 3,
-    target: { kind: 'item-slot', item: 'rocket' },
-    motion: 'drag-rocket',
-    text: 'Ziehe die Rakete auf die Form und lass über einem Würfel los!',
+    target: { kind: 'item-slot', item: TUTORIAL_ITEM },
+    motion: 'drag-item',
+    text: 'Ziehe die Blüten-Sporen auf die Form und lass über einem Würfel los!',
   },
   't3-free': {
     id: 't3-free',
@@ -215,12 +218,12 @@ export function isTutorialActionAllowed(state: TutorialState, action: TutorialAc
       return action.type === 'tapFront' && action.column === 1;
     case 't2-drag-shape':
       return action.type === 'dragShape';
-    case 'shop-buy-rocket':
-      return action.type === 'shopBuy' && action.item === 'rocket';
+    case 'shop-buy-item':
+      return action.type === 'shopBuy' && action.item === TUTORIAL_ITEM;
     case 'shop-start':
       return action.type === 'shopStart';
-    case 't3-use-rocket':
-      return (action.type === 'aimItem' || action.type === 'useItem') && action.item === 'rocket';
+    case 't3-use-item':
+      return (action.type === 'aimItem' || action.type === 'useItem') && action.item === TUTORIAL_ITEM;
     case 't1-free':
     case 't2-free':
     case 't3-free':
@@ -272,40 +275,40 @@ export function advanceTutorial(state: TutorialState, action: TutorialAction): T
       if (action.type === 'winNext') {
         return {
           ...state,
-          step: 'shop-buy-rocket',
+          step: 'shop-buy-item',
           wallet: { coins: TUTORIAL_SHOP_COINS, items: emptyInventory() },
         };
       }
       return state;
 
-    case 'shop-buy-rocket': {
-      if (action.type !== 'shopBuy' || action.item !== 'rocket') return state;
-      const price = ITEMS.rocket.price;
+    case 'shop-buy-item': {
+      if (action.type !== 'shopBuy' || action.item !== TUTORIAL_ITEM) return state;
+      const price = ITEMS[TUTORIAL_ITEM].price;
       if (state.wallet.coins < price) return state;
       return {
         ...state,
         step: 'shop-start',
         wallet: {
           coins: state.wallet.coins - price,
-          items: { ...state.wallet.items, rocket: state.wallet.items.rocket + 1 },
+          items: { ...state.wallet.items, [TUTORIAL_ITEM]: state.wallet.items[TUTORIAL_ITEM] + 1 },
         },
       };
     }
 
     case 'shop-start':
       if (action.type === 'shopStart') {
-        return { ...state, step: 't3-use-rocket', stage: 3 };
+        return { ...state, step: 't3-use-item', stage: 3 };
       }
       return state;
 
-    case 't3-use-rocket':
-      if (action.type === 'useItem' && action.item === 'rocket') {
+    case 't3-use-item':
+      if (action.type === 'useItem' && action.item === TUTORIAL_ITEM) {
         return {
           ...state,
           step: 't3-free',
           wallet: {
             coins: state.wallet.coins,
-            items: { ...state.wallet.items, rocket: Math.max(0, state.wallet.items.rocket - 1) },
+            items: { ...state.wallet.items, [TUTORIAL_ITEM]: Math.max(0, state.wallet.items[TUTORIAL_ITEM] - 1) },
           },
         };
       }

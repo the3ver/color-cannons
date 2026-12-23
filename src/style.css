@@ -2814,8 +2814,8 @@ button {
   animation: tutorial-drag-shape 1.8s ease-in-out infinite;
 }
 
-.tutorial-ring[data-motion='drag-rocket'] {
-  animation: tutorial-drag-rocket 1.7s ease-in-out infinite;
+.tutorial-ring[data-motion='drag-item'] {
+  animation: tutorial-drag-item 1.7s ease-in-out infinite;
 }
 
 .tutorial-ring.nudge {
@@ -2877,7 +2877,7 @@ button {
   }
 }
 
-@keyframes tutorial-drag-rocket {
+@keyframes tutorial-drag-item {
   0% {
     transform: translate(0, 0) scale(0.95);
     opacity: 0.4;
@@ -3722,7 +3722,7 @@ button {
   border-right: 0;
 }
 
-/* ---------- Umfärber and Farb-Beben: choice dialog ---------- */
+/* ---------- Umfärber and Frost-Bruch: choice dialog ---------- */
 
 .item-slot.picking {
   transform: scale(0.92);

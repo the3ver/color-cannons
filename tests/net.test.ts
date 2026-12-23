@@ -35,9 +35,9 @@ function netEvent(s: GameState): NetEvent {
 const key = (v: { x: number; y: number; z: number }) => `${v.x},${v.y},${v.z}`;
 
 describe('Fischernetz (net)', () => {
-  it('balance: price 400, world 5, at most 40 cubes', () => {
-    expect(BALANCE.items.prices.net).toBe(400);
-    expect(BALANCE.items.unlockWorld.net).toBe(5);
+  it('balance: price 1900, world 5, at most 40 cubes', () => {
+    expect(BALANCE.items.prices.net).toBe(1900);
+    expect(BALANCE.items.world.net).toBe(5);
     expect(NET_MAX_CUBES).toBe(40);
   });
 

@@ -89,33 +89,21 @@ export function extractLiteralProofLevelIds(source: string): number[] {
 
 export interface SectionInfo {
   id: string;
-  /** Id of the section whose end state this one starts from. */
-  after?: string;
 }
 
-/**
- * Sections to run, in their order. `only` null = all. Otherwise the selected ids plus `baseIds`
- * (always run). A section whose `after` section does not run gets `setup: true` and sets its
- * start state itself.
- */
+/** Sections to run, in their order. `only` null = all. Otherwise the selected ids plus `baseIds` (always run). */
 export function planSections<T extends SectionInfo>(
   sections: readonly T[],
   only: ReadonlySet<string> | null,
   baseIds: readonly string[],
-): Array<{ section: T; setup: boolean }> {
+): T[] {
   if (only) {
     const known = new Set(sections.map((s) => s.id));
     const unknown = [...only].filter((id) => !known.has(id));
     if (unknown.length) throw new Error(`unknown proof section(s): ${unknown.join(', ')} (known: ${[...known].join(', ')})`);
   }
   const wanted = only ? new Set([...baseIds, ...only]) : null;
-  const picked = sections.filter((s) => !wanted || wanted.has(s.id));
-  const ran = new Set<string>();
-  return picked.map((section) => {
-    const setup = section.after !== undefined && !ran.has(section.after);
-    ran.add(section.id);
-    return { section, setup };
-  });
+  return sections.filter((s) => !wanted || wanted.has(s.id));
 }
 
 function pidAlive(pid: number): boolean {

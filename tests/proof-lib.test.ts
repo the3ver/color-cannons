@@ -29,24 +29,15 @@ describe('parseOnly', () => {
 });
 
 describe('planSections', () => {
-  const sections = [
-    { id: '1' },
-    { id: '3' },
-    { id: '12' },
-    { id: '13', after: '12' },
-    { id: '14', after: '13' },
-    { id: '15' },
-    { id: '15' },
-  ];
-  const ids = (plan: ReturnType<typeof planSections>) => plan.map((p) => `${p.section.id}${p.setup ? '+setup' : ''}`);
+  const sections = [{ id: '1' }, { id: '3' }, { id: '12' }, { id: '14' }, { id: '15' }, { id: '15' }];
+  const ids = (plan: ReturnType<typeof planSections>) => plan.map((s) => s.id);
 
-  it('runs everything in order without setups when nothing is selected', () => {
-    expect(ids(planSections(sections, null, ['1', '3']))).toEqual(['1', '3', '12', '13', '14', '15', '15']);
+  it('runs everything in order when nothing is selected', () => {
+    expect(ids(planSections(sections, null, ['1', '3']))).toEqual(['1', '3', '12', '14', '15', '15']);
   });
 
-  it('adds the base sections and lets a section without its predecessor set up its own state', () => {
-    expect(ids(planSections(sections, new Set(['14']), ['1', '3']))).toEqual(['1', '3', '14+setup']);
-    expect(ids(planSections(sections, new Set(['13', '14']), ['1', '3']))).toEqual(['1', '3', '13+setup', '14']);
+  it('adds the base sections to a selection, including every entry of one id', () => {
+    expect(ids(planSections(sections, new Set(['14']), ['1', '3']))).toEqual(['1', '3', '14']);
     expect(ids(planSections(sections, new Set(['15']), ['1', '3']))).toEqual(['1', '3', '15', '15']);
   });
 

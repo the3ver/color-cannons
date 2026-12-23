@@ -160,12 +160,8 @@ const printTimings = () => {
 
 /** Proof sections in run order. `id` is the number in comments and screenshot names; one id may have several entries. */
 const sections = [];
-/**
- * `ctx`: 'page' (real clock, shared `page`) or 'game' (fake clock, `gp`).
- * `after`/`setup`: the section starts from the end state of section `after`; when that one does not
- * run (`--only`), `setup` creates the start state instead.
- */
-const section = (id, name, ctx, fn, { after, setup } = {}) => sections.push({ id, name, ctx, fn, after, setup });
+/** `ctx`: 'page' (real clock, `page`) or 'game' (fake clock, `gp`). Each section gets a fresh context of that kind. */
+const section = (id, name, ctx, fn) => sections.push({ id, name, ctx, fn });
 
 let browser;
 try {
@@ -296,9 +292,21 @@ try {
         localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
       }
     }, PROOF_LEVELS.storageVersion);
-  const context = await newContext(phone);
-  await seedSeenAll(context);
-  const page = watch(await context.newPage());
+  // Every section starts from its own context (see the runner at the end), so none depends on what ran before it
+  // or on which other sections share its process. `context` and `page` belong to the running 'page' section.
+  let context;
+  let page;
+  const openPage = async () => {
+    context = await newContext(phone);
+    await seedSeenAll(context);
+    page = watch(await context.newPage());
+    await resetStorageTutorialSeen(page);
+  };
+  const closePage = async () => {
+    await context?.close();
+    context = undefined;
+    page = undefined;
+  };
   section('1', 'level-list', 'page', async () => {
     // 1. Level list with some progress.
     await page.goto(BASE);
@@ -7249,18 +7257,16 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
   });
 
   const plan = planSections(sections, only, BASE_SECTIONS);
-  if (only)
-    console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((p) => p.section.id).join(', ')}`);
-  for (const { section: sec, setup } of plan) {
+  if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((s) => s.id).join(', ')}`);
+  for (const sec of plan) {
     exitGuard.setCurrentSection(`${sec.id} ${sec.name}`);
-    if (sec.ctx === 'game' && !gp) await openGame();
-    if (sec.ctx === 'page' && gp) await closeGame();
     await timed(`${sec.id} ${sec.name}`, async () => {
-      if (setup) await sec.setup();
+      await (sec.ctx === 'game' ? openGame() : openPage());
       await sec.fn();
     });
+    await closeGame();
+    await closePage();
   }
-  await closeGame();
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   exitGuard.markCompleted();

@@ -89,33 +89,111 @@ export function extractLiteralProofLevelIds(source: string): number[] {
 
 export interface SectionInfo {
   id: string;
-  /** Id of the section whose end state this one starts from. */
-  after?: string;
 }
 
-/**
- * Sections to run, in their order. `only` null = all. Otherwise the selected ids plus `baseIds`
- * (always run). A section whose `after` section does not run gets `setup: true` and sets its
- * start state itself.
- */
+/** Sections to run, in their order. `only` null = all. Otherwise the selected ids plus `baseIds` (always run). */
 export function planSections<T extends SectionInfo>(
   sections: readonly T[],
   only: ReadonlySet<string> | null,
   baseIds: readonly string[],
-): Array<{ section: T; setup: boolean }> {
+): T[] {
   if (only) {
     const known = new Set(sections.map((s) => s.id));
     const unknown = [...only].filter((id) => !known.has(id));
     if (unknown.length) throw new Error(`unknown proof section(s): ${unknown.join(', ')} (known: ${[...known].join(', ')})`);
   }
   const wanted = only ? new Set([...baseIds, ...only]) : null;
-  const picked = sections.filter((s) => !wanted || wanted.has(s.id));
-  const ran = new Set<string>();
-  return picked.map((section) => {
-    const setup = section.after !== undefined && !ran.has(section.after);
-    ran.add(section.id);
-    return { section, setup };
+  return sections.filter((s) => !wanted || wanted.has(s.id));
+}
+
+/** Processes of a full run; `--only` stays in one process. */
+export const DEFAULT_SHARDS = 3;
+
+/** Set by the parent for each child process: `"<index>/<count>"`, 0-based index. */
+export function parseShard(env: string | undefined): { index: number; count: number } | null {
+  if (env === undefined || env === '') return null;
+  const m = /^(\d+)\/(\d+)$/.exec(env);
+  const index = Number(m?.[1]);
+  const count = Number(m?.[2]);
+  if (!m || index >= count) throw new Error(`invalid PROOF_SHARD "${env}" (expected <index>/<count>, index < count)`);
+  return { index, count };
+}
+
+/** How many processes to start: `PROOF_SHARDS=n`, else 1 with `--only` and `DEFAULT_SHARDS` for the full run. */
+export function shardCount(env: string | undefined, only: ReadonlySet<string> | null): number {
+  if (env === undefined || env === '') return only ? 1 : DEFAULT_SHARDS;
+  const n = Number(env);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`invalid PROOF_SHARDS "${env}" (expected a positive integer)`);
+  return n;
+}
+
+/**
+ * Splits `items` into `count` shards of about equal total weight (longest first onto the lightest shard).
+ * Deterministic, so every child computes the same split; each shard keeps the order of `items`.
+ */
+export function splitShards<T>(items: readonly T[], count: number, weight: (item: T) => number): T[][] {
+  const owner = new Array<number>(items.length);
+  const load = new Array<number>(count).fill(0);
+  const order = items.map((_, i) => i).sort((a, b) => weight(items[b]!) - weight(items[a]!) || a - b);
+  for (const i of order) {
+    const k = load.indexOf(Math.min(...load));
+    owner[i] = k;
+    load[k]! += weight(items[i]!);
+  }
+  return load.map((_, k) => items.filter((_, i) => owner[i] === k));
+}
+
+export interface SectionTiming {
+  label: string;
+  s: number;
+}
+
+/** What a child process reports back to the parent. */
+export interface ShardResult {
+  completed: boolean;
+  timings: SectionTiming[];
+  /** Sections of this shard that did not finish (the first failed one and everything after it). */
+  notRun: string[];
+}
+
+/** One message per shard that did not run through; empty = the whole run is green. */
+export function shardFailures(shards: ReadonlyArray<{ code: number | null; result: ShardResult | null }>): string[] {
+  return shards.flatMap(({ code, result }, i) => {
+    if (code === 0 && result?.completed) return [];
+    const open = result?.notRun.length ? `, not finished: ${result.notRun.join(', ')}` : result ? '' : ', no result';
+    return [`shard ${i + 1}/${shards.length} failed (exit ${code ?? 'signal'}${open})`];
   });
+}
+
+/** Duration table, slowest first, with the wall-clock `total` as last line. */
+export function formatTimings(timings: readonly SectionTiming[], total: number): string[] {
+  const w = Math.max('total'.length, ...timings.map((t) => t.label.length));
+  const row = (label: string, s: number) => `[proof]   ${label.padEnd(w)}  ${s.toFixed(1).padStart(6)}`;
+  return [
+    '[proof] durations (s), slowest first:',
+    ...[...timings].sort((a, b) => b.s - a.s).map((t) => row(t.label, t.s)),
+    row('total', total),
+  ];
+}
+
+interface PausablePage {
+  evaluate(fn: () => number): Promise<number>;
+  clock: { pauseAt(time: number): Promise<unknown> };
+}
+
+/**
+ * Pauses an installed fake clock just ahead of its current time. The clock keeps running until then, so under
+ * load the round trip between reading the time and `pauseAt` can overtake the target; retry with a wider margin.
+ */
+export async function pauseClock(page: PausablePage, attempts = 6): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 250 * 2 ** (attempt - 1));
+      return;
+    } catch (e) {
+      if (attempt >= attempts || !String(e).includes('fast-forward to the past')) throw e;
+    }
+  }
 }
 
 function pidAlive(pid: number): boolean {

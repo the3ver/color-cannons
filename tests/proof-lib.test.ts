@@ -7,11 +7,18 @@ import { describe, expect, it } from 'vitest';
 import {
   acquireLock,
   createProofExitGuard,
+  DEFAULT_SHARDS,
   extractLiteralProofLevelIds,
+  formatTimings,
   parseOnly,
+  parseShard,
+  pauseClock,
   pickMechanicLevels,
   pickProofLevels,
   planSections,
+  shardCount,
+  shardFailures,
+  splitShards,
 } from '../scripts/proof-lib';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
@@ -29,29 +36,109 @@ describe('parseOnly', () => {
 });
 
 describe('planSections', () => {
-  const sections = [
-    { id: '1' },
-    { id: '3' },
-    { id: '12' },
-    { id: '13', after: '12' },
-    { id: '14', after: '13' },
-    { id: '15' },
-    { id: '15' },
-  ];
-  const ids = (plan: ReturnType<typeof planSections>) => plan.map((p) => `${p.section.id}${p.setup ? '+setup' : ''}`);
+  const sections = [{ id: '1' }, { id: '3' }, { id: '12' }, { id: '14' }, { id: '15' }, { id: '15' }];
+  const ids = (plan: ReturnType<typeof planSections>) => plan.map((s) => s.id);
 
-  it('runs everything in order without setups when nothing is selected', () => {
-    expect(ids(planSections(sections, null, ['1', '3']))).toEqual(['1', '3', '12', '13', '14', '15', '15']);
+  it('runs everything in order when nothing is selected', () => {
+    expect(ids(planSections(sections, null, ['1', '3']))).toEqual(['1', '3', '12', '14', '15', '15']);
   });
 
-  it('adds the base sections and lets a section without its predecessor set up its own state', () => {
-    expect(ids(planSections(sections, new Set(['14']), ['1', '3']))).toEqual(['1', '3', '14+setup']);
-    expect(ids(planSections(sections, new Set(['13', '14']), ['1', '3']))).toEqual(['1', '3', '13+setup', '14']);
+  it('adds the base sections to a selection, including every entry of one id', () => {
+    expect(ids(planSections(sections, new Set(['14']), ['1', '3']))).toEqual(['1', '3', '14']);
     expect(ids(planSections(sections, new Set(['15']), ['1', '3']))).toEqual(['1', '3', '15', '15']);
   });
 
   it('rejects unknown ids', () => {
     expect(() => planSections(sections, new Set(['99']), ['1'])).toThrow(/unknown proof section\(s\): 99/);
+  });
+});
+
+describe('shards', () => {
+  it('runs --only in one process and the full run in several, PROOF_SHARDS overrides both', () => {
+    expect(shardCount(undefined, null)).toBe(DEFAULT_SHARDS);
+    expect(shardCount('', new Set(['1']))).toBe(1);
+    expect(shardCount('4', new Set(['1']))).toBe(4);
+    expect(() => shardCount('0', null)).toThrow(/PROOF_SHARDS/);
+  });
+
+  it('parses the child variable and rejects nonsense instead of running everything', () => {
+    expect(parseShard(undefined)).toBeNull();
+    expect(parseShard('2/3')).toEqual({ index: 2, count: 3 });
+    expect(() => parseShard('3/3')).toThrow(/PROOF_SHARD/);
+    expect(() => parseShard('1')).toThrow(/PROOF_SHARD/);
+  });
+
+  it('gives every item to exactly one shard, balances by weight and keeps the order', () => {
+    const items = [10, 70, 20, 30, 50, 40];
+    const split = splitShards(items, 3, (n) => n);
+    expect(split).toEqual([
+      [10, 70],
+      [20, 50],
+      [30, 40],
+    ]);
+    expect(splitShards([1], 3, (n) => n)).toEqual([[1], [], []]);
+  });
+
+  it('is red when a shard exits non-zero, does not complete or leaves no result', () => {
+    const ok = { code: 0, result: { completed: true, timings: [], notRun: [] } };
+    expect(shardFailures([ok, ok])).toEqual([]);
+    expect(shardFailures([ok, { code: 1, result: { completed: false, timings: [], notRun: ['20 worlds', '21 bonus'] } }])).toEqual([
+      'shard 2/2 failed (exit 1, not finished: 20 worlds, 21 bonus)',
+    ]);
+    expect(shardFailures([{ code: 0, result: null }])).toEqual(['shard 1/1 failed (exit 0, no result)']);
+    expect(shardFailures([{ code: null, result: null }])).toEqual(['shard 1/1 failed (exit signal, no result)']);
+    expect(shardFailures([{ code: 0, result: { completed: false, timings: [], notRun: [] } }])).toHaveLength(1);
+  });
+
+  it('prints one table over all shards, slowest first, with the wall-clock total', () => {
+    const lines = formatTimings(
+      [
+        { label: '1 a', s: 2 },
+        { label: '2 b', s: 9 },
+      ],
+      10,
+    );
+    expect(lines.map((l) => l.replace(/\s+/g, ' '))).toEqual([
+      '[proof] durations (s), slowest first:',
+      '[proof] 2 b 9.0',
+      '[proof] 1 a 2.0',
+      '[proof] total 10.0',
+    ]);
+  });
+});
+
+describe('pauseClock', () => {
+  /** A fake clock that keeps running: each CDP round trip costs `lagMs` of page time. */
+  const clockPage = (lagMs: number[]) => {
+    let now = 1000;
+    const targets: number[] = [];
+    return {
+      targets,
+      evaluate: async () => now,
+      clock: {
+        pauseAt: async (t: number) => {
+          now += lagMs.shift() ?? 0;
+          if (t < now) throw new Error('clock.pauseAt: Error: Cannot fast-forward to the past');
+          targets.push(t - now);
+        },
+      },
+    };
+  };
+
+  it('retries with a fresh time and a wider margin when a slow round trip overtakes the target', async () => {
+    const page = clockPage([400, 600, 10]);
+    await pauseClock(page);
+    expect(page.targets).toEqual([990]);
+  });
+
+  it('gives up after a few attempts and does not swallow other errors', async () => {
+    await expect(pauseClock(clockPage(new Array(9).fill(1e9)))).rejects.toThrow(/fast-forward to the past/);
+    const broken = { evaluate: async () => 0, clock: { pauseAt: async () => Promise.reject(new Error('page closed')) } };
+    await expect(pauseClock(broken)).rejects.toThrow('page closed');
+  });
+
+  it('is the only way scripts/proof.mjs pauses a clock', () => {
+    expect(readFileSync(resolve('scripts/proof.mjs'), 'utf8')).not.toMatch(/\.pauseAt\(/);
   });
 });
 

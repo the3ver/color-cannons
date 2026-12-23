@@ -134,7 +134,7 @@ describe('tutorial state machine', () => {
 
     // T2 win -> Shop with isolated tutorial wallet
     s = advanceTutorial(s, { type: 'winNext' });
-    expect(s.step).toBe('shop-buy-rocket');
+    expect(s.step).toBe('shop-buy-item');
     expect(s.wallet.coins).toBe(TUTORIAL_SHOP_COINS);
     expect(s.wallet.coins).toBe(ITEMS.rocket.price);
     expect(s.wallet.items.rocket).toBe(0);
@@ -152,7 +152,7 @@ describe('tutorial state machine', () => {
 
     // Start -> T3 rocket step
     s = advanceTutorial(s, { type: 'shopStart' });
-    expect(s.step).toBe('t3-use-rocket');
+    expect(s.step).toBe('t3-use-item');
     expect(s.stage).toBe(3);
     expect(isTutorialActionAllowed(s, { type: 'tapFront', column: 0 })).toBe(false);
     expect(isTutorialActionAllowed(s, { type: 'aimItem', item: 'rocket' })).toBe(true);
@@ -178,9 +178,9 @@ describe('tutorial state machine', () => {
       { step: 't1-free', next: { type: 'winNext' } },
       { step: 't2-drag-shape', next: { type: 'dragShape', deltaRad: 1 } },
       { step: 't2-free', next: { type: 'winNext' } },
-      { step: 'shop-buy-rocket', next: { type: 'shopBuy', item: 'rocket' } },
+      { step: 'shop-buy-item', next: { type: 'shopBuy', item: 'rocket' } },
       { step: 'shop-start', next: { type: 'shopStart' } },
-      { step: 't3-use-rocket', next: { type: 'useItem', item: 'rocket' } },
+      { step: 't3-use-item', next: { type: 'useItem', item: 'rocket' } },
       { step: 't3-free' },
     ];
 

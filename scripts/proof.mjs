@@ -1638,7 +1638,7 @@ try {
     await page.click('.tutorial-win-card .btn:not(.secondary)');
 
     // 16d: Tutorial Shop with isolated rocket-price coins -> buy rocket -> Start -> T3.
-    await page.waitForSelector('#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-rocket"]');
+    await page.waitForSelector('#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-item"]');
     if ((await page.textContent('.shop .coin-balance .coin-amount')) !== String(PRICES.rocket)) {
       throw new Error(`expected tutorial shop coins ${PRICES.rocket}, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
     }
@@ -1654,7 +1654,7 @@ try {
     await page.click('.shop-start');
 
     // 16e: T3 rocket drag prompt (also check 360px layout non-overlap with HUD & item-bar).
-    await page.waitForSelector('#app[data-screen="game"][data-level="t3"][data-tutorial="t3-use-rocket"]');
+    await page.waitForSelector('#app[data-screen="game"][data-level="t3"][data-tutorial="t3-use-item"]');
     await page.setViewportSize({ width: 360, height: 780 });
     await page.waitForTimeout(200);
     const tutOverlap = await page.evaluate(() => {

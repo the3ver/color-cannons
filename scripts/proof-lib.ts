@@ -176,6 +176,26 @@ export function formatTimings(timings: readonly SectionTiming[], total: number):
   ];
 }
 
+interface PausablePage {
+  evaluate(fn: () => number): Promise<number>;
+  clock: { pauseAt(time: number): Promise<unknown> };
+}
+
+/**
+ * Pauses an installed fake clock just ahead of its current time. The clock keeps running until then, so under
+ * load the round trip between reading the time and `pauseAt` can overtake the target; retry with a wider margin.
+ */
+export async function pauseClock(page: PausablePage, attempts = 6): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 250 * 2 ** (attempt - 1));
+      return;
+    } catch (e) {
+      if (attempt >= attempts || !String(e).includes('fast-forward to the past')) throw e;
+    }
+  }
+}
+
 function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);

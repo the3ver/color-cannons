@@ -15,6 +15,7 @@ import {
   installProofExitGuard,
   parseOnly,
   parseShard,
+  pauseClock,
   pickMechanicLevels,
   pickProofLevels,
   planSections,
@@ -175,6 +176,16 @@ const printTimings = (list) => {
   if (list.length) for (const line of formatTimings(list, elapsed())) console.log(line);
 };
 
+const readShardResult = (file) => {
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    console.error(`[proof] unreadable shard result ${file}: ${err.message}`);
+    return null;
+  }
+};
+
 /** Starts one child per shard, forwards their output line by line, and returns the exit code of the whole run. */
 const runShards = async () => {
   const dir = mkdtempSync(join(tmpdir(), 'proof-shards-'));
@@ -190,9 +201,13 @@ const runShards = async () => {
         children.push(child);
         forward(child.stdout, `s${i + 1}`, process.stdout);
         forward(child.stderr, `s${i + 1}`, process.stderr);
-        return new Promise((resolve, reject) => {
-          child.on('error', reject);
-          child.on('close', (code) => resolve({ code, result: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null }));
+        return new Promise((resolve) => {
+          // A shard that cannot start or leaves a broken result file counts as failed, the others still finish.
+          child.on('error', (err) => {
+            console.error(`[proof] shard ${i + 1}: ${err.message}`);
+            resolve({ code: null, result: null });
+          });
+          child.on('close', (code) => resolve({ code, result: readShardResult(file) }));
         });
       }),
     );
@@ -207,8 +222,13 @@ const runShards = async () => {
   }
 };
 if (shards > 1) {
-  const code = await runShards();
-  server.kill();
+  let code = 1;
+  try {
+    code = await runShards();
+  } finally {
+    for (const c of children) c.kill();
+    server.kill();
+  }
   process.exit(code);
 }
 
@@ -555,7 +575,7 @@ try {
   const load = async (query) => {
     await gp.goto(`${BASE}${query}`);
     await gp.waitForSelector('#app[data-screen="game"]');
-    await gp.clock.pauseAt((await gp.evaluate(() => Date.now())) + 250);
+    await pauseClock(gp);
   };
   // Advance the fake clock without WebGL draws (see `newContext`), so SwiftShader never
   // queues intermediate frames and no `gl.readPixels` drain is needed. Running WAAPI animations (card FLIPs,
@@ -3144,7 +3164,7 @@ try {
     try {
       await sp.clock.install({ time: 0 });
       await seedStorage(sp, { wallet: { coins: PRICES.rocket + 40, items: {} }, progress: { stars: { 1: 3 } } });
-      await sp.clock.pauseAt((await sp.evaluate(() => Date.now())) + 250);
+      await pauseClock(sp);
 
       await sp.click('.level-btn[data-level="1"]');
       await sp.waitForSelector('#app[data-screen="shop"]');
@@ -3244,7 +3264,7 @@ try {
       await sp.emulateMedia({ reducedMotion: 'reduce' });
       await sp.clock.resume();
       await seedStorage(sp, { wallet: { coins: PRICES.joker + 50, items: {} }, progress: { stars: { 1: 3 } } });
-      await sp.clock.pauseAt((await sp.evaluate(() => Date.now())) + 250);
+      await pauseClock(sp);
       await sp.click('.level-btn[data-level="1"]');
       await sp.waitForSelector('#app[data-screen="shop"]');
       await sp.click('.shop-buy[data-item="joker"]');
@@ -6152,7 +6172,7 @@ try {
         await p.goto(`${BASE}?level=${comboLevel}&autoplay=1&speed=8`);
         await p.waitForSelector(`#app[data-screen="game"][data-level="${comboLevel}"]`);
         must((await p.locator('.info-dialog').count()) === 0, 'autoplay must not show cards');
-        await p.clock.pauseAt((await p.evaluate(() => Date.now())) + 250);
+        await pauseClock(p);
         let text = '';
         for (let i = 0; i < 600 && !text; i++) {
           await p.clock.runFor(100);
@@ -7338,9 +7358,9 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
 } finally {
   await browser?.close();
   server?.kill();
-  if (shard) {
-    writeFileSync(process.env.PROOF_RESULT, JSON.stringify({ completed: exitGuard.isCompleted(), timings, notRun: pending }));
-  } else {
+  if (!shard) {
     printTimings(timings);
+  } else if (process.env.PROOF_RESULT) {
+    writeFileSync(process.env.PROOF_RESULT, JSON.stringify({ completed: exitGuard.isCompleted(), timings, notRun: pending }));
   }
 }

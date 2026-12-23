@@ -181,6 +181,8 @@ try {
     p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     return p;
   };
+  /** Every proof context comes from here, so defaults for all pages have one place. */
+  const newContext = async (options) => browser.newContext(options);
   // Evidence screenshots at device pixel ratio 2 (824 px wide at 412 CSS px). Playwright fixes the ratio per context,
   // so switch it over CDP for the capture only, redraw the canvas without advancing time (`__redraw`), and clear the override again.
   // Page coordinates (`clip`) stay CSS pixels. `animations: 'disabled'` finishes running animations first.
@@ -288,7 +290,7 @@ try {
         localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
       }
     }, PROOF_LEVELS.storageVersion);
-  const context = await browser.newContext(phone);
+  const context = await newContext(phone);
   await seedSeenAll(context);
   const page = watch(await context.newPage());
   section('1', 'level-list', 'page', async () => {
@@ -469,7 +471,7 @@ try {
   let gameContext;
   let gp;
   const openGame = async () => {
-    gameContext = await browser.newContext(phone);
+    gameContext = await newContext(phone);
     await seedSeenAll(gameContext);
     gp = watch(await gameContext.newPage());
     await gp.clock.install({ time: 0 });
@@ -1892,7 +1894,7 @@ try {
   section('57', 'shop-world3', 'page', async () => {
     // 57. Shop world 3: the Farb-Beben unlock card and shop card show up, price PRICES.quake (2000).
     // Own context: seen.v1, wallet and progress must not leak into later sections.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
@@ -2064,7 +2066,7 @@ try {
       console.log('shop 61: skipped, world 5 not in WORLDS yet (Fischernetz stays locked)');
       return;
     }
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
@@ -3066,7 +3068,7 @@ try {
   section('26', 'shop-feedback', 'page', async () => {
     // 26. Issue #61: Shop purchase & rejection feedback with Fake-Clock mid-animation screenshots,
     // class addition/removal checks, visible coin countdown, and prefers-reduced-motion check.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const sp = watch(await ctx.newPage());
     try {
@@ -3250,7 +3252,7 @@ try {
   section('28', 'level-labels', 'page', async () => {
     // 28. Level labels: every level card (1..LEVEL_COUNT + special) and in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const lp = watch(await ctx.newPage());
     try {
@@ -3798,7 +3800,7 @@ try {
     // 29. Level list world themes: each .world-section carries its data-world (WORLDS) with its themed
     // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d, then 29f..,
     // letter e skipped) and tablet 768x1024 (29e, last world).
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const wp = watch(await ctx.newPage());
     try {
@@ -3884,7 +3886,7 @@ try {
     // 30. World-pill jump: tapping each world pill 1..4 scrolls its .world-header cleanly below
     // the sticky .world-nav (top >= nav.bottom - 1 px) on both phone (412x915) and tablet (768x1024),
     // with safe-area-inset-top 0 px and 48 px (Android status bar / cutout).
-    const ctx = await browser.newContext({ ...phone, reducedMotion: 'reduce' });
+    const ctx = await newContext({ ...phone, reducedMotion: 'reduce' });
     await seedSeenAll(ctx);
     const jp = watch(await ctx.newPage());
     try {
@@ -5420,7 +5422,7 @@ try {
       [phone.viewport, '412'],
       [{ width: 360, height: 780 }, '360'],
     ]) {
-      const ctx = await browser.newContext({ ...phone, viewport });
+      const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       try {
@@ -5532,7 +5534,7 @@ try {
     // The lower value is the reference; the check fails below 75 % of it (0.045), so render noise (+-0.03) passes
     // but a body that no longer shows beside the padlock fails.
     // Own context with fresh storage: nothing from earlier sections (seen.v1, wallet, progress) leaks in.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
@@ -5633,7 +5635,7 @@ try {
     const PULSE_MIN_LUMA_DIFF = 60; // 0..255, mean over the pulsing cells
     const avoid = ['.hud', '.item-bar', '.slots .slot', '.row-front .cell', '.row-back .cell', '.board'];
     const run = async (width, height, tag) => {
-      const ctx = await browser.newContext({ ...phone, viewport: { width, height } });
+      const ctx = await newContext({ ...phone, viewport: { width, height } });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       try {
@@ -5818,7 +5820,7 @@ try {
       if (!cond) throw new Error(`mechanic-tile-icons 53: ${msg}`);
     };
     const open = async (viewport, seen) => {
-      const ctx = await browser.newContext({ ...phone, viewport });
+      const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       await p.goto(BASE);
@@ -5988,7 +5990,7 @@ try {
   section('45', 'mechanic-intro', 'page', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {
-      const ctx = await browser.newContext({ ...phone, viewport });
+      const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
       const p = watch(await ctx.newPage());
       await p.goto(BASE);
@@ -6155,7 +6157,7 @@ try {
 
   section('56', 'color-symbols', 'page', async () => {
     const GLYPH_NAMES = ['circle', 'triangle', 'square', 'diamond', 'star', 'plus'];
-    const ctx = await browser.newContext({ ...phone });
+    const ctx = await newContext({ ...phone });
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -6281,7 +6283,7 @@ try {
   });
 
   section('58', 'hidden-back-row', 'page', async () => {
-    const ctx = await browser.newContext({ ...phone });
+    const ctx = await newContext({ ...phone });
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -6342,7 +6344,7 @@ try {
   });
 
   section('59', 'clam', 'page', async () => {
-    const ctx = await browser.newContext({ ...phone });
+    const ctx = await newContext({ ...phone });
     // Only the clam card is new (rocket cubes already known).
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
@@ -6512,7 +6514,7 @@ try {
 
   section('63', 'cube-seams', 'page', async () => {
     // 63: CUBE_EDGE = 1.0 + 4-way edge plugs seal all seams and corner channels with 0 see-through background pixels.
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -6642,7 +6644,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       [phone.viewport, ''],
       [{ width: 360, height: 640 }, '-360'],
     ]) {
-      const ctx = await browser.newContext({ ...phone, viewport: size });
+      const ctx = await newContext({ ...phone, viewport: size });
       // Only the shield card is new (rocket cubes already known).
       await ctx.addInitScript((v) => {
         localStorage.setItem('color-cannons.storage', String(v));
@@ -6800,7 +6802,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       console.log('shop 66: skipped, world 6 not in WORLDS yet (Traktorstrahl stays locked)');
       return;
     }
-    const ctx = await browser.newContext(phone);
+    const ctx = await newContext(phone);
     await seedSeenAll(ctx);
     const page = watch(await ctx.newPage());
     try {
@@ -7035,7 +7037,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       must(issues.length === 0, `${label}: ${issues.join(', ')}`);
     };
 
-    const ctx = await browser.newContext({ ...phone, viewport: phone.viewport });
+    const ctx = await newContext({ ...phone, viewport: phone.viewport });
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
@@ -7198,7 +7200,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     const results = [];
     for (const world of PROOF_LEVELS.worlds.filter((w) => w.id === 5 || w.id === 6)) {
       // One page per world (loading a level under SwiftShader is the slow part); only the viewport changes.
-      const ctx = await browser.newContext(phone);
+      const ctx = await newContext(phone);
       await seedSeenAll(ctx);
       await ctx.addInitScript(() => {
         localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));

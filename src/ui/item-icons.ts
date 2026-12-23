@@ -1,6 +1,7 @@
 import type { ItemId } from '../core/items';
 import { netSvg } from '../render/net-icon';
 import { rocketSvg } from '../render/rocket-icon';
+import { specialIconSvg } from '../render/stage-fx';
 
 /** Item symbols (48x48 viewBox) for the item bar, the shop and the unlock cards. */
 export function itemSvg(id: ItemId): string {
@@ -19,7 +20,49 @@ export function itemSvg(id: ItemId): string {
       return netSvg();
     case 'quake':
       return quakeSvg();
+    case 'decay':
+      return specialIconSvg('spores');
+    case 'laser':
+      return specialIconSvg('laser');
+    case 'wind':
+      return windSvg();
+    case 'icicle':
+      return icicleSvg();
+    case 'wave':
+      return waveSvg();
   }
+}
+
+/** Wüstenwind: sand gusts around a cannon ball. */
+function windSvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<g fill="none" stroke-linecap="round" stroke-width="4.5">' +
+    '<path d="M5 17h24a6 6 0 1 0-6-6" stroke="#ffd58a"/><path d="M5 26h33a6 6 0 1 1-6 6" stroke="#f0a94b"/>' +
+    '<path d="M5 35h15a5 5 0 1 1-5 5" stroke="#ffd58a"/></g>' +
+    '<circle cx="39" cy="14" r="2" fill="#fff"/><circle cx="43" cy="20" r="1.5" fill="#fff"/></svg>'
+  );
+}
+
+/** Eiszapfen: ice spike breaking a cube. */
+function icicleSvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<rect x="8" y="28" width="32" height="15" rx="3" fill="#3a6fd8" stroke="#fff" stroke-width="2"/>' +
+    '<path d="M15 4h18l-9 36z" fill="#9fe3ff" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>' +
+    '<path d="M24 5v33l9-34z" fill="#5cc4f5"/><path d="M20 8l2.5 13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>' +
+    '</svg>'
+  );
+}
+
+/** Flutwelle: breaking wave. */
+function waveSvg(): string {
+  return (
+    '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+    '<path d="M4 43V31C6 15 17 6 30 8c8 1 13 7 13 13-4-5-10-5-13-1-4 6 1 13 14 13v10z" fill="#35b6ff" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/>' +
+    '<path d="M9 34c2-10 7-17 15-19" fill="none" stroke="#c9f1ff" stroke-width="3" stroke-linecap="round"/>' +
+    '<circle cx="40" cy="8" r="2.2" fill="#c9f1ff"/><circle cx="45" cy="14" r="1.6" fill="#c9f1ff"/></svg>'
+  );
 }
 
 /** Traktorstrahl: UFO with glowing tractor beam cone below. */

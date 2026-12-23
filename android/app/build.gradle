@@ -7,9 +7,9 @@ android {
         applicationId "io.github.the3ver.colorcannons"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // versionCode = major*10000 + minor*100 + patch of versionName (0.4.83 -> 483); tests/contracts.test.ts checks it.
-        versionCode 483
-        versionName "0.4.83"
+        // versionCode = major*10000 + minor*100 + patch of versionName (0.4.85 -> 485); tests/contracts.test.ts checks it.
+        versionCode 485
+        versionName "0.4.85"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

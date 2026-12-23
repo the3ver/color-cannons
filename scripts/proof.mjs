@@ -47,7 +47,7 @@ async function loadProofLevels() {
       throw new Error('proof requires fun levels covering resonance and drill');
     }
     const { BALANCE } = await vite.ssrLoadModule('/src/core/balance.ts');
-    const { ITEM_IDS } = await vite.ssrLoadModule('/src/core/items.ts');
+    const { ITEM_IDS, ITEMS, itemsText } = await vite.ssrLoadModule('/src/core/items.ts');
     const { WORLDS } = await vite.ssrLoadModule('/src/levels/worlds.ts');
     const { SPECIAL_LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/special.ts');
     // First level of each world that is not a bonus level (bonus levels skip the shop); Shop C unlocks follow WORLDS.
@@ -82,7 +82,9 @@ async function loadProofLevels() {
       ...pickMechanicLevels(LEVEL_SPECS),
       storageVersion: STORAGE_VERSION,
       prices: BALANCE.items.prices,
-      itemIds: [...ITEM_IDS],
+      // Items the shop sells (unlockWorld 0 = not sold yet).
+      itemIds: ITEM_IDS.filter((id) => ITEMS[id].unlockWorld > 0),
+      itemsText,
       netMax: BALANCE.items.net.maxCubes,
       worldStarts: WORLDS.map((w) => w.start),
       worlds: WORLDS.map(({ id, name, start, end }) => ({
@@ -117,7 +119,7 @@ async function loadProofLevels() {
 }
 
 const PROOF_LEVELS = await loadProofLevels();
-const itemsText = (counts = {}) => PROOF_LEVELS.itemIds.map((id) => `${id}:${counts[id] ?? 0}`).join(',');
+const { itemsText } = PROOF_LEVELS;
 
 const PORT = Number(process.env.PROOF_PORT ?? 4179);
 const BASE = `http://127.0.0.1:${PORT}/`;
@@ -7234,6 +7236,41 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
   });
 
   // 70: side scenery of Korallenriff and Weltraum stays visible during play (phones and tablet); middle stays calm.
+  section('71', 'world-items', 'game', async () => {
+    // 71. Wüstenwind, Eiszapfen, Flutwelle, Blüten-Sporen and Laser-Schnitt in a normal level: before, effect, after.
+    const cubeItems = ['icicle', 'decay', 'laser'];
+    for (const item of ['wind', 'icicle', 'wave', 'decay', 'laser']) {
+      await load(`?level=${PROOF_LEVELS.fun}&items=${item}:1`);
+      const slot = `.item-slot[data-item="${item}"]`;
+      if (await gp.$(`${slot}.empty`)) throw new Error(`71: ${item} slot greyed out with stock 1`);
+      const rows = () => gp.$$eval('.row .cell', (els) => els.map((el) => el.textContent.trim()).join('|'));
+      const before = { cubes: Number(await ds('cubes')), rows: await rows() };
+      await shot({ path: `${OUT}/71-${item}-1-before.png` });
+      if (cubeItems.includes(item)) {
+        await pressRocket(slot);
+        const target = await findAimPoint();
+        await gp.mouse.move(target.x, target.y, { steps: 8 });
+        await run(50);
+        await gp.mouse.up();
+      } else {
+        await gp.click(slot);
+      }
+      await run(item === 'decay' ? 1500 : 250);
+      await shot({ path: `${OUT}/71-${item}-2-effect.png` });
+      await run(item === 'decay' ? 3500 : 1300);
+      await shot({ path: `${OUT}/71-${item}-3-after.png` });
+      const after = { cubes: Number(await ds('cubes')), rows: await rows(), items: await ds('items') };
+      if (!after.items.includes(`${item}:0`)) throw new Error(`71: ${item} not used up: ${after.items}`);
+      if (item === 'wind') {
+        if (after.cubes !== before.cubes) throw new Error(`71: wind removed cubes ${before.cubes} -> ${after.cubes}`);
+        if (after.rows === before.rows) throw new Error('71: wind left the waiting rows unchanged');
+      } else if (after.cubes >= before.cubes) {
+        throw new Error(`71: ${item} removed no cubes`);
+      }
+      console.log(`world items 71: ${item} cubes ${before.cubes} -> ${after.cubes}`);
+    }
+  });
+
   section('70', 'side-scenery', 'page', async () => {
     const sizes = [
       [360, 640],

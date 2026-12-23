@@ -42,18 +42,7 @@ import {
   laneArc,
   laneTiltDeg,
 } from '../core/game';
-import {
-  canAffordAnyItem,
-  emptyInventory,
-  isSpecialItem,
-  ITEM_IDS,
-  ITEMS,
-  SPECIAL_ITEM_IDS,
-  type Inventory,
-  type ItemId,
-  type SpecialItemId,
-  type UsableItemId,
-} from '../core/items';
+import { canAffordAnyItem, emptyInventory, ITEM_IDS, ITEMS, type Inventory, type ItemId } from '../core/items';
 import { itemCard, itemSeenId } from './item-cards';
 import { itemUnlocked, unlockedItemIds } from './shop-unlock';
 import { paletteHex, PALETTE } from '../core/palette';
@@ -62,13 +51,7 @@ import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
 import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
 import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
-import {
-  getSpecialLevel,
-  getSpecialLevelBySlug,
-  getSpecialLevelsForWorld,
-  type SpecialIconId,
-  type SpecialLevelSpec,
-} from '../levels/special';
+import { getSpecialLevel, getSpecialLevelBySlug, getSpecialLevelsForWorld, type SpecialLevelSpec } from '../levels/special';
 import { getBonusDemoLevel } from '../levels/bonus-demo';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
@@ -195,11 +178,6 @@ export interface AppOptions {
 const FOUND_ICON_MS = 800;
 /** The crosshair sits this far above the finger, so the finger does not cover the aimed cube. */
 export const AIM_OFFSET_PX = 48;
-/** The Blüten-Sporen special level throws spores from its own bar slot; never a shop item. */
-const SPECIAL_ITEM_DEFS: Readonly<Record<SpecialItemId, { name: string; icon: SpecialIconId; targeting: 'cube' }>> = {
-  decay: { name: 'Blüten-Sporen', icon: 'spores', targeting: 'cube' },
-  laser: { name: 'Laser-Schnitt', icon: 'laser', targeting: 'cube' },
-};
 
 const ITEM_ONLY_UI: Readonly<Record<ItemOnlyMode, { unit: string; winClass: string; ariaInfinite: string }>> = {
   'rockets-only': { unit: 'Raketen', winClass: 'win-rockets', ariaInfinite: 'Rakete (unendlich)' },
@@ -303,14 +281,14 @@ export class App {
   private readonly fxLayer = el('div', 'fx-layer');
   /** Item bar at the left edge: one slot per item with its count. */
   private readonly itemBar = el('div', 'item-bar');
-  private readonly itemEls = new Map<UsableItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
+  private readonly itemEls = new Map<ItemId, { slot: HTMLElement; count: HTMLElement; timer?: HTMLElement }>();
   private readonly crosshair = el('div', 'crosshair');
   /** Item being aimed: the cell under the crosshair, or null beside the shape. */
   /** Umfärber / Farb-Beben in the making: the item, and for the Umfärber the chosen waiting cannon. Pauses the game. */
   private pick: { item: ItemId; cannon: WaitingCannonRef | null } | null = null;
   private pickOverlay: HTMLElement | null = null;
   private readonly pickHint = el('div', 'pick-hint');
-  private aim: { item: UsableItemId; pointerId: number; cell: Vec3 | null } | null = null;
+  private aim: { item: ItemId; pointerId: number; cell: Vec3 | null } | null = null;
   /** Item projectiles start from their item slot (world point on the screen plane). */
   private itemOrigins: ItemOrigins = {};
   /** Event counters for the proof (root dataset). */
@@ -1473,12 +1451,12 @@ export class App {
     board.append(this.mechToast, this.endspurtBanner, this.comboBanner, this.pickHint);
     board.append(this.slotsEl, this.rowContainers[0], this.rowContainers[1]);
     this.buildLanes(LANES);
-    for (const id of [...ITEM_IDS, ...SPECIAL_ITEM_IDS] as const) {
-      const def = isSpecialItem(id) ? SPECIAL_ITEM_DEFS[id] : ITEMS[id];
+    for (const id of ITEM_IDS) {
+      const def = ITEMS[id];
       const slot = el('div', 'item-slot empty');
       slot.dataset.item = id;
       slot.setAttribute('aria-label', def.name);
-      slot.innerHTML = isSpecialItem(id) ? specialIconSvg(SPECIAL_ITEM_DEFS[id].icon) : itemSvg(id);
+      slot.innerHTML = itemSvg(id);
       const count = el('span', 'item-count', '0');
       slot.append(count);
       let timer: HTMLElement | undefined;
@@ -1490,14 +1468,14 @@ export class App {
       if (def.targeting === 'cube') {
         this.bindItemGesture(slot, id);
       } else if (def.targeting === 'cannon' || def.targeting === 'color' || def.targeting === 'slot') {
-        slot.addEventListener('click', () => this.beginPick(id as ItemId));
+        slot.addEventListener('click', () => this.beginPick(id));
       } else {
         slot.addEventListener('click', () => {
-          if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: id as ItemId })) {
+          if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: id })) {
             this.onTutorialBlocked();
             return;
           }
-          this.input((s) => useItem(s, id as ItemId));
+          this.input((s) => useItem(s, id));
         });
       }
       this.itemBar.append(slot);
@@ -1604,16 +1582,16 @@ export class App {
    * it lights up and the shape stops spinning. Release over a cube uses the item on it; release beside
    * the shape, cancel or lost capture use nothing.
    */
-  private bindItemGesture(slotEl: HTMLElement, item: UsableItemId): void {
+  private bindItemGesture(slotEl: HTMLElement, item: ItemId): void {
     slotEl.addEventListener('pointerdown', (e) => {
       const state = this.state;
       if (this.aim || !state || this.bot || this.paused || this.isPvpInputBlocked() || state.status !== 'playing') return;
-      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'aimItem', item: item as ItemId })) {
+      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'aimItem', item: item })) {
         this.onTutorialBlocked();
         return;
       }
       const modeSpec = itemOnlySpec(state.mode);
-      const hasStock = modeSpec?.item === item ? true : !isSpecialItem(item) && state.inventory[item] > 0;
+      const hasStock = modeSpec?.item === item || state.inventory[item] > 0;
       if (!hasStock) {
         this.audio.play('blocked');
         return;
@@ -1661,7 +1639,7 @@ export class App {
     if (this.state) setAiming(this.state, false);
     const cell = aim.cell;
     if (fire && cell) {
-      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: aim.item as ItemId })) {
+      if (this.tutorial && !isTutorialActionAllowed(this.tutorial, { type: 'useItem', item: aim.item })) {
         this.onTutorialBlocked();
         return;
       }
@@ -1670,7 +1648,7 @@ export class App {
         ok = useItem(s, aim.item, cell);
         return ok;
       });
-      if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: aim.item as ItemId });
+      if (ok && this.tutorial) this.advanceTutorialAction({ type: 'useItem', item: aim.item });
     }
   }
 
@@ -1764,12 +1742,10 @@ export class App {
     this.boardEl.hidden = modeSpec !== null;
     let visibleSlots = 0;
     for (const [id, { slot, count }] of this.itemEls) {
-      const stock = isSpecialItem(id) ? 0 : (this.state?.inventory[id] ?? 0);
+      const stock = this.state?.inventory[id] ?? 0;
       const isModeItem = modeSpec?.item === id;
       if (modeSpec) {
         slot.hidden = !isModeItem;
-      } else if (isSpecialItem(id)) {
-        slot.hidden = true;
       } else if (bonus && !this.opts.items) {
         slot.hidden = id !== 'rocket';
       } else {
@@ -1777,7 +1753,7 @@ export class App {
         slot.hidden = stock <= 0 && !itemUnlocked(id, this.isLevelOpen);
       }
       if (!slot.hidden) visibleSlots++;
-      const baseName = isSpecialItem(id) ? SPECIAL_ITEM_DEFS[id].name : ITEMS[id].name;
+      const baseName = ITEMS[id].name;
       slot.setAttribute('aria-label', isModeItem ? ITEM_ONLY_UI[mode as ItemOnlyMode].ariaInfinite : baseName);
       count.classList.toggle('infinite', isModeItem);
     }
@@ -2253,6 +2229,9 @@ export class App {
         break;
       case 'refill':
         break;
+      case 'itemUsed':
+        if (this.persistsItems(state)) changeItemCount(localStorage, e.item, -1);
+        break;
       case 'itemFound':
         this.found++;
         if (this.persistsItems(state)) changeItemCount(localStorage, e.item, 1);
@@ -2288,7 +2267,6 @@ export class App {
         this.view.drill(e.start, e.end, e.removed, state.angle, state.tilt);
         break;
       case 'rocketLaunch':
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'rocket', -1);
         this.audio.play('rocket');
         vibrate(HAPTICS.rocketLaunch);
         break;
@@ -2307,20 +2285,17 @@ export class App {
         break;
       case 'recolor':
         this.recolors++;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'recolor', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;
       case 'tractor':
         this.tractors++;
         this.lastShotTickBySlot[e.slot] = null;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'tractor', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'quakeStart':
         this.quakes++;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'quake', -1);
         this.audio.play('explosion');
         vibrate(HAPTICS.explosion);
         this.view.quakeStart(e.color, e.ticks / TICK_HZ);
@@ -2333,10 +2308,23 @@ export class App {
       case 'net':
         this.nets++;
         this.netCubes += e.removed.length;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'net', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         this.view.resonance(e.center, e.removed, state.angle, state.tilt);
+        break;
+      case 'wind':
+        this.audio.play('sandstorm');
+        vibrate(HAPTICS.place);
+        break;
+      case 'icicle':
+        this.audio.play('explosion');
+        vibrate(HAPTICS.explosion);
+        this.view.icicle(e.start, e.end, e.removed, state.angle, state.tilt);
+        break;
+      case 'wave':
+        this.audio.play('explosion');
+        vibrate(HAPTICS.explosion);
+        this.view.wave(e.bottom, e.layers, e.removed, state.angle, state.tilt);
         break;
       case 'laser':
         this.laserCubes += e.removed.length;
@@ -2345,13 +2333,11 @@ export class App {
         this.view.laser(e.start, e.end, e.removed, state.angle, state.tilt);
         break;
       case 'turboStart':
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'turbo', -1);
         this.audio.play('activate');
         vibrate(HAPTICS.activate);
         break;
       case 'jokerPlace':
         this.lastShotTickBySlot[e.slot] = null;
-        if (this.persistsItems(state)) changeItemCount(localStorage, 'joker', -1);
         this.audio.play('place');
         vibrate(HAPTICS.place);
         break;
@@ -2851,7 +2837,7 @@ export class App {
     }
     for (const [id, { slot, count, timer }] of this.itemEls) {
       const infinite = modeSpec?.item === id;
-      const n = isSpecialItem(id) ? 0 : state.inventory[id];
+      const n = state.inventory[id];
       const label = infinite ? '∞' : String(n);
       if (count.textContent !== label) count.textContent = label;
       count.classList.toggle('infinite', infinite);

@@ -1,23 +1,8 @@
 import { BALANCE } from './balance';
 
 /** Extra weapons the player holds outside the lanes (item bar). Pure data, no Three.js/DOM. */
-export type ItemId = 'rocket' | 'turbo' | 'joker' | 'recolor' | 'tractor' | 'net' | 'quake';
-
-/**
- * Special-level-only items (not in the shop, inventory or wallet): only their matching item-only
- * mode may use them (`useItem`).
- */
-export type SpecialItemId = 'decay' | 'laser';
-
-/** Any item that can be passed to `useItem` or dragged from the item bar. */
-export type UsableItemId = ItemId | SpecialItemId;
-
-/** Special-only item IDs in item-bar order. */
-export const SPECIAL_ITEM_IDS: readonly SpecialItemId[] = ['decay', 'laser'];
-
-export function isSpecialItem(id: UsableItemId): id is SpecialItemId {
-  return (SPECIAL_ITEM_IDS as readonly string[]).includes(id);
-}
+export type ItemId =
+  'rocket' | 'turbo' | 'joker' | 'recolor' | 'tractor' | 'net' | 'quake' | 'decay' | 'wind' | 'icicle' | 'wave' | 'laser';
 
 /** How an item is activated from the item bar: dragged onto a cube, or tapped for immediate effect/choice. */
 export type ItemTargeting = 'cube' | 'instant' | 'cannon' | 'color' | 'slot';
@@ -40,6 +25,8 @@ export interface ItemDef {
 export const ITEM_IDS: readonly ItemId[] = (Object.keys(BALANCE.items.prices) as ItemId[]).sort(
   (a, b) => BALANCE.items.prices[a] - BALANCE.items.prices[b],
 );
+
+const ICICLE_WIDTH = 2 * BALANCE.items.icicle.reach + 1;
 
 export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
   rocket: {
@@ -97,6 +84,46 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
     effect: 'Wähle eine Farbe: Alle Würfel dieser Farbe zerspringen von außen nach innen.',
     targeting: 'color',
     unlockWorld: BALANCE.items.unlockWorld.quake,
+  },
+  decay: {
+    id: 'decay',
+    name: 'Blüten-Sporen',
+    price: BALANCE.items.prices.decay,
+    effect: 'Steckt den gewählten Würfel an. Die Sporen springen auf Nachbarn jeder Farbe über, befallene Würfel zerfallen.',
+    targeting: 'cube',
+    unlockWorld: BALANCE.items.unlockWorld.decay,
+  },
+  wind: {
+    id: 'wind',
+    name: 'Wüstenwind',
+    price: BALANCE.items.prices.wind,
+    effect: 'Weht alle wartenden Kanonen zurück ins Deck, neue rücken nach. Kein Schuss geht verloren.',
+    targeting: 'instant',
+    unlockWorld: BALANCE.items.unlockWorld.wind,
+  },
+  icicle: {
+    id: 'icicle',
+    name: 'Eiszapfen',
+    price: BALANCE.items.prices.icicle,
+    effect: `Durchschlägt die Form von oben bis unten: ${ICICLE_WIDTH}x${ICICLE_WIDTH} Würfel breit, jede Farbe.`,
+    targeting: 'cube',
+    unlockWorld: BALANCE.items.unlockWorld.icicle,
+  },
+  wave: {
+    id: 'wave',
+    name: 'Flutwelle',
+    price: BALANCE.items.prices.wave,
+    effect: `Spült die untersten ${BALANCE.items.wave.layers} Würfel-Ebenen weg, jede Farbe.`,
+    targeting: 'instant',
+    unlockWorld: BALANCE.items.unlockWorld.wave,
+  },
+  laser: {
+    id: 'laser',
+    name: 'Laser-Schnitt',
+    price: BALANCE.items.prices.laser,
+    effect: 'Schneidet entlang deiner Blickrichtung durch die ganze Form. Dreh sie vorher günstig.',
+    targeting: 'cube',
+    unlockWorld: BALANCE.items.unlockWorld.laser,
   },
 };
 

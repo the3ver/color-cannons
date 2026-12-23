@@ -3,7 +3,7 @@ import { floodSameColor } from './flood';
 import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, type DestroyCause } from './cell-marks';
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { voxelDepths, VoxelGrid } from './grid';
-import { emptyInventory, isSpecialItem, type Inventory, type ItemId, type UsableItemId } from './items';
+import { emptyInventory, ITEMS, type Inventory, type ItemId } from './items';
 import { Rng } from './rng';
 import type { ColorId, Level, LockedColumnSpec, Vec3, Voxel } from './types';
 import { isVisible, VISIBILITY_ANGLES, visibleColorMask } from './visibility';
@@ -220,6 +220,8 @@ export type GameEvent =
   | { type: 'discard'; slot: number }
   | { type: 'blocked' }
   | { type: 'refill'; cannons: Cannon[] }
+  /** One item left the inventory (never for the infinite item of an item-only mode). Followed by the item's own event. */
+  | { type: 'itemUsed'; item: ItemId }
   /** A destroyed cube held an item: it went into the inventory. */
   | { type: 'itemFound'; item: ItemId; voxel: Voxel }
   /** A destroyed cube held a bonus coin or treasure (bonus mode). */
@@ -247,6 +249,12 @@ export type GameEvent =
   | { type: 'laser'; target: Voxel; start: Vec3; end: Vec3; removed: Voxel[] }
   /** Farb-Beben: this tick's share of shattered cubes (outside in). */
   | { type: 'quake'; color: ColorId; removed: Voxel[] }
+  /** Wüstenwind: these waiting cannons went back to the end of the deck, others moved up. */
+  | { type: 'wind'; returned: Cannon[] }
+  /** Eiszapfen: fell through the shape on the column of `target` from `start` (top) to `end` (bottom, grid coords). */
+  | { type: 'icicle'; target: Voxel; start: Vec3; end: Vec3; removed: Voxel[] }
+  /** Flutwelle: washed away the cubes of `layers` layers from `bottom` (grid y) up. */
+  | { type: 'wave'; bottom: number; layers: number; removed: Voxel[] }
   /** Cubes caught the decay infection; they crumble DECAY_TICKS later. */
   | { type: 'infect'; voxels: Voxel[] }
   /** Infected cubes crumbled away. */
@@ -327,7 +335,7 @@ export type GameMode = 'normal' | ItemOnlyMode | 'bonus';
 
 /** Configuration for an item-only special mode (no cannon deck/board, one infinite item with cooldown & par). */
 export interface ItemOnlyModeSpec {
-  readonly item: UsableItemId;
+  readonly item: ItemId;
   readonly cooldownTicks: number;
   readonly getCooldown: (state: GameState) => number;
   readonly setCooldown: (state: GameState, ticks: number) => void;
@@ -1593,21 +1601,20 @@ function syncBonusStars(state: GameState): void {
 
 /**
  * Throws a decay projectile at the cube at `target` (no stock or cooldown; the caller accounts for those).
- * `useItem(…, 'decay')` is the only gameplay path (spores-only mode); tests use it to exercise the mechanic.
+ * `useItem(…, 'decay')` is the only gameplay path; tests use it to exercise the mechanic.
  * Returns false (`blocked`) on an empty cell.
  */
 export function launchDecay(state: GameState, target?: Vec3): boolean {
-  const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-  if (!target || color === undefined) {
+  const voxel = targetVoxel(state, target);
+  if (!voxel) {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
   const projectile: Projectile = {
     kind: 'decay',
     id: state.nextId++,
     slot: -1,
-    color,
+    color: voxel.color,
     target: voxel,
     firedTick: state.tick,
     hitTick: state.tick + ROCKET_TICKS,
@@ -1618,139 +1625,214 @@ export function launchDecay(state: GameState, target?: Vec3): boolean {
   return true;
 }
 
+/** Takes one `item` out of the inventory; the caller has checked the stock. */
+function consumeItem(state: GameState, item: ItemId): void {
+  state.inventory[item]--;
+  state.events.push({ type: 'itemUsed', item });
+}
+
+/** The colored cube at `target`, or null on an empty cell or a lock stone. */
+function targetVoxel(state: GameState, target?: Vec3): Voxel | null {
+  const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
+  return target && color !== undefined ? { x: target.x, y: target.y, z: target.z, color } : null;
+}
+
+/**
+ * Runs an item effect that changes the shape at once, between two ticks, then does what `step` does after
+ * hits: refills a deferred deck when the shape changed and starts the Endspurt when one color is left.
+ * `effect` returns true if cubes changed color without leaving.
+ */
+function applyInstantEffect(state: GameState, effect: () => boolean): void {
+  const beforeCount = state.grid.count;
+  const colorsBefore = remainingColorCount(activeColorCounts(state));
+  const recolored = effect();
+  if (state.deckDeferred && (state.grid.count < beforeCount || recolored) && state.deck.length > 0 && hasEmptyRowCell(state)) {
+    fillRows(state);
+  }
+  maybeStartEndspurt(state, colorsBefore);
+}
+
+/** Items with their own input function (`recolorCannon`, `tractorBeam`, `colorQuake`), never used via `useItem`. */
+const OWN_INPUT_ITEMS = ['recolor', 'tractor', 'quake'] as const satisfies readonly ItemId[];
+type OwnInputItem = (typeof OWN_INPUT_ITEMS)[number];
+const hasOwnInput = (item: ItemId): item is OwnInputItem => (OWN_INPUT_ITEMS as readonly ItemId[]).includes(item);
+
 /**
  * Uses an item from the inventory.
  * - `rocket`: flies to the cube at `target` and explodes there (radius EXPLOSION_RADIUS).
- *   In `rockets-only` mode, rockets are infinite (inventory untouched) with a short anti-spam cooldown.
- * - `decay` (spores-only mode only, never in the inventory): flies to the cube at `target` and infects it (see `updateInfection`).
+ * - `decay`: flies to the cube at `target` and infects it (see `updateInfection`).
+ * - `net`: at once catches the connected cubes of the target's color (`castNet`).
+ * - `laser`: at once cuts along the view line through `target` (`fireLaser`).
+ * - `icicle`: at once breaks the full-height column around `target` (`dropIcicle`).
+ * - `wave`: at once washes away the lowest cube layers (`floodWave`).
+ * - `wind`: sends the waiting cannons back to the deck (`desertWind`).
  * - `turbo`: doubles cannon fire rate for TURBO_TICKS (10 s); stacks if already active.
  * - `joker`: places a JOKER_SHOTS (20) cannon that hits any color onto the leftmost free slot.
- * - `net`: at once catches the connected cubes of the target's color (`castNet`).
- *   In `nets-only` mode, nets are infinite (inventory untouched) with a short anti-spam cooldown.
- * Rejected (`blocked`) without stock, outside play, on an empty cell or lock stone (rocket, net, decay), when all slots are full (joker),
- * for `recolor`/`tractor`/`quake` (own inputs `recolorCannon`, `tractorBeam`, `colorQuake`), or in item-only modes (`rockets-only`, `spores-only`, `nets-only`)
- * for any other item or during that mode's cooldown.
+ * In an item-only mode its own item is infinite (inventory untouched) with a short cooldown, every other item is `blocked`.
+ * Rejected (`blocked`) without stock, outside play, for cube items on an empty cell or lock stone, for a joker
+ * with all slots full, for a wind that would change nothing, for a wave without cubes, and for `OWN_INPUT_ITEMS`.
  */
-export function useItem(state: GameState, item: UsableItemId, target?: Vec3): boolean {
+export function useItem(state: GameState, item: ItemId, target?: Vec3): boolean {
   const modeSpec = itemOnlySpec(state.mode);
-  const infinite = modeSpec !== null && modeSpec.item === item;
-  if ((modeSpec && !infinite) || (isSpecialItem(item) && !infinite)) {
+  const infinite = modeSpec?.item === item;
+  const voxel = targetVoxel(state, target);
+  if (
+    state.status !== 'playing' ||
+    hasOwnInput(item) ||
+    (modeSpec ? !infinite || modeSpec.getCooldown(state) > 0 : state.inventory[item] <= 0) ||
+    (ITEMS[item].targeting === 'cube' && !voxel) ||
+    (item === 'joker' && firstFreeSlot(state) < 0) ||
+    (item === 'wind' && !canBlowWind(state)) ||
+    (item === 'wave' && state.grid.count === 0)
+  ) {
     state.events.push({ type: 'blocked' });
     return false;
   }
+  if (!infinite) consumeItem(state, item);
   switch (item) {
-    case 'recolor':
-    case 'tractor':
-    case 'quake':
-      // Own input path (`recolorCannon`, `tractorBeam`, `colorQuake`), never via useItem.
-      state.events.push({ type: 'blocked' });
-      return false;
     case 'rocket':
-    case 'turbo':
-    case 'joker':
-    case 'net':
+      state.rocketsUsed++;
+      launchRocket(state, voxel!);
+      break;
     case 'decay':
+      state.sporesUsed++;
+      launchDecay(state, voxel!);
+      break;
+    case 'net':
+      state.netsUsed++;
+      castNet(state, voxel!);
+      break;
     case 'laser':
+      state.lasersUsed++;
+      fireLaser(state, voxel!);
+      break;
+    case 'icicle':
+      dropIcicle(state, voxel!);
+      break;
+    case 'wave':
+      floodWave(state);
+      break;
+    case 'wind':
+      desertWind(state);
+      break;
+    case 'turbo':
+      state.turboTicks += TURBO_TICKS;
+      state.events.push({ type: 'turboStart', ticks: state.turboTicks });
+      break;
+    case 'joker':
+      placeJoker(state);
       break;
     default: {
-      const unknown: never = item;
-      throw new Error(`useItem: unknown item ${String(unknown)}`);
+      const unhandled: never = item;
+      throw new Error(`useItem: unhandled item ${unhandled}`);
     }
   }
-  if (state.status !== 'playing' || (!infinite && (isSpecialItem(item) || state.inventory[item] <= 0))) {
-    state.events.push({ type: 'blocked' });
-    return false;
-  }
-  if (infinite && modeSpec.getCooldown(state) > 0) {
-    state.events.push({ type: 'blocked' });
-    return false;
-  }
-  const recordInfinite = (): void => {
-    if (!infinite) return;
+  if (modeSpec) {
     modeSpec.setCooldown(state, modeSpec.cooldownTicks);
     const par = modeSpec.getPar(state);
     if (par) state.stars = starsForPar(modeSpec.getUsed(state), par);
+  }
+  return true;
+}
+
+function launchRocket(state: GameState, target: Voxel): void {
+  const projectile: Projectile = {
+    kind: 'rocket',
+    id: state.nextId++,
+    slot: -1,
+    color: target.color,
+    target,
+    firedTick: state.tick,
+    hitTick: state.tick + ROCKET_TICKS,
   };
-  if (item === 'decay') {
-    if (!launchDecay(state, target)) return false;
-    state.sporesUsed++;
-    recordInfinite();
-    return true;
-  }
-  if (item === 'laser') {
-    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-    if (!target || color === undefined) {
-      state.events.push({ type: 'blocked' });
-      return false;
+  state.projectiles.push(projectile);
+  state.reserved.add(state.grid.index(target.x, target.y, target.z));
+  state.events.push({ type: 'rocketLaunch', projectile });
+}
+
+function placeJoker(state: GameState): void {
+  const slot = firstFreeSlot(state);
+  const cannon: SlotCannon = {
+    kind: 'cannon',
+    id: state.nextId++,
+    color: null,
+    shots: JOKER_SHOTS,
+    active: false,
+    landingTicks: PLACE_TICKS,
+    cooldown: 0,
+  };
+  state.slots[slot] = cannon;
+  state.events.push({ type: 'jokerPlace', slot, cannon });
+}
+
+/** The wind helps only if a cannon waits in an open column and the deck holds one that can move up. */
+function canBlowWind(state: GameState): boolean {
+  if (state.deck.length === 0) return false;
+  if (!state.rows.some((row) => row.some((c, column) => c !== null && !isColumnLocked(state, column)))) return false;
+  return state.level.kind === 'puzzle' || visibleColorMask(state.grid, deckColorMask(state.deck), state.tilt, state.shieldOf) !== 0;
+}
+
+/**
+ * Wüstenwind: the waiting cannons of both rows go to the end of the deck (front row first, left to right),
+ * then the rows fill up again from its front. A locked column keeps its cannons. No shot is lost.
+ */
+function desertWind(state: GameState): void {
+  const returned: Cannon[] = [];
+  for (const row of state.rows) {
+    for (let c = 0; c < row.length; c++) {
+      const cannon = row[c];
+      if (!cannon || isColumnLocked(state, c)) continue;
+      returned.push(cannon);
+      row[c] = null;
     }
-    state.lasersUsed++;
-    recordInfinite();
-    fireLaser(state, { x: target.x, y: target.y, z: target.z, color });
-    return true;
   }
-  if (item === 'rocket') {
-    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-    if (!target || color === undefined) {
-      state.events.push({ type: 'blocked' });
-      return false;
-    }
-    if (!infinite) state.inventory.rocket--;
-    state.rocketsUsed++;
-    recordInfinite();
-    const voxel: Voxel = { x: target.x, y: target.y, z: target.z, color };
-    const projectile: Projectile = {
-      kind: 'rocket',
-      id: state.nextId++,
-      slot: -1,
-      color,
-      target: voxel,
-      firedTick: state.tick,
-      hitTick: state.tick + ROCKET_TICKS,
-    };
-    state.projectiles.push(projectile);
-    state.reserved.add(state.grid.index(voxel.x, voxel.y, voxel.z));
-    state.events.push({ type: 'rocketLaunch', projectile });
-    return true;
-  }
-  if (item === 'net') {
-    const color = target ? state.grid.color(target.x, target.y, target.z) : undefined;
-    if (!target || color === undefined) {
-      state.events.push({ type: 'blocked' });
-      return false;
-    }
-    if (!infinite) state.inventory.net--;
-    state.netsUsed++;
-    recordInfinite();
-    castNet(state, { x: target.x, y: target.y, z: target.z, color });
-    return true;
-  }
-  if (item === 'turbo') {
-    state.inventory.turbo--;
-    state.turboTicks += TURBO_TICKS;
-    state.events.push({ type: 'turboStart', ticks: state.turboTicks });
-    return true;
-  }
-  if (item === 'joker') {
-    const slot = firstFreeSlot(state);
-    if (slot < 0) {
-      state.events.push({ type: 'blocked' });
-      return false;
-    }
-    state.inventory.joker--;
-    const cannon: SlotCannon = {
-      kind: 'cannon',
-      id: state.nextId++,
-      color: null,
-      shots: JOKER_SHOTS,
-      active: false,
-      landingTicks: PLACE_TICKS,
-      cooldown: 0,
-    };
-    state.slots[slot] = cannon;
-    state.events.push({ type: 'jokerPlace', slot, cannon });
-    return true;
-  }
-  throw new Error(`useItem: unhandled item ${item}`);
+  state.deck.push(...returned);
+  fillRows(state, true);
+  state.events.push({ type: 'wind', returned });
+}
+
+/** All colored cubes (no lock stones) in a box of cells, both corners inclusive; cells outside the grid are skipped. */
+function cubesInBox(grid: VoxelGrid, from: Vec3, to: Vec3): Voxel[] {
+  const out: Voxel[] = [];
+  for (let y = from.y; y <= to.y; y++)
+    for (let z = from.z; z <= to.z; z++)
+      for (let x = from.x; x <= to.x; x++) {
+        const color = grid.color(x, y, z);
+        if (color !== undefined) out.push({ x, y, z, color });
+      }
+  return out;
+}
+
+/** Eiszapfen: removes every cube of the column around `target` over the full height, any color. Lock stones stay. */
+function dropIcicle(state: GameState, target: Voxel): void {
+  const { x, z } = target;
+  const reach = BALANCE.items.icicle.reach;
+  const top = state.grid.size.y - 1;
+  const removed = cubesInBox(state.grid, { x: x - reach, y: 0, z: z - reach }, { x: x + reach, y: top, z: z + reach });
+  const start = { x, y: Math.max(...removed.map((v) => v.y)), z };
+  const end = { x, y: Math.min(...removed.map((v) => v.y)), z };
+  state.events.push({ type: 'icicle', target, start, end, removed });
+  removeAtOnce(state, removed, 'icicle');
+}
+
+/** Flutwelle: removes every cube in the lowest layers, counted from the lowest one that still has cubes. Lock stones stay. */
+function floodWave(state: GameState): void {
+  const { x: sx, y: sy, z: sz } = state.grid.size;
+  const { layers } = BALANCE.items.wave;
+  const layerCubes = (y: number, to: number) => cubesInBox(state.grid, { x: 0, y, z: 0 }, { x: sx - 1, y: to, z: sz - 1 });
+  let bottom = 0;
+  while (bottom < sy - 1 && layerCubes(bottom, bottom).length === 0) bottom++;
+  const removed = layerCubes(bottom, bottom + layers - 1);
+  state.events.push({ type: 'wave', bottom, layers, removed });
+  removeAtOnce(state, removed, 'wave');
+}
+
+/** Removes `voxels` between two ticks (instant items). */
+function removeAtOnce(state: GameState, voxels: readonly Voxel[], cause: DestroyCause): void {
+  applyInstantEffect(state, () => {
+    destroyCubes(state, voxels, cause);
+    return false;
+  });
 }
 
 /**
@@ -1774,22 +1856,19 @@ function maybeStartEndspurt(state: GameState, colorsBefore: number): void {
 }
 
 function castNet(state: GameState, origin: Voxel): void {
-  const beforeCount = state.grid.count;
-  const colorsBefore = remainingColorCount(activeColorCounts(state));
-  const area = [origin, ...floodSameColor(state.grid, origin, origin.color, { limit: NET_MAX_CUBES - 1 })];
-  const removed: Voxel[] = [];
-  const staged: Voxel[] = [];
-  for (const v of area) {
-    const result = netStrike(state, v);
-    if (result === 'destroy') removed.push(v);
-    else if (result !== null) staged.push(v);
-  }
-  state.events.push({ type: 'net', center: origin, removed, staged });
-  if (removed.length > 0) destroyCubes(state, removed, 'net');
-  if (state.deckDeferred && (state.grid.count < beforeCount || staged.length > 0) && state.deck.length > 0 && hasEmptyRowCell(state)) {
-    fillRows(state);
-  }
-  maybeStartEndspurt(state, colorsBefore);
+  applyInstantEffect(state, () => {
+    const area = [origin, ...floodSameColor(state.grid, origin, origin.color, { limit: NET_MAX_CUBES - 1 })];
+    const removed: Voxel[] = [];
+    const staged: Voxel[] = [];
+    for (const v of area) {
+      const result = netStrike(state, v);
+      if (result === 'destroy') removed.push(v);
+      else if (result !== null) staged.push(v);
+    }
+    state.events.push({ type: 'net', center: origin, removed, staged });
+    if (removed.length > 0) destroyCubes(state, removed, 'net');
+    return staged.length > 0;
+  });
 }
 
 /**
@@ -1872,7 +1951,7 @@ function fireLaser(state: GameState, target: Voxel): void {
   const start: Vec3 = { x: eye.x + ux * p0, y: eye.y + uy * p0, z: eye.z + uz * p0 };
   const end: Vec3 = { x: eye.x + ux * p1, y: eye.y + uy * p1, z: eye.z + uz * p1 };
   state.events.push({ type: 'laser', target, start, end, removed });
-  if (removed.length > 0) destroyCubes(state, removed, 'laser');
+  removeAtOnce(state, removed, 'laser');
 }
 
 /** Position of a waiting cannon: `row` 0 = front (tappable), 1 = back. */
@@ -1909,7 +1988,7 @@ export function recolorCannon(state: GameState, ref: WaitingCannonRef, color: Co
     state.events.push({ type: 'blocked' });
     return false;
   }
-  state.inventory.recolor--;
+  consumeItem(state, 'recolor');
   const from = cannon.color;
   cannon.color = color;
   state.events.push({ type: 'recolor', row: ref.row, column: ref.column, from, to: color });
@@ -1930,7 +2009,7 @@ export function tractorBeam(state: GameState, slot: number): boolean {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  state.inventory.tractor--;
+  consumeItem(state, 'tractor');
   state.slots[slot] = null;
   const returned: Cannon = { kind: 'cannon', id: cannon.id, color: cannon.color, shots: cannon.shots };
   state.deck.push(returned);
@@ -1973,7 +2052,7 @@ export function colorQuake(state: GameState, color: ColorId): boolean {
     state.events.push({ type: 'blocked' });
     return false;
   }
-  state.inventory.quake--;
+  consumeItem(state, 'quake');
   for (const [idx, inner] of state.innerColors) {
     if (inner === color) state.innerColors.delete(idx);
   }

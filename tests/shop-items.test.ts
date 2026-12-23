@@ -53,6 +53,11 @@ describe('shop prices and unlocks (data)', () => {
       tractor: 300,
       net: 400,
       quake: 2000,
+      decay: 300,
+      wind: 600,
+      icicle: 1000,
+      wave: 1500,
+      laser: 2200,
     });
     const prices = ITEM_IDS.map((id) => ITEMS[id].price);
     expect(prices).toEqual([...prices].sort((a, b) => a - b));
@@ -65,8 +70,13 @@ describe('shop prices and unlocks (data)', () => {
       ['joker', 1],
       ['recolor', 2],
       ['tractor', 6],
+      ['decay', 0],
       ['net', 5],
+      ['wind', 0],
+      ['icicle', 0],
+      ['wave', 0],
       ['quake', 3],
+      ['laser', 0],
     ]);
     for (const id of ITEM_IDS) {
       if (itemWorldExists(id)) expect(unlockWorldStart(id)).toBe(WORLDS[ITEMS[id].unlockWorld - 1]!.start);
@@ -109,6 +119,10 @@ describe('shop prices and unlocks (data)', () => {
     expect(ids(WORLDS[1]!.start)).toEqual(['turbo', 'rocket', 'joker', 'recolor']);
     expect(ids(WORLDS[2]!.start)).toEqual(['turbo', 'rocket', 'joker', 'recolor', 'quake']);
     expect(itemUnlocked('quake', open(WORLDS[2]!.start - 1))).toBe(false);
+  });
+
+  it('items without a world (unlockWorld 0) are never sold', () => {
+    for (const id of ['decay', 'wind', 'icicle', 'wave', 'laser'] as const) expect(unlockedItemIds(() => true)).not.toContain(id);
   });
 
   it('skipping the shop looks only at unlocked items', () => {

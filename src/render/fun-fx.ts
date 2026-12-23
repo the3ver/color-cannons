@@ -177,11 +177,49 @@ interface ActiveDrill {
 const UP = new THREE.Vector3(0, 1, 0);
 const OVERLAY_ORDER = 50;
 
+/** Shared geometry and material of a body that runs through a tunnel, axis +Y with the tip ahead. */
+interface BorerParts {
+  geometries: THREE.BufferGeometry[];
+  materials: THREE.Material[];
+  make: () => THREE.Group;
+}
+
+/** Eiszapfen: long six-sided ice spike with light and dark faces, same tip position as the drill. */
+export function buildIcicleParts(): BorerParts {
+  const length = 4.6;
+  const cone = new THREE.ConeGeometry(1, length, 6, 1).toNonIndexed();
+  cone.translate(0, DRILL_APEX_Y - length / 2, 0);
+  const shades = [0xe8fbff, 0x9fe3ff, 0x5cc4f5].map((hex) => new THREE.Color(hex));
+  const n = cone.getAttribute('position').count;
+  const rgb = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const c = shades[Math.floor(i / 3) % shades.length]!;
+    rgb.set([c.r, c.g, c.b], i * 3);
+  }
+  cone.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  const material = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const make = (): THREE.Group => {
+    const g = new THREE.Group();
+    g.scale.setScalar(DRILL_DIAMETER / 1.8);
+    const m = new THREE.Mesh(cone, material);
+    m.renderOrder = OVERLAY_ORDER;
+    g.add(m);
+    return g;
+  };
+  return { geometries: [cone], materials: [material], make };
+}
+
 /**
  * Stylised drill: steel cone tip, two helical flutes (orange), steel shaft and an amber collar.
  * Axis +Y, tip at +Y, centred on the origin. Few triangles (~1.4k), shared by all drills.
  */
-function buildDrillParts(): { geometries: THREE.BufferGeometry[]; materials: THREE.Material[]; make: () => THREE.Group } {
+function buildDrillParts(): BorerParts {
   const r = 0.9; // geometry built for diameter 1.8, `make` scales it up to DRILL_DIAMETER
   const tip = new THREE.ConeGeometry(r * 0.98, 1.1, 20);
   tip.translate(0, DRILL_APEX_Y - 0.55, 0);
@@ -246,8 +284,14 @@ function buildDrillParts(): { geometries: THREE.BufferGeometry[]; materials: THR
  */
 export class DrillEffects {
   readonly object = new THREE.Group();
-  private readonly parts = buildDrillParts();
   private readonly active: ActiveDrill[] = [];
+
+  /** `spin`: turns of the body around its axis in rad/s. `flatDir`: flight direction of a tunnel of one cell. */
+  constructor(
+    private readonly parts: BorerParts = buildDrillParts(),
+    private readonly spin = 40,
+    private readonly flatDir: Vec3 = { x: 1, y: 0, z: 0 },
+  ) {}
 
   /** Spawns a drill through the tunnel; `removed` cells get their display removal scheduled along the path. */
   spawn(start: Vec3, end: Vec3, size: Vec3, removed: readonly Vec3[] = []): void {
@@ -255,7 +299,7 @@ export class DrillEffects {
     const a = off(start);
     const b = off(end);
     const dir = b.clone().sub(a);
-    if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+    if (dir.lengthSq() < 1e-6) dir.set(this.flatDir.x, this.flatDir.y, this.flatDir.z);
     dir.normalize();
     const from = a.clone().addScaledVector(dir, -DRILL_LEAD_CELLS - DRILL_ORIGIN_BACK);
     const to = b.clone().addScaledVector(dir, DRILL_LEAD_CELLS - DRILL_ORIGIN_BACK);
@@ -279,7 +323,7 @@ export class DrillEffects {
       const k = Math.min(1, d.age / DRILL_TRAVEL_SECONDS);
       d.root.position.lerpVectors(d.from, d.to, k);
       if (viewDir) this.aim(d, viewDir);
-      d.bit.rotation.y += dt * 40;
+      d.bit.rotation.y += dt * this.spin;
       d.pending = d.pending.filter((p) => {
         if (p.at <= d.age) {
           due.push(p.cell);
@@ -408,6 +452,69 @@ export class Shockwave {
   dispose(): void {
     this.object.geometry.dispose();
     this.material.dispose();
+  }
+}
+
+/** Flutwelle: seconds the water rises, and until it has drained away. */
+const WATER_RISE_SECONDS = 0.35;
+const WATER_TOTAL_SECONDS = 1.1;
+
+/** Flutwelle in pivot local space: a translucent water disc rises over the lowest layers and fades. Hidden when idle. */
+export class FloodWater {
+  readonly object: THREE.Mesh;
+  /** Cylinder groups: wall, surface, floor. */
+  private readonly materials = [0x1f86e0, 0x8fdcff, 0x1f86e0].map(
+    (color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  private age = Infinity;
+  private height = 1;
+  private floor = 0;
+
+  constructor() {
+    this.object = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.06, 1, 48), this.materials);
+    this.object.renderOrder = 12;
+    this.object.visible = false;
+    this.object.raycast = () => {};
+  }
+
+  /** Floods `layers` layers from grid layer `bottom` of a shape of `size`. */
+  spawn(bottom: number, layers: number, size: Vec3): void {
+    this.floor = bottom - size.y / 2;
+    this.height = layers + 0.3;
+    const radius = Math.hypot(size.x, size.z) / 2 + 0.5;
+    this.object.scale.set(radius, 0.01, radius);
+    this.age = 0;
+    this.object.visible = true;
+  }
+
+  update(dt: number): void {
+    if (!this.object.visible) return;
+    this.age += dt;
+    if (this.age >= WATER_TOTAL_SECONDS) {
+      this.clear();
+      return;
+    }
+    const rise = Math.min(1, this.age / WATER_RISE_SECONDS);
+    const drain = Math.max(0, (this.age - WATER_RISE_SECONDS) / (WATER_TOTAL_SECONDS - WATER_RISE_SECONDS));
+    const h = Math.max(0.01, this.height * (1 - (1 - rise) ** 2) * (1 - drain * drain));
+    this.object.scale.y = h;
+    this.object.position.y = this.floor + h / 2;
+    this.setOpacity(0.6 * (1 - drain));
+  }
+
+  clear(): void {
+    this.age = Infinity;
+    this.object.visible = false;
+    this.setOpacity(0);
+  }
+
+  private setOpacity(opacity: number): void {
+    for (const m of this.materials) m.opacity = opacity;
+  }
+
+  dispose(): void {
+    this.object.geometry.dispose();
+    for (const m of this.materials) m.dispose();
   }
 }
 

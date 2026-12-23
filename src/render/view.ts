@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CAMERA_ELEVATION, cameraDistance } from '../core/camera';
 import type { GameState, Projectile } from '../core/game';
 import { shapeAngle, TICK_HZ } from '../core/game';
-import type { UsableItemId } from '../core/items';
+import type { ItemId } from '../core/items';
 import { paletteHex } from '../core/palette';
 import { themeWorldId } from '../levels/worlds';
 import type { CellMarkId, ColorId, Vec3, Voxel } from '../core/types';
@@ -15,7 +15,7 @@ import { SEAM_COLOR, SeamInstances } from './cube-seams';
 import { attachCubeSymbolAttribute, createCubeSymbolMaterial, CUBE_SYMBOL_MIN_PX, cubeScreenPx } from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
-import { DrillEffects, LaserBeam, Shockwave } from './fun-fx';
+import { buildIcicleParts, DrillEffects, FloodWater, LaserBeam, Shockwave } from './fun-fx';
 import { markerWorldSize, setMarkerViewport } from './marker-base';
 import { MARK_FX, MARK_IDS, type MarkerFx, type MarkerMeshes } from './mark-fx';
 import { Flashes, RocketMeshes } from './rocket-fx';
@@ -31,7 +31,7 @@ import {
 } from './stage-fx';
 
 /** Start point (world) of item projectiles per item slot. */
-export type ItemOrigins = Partial<Record<UsableItemId, Vec3>>;
+export type ItemOrigins = Partial<Record<ItemId, Vec3>>;
 
 const MAX_PROJECTILES = 128;
 
@@ -142,6 +142,8 @@ export class GameView {
   private readonly rockets = new RocketMeshes();
   private readonly flashes = new Flashes();
   private readonly drills = new DrillEffects();
+  private readonly icicles = new DrillEffects(buildIcicleParts(), 0, { x: 0, y: -1, z: 0 });
+  private readonly water = new FloodWater();
   private readonly laserBeam = new LaserBeam();
   private readonly shockwave = new Shockwave();
   private readonly tmpQuat = new THREE.Quaternion();
@@ -215,7 +217,7 @@ export class GameView {
     this.scene.add(this.pivot);
     this.aimBox.renderOrder = this.aimFill.renderOrder = 10;
     this.aimBox.visible = this.aimFill.visible = false;
-    this.pivot.add(this.aimFill, this.aimBox, this.drills.object, this.laserBeam.object);
+    this.pivot.add(this.aimFill, this.aimBox, this.drills.object, this.icicles.object, this.water.object, this.laserBeam.object);
 
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
     this.ground.rotation.x = -Math.PI / 2;
@@ -376,6 +378,8 @@ export class GameView {
     this.flashes.clear();
     this.shockwave.clear();
     this.drills.clear();
+    this.icicles.clear();
+    this.water.clear();
     this.laserBeam.clear();
     this.particles.clear();
     this.crumbs.clear();
@@ -751,6 +755,22 @@ export class GameView {
     // Display removal follows the drill tip (DrillEffects.update); game state is already updated.
   }
 
+  /** Eiszapfen: falls through the shape from `start` (top) to `end`; display removal follows its tip like the drill's. */
+  icicle(start: Vec3, end: Vec3, removed: readonly Voxel[], angle: number, tilt = 0): void {
+    if (this.state) this.icicles.spawn(start, end, this.state.level.size, removed);
+    this.instances?.hold(removed);
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
+    this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.65);
+  }
+
+  /** Flutwelle: water rises over the lowest `layers` layers from `bottom` and takes their cubes along. */
+  wave(bottom: number, layers: number, removed: readonly Voxel[], angle: number, tilt = 0): void {
+    if (this.state) this.water.spawn(bottom, layers, this.state.level.size);
+    for (const v of burstSample(removed)) this.burst(v, angle, tilt);
+    this.shake = Math.max(this.shake, SHAKE_SECONDS * 0.5);
+    this.cubesRemoved(removed);
+  }
+
   /** Farb-Beben start: ring contracting around the shape over `seconds` in the quake color, plus a first shake. */
   quakeStart(color: ColorId, seconds: number): void {
     const size = this.state?.level.size;
@@ -859,11 +879,12 @@ export class GameView {
     this.shockwave.update(dt, this.camera);
     this.laserBeam.update(dt);
     this.pivot.getWorldQuaternion(this.tmpQuat).invert();
-    const drilled = this.drills.update(
-      dt,
-      this.tmpView.set(0, 0, -1).applyQuaternion(this.camera.quaternion).applyQuaternion(this.tmpQuat),
-    );
-    if (drilled.length > 0) this.cubesRemoved(drilled);
+    const viewDir = this.tmpView.set(0, 0, -1).applyQuaternion(this.camera.quaternion).applyQuaternion(this.tmpQuat);
+    for (const fx of [this.drills, this.icicles]) {
+      const passed = fx.update(dt, viewDir);
+      if (passed.length > 0) this.cubesRemoved(passed);
+    }
+    this.water.update(dt);
     if (this.aimFill.visible) {
       const m = this.aimFill.material as THREE.MeshBasicMaterial;
       m.opacity = 0.35 + 0.2 * Math.sin(performance.now() / 90);
@@ -932,6 +953,8 @@ export class GameView {
     this.flashes.dispose();
     this.shockwave.dispose();
     this.drills.dispose();
+    this.icicles.dispose();
+    this.water.dispose();
     this.laserBeam.dispose();
     for (const o of [this.aimBox, this.aimFill]) {
       o.geometry.dispose();

@@ -7,11 +7,17 @@ import { describe, expect, it } from 'vitest';
 import {
   acquireLock,
   createProofExitGuard,
+  DEFAULT_SHARDS,
   extractLiteralProofLevelIds,
+  formatTimings,
   parseOnly,
+  parseShard,
   pickMechanicLevels,
   pickProofLevels,
   planSections,
+  shardCount,
+  shardFailures,
+  splitShards,
 } from '../scripts/proof-lib';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
@@ -43,6 +49,60 @@ describe('planSections', () => {
 
   it('rejects unknown ids', () => {
     expect(() => planSections(sections, new Set(['99']), ['1'])).toThrow(/unknown proof section\(s\): 99/);
+  });
+});
+
+describe('shards', () => {
+  it('runs --only in one process and the full run in several, PROOF_SHARDS overrides both', () => {
+    expect(shardCount(undefined, null)).toBe(DEFAULT_SHARDS);
+    expect(shardCount('', new Set(['1']))).toBe(1);
+    expect(shardCount('4', new Set(['1']))).toBe(4);
+    expect(() => shardCount('0', null)).toThrow(/PROOF_SHARDS/);
+  });
+
+  it('parses the child variable and rejects nonsense instead of running everything', () => {
+    expect(parseShard(undefined)).toBeNull();
+    expect(parseShard('2/3')).toEqual({ index: 2, count: 3 });
+    expect(() => parseShard('3/3')).toThrow(/PROOF_SHARD/);
+    expect(() => parseShard('1')).toThrow(/PROOF_SHARD/);
+  });
+
+  it('gives every item to exactly one shard, balances by weight and keeps the order', () => {
+    const items = [10, 70, 20, 30, 50, 40];
+    const split = splitShards(items, 3, (n) => n);
+    expect(split).toEqual([
+      [10, 70],
+      [20, 50],
+      [30, 40],
+    ]);
+    expect(splitShards([1], 3, (n) => n)).toEqual([[1], [], []]);
+  });
+
+  it('is red when a shard exits non-zero, does not complete or leaves no result', () => {
+    const ok = { code: 0, result: { completed: true, timings: [], notRun: [] } };
+    expect(shardFailures([ok, ok])).toEqual([]);
+    expect(shardFailures([ok, { code: 1, result: { completed: false, timings: [], notRun: ['20 worlds', '21 bonus'] } }])).toEqual([
+      'shard 2/2 failed (exit 1, not finished: 20 worlds, 21 bonus)',
+    ]);
+    expect(shardFailures([{ code: 0, result: null }])).toEqual(['shard 1/1 failed (exit 0, no result)']);
+    expect(shardFailures([{ code: null, result: null }])).toEqual(['shard 1/1 failed (exit signal, no result)']);
+    expect(shardFailures([{ code: 0, result: { completed: false, timings: [], notRun: [] } }])).toHaveLength(1);
+  });
+
+  it('prints one table over all shards, slowest first, with the wall-clock total', () => {
+    const lines = formatTimings(
+      [
+        { label: '1 a', s: 2 },
+        { label: '2 b', s: 9 },
+      ],
+      10,
+    );
+    expect(lines.map((l) => l.replace(/\s+/g, ' '))).toEqual([
+      '[proof] durations (s), slowest first:',
+      '[proof] 2 b 9.0',
+      '[proof] 1 a 2.0',
+      '[proof] total 10.0',
+    ]);
   });
 });
 

@@ -106,6 +106,76 @@ export function planSections<T extends SectionInfo>(
   return sections.filter((s) => !wanted || wanted.has(s.id));
 }
 
+/** Processes of a full run; `--only` stays in one process. */
+export const DEFAULT_SHARDS = 3;
+
+/** Set by the parent for each child process: `"<index>/<count>"`, 0-based index. */
+export function parseShard(env: string | undefined): { index: number; count: number } | null {
+  if (env === undefined || env === '') return null;
+  const m = /^(\d+)\/(\d+)$/.exec(env);
+  const index = Number(m?.[1]);
+  const count = Number(m?.[2]);
+  if (!m || index >= count) throw new Error(`invalid PROOF_SHARD "${env}" (expected <index>/<count>, index < count)`);
+  return { index, count };
+}
+
+/** How many processes to start: `PROOF_SHARDS=n`, else 1 with `--only` and `DEFAULT_SHARDS` for the full run. */
+export function shardCount(env: string | undefined, only: ReadonlySet<string> | null): number {
+  if (env === undefined || env === '') return only ? 1 : DEFAULT_SHARDS;
+  const n = Number(env);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`invalid PROOF_SHARDS "${env}" (expected a positive integer)`);
+  return n;
+}
+
+/**
+ * Splits `items` into `count` shards of about equal total weight (longest first onto the lightest shard).
+ * Deterministic, so every child computes the same split; each shard keeps the order of `items`.
+ */
+export function splitShards<T>(items: readonly T[], count: number, weight: (item: T) => number): T[][] {
+  const owner = new Array<number>(items.length);
+  const load = new Array<number>(count).fill(0);
+  const order = items.map((_, i) => i).sort((a, b) => weight(items[b]!) - weight(items[a]!) || a - b);
+  for (const i of order) {
+    const k = load.indexOf(Math.min(...load));
+    owner[i] = k;
+    load[k]! += weight(items[i]!);
+  }
+  return load.map((_, k) => items.filter((_, i) => owner[i] === k));
+}
+
+export interface SectionTiming {
+  label: string;
+  s: number;
+}
+
+/** What a child process reports back to the parent. */
+export interface ShardResult {
+  completed: boolean;
+  timings: SectionTiming[];
+  /** Sections of this shard that did not finish (the first failed one and everything after it). */
+  notRun: string[];
+}
+
+/** One message per shard that did not run through; empty = the whole run is green. */
+export function shardFailures(shards: ReadonlyArray<{ code: number | null; result: ShardResult | null }>): string[] {
+  return shards.flatMap(({ code, result }, i) => {
+    if (code === 0 && result?.completed) return [];
+    const open = result?.notRun.length ? `, not finished: ${result.notRun.join(', ')}` : result ? '' : ', no result';
+    return [`shard ${i + 1}/${shards.length} failed (exit ${code ?? 'signal'}${open})`];
+  });
+}
+
+/** Duration table, slowest first, with the wall-clock `total` as last line. */
+export function formatTimings(timings: readonly SectionTiming[], total: number): string[] {
+  const w = Math.max('total'.length, ...timings.map((t) => t.label.length));
+  const row = (label: string, s: number) => `[proof]   ${label.padEnd(w)}  ${s.toFixed(1).padStart(6)}`;
+  return [
+    '[proof] durations (s), slowest first:',
+    ...[...timings].sort((a, b) => b.s - a.s).map((t) => row(t.label, t.s)),
+    row('total', total),
+  ];
+}
+
 function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);

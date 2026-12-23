@@ -3,10 +3,25 @@
 // and writes screenshots to proof/.
 import { spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
-import { acquireLock, installProofExitGuard, parseOnly, pickMechanicLevels, pickProofLevels, planSections } from './proof-lib.ts';
+import {
+  acquireLock,
+  formatTimings,
+  installProofExitGuard,
+  parseOnly,
+  parseShard,
+  pickMechanicLevels,
+  pickProofLevels,
+  planSections,
+  shardCount,
+  shardFailures,
+  splitShards,
+} from './proof-lib.ts';
 
 const exitGuard = installProofExitGuard();
 
@@ -111,27 +126,32 @@ const only = parseOnly(process.argv.slice(2), process.env.PROOF_ONLY);
 /** Always run: level list loads (1), a level starts and is won (3). */
 const BASE_SECTIONS = ['1', '3'];
 
-// One proof at a time per machine: parallel SwiftShader runs slow each other down until timeouts hit.
-const LOCK = process.env.PROOF_LOCK ?? '/tmp/color-cannons-proof.lock';
-const releaseLock = await acquireLock(LOCK, {
-  onWait: (pid) => console.log(`[proof] wartet auf Proof PID ${pid} (${LOCK})`),
-});
-process.on('exit', releaseLock);
+// A full run starts several child processes of this script (`PROOF_SHARD=i/n`), each with its own browser and a
+// share of the sections. The parent holds the lock and the preview server for all of them.
+const shard = parseShard(process.env.PROOF_SHARD);
+const shards = shard ? 1 : shardCount(process.env.PROOF_SHARDS, only);
+let server;
+if (!shard) {
+  // One proof at a time per machine: a second run would slow this one down until timeouts hit.
+  const LOCK = process.env.PROOF_LOCK ?? '/tmp/color-cannons-proof.lock';
+  const releaseLock = await acquireLock(LOCK, {
+    onWait: (pid) => console.log(`[proof] wartet auf Proof PID ${pid} (${LOCK})`),
+  });
+  process.on('exit', releaseLock);
 
-const server = spawn(
-  'node_modules/.bin/vite',
-  ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'],
-  {
+  server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'], {
     stdio: ['ignore', 'pipe', 'inherit'],
-  },
-);
-await new Promise((resolve, reject) => {
-  server.stdout.on('data', (d) => String(d).includes(String(PORT)) && resolve());
-  server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
-});
+  });
+  await new Promise((resolve, reject) => {
+    server.stdout.on('data', (d) => String(d).includes(String(PORT)) && resolve());
+    server.on('exit', (code) => reject(new Error(`vite preview exited ${code}`)));
+  });
+}
+const children = [];
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
-    server.kill();
+    for (const c of children) c.kill(sig);
+    server?.kill();
     process.exit(130);
   });
 }
@@ -149,14 +169,47 @@ const timed = async (label, fn) => {
     console.log(`[proof] ${label}: ${s.toFixed(1)} s`);
   }
 };
-const printTimings = () => {
-  if (!timings.length) return;
-  const total = (performance.now() - startedAt) / 1000;
-  const w = Math.max(...timings.map((t) => t.label.length));
-  console.log('[proof] durations (s), slowest first:');
-  for (const t of [...timings].sort((a, b) => b.s - a.s)) console.log(`[proof]   ${t.label.padEnd(w)}  ${t.s.toFixed(1).padStart(6)}`);
-  console.log(`[proof]   ${'total'.padEnd(w)}  ${total.toFixed(1).padStart(6)}`);
+const elapsed = () => (performance.now() - startedAt) / 1000;
+const printTimings = (list) => {
+  if (list.length) for (const line of formatTimings(list, elapsed())) console.log(line);
 };
+
+/** Starts one child per shard, forwards their output line by line, and returns the exit code of the whole run. */
+const runShards = async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'proof-shards-'));
+  const forward = (stream, prefix, out) => createInterface({ input: stream }).on('line', (l) => out.write(`${prefix} ${l}\n`));
+  try {
+    const results = await Promise.all(
+      Array.from({ length: shards }, (_, i) => {
+        const file = join(dir, `shard-${i}.json`);
+        const child = spawn(process.execPath, process.argv.slice(1), {
+          env: { ...process.env, PROOF_SHARD: `${i}/${shards}`, PROOF_RESULT: file },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        children.push(child);
+        forward(child.stdout, `s${i + 1}`, process.stdout);
+        forward(child.stderr, `s${i + 1}`, process.stderr);
+        return new Promise((resolve, reject) => {
+          child.on('error', reject);
+          child.on('close', (code) => resolve({ code, result: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null }));
+        });
+      }),
+    );
+    printTimings(results.flatMap((r) => r.result?.timings ?? []));
+    const failures = shardFailures(results);
+    for (const f of failures) console.error(`[proof] FATAL: ${f}`);
+    exitGuard.markCompleted();
+    if (!failures.length) console.log(`proof screenshots in ${OUT}/`);
+    return failures.length ? 1 : 0;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+if (shards > 1) {
+  const code = await runShards();
+  server.kill();
+  process.exit(code);
+}
 
 /** Proof sections in run order. `id` is the number in comments and screenshot names; one id may have several entries. */
 const sections = [];
@@ -164,6 +217,8 @@ const sections = [];
 const section = (id, name, ctx, fn) => sections.push({ id, name, ctx, fn });
 
 let browser;
+/** Sections of this process still to finish. */
+let pending = [];
 try {
   browser = await timed('browser start', () =>
     chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] }),
@@ -7256,7 +7311,12 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     console.log(`side-scenery 70: ${results.join(', ')}`);
   });
 
-  const plan = planSections(sections, only, BASE_SECTIONS);
+  const label = (s) => `${s.id} ${s.name}`;
+  const selected = planSections(sections, only, BASE_SECTIONS);
+  const weights = JSON.parse(readFileSync('scripts/proof-weights.json', 'utf8'));
+  // Unknown (new) sections count as 30 s; the weights only balance the shards.
+  const plan = shard ? splitShards(selected, shard.count, (s) => weights[label(s)] ?? 30)[shard.index] : selected;
+  pending = plan.map(label);
   if (only) console.log(`[proof] only ${[...only].join(',')} (+ base ${BASE_SECTIONS.join(',')}): ${plan.map((s) => s.id).join(', ')}`);
   for (const sec of plan) {
     exitGuard.setCurrentSection(`${sec.id} ${sec.name}`);
@@ -7266,15 +7326,20 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     });
     await closeGame();
     await closePage();
+    pending.shift();
   }
 
   if (errors.length) throw new Error(`browser errors:\n${errors.join('\n')}`);
   exitGuard.markCompleted();
-  console.log(`proof screenshots in ${OUT}/`);
+  if (!shard) console.log(`proof screenshots in ${OUT}/`);
 } catch (err) {
   exitGuard.onError(err);
 } finally {
   await browser?.close();
-  server.kill();
-  printTimings();
+  server?.kill();
+  if (shard) {
+    writeFileSync(process.env.PROOF_RESULT, JSON.stringify({ completed: exitGuard.isCompleted(), timings, notRun: pending }));
+  } else {
+    printTimings(timings);
+  }
 }

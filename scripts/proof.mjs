@@ -76,6 +76,11 @@ async function loadProofLevels() {
           query: '&shields=1',
         };
     if (!shield.id) throw new Error('proof requires a shield level or a plain level for ?shields=1');
+    // First level whose card shows "+N": more mechanics than the strip has room for (cheap ones first: only levels with mechanics).
+    const { getLevel } = await vite.ssrLoadModule('/src/levels/index.ts');
+    const { mechanicsOf } = await vite.ssrLoadModule('/src/ui/mechanics.ts');
+    const manyMechanics = LEVEL_SPECS.find((s) => s.mechanics && mechanicsOf(getLevel(s.id), 'normal').length > 3)?.id;
+    if (!manyMechanics) throw new Error('proof requires a level with more than 3 mechanics');
     if (!largeLevel) throw new Error('proof requires a large level (>= 20 cubes edge)');
     return {
       ...pickProofLevels(LEVEL_SPECS),
@@ -106,6 +111,7 @@ async function loadProofLevels() {
       pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
       twoStage,
       largeLevel,
+      manyMechanics,
       clam,
       shield,
       bonusChainTime,
@@ -134,7 +140,7 @@ const OUT = 'proof';
 mkdirSync(OUT, { recursive: true });
 // `npm run proof -- --only 17,18` or PROOF_ONLY=17,18: only these sections plus BASE_SECTIONS.
 const only = parseOnly(process.argv.slice(2), process.env.PROOF_ONLY);
-/** Always run: level list loads (1), a level starts and is won (3). */
+/** Always run: map loads (1), a level starts and is won (3). */
 const BASE_SECTIONS = ['1', '3'];
 
 // A full run starts several child processes of this script (`PROOF_SHARD=i/n`), each with its own browser and a
@@ -338,7 +344,7 @@ try {
       throw new Error(`checks after ${path} would run at device pixel ratio ${restoredDpr}, not 1`);
     }
   };
-  // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the level list.
+  // Empty storage except a seen tutorial: a fresh player would auto-start the tutorial instead of the map.
   const resetStorageTutorialSeen = async (p) => {
     await p.goto(BASE);
     await p.evaluate(() => {
@@ -347,7 +353,7 @@ try {
     });
     await p.reload();
   };
-  // Level list with a seen tutorial plus the given wallet/progress: start state of a section whose predecessor did not run.
+  // Map with a seen tutorial plus the given wallet/progress: start state of a section whose predecessor did not run.
   // Progress with every level before `levelId` cleared (3 stars): opens `levelId` and the worlds up to it.
   const clearedBefore = (levelId) => ({ stars: Object.fromEntries(Array.from({ length: levelId - 1 }, (_, i) => [i + 1, 3])) });
   const PRICES = PROOF_LEVELS.prices;
@@ -363,7 +369,66 @@ try {
       [JSON.stringify(wallet), JSON.stringify(progress)],
     );
     await p.reload();
-    await p.waitForSelector('.level-btn');
+    await waitForMap(p);
+  };
+  // ---- world map ----
+  const waitForMap = (p) => p.waitForSelector('#app[data-screen="map"] .map-place');
+  const worldOf = (levelId) => {
+    const special = PROOF_LEVELS.specials.find((sp) => sp.id === levelId);
+    return special ? special.world : PROOF_LEVELS.worlds.find((w) => levelId >= w.start && levelId <= w.end).id;
+  };
+  const mapPlace = (p, levelId) => p.locator(`.map-place[data-level="${levelId}"]`);
+  // Walks the world arrows like a player; stops at an undiscovered world. Returns whether `worldId` is shown.
+  const showWorld = async (p, worldId) => {
+    await waitForMap(p);
+    for (let i = 0; i < PROOF_LEVELS.worlds.length; i++) {
+      const shown = Number(await p.getAttribute('.map', 'data-world'));
+      if (shown === worldId) return true;
+      const arrow = p.locator(shown < worldId ? '.map-arrow-next' : '.map-arrow-prev');
+      if (await arrow.isDisabled()) return false;
+      await arrow.click();
+    }
+    return false;
+  };
+  /** Whether a level has a place on the map right now. */
+  const onMap = async (p, levelId) => (await showWorld(p, worldOf(levelId))) && (await mapPlace(p, levelId).count()) === 1;
+  // Brings the place into view, waits until the buttons followed (they move with the next frame), then taps it.
+  const tapPlace = async (p, levelId) => {
+    await p.evaluate(async (id) => {
+      const place = document.querySelector(`.map-place[data-level="${id}"]`).getBoundingClientRect();
+      const top = document.querySelector('.map-nav').getBoundingClientRect().bottom;
+      const bottom = document.querySelector('.map-card').getBoundingClientRect().top;
+      if (place.top < top || place.bottom > bottom) {
+        document.querySelector('.map-scroll').scrollTop += (place.top + place.bottom - top - bottom) / 2;
+      }
+      for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+    }, levelId);
+    await mapPlace(p, levelId).click();
+  };
+  const placeHas = (p, levelId, name) => mapPlace(p, levelId).evaluate((b, n) => b.classList.contains(n), name);
+  // Shows the card of a level without starting it. Tapping the current level starts it, but a fresh map opens with it selected.
+  const selectOnMap = async (p, levelId) => {
+    if (!(await onMap(p, levelId))) throw new Error(`level ${levelId} is not on the map`);
+    if (!(await placeHas(p, levelId, 'selected'))) {
+      if (await placeHas(p, levelId, 'current')) {
+        await p.reload();
+        await waitForMap(p);
+      } else await tapPlace(p, levelId);
+    }
+    await p.waitForSelector(`.map-card[data-level="${levelId}"]`);
+  };
+  /** Starts a level like a player: the current one by its place, any other from its card. */
+  const playOnMap = async (p, levelId) => {
+    if (!(await onMap(p, levelId))) throw new Error(`level ${levelId} is not on the map`);
+    if (await placeHas(p, levelId, 'current')) return tapPlace(p, levelId);
+    await selectOnMap(p, levelId);
+    await p.click('.map-play');
+  };
+  /** "Weiter" on the win card: back to the map, at the end of a reveal. */
+  const winToMap = async (p) => {
+    await p.click('.win-card .btn:not(.secondary)');
+    await waitForMap(p);
+    await p.waitForSelector('.map:not([data-reveal])');
   };
   // Intro cards pause the game on first sight of a mechanic; sections other than 45 start from "everything seen"
   // (`*`, see src/ui/seen.ts). The script also re-seeds after a section's `localStorage.clear()` + reload.
@@ -392,18 +457,18 @@ try {
     context = undefined;
     page = undefined;
   };
-  section('1', 'level-list', 'page', async () => {
-    // 1. Level list with some progress.
+  section('1', 'world-map', 'page', async () => {
+    // 1. World map with some progress.
     await page.goto(BASE);
     await page.evaluate(() => localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3, 4: 1 } })));
     await page.reload();
-    await page.waitForSelector('.level-btn');
-    await capture(page, { path: `${OUT}/1-level-list.png` });
+    await waitForMap(page);
+    await capture(page, { path: `${OUT}/1-world-map.png` });
   });
 
   section('11', 'settings', 'page', async () => {
-    // 11. Settings dialog from the level list: screenshot, toggle Vibration off and Leistungsanzeige on, reload, persists, toggle off removes overlay.
-    await page.tap('.list .settings-btn');
+    // 11. Settings dialog from the map: screenshot, toggle Vibration off and Leistungsanzeige on, reload, persists, toggle off removes overlay.
+    await page.tap('.map .settings-btn');
     await page.waitForSelector('.settings-dialog');
     const soundInitial = await page.getAttribute('.settings-toggle[data-setting="sound"]', 'aria-checked');
     const vibInitial = await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked');
@@ -477,9 +542,9 @@ try {
       throw new Error(`perf overlay safe-area/viewport check failed: ${JSON.stringify(perfCheck)}`);
     }
     await page.reload();
-    await page.waitForSelector('.level-btn');
+    await waitForMap(page);
     if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not persist across reload');
-    await page.tap('.list .settings-btn');
+    await page.tap('.map .settings-btn');
     await page.waitForSelector('.settings-dialog');
     if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
       throw new Error('vibration setting did not persist across reload');
@@ -1316,8 +1381,8 @@ try {
     // The shop opens from the cheapest unlocked item up (rocket); the wins above paid less.
     await page.evaluate((c) => localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: c, items: {} })), PRICES.rocket);
     await page.goto(BASE);
-    await page.waitForSelector('.level-btn');
-    await page.click('.level-btn[data-level="1"]');
+    await waitForMap(page);
+    await playOnMap(page, 1);
     await page.waitForSelector('#app[data-screen="shop"]');
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"]');
@@ -1327,46 +1392,30 @@ try {
     console.log('no stale win overlay');
   });
 
-  section('10', 'list-2', 'page', async () => {
+  section('10', 'map-unlock', 'page', async () => {
+    // 10. Hidden unlock: 11 taps on the version line in the settings open every level; no fog, the last level is playable.
     await resetStorageTutorialSeen(page);
-    await page.waitForSelector('.level-btn');
-    const lastLevel = await page.locator('.level-btn').count();
-    if (lastLevel !== PROOF_LEVELS.levelCount) {
-      throw new Error(`list-2 10: expected ${PROOF_LEVELS.levelCount} levels, got ${lastLevel}`);
-    }
-    const lastBtn = `.level-btn[data-level="${lastLevel}"]`;
-    await page.waitForSelector(`${lastBtn}.locked`);
-    await page.locator(lastBtn).scrollIntoViewIfNeeded();
-    for (let i = 0; i < 11; i++) {
-      await page.tap(lastBtn, { force: true });
-    }
-    await page.waitForFunction(() => document.querySelectorAll('.level-btn.locked').length === 0, null, { timeout: 5000 });
-    await page.waitForSelector(`${lastBtn}:not(.locked)`);
-    await page.locator(lastBtn).scrollIntoViewIfNeeded();
+    await waitForMap(page);
+    const lastLevel = PROOF_LEVELS.levelCount;
+    if (await onMap(page, lastLevel)) throw new Error(`map-unlock 10: L${lastLevel} on the map before the unlock`);
+    await page.tap('.map .settings-btn');
+    for (let i = 0; i < 11; i++) await page.tap('.settings-version');
+    await page.waitForSelector('.settings-dialog', { state: 'detached' });
+    const first = PROOF_LEVELS.worlds[0];
+    const open = await page.locator('.map-place:not(.special)').count();
+    if (open !== first.end - first.start + 1) throw new Error(`map-unlock 10: ${open} open places in world 1`);
     await page.waitForTimeout(150);
-    const lastCheck = await page.evaluate((sel) => {
-      const btn = document.querySelector(sel);
-      const nav = document.querySelector('.world-nav');
-      const rect = btn?.getBoundingClientRect();
-      const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
-      return {
-        exists: Boolean(btn),
-        locked: btn?.classList.contains('locked') ?? true,
-        inView: Boolean(rect && rect.top >= navBottom && rect.bottom <= window.innerHeight),
-      };
-    }, lastBtn);
-    if (!lastCheck.exists || lastCheck.locked || !lastCheck.inView) {
-      throw new Error(`list-2 10: L${lastLevel} not unlocked/visible: ${JSON.stringify(lastCheck)}`);
-    }
     await capture(page, { path: `${OUT}/10-unlocked.png` });
-    console.log(`list-2 10: unlocked all ${lastLevel} levels (last L${lastLevel}) ok`);
+    await playOnMap(page, lastLevel);
+    await page.waitForSelector(`#app[data-screen="game"][data-level="${lastLevel}"]`);
+    console.log(`map-unlock 10: 11 taps on the version line open all worlds, L${lastLevel} starts`);
   });
 
   section('12', 'coins', 'page', async () => {
-    // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in level list,
+    // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in map,
     // persists across reload, and a second win awards the repeat amount (+25 on L1 with 3 stars -> 150).
     await resetStorageTutorialSeen(page);
-    await page.waitForSelector('.level-btn');
+    await waitForMap(page);
     if ((await page.textContent('.coin-balance .coin-amount')) !== '0') {
       throw new Error(`expected initial coin balance 0, got ${await page.textContent('.coin-balance .coin-amount')}`);
     }
@@ -1407,8 +1456,7 @@ try {
     await assertWinCoinsSingleLine('360px first-clear');
     await page.setViewportSize(phone.viewport);
 
-    await page.click('.win-card .btn.secondary');
-    await page.waitForSelector('#app[data-screen="list"]');
+    await winToMap(page);
     if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
       throw new Error(`expected coin balance 125 after first win, got ${await page.textContent('.coin-balance .coin-amount')}`);
     }
@@ -1416,7 +1464,7 @@ try {
 
     await page.goto(BASE);
     await page.reload();
-    await page.waitForSelector('.level-btn');
+    await waitForMap(page);
     if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
       throw new Error(`coin balance did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
     }
@@ -1432,14 +1480,13 @@ try {
     await assertWinCoinsSingleLine('412px repeat-clear');
     await capture(page, { path: `${OUT}/12c-coins-repeat-win.png` });
 
-    await page.click('.win-card .btn.secondary');
-    await page.waitForSelector('#app[data-screen="list"]');
+    await winToMap(page);
     if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
       throw new Error(`expected coin balance 150 after repeat win, got ${await page.textContent('.coin-balance .coin-amount')}`);
     }
     await page.goto(BASE);
     await page.reload();
-    await page.waitForSelector('.level-btn');
+    await waitForMap(page);
     if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
       throw new Error(`coin balance 150 did not persist across reload: ${await page.textContent('.coin-balance .coin-amount')}`);
     }
@@ -1452,7 +1499,7 @@ try {
     // balance and remaining inventory persist across reload (120 < cheapest item of world 1: shop is skipped).
     const left = 120;
     await seedStorage(page, { wallet: { coins: PRICES.decay + left, items: { rocket: 1 } }, progress: { stars: { 1: 3 } } });
-    await page.click('.level-btn[data-level="1"]');
+    await playOnMap(page, 1);
     await page.waitForSelector('#app[data-screen="shop"]');
     if ((await page.textContent('.shop .coin-balance .coin-amount')) !== String(PRICES.decay + left)) {
       throw new Error(`expected shop balance ${PRICES.decay + left}, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
@@ -1487,13 +1534,13 @@ try {
 
     await page.goto(BASE);
     await page.reload();
-    await page.waitForSelector('.level-btn');
-    if ((await page.textContent('.list .coin-balance .coin-amount')) !== String(left)) {
+    await waitForMap(page);
+    if ((await page.textContent('.map .coin-balance .coin-amount')) !== String(left)) {
       throw new Error(
-        `shop coin balance ${left} did not persist across reload: ${await page.textContent('.list .coin-balance .coin-amount')}`,
+        `shop coin balance ${left} did not persist across reload: ${await page.textContent('.map .coin-balance .coin-amount')}`,
       );
     }
-    await page.click('.level-btn[data-level="1"]');
+    await playOnMap(page, 1);
     await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
     await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ decay: 1 }));
     await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
@@ -1503,13 +1550,14 @@ try {
   });
 
   section('14', 'next-level-shop', 'page', async () => {
-    // 14. Issue #13 & shop-skip: after winning a level, "Weiter" opens the shop when the balance reaches the cheapest
+    // 14. Issue #13 & shop-skip: after winning a level, "Weiter" leads to the map; Level 2 opens the shop when the balance reaches the cheapest
     // item of the world (Blüten-Sporen - 25 + 25 repeat win) and skips directly to Level 2 below it (0 + 25), keeping owned items.
     await seedStorage(page, { wallet: { coins: PRICES.decay - 25, items: {} }, progress: { stars: { 1: 3 } } });
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
-    await page.click('.win-card .btn:not(.secondary)');
+    await winToMap(page);
+    await playOnMap(page, 2);
     await page.waitForSelector('#app[data-screen="shop"][data-level="2"]');
     const nextShopLevel = await page.textContent('.shop-level');
     if (!nextShopLevel?.includes('Level 2')) {
@@ -1525,7 +1573,8 @@ try {
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card');
-    await page.click('.win-card .btn:not(.secondary)');
+    await winToMap(page);
+    await playOnMap(page, 2);
     await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
     await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ decay: 1 }));
     await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
@@ -1742,9 +1791,9 @@ try {
     if (afterAbort[0] !== '{"status":"skipped"}' || afterAbort[1] !== existingWallet || afterAbort[2] !== existingProgress) {
       throw new Error(`storage changed by tutorial abort: ${JSON.stringify(afterAbort)}`);
     }
-    // Reload after abort: no tutorial, level list.
+    // Reload after abort: no tutorial, map.
     await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"] .level-btn');
+    await waitForMap(page);
     if ((await page.getAttribute('#app', 'data-tutorial')) || (await page.$('.tutorial-layer:not([hidden])'))) {
       throw new Error('tutorial shown again after abort + reload');
     }
@@ -1754,7 +1803,7 @@ try {
       localStorage.setItem('color-cannons.progress.v1', p);
     }, existingProgress);
     await page.reload();
-    await page.waitForSelector('#app[data-screen="list"] .level-btn');
+    await waitForMap(page);
     if (await page.getAttribute('#app', 'data-tutorial')) throw new Error('tutorial auto-started for existing player');
     console.log(
       'tutorial 16a-16g: T1->T2->Shop(isolated rocket price)->T3(rocket)->L1, skip->L1, existing player replay+abort->L1 with wallet/progress unchanged, reload without tutorial, no auto-start with progress ok',
@@ -1779,26 +1828,16 @@ try {
       { w: specialWallet, s79: stars79 },
     );
     await page.goto(BASE);
-    await page.waitForSelector('.world-section[data-world="4"] .special-btn[data-special="rockets-only"].locked');
-    const placement = await page.evaluate(() => ({
-      hasStandaloneSection: Boolean(document.querySelector('.special-section')),
-      otherWorldRockets: [1, 2, 3].reduce(
-        (n, w) => n + document.querySelectorAll(`.world-section[data-world="${w}"] .special-btn[data-special="rockets-only"]`).length,
-        0,
-      ),
-    }));
-    if (placement.hasStandaloneSection || placement.otherWorldRockets !== 0) {
-      throw new Error(`rockets-only card must live only in world 4: ${JSON.stringify(placement)}`);
-    }
-    await page.click('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]', { force: true });
-    if ((await page.getAttribute('#app', 'data-screen')) !== 'list') {
-      throw new Error('locked special level should not open before Level 80');
-    }
+    if (await onMap(page, 201)) throw new Error('rockets-only must be hidden before Level 80');
 
-    // Verify unlock-all opens it even before Level 80.
+    // Unlock via unlock-all: only on the map of world 4.
     await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
     await page.reload();
-    await page.waitForSelector('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]:not(.locked)');
+    for (const w of PROOF_LEVELS.worlds) {
+      await showWorld(page, w.id);
+      const count = await mapPlace(page, 201).count();
+      if (count !== (w.id === 4 ? 1 : 0)) throw new Error(`rockets-only: ${count} places in world ${w.id}`);
+    }
 
     // Verify clearing Level 80 unlocks it without unlock-all.
     await page.evaluate((s80) => {
@@ -1806,15 +1845,13 @@ try {
       localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: s80 }));
     }, stars80);
     await page.reload();
-    await page.waitForSelector('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]:not(.locked)');
-    await page.evaluate(() => {
-      document.querySelector('.world-section[data-world="4"]')?.scrollIntoView({ behavior: 'instant', block: 'start' });
-    });
+    await waitForMap(page);
+    await selectOnMap(page, 201);
     await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/17a-special-list.png` });
+    await capture(page, { path: `${OUT}/17a-special-map.png` });
 
-    // Clicking unlocked special level skips shop even with 200 coins and applies World 4 theme.
-    await page.click('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]');
+    // Starting the special level skips the shop even with 200 coins and applies the World 4 theme.
+    await playOnMap(page, 201);
     await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]');
     await page.waitForTimeout(250);
     const specialUi = await page.evaluate(() => ({
@@ -1961,8 +1998,8 @@ try {
         await seedStorage(page, { wallet: { coins: 5000, items: {} }, progress: clearedBefore(lvl) });
         await page.evaluate(() => localStorage.setItem('color-cannons.seen.v1', '[]'));
         await page.reload();
-        await page.waitForSelector('.level-btn');
-        await page.click(`.level-btn[data-level="${lvl}"]`);
+        await waitForMap(page);
+        await playOnMap(page, lvl);
         await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
         for (const [i, id] of want.entries()) {
           await page.waitForSelector(`.mech-intro .mech-card[data-mechanic="item:${id}"]`);
@@ -1978,8 +2015,8 @@ try {
         if (prices.join() !== want.map((id) => PRICES[id]).join()) throw new Error(`shop 18: world ${world.id} prices ${prices}`);
         await capture(page, { path: `${OUT}/18-shop-w${world.id}.png` });
         await page.reload();
-        await page.waitForSelector('.level-btn');
-        await page.click(`.level-btn[data-level="${lvl}"]`);
+        await waitForMap(page);
+        await playOnMap(page, lvl);
         await page.waitForSelector('#app[data-screen="shop"]');
         if (await page.$('.mech-intro')) throw new Error('shop 18: item card shown a second time');
         console.log(`shop 18: ${world.name} (L${lvl}) sells ${items.map((id, i) => `${id} ${prices[i]}`).join(', ')}, cards once`);
@@ -2331,96 +2368,26 @@ try {
   });
 
   section('20', 'worlds', 'page', async () => {
-    // 20. Level list worlds, jump pills (.world-nav, --world-nav-h) for all WORLDS, and auto-scroll for returning players.
-    await page.setViewportSize(phone.viewport);
+    // 20. World arrows on the map: undiscovered worlds are closed, returning players land at their next level.
     await resetStorageTutorialSeen(page);
-    await page.waitForSelector('.world-nav .world-pill');
-    const navCheck = await page.evaluate((expectedWorlds) => {
-      const list = document.querySelector('.screen.list');
-      const nav = document.querySelector('.world-nav');
-      const pills = document.querySelectorAll('.world-nav .world-pill');
-      const navH = nav ? Math.round(nav.getBoundingClientRect().height) : 0;
-      const cssVar = list ? Number.parseFloat(getComputedStyle(list).getPropertyValue('--world-nav-h')) : Number.NaN;
-      return {
-        pillCount: pills.length,
-        expectedWorlds,
-        navH,
-        cssVar,
-      };
-    }, PROOF_LEVELS.worldStarts.length);
-    if (
-      navCheck.pillCount !== navCheck.expectedWorlds ||
-      navCheck.navH <= 0 ||
-      !Number.isFinite(navCheck.cssVar) ||
-      Math.abs(navCheck.cssVar - navCheck.navH) > 2
-    ) {
-      throw new Error(`world-nav check failed: ${JSON.stringify(navCheck)}`);
-    }
+    await waitForMap(page);
+    if (await showWorld(page, 2)) throw new Error('worlds 20: a new player can enter world 2');
+    if ((await page.locator('.map-place').count()) !== 1) throw new Error('worlds 20: a new player must see level 1 only');
+    await capture(page, { path: `${OUT}/20a-worlds-new-player.png` });
 
-    const verifyWorldJump = async (worldId, screenshotPath) => {
-      await page.click(`.world-pill[data-world="${worldId}"]`);
-      await page.waitForFunction(
-        (w) => {
-          const section = document.querySelector(`.world-section[data-world="${w}"]`);
-          const nav = document.querySelector('.world-nav');
-          const rect = section?.getBoundingClientRect();
-          const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
-          return Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom);
-        },
-        worldId,
-        { timeout: 5000 },
-      );
-      await page.waitForTimeout(250);
-      const jump = await page.evaluate((w) => {
-        const pill = document.querySelector(`.world-pill[data-world="${w}"]`);
-        const section = document.querySelector(`.world-section[data-world="${w}"]`);
-        const nav = document.querySelector('.world-nav');
-        const rect = section?.getBoundingClientRect();
-        const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
-        return {
-          active: pill?.classList.contains('active') ?? false,
-          ariaCurrent: pill?.getAttribute('aria-current'),
-          inView: Boolean(rect && rect.top < window.innerHeight && rect.bottom > navBottom),
-        };
-      }, worldId);
-      if (!jump.active || jump.ariaCurrent !== 'true' || !jump.inView) {
-        throw new Error(`world pill jump (W${worldId}) failed: ${JSON.stringify(jump)}`);
-      }
-      await capture(page, { path: screenshotPath });
-    };
-
-    await verifyWorldJump(2, `${OUT}/20a-worlds-jump.png`);
-
-    // Jump to last world and verify section is visible below .world-nav.
-    const lastWorld = PROOF_LEVELS.worldStarts.length;
-    await verifyWorldJump(lastWorld, `${OUT}/20c-worlds-jump-w${lastWorld}.png`);
-
-    // 20b: Returning player with L1..26 cleared auto-scrolls to L27 in Welt 2.
-    await page.evaluate(() => {
-      const stars = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [i + 1, 3]));
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars }));
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(27) });
+    const back = await page.evaluate(() => {
+      const r = document.querySelector('.map-place[data-level="27"].current .map-place-num')?.getBoundingClientRect();
+      const nav = document.querySelector('.map-nav').getBoundingClientRect();
+      const card = document.querySelector('.map-card').getBoundingClientRect();
+      return { world: document.querySelector('.map').dataset.world, inView: Boolean(r && r.top > nav.bottom && r.bottom < card.top) };
     });
-    await page.reload();
-    await page.waitForSelector('.level-btn[data-level="27"].current');
-    await page.waitForTimeout(200);
-    const autoScrollCheck = await page.evaluate(() => {
-      const list = document.querySelector('.screen.list');
-      const btn = document.querySelector('.level-btn[data-level="27"]');
-      const pill = document.querySelector('.world-pill[data-world="2"]');
-      const rect = btn?.getBoundingClientRect();
-      return {
-        target: list?.getAttribute('data-auto-scroll-target'),
-        pillActive: pill?.classList.contains('active') ?? false,
-        inView: Boolean(rect && rect.top >= 0 && rect.bottom <= window.innerHeight),
-      };
-    });
-    if (autoScrollCheck.target !== '27' || !autoScrollCheck.pillActive || !autoScrollCheck.inView) {
-      throw new Error(`world auto-scroll failed: ${JSON.stringify(autoScrollCheck)}`);
+    if (back.world !== '2' || !back.inView) throw new Error(`worlds 20: returning player at L27: ${JSON.stringify(back)}`);
+    await capture(page, { path: `${OUT}/20b-worlds-returning.png` });
+    if (!(await showWorld(page, 1)) || (await page.locator('.map-place:not(.special)').count()) !== 25) {
+      throw new Error('worlds 20: world 1 is not complete when going back');
     }
-    await capture(page, { path: `${OUT}/20b-worlds-autoscroll.png` });
-    console.log(
-      `worlds 20a-20c: ${navCheck.pillCount} pills (--world-nav-h=${navCheck.cssVar}px, nav=${navCheck.navH}px) + jump W2/W${lastWorld} + auto-scroll L27 ok`,
-    );
+    console.log('worlds 20a-20b: new player sees L1 only and world 2 closed, L27 in view on return, back to world 1 ok');
   });
 
   section('21', 'bonus', 'page', async () => {
@@ -2527,18 +2494,25 @@ try {
     for (const [i, t] of TABLETS.entries()) {
       await page.setViewportSize({ width: t.width, height: t.height });
       await seedStorage(page, { wallet: { coins: 500, items: {} }, progress: { stars: { 1: 3, 2: 2, 3: 3, 4: 1 } } });
-      const cols = await page.evaluate(() => getComputedStyle(document.querySelector('.level-grid')).gridTemplateColumns.split(' ').length);
-      const wantCols = t.width >= 960 ? 4 : 3;
-      if (cols !== wantCols) throw new Error(`level list at ${t.tag}: ${cols} columns, want ${wantCols}`);
-      await capture(page, { path: `${OUT}/22${'abc'[i]}1-tablet-${t.tag}-list.png` });
-      await page.click('.level-btn[data-level="1"]');
+      const layout = await page.evaluate(() => {
+        const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+        const num = box('.map-place.current .map-place-num');
+        const parts = ['.map-bar', '.map-nav', '.map-card'].map(box);
+        return {
+          clear: parts.every((r) => num.bottom <= r.top || num.top >= r.bottom),
+          inside: parts.every((r) => r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight),
+        };
+      });
+      if (!layout.clear || !layout.inside) throw new Error(`map at ${t.tag}: ${JSON.stringify(layout)}`);
+      await capture(page, { path: `${OUT}/22${'abc'[i]}1-tablet-${t.tag}-map.png` });
+      await playOnMap(page, 1);
       await page.waitForSelector('#app[data-screen="shop"]');
       const shopCols = await page.evaluate(
         () => getComputedStyle(document.querySelector('.shop-items')).gridTemplateColumns.split(' ').length,
       );
       if (shopCols !== 2) throw new Error(`shop at ${t.tag}: ${shopCols} item columns, want 2`);
       await capture(page, { path: `${OUT}/22${'abc'[i]}2-tablet-${t.tag}-shop.png` });
-      console.log(`tablet ${t.tag}: level list ${cols} columns, shop 2 columns`);
+      console.log(`tablet ${t.tag}: map clear of header and card, shop 2 columns`);
     }
     await page.setViewportSize(phone.viewport);
   });
@@ -2639,7 +2613,7 @@ try {
 
   section('23', 'level-time', 'page', async () => {
     // 23. Level time & best time (Issue #36 E1): legacy save without bestTimeMs loads cleanly,
-    // first manual clear records bestTimeMs and displays it in win overlay + level list (persists across reload),
+    // first manual clear records bestTimeMs and displays it in win overlay + map (persists across reload),
     // faster repeat clear shows "Neue Bestzeit!", slower repeat clear keeps old best time.
     async function playLevel1Manually() {
       await page.goto(`${BASE}?level=1&speed=16`);
@@ -2660,12 +2634,16 @@ try {
       await page.waitForSelector('.overlay:not([hidden]) .win-card');
     }
 
-    await seedStorage(page, { progress: { stars: { 2: 3 } } });
-    const legacyOk = await page.evaluate(() => {
-      const l2 = document.querySelector('.level-btn[data-level="2"]');
-      return l2?.querySelector('.level-stars')?.textContent === '★★★' && l2.querySelector('.level-time') === null;
-    });
+    // Level 2 cleared by an old version without times: stars on the place, no time on the card.
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: { stars: { 1: 3, 2: 3 } } });
+    await selectOnMap(page, 2);
+    const legacyOk = await page.evaluate(
+      () =>
+        document.querySelector('.map-place[data-level="2"] .map-place-stars')?.textContent === '★★★' &&
+        document.querySelector('.map-card .level-time') === null,
+    );
     if (!legacyOk) throw new Error('legacy progress.v1 without bestTimeMs did not render cleanly');
+    await seedStorage(page, { progress: { stars: { 2: 3 } } });
 
     await playLevel1Manually();
     const first = await page.evaluate(() => {
@@ -2682,22 +2660,23 @@ try {
     await page.waitForTimeout(500);
     await capture(page, { path: `${OUT}/23a-time-first-win.png` });
 
-    await page.click('.win-card .btn.secondary');
-    await page.waitForSelector('#app[data-screen="list"]');
+    await winToMap(page);
+    await selectOnMap(page, 1);
     const listTime = await page.evaluate(() => {
-      const el = document.querySelector('.level-btn[data-level="1"] .level-time');
+      const el = document.querySelector('.map-card .level-time');
       return { text: el?.textContent?.trim() ?? '', bestMs: Number(el?.getAttribute('data-best-time-ms') ?? '0') };
     });
     if (listTime.bestMs !== first.timeMs || !/^\d+:\d{2}$/.test(listTime.text)) {
-      throw new Error(`unexpected level list .level-time: ${JSON.stringify(listTime)} vs ${first.timeMs}`);
+      throw new Error(`unexpected map .level-time: ${JSON.stringify(listTime)} vs ${first.timeMs}`);
     }
     await capture(page, { path: `${OUT}/23b-time-list.png` });
 
     await page.goto(BASE);
     await page.reload();
-    await page.waitForSelector('.level-btn');
+    await waitForMap(page);
+    await selectOnMap(page, 1);
     const reloadedMs = await page.evaluate(() =>
-      Number(document.querySelector('.level-btn[data-level="1"] .level-time')?.getAttribute('data-best-time-ms') ?? '0'),
+      Number(document.querySelector('.map-card .level-time')?.getAttribute('data-best-time-ms') ?? '0'),
     );
     if (reloadedMs !== first.timeMs) throw new Error(`bestTimeMs did not persist across reload: ${reloadedMs} vs ${first.timeMs}`);
 
@@ -3101,7 +3080,7 @@ try {
       await seedStorage(sp, { wallet: { coins: PRICES.decay + 40, items: {} }, progress: { stars: { 1: 3 } } });
       await pauseClock(sp);
 
-      await sp.click('.level-btn[data-level="1"]');
+      await playOnMap(sp, 1);
       await sp.waitForSelector('#app[data-screen="shop"]');
 
       // 1. Successful purchase: Blüten-Sporen from price+40 -> 40 coins.
@@ -3200,7 +3179,7 @@ try {
       await sp.clock.resume();
       await seedStorage(sp, { wallet: { coins: PRICES.recolor + 50, items: {} }, progress: { stars: { 1: 3 } } });
       await pauseClock(sp);
-      await sp.click('.level-btn[data-level="1"]');
+      await playOnMap(sp, 1);
       await sp.waitForSelector('#app[data-screen="shop"]');
       await sp.click('.shop-buy[data-item="recolor"]');
       const reducedStart = await sp.evaluate(() => ({
@@ -3231,13 +3210,9 @@ try {
     // 27. Level worlds (WORLDS): own background (data-world, CSS) and cube/cannon palette per world.
     await page.setViewportSize(phone.viewport);
     await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: { stars: {} } });
-    const listTitles = await page.$$eval('.world-title', (els) => els.map((e) => e.textContent));
-    for (const { name } of PROOF_LEVELS.worlds) {
-      if (!listTitles.some((t) => t?.includes(name))) throw new Error(`world title ${name} missing: ${listTitles}`);
-    }
     const listWorld = await page.getAttribute('#app', 'data-world');
-    if (listWorld !== null) throw new Error(`level list must not carry a world theme, got ${listWorld}`);
-    await capture(page, { path: `${OUT}/27a-world-list.png` });
+    if (listWorld !== null) throw new Error(`map must not carry a world theme, got ${listWorld}`);
+    await capture(page, { path: `${OUT}/27a-world-map.png` });
 
     // First non-bonus level of each world (bonus levels run a different flow).
     const worlds = PROOF_LEVELS.worlds.map((w, i) => [w.id, PROOF_LEVELS.shopLevels[i]]);
@@ -3269,13 +3244,13 @@ try {
     }
     // Cannon colors come from the world palette (checked against src/core/palette.ts in tests/app.test.ts).
     await page.click('.game .hud-back');
-    await page.waitForSelector('#app[data-screen="list"]');
+    await waitForMap(page);
     const backWorld = await page.getAttribute('#app', 'data-world');
-    if (backWorld !== null) throw new Error(`world theme sticks to the level list after leaving level ${worlds.at(-1)[1]}: ${backWorld}`);
+    if (backWorld !== null) throw new Error(`world theme sticks to the map after leaving level ${worlds.at(-1)[1]}: ${backWorld}`);
   });
 
   section('28', 'level-labels', 'page', async () => {
-    // 28. Level labels: every level card (1..LEVEL_COUNT + special) and in-game HUD shows exactly one
+    // 28. Level labels: the level cards of L1..30 and all special levels and the in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
     const ctx = await newContext(phone);
     await seedSeenAll(ctx);
@@ -3284,58 +3259,37 @@ try {
       // All levels cleared so every level 1..LEVEL_COUNT can be opened directly from the list.
       const starsAll = Object.fromEntries(Array.from({ length: PROOF_LEVELS.levelCount }, (_, i) => [i + 1, 3]));
       await seedStorage(lp, { wallet: { coins: 0, items: {} }, progress: { stars: starsAll } });
-      await lp.waitForSelector(`.level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
-
-      const listCheck = await lp.evaluate(() => {
-        const levelBtns = [...document.querySelectorAll('.level-btn')];
-        const specialBtns = [...document.querySelectorAll('.special-btn')];
-        const bad = [];
-        const bgs = new Map();
-        for (const btn of [...specialBtns, ...levelBtns]) {
-          const labels = btn.querySelectorAll('.level-label');
-          if (labels.length !== 1) {
-            bad.push({ level: btn.dataset.level, count: labels.length });
-            continue;
-          }
-          const el = labels[0];
-          const id = el.dataset.levelLabel;
-          const text = el.querySelector('.level-label-text')?.textContent?.trim();
-          const hasSvg = Boolean(el.querySelector('.level-label-icon svg'));
-          const bg = getComputedStyle(el).backgroundColor;
-          const clipped = el.scrollWidth > el.clientWidth + 1; // label text must not overflow its badge
-          if (!id || !text || !hasSvg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent' || clipped) {
-            bad.push({ level: btn.dataset.level, id, text, hasSvg, bg, clipped });
-          } else {
-            bgs.set(id, bg);
-          }
-        }
-        return {
-          levelCount: levelBtns.length,
-          specialCount: specialBtns.length,
-          bad,
-          distinctBgs: new Set(bgs.values()).size,
-          labels: Object.fromEntries(bgs),
-        };
-      });
-      if (
-        listCheck.levelCount !== PROOF_LEVELS.levelCount ||
-        listCheck.specialCount < 1 ||
-        listCheck.bad.length > 0 ||
-        listCheck.distinctBgs !== 4
-      ) {
-        throw new Error(`level-labels list check failed: ${JSON.stringify(listCheck)}`);
+      // One badge per level card; the kinds come from every special level and the first 30 levels.
+      const checked = [...Array.from({ length: 30 }, (_, i) => i + 1), ...PROOF_LEVELS.specials.map((sp) => sp.id)];
+      const badges = [];
+      for (const id of checked) {
+        await selectOnMap(lp, id);
+        badges.push(
+          await lp.evaluate(() => {
+            const labels = document.querySelectorAll('.map-card .level-label');
+            const el = labels[0];
+            return {
+              level: document.querySelector('.map-card').dataset.level,
+              count: labels.length,
+              text: el?.querySelector('.level-label-text')?.textContent?.trim(),
+              svg: Boolean(el?.querySelector('.level-label-icon svg')),
+              bg: el ? getComputedStyle(el).backgroundColor : '',
+              clipped: el ? el.scrollWidth > el.clientWidth + 1 : true,
+            };
+          }),
+        );
       }
-      // Scroll to top so Special + Welt 1 (Fun, Rätsel) are clearly visible.
-      await lp.evaluate(() => {
-        document.querySelector('.screen.list')?.scrollTo({ top: 0, behavior: 'instant' });
-      });
-      await capture(lp, { path: `${OUT}/28a-labels-list.png` });
+      const bad = badges.filter((b) => b.count !== 1 || !b.text || !b.svg || b.bg === 'rgba(0, 0, 0, 0)' || b.clipped);
+      if (bad.length > 0 || new Set(badges.map((b) => b.bg)).size !== 4) {
+        throw new Error(`level-labels card check failed: ${JSON.stringify(bad.length > 0 ? bad : badges)}`);
+      }
+      await capture(lp, { path: `${OUT}/28a-labels-card.png` });
 
       const hudCheckFailures = [];
-      const checkGameLabel = async (selector, expectedId, expectedText, shotFile, expectedWorld = null, shot360File = null) => {
+      const checkGameLabel = async (levelId, expectedId, expectedText, shotFile, expectedWorld = null, shot360File = null) => {
         await lp.setViewportSize({ width: 412, height: 915 });
-        await lp.locator(selector).scrollIntoViewIfNeeded();
-        await lp.click(selector);
+        const selector = `L${levelId}`;
+        await playOnMap(lp, levelId);
         await lp.waitForSelector('#app[data-screen="game"]');
         await lp.waitForTimeout(250);
         const world = await lp.getAttribute('#app', 'data-world');
@@ -3446,30 +3400,17 @@ try {
           hudCheckFailures.push({ selector, vp: '360x800', ...info360 });
         }
         await lp.click('.hud-back');
-        await lp.waitForSelector('#app[data-screen="list"]');
+        await waitForMap(lp);
       };
 
-      await checkGameLabel('.level-btn[data-level="1"]', 'fun', 'Fun', '28j-labels-world1-fun.png', '1');
-      await checkGameLabel('.level-btn[data-level="15"]', 'bonus', 'Bonus', '28b-labels-game-bonus.png', '1');
-      await checkGameLabel(
-        '.level-btn[data-level="4"]',
-        'puzzle',
-        'Rätsel',
-        '28c-labels-game-puzzle.png',
-        '1',
-        '28c-labels-game-puzzle-360.png',
-      );
-      await checkGameLabel('.level-btn[data-level="26"]', 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
-      await checkGameLabel('.level-btn[data-level="53"]', 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
-      await checkGameLabel('.level-btn[data-level="77"]', 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
+      await checkGameLabel(1, 'fun', 'Fun', '28j-labels-world1-fun.png', '1');
+      await checkGameLabel(15, 'bonus', 'Bonus', '28b-labels-game-bonus.png', '1');
+      await checkGameLabel(4, 'puzzle', 'Rätsel', '28c-labels-game-puzzle.png', '1', '28c-labels-game-puzzle-360.png');
+      await checkGameLabel(26, 'bonus', 'Bonus', '28e-labels-world2-bonus.png', '2');
+      await checkGameLabel(53, 'fun', 'Fun', '28f-labels-world3-fun.png', '3');
+      await checkGameLabel(77, 'puzzle', 'Rätsel', '28g-labels-world4-puzzle.png', '4');
       for (const w of PROOF_LEVELS.worlds.filter((world) => world.id >= 5)) {
-        await checkGameLabel(
-          `.level-btn[data-level="${w.firstPuzzle}"]`,
-          'puzzle',
-          'Rätsel',
-          `28k-labels-world${w.id}-puzzle.png`,
-          String(w.id),
-        );
+        await checkGameLabel(w.firstPuzzle, 'puzzle', 'Rätsel', `28k-labels-world${w.id}-puzzle.png`, String(w.id));
       }
 
       // Check all key levels (lockStones / lockedColumn) in the same page context at 360x640 and 412x915
@@ -3534,7 +3475,7 @@ try {
       await lp.setViewportSize(vp360);
       for (let idx = 0; idx < PROOF_LEVELS.keyLevels.length; idx++) {
         const id = PROOF_LEVELS.keyLevels[idx];
-        await lp.evaluate((n) => document.querySelector(`.level-btn[data-level="${n}"]`)?.click(), id);
+        await playOnMap(lp, id);
         await lp.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
         await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
         const firstVp = idx % 2 === 0 ? vp360 : vp412;
@@ -3575,7 +3516,7 @@ try {
         await lp.setViewportSize(secondVp);
         await checkVp(secondVp);
         await lp.evaluate(() => document.querySelector('.hud .hud-back')?.click());
-        await lp.waitForSelector('#app[data-screen="list"]');
+        await waitForMap(lp);
       }
 
       // Verify all special levels for HUD text clipping and board bottom fit on compact viewports.
@@ -3587,11 +3528,9 @@ try {
       ];
       const specialFailures = [];
       const specialMeasurements = [];
-      for (const { slug, worldId } of PROOF_LEVELS.specials) {
-        const selector = `.special-btn[data-special="${slug}"]`;
+      for (const { id, slug, worldId } of PROOF_LEVELS.specials) {
         await lp.setViewportSize({ width: 412, height: 915 });
-        await lp.locator(selector).scrollIntoViewIfNeeded();
-        await lp.click(selector);
+        await playOnMap(lp, id);
         await lp.waitForSelector('#app[data-screen="game"]');
         await lp.waitForTimeout(200);
         const world = await lp.getAttribute('#app', 'data-world');
@@ -3705,7 +3644,7 @@ try {
           }
         }
         await lp.click('.hud-back');
-        await lp.waitForSelector('#app[data-screen="list"]');
+        await waitForMap(lp);
       }
 
       // Verify PvP board bottom fit and HUD on compact phone viewports (and unchanged slot size at 412x915).
@@ -3802,7 +3741,7 @@ try {
       }
 
       console.log(
-        `level-labels 28: ${listCheck.levelCount} levels + ${listCheck.specialCount} special cards (4 distinct filled badges), ` +
+        `level-labels 28: ${badges.length} level cards (4 distinct filled badges), ` +
           `HUD Fun/Bonus/Rätsel (W1-W${PROOF_LEVELS.worlds.length}) + all ${PROOF_LEVELS.keyLevels.length} key levels (360x640 & 412x915), ` +
           `${PROOF_LEVELS.specials.length} Spezial-Level (360x640/360x700/412x700/412x732) + PvP clean\n` +
           `  special metrics: ${specialMeasurements.join(' | ')}\n` +
@@ -3813,174 +3752,144 @@ try {
     }
   });
 
-  section('29', 'world-list-themes', 'page', async () => {
-    // 29. Level list world themes: each .world-section carries its data-world (WORLDS) with its themed
-    // banner (SVG scenery + gradient) and palette-accented cards, verified on phone (29a-29d, then 29f..,
-    // letter e skipped) and tablet 768x1024 (29e, last world).
-    const ctx = await newContext(phone);
-    await seedSeenAll(ctx);
-    const wp = watch(await ctx.newPage());
-    try {
-      // Stars up to the 5th level of the last world unlock every world section.
-      const lastWorld = PROOF_LEVELS.worlds.at(-1);
-      const starred = lastWorld.start + 4;
-      const stars = Object.fromEntries(Array.from({ length: starred }, (_, i) => [i + 1, (i % 3) + 1]));
-      const bestTimeMs = Object.fromEntries(Array.from({ length: starred }, (_, i) => [i + 1, 18000 + i * 250]));
-      await seedStorage(wp, { wallet: { coins: 120, items: {} }, progress: { stars, bestTimeMs } });
-      await wp.waitForSelector(`.world-section[data-world="${lastWorld.id}"] .level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
-
-      const appWorld = await wp.getAttribute('#app', 'data-world');
-      if (appWorld !== null) throw new Error(`world-list 29: #app must not have data-world on list, got ${appWorld}`);
-
-      // 29e stays the tablet shot, so world files skip the letter e.
-      const worlds = PROOF_LEVELS.worlds.map((w, i) => [w.id, w.name, `29${'abcdfghijk'[i]}-world-list-w${w.id}.png`]);
-      for (const [id, name, file] of worlds) {
-        await wp.click(`.world-pill[data-world="${id}"]`);
-        const info = await wp.evaluate((wid) => {
-          const sec = document.querySelector(`.world-section[data-world="${wid}"]`);
-          if (!sec) return null;
-          sec.scrollIntoView({ behavior: 'instant', block: 'start' });
-          const header = sec.querySelector('.world-header');
-          const nav = document.querySelector('.world-nav');
-          const theme = sec.querySelector('.world-theme')?.textContent?.trim() ?? '';
-          const headerCs = header ? getComputedStyle(header) : null;
-          const card = sec.querySelector('.level-btn');
-          const cardCs = card ? getComputedStyle(card) : null;
-          const headerRect = header?.getBoundingClientRect();
-          const navRect = nav?.getBoundingClientRect();
-          return {
-            world: sec.dataset.world,
-            theme,
-            bgImage: headerCs?.backgroundImage ?? '',
-            headerHeight: headerRect ? Math.round(headerRect.height) : 0,
-            headerBelowNav: headerRect && navRect ? headerRect.top >= navRect.bottom - 2 : true,
-            cardBg: cardCs?.backgroundColor ?? '',
-            wc0: sec.style.getPropertyValue('--wc0').trim(),
-          };
-        }, id);
-        if (
-          !info ||
-          info.world !== String(id) ||
-          info.theme !== name ||
-          !info.bgImage.includes('svg') ||
-          !info.bgImage.includes('gradient') ||
-          info.headerHeight < 90 ||
-          !info.headerBelowNav ||
-          !info.wc0
-        ) {
-          throw new Error(`world-list 29 world ${id} check failed: ${JSON.stringify(info)}`);
-        }
-        await capture(wp, { path: `${OUT}/${file}` });
+  section('29', 'world-maps', 'page', async () => {
+    // 29. The map of every world on phone and landscape tablet: half discovered, plus one fully unlocked.
+    // Undiscovered places have no button, the next one is only a silhouette in the fog.
+    for (const [tag, viewport] of [
+      ['phone', phone.viewport],
+      ['tablet', { width: 1024, height: 768 }],
+    ]) {
+      await page.setViewportSize(viewport);
+      for (const w of PROOF_LEVELS.worlds) {
+        const current = w.start + 11;
+        const stars = Object.fromEntries(Array.from({ length: current - 1 }, (_, i) => [i + 1, 1 + ((i * 7) % 3)]));
+        await seedStorage(page, { wallet: { coins: 120, items: {} }, progress: { stars } });
+        const info = await page.evaluate(() => ({
+          world: document.querySelector('.map').dataset.world,
+          name: document.querySelector('.map-world-name').textContent,
+          places: [...document.querySelectorAll('.map-place:not(.special)')].map((b) => Number(b.dataset.level)),
+          specials: document.querySelectorAll('.map-place.special').length,
+          current: document.querySelector('.map-place.current')?.dataset.level,
+          form: document.querySelector('.map').dataset.form,
+          app: document.getElementById('app').dataset.world ?? null,
+        }));
+        const ok =
+          info.world === String(w.id) &&
+          info.name.includes(w.name) &&
+          info.places.join() === Array.from({ length: 12 }, (_, i) => w.start + i).join() &&
+          info.specials === 1 &&
+          info.current === String(current) &&
+          info.form === String(current) &&
+          info.app === null;
+        if (!ok) throw new Error(`world-maps 29 ${tag} world ${w.id}: ${JSON.stringify(info)}`);
+        await page.waitForTimeout(150);
+        await capture(page, { path: `${OUT}/29-map-w${w.id}-${tag}.png` });
       }
-
-      // 29e: Tablet portrait 768x1024 (3-column grid + themed world banners).
-      await wp.setViewportSize({ width: 768, height: 1024 });
-      await wp.waitForTimeout(100);
-      const tablet = await wp.evaluate((wid) => {
-        const sec = document.querySelector(`.world-section[data-world="${wid}"]`);
-        sec?.scrollIntoView({ behavior: 'instant', block: 'start' });
-        const grid = sec?.querySelector('.level-grid');
-        const header = sec?.querySelector('.world-header');
-        const cols = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length : 0;
-        const rect = header?.getBoundingClientRect();
-        return {
-          cols,
-          bgImage: header ? getComputedStyle(header).backgroundImage : '',
-          fitsViewport: rect ? rect.left >= 0 && rect.right <= window.innerWidth : false,
-        };
-      }, lastWorld.id);
-      if (tablet.cols !== 3 || !tablet.bgImage.includes('svg') || !tablet.fitsViewport) {
-        throw new Error(`world-list 29e tablet check failed: ${JSON.stringify(tablet)}`);
-      }
-      await capture(wp, { path: `${OUT}/29e-world-list-tablet.png` });
-      console.log(`world-list 29: worlds 1-${lastWorld.id} themed banners (SVG + gradient) + tablet 768x1024 (3 cols) ok`);
-    } finally {
-      await ctx.close();
     }
+    await page.setViewportSize(phone.viewport);
+    await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
+    await page.reload();
+    await waitForMap(page);
+    await page.waitForTimeout(150);
+    await capture(page, { path: `${OUT}/29-map-all-open.png` });
+    console.log(
+      `world-maps 29: ${PROOF_LEVELS.worlds.length} worlds on phone and tablet, 12 of 25 places discovered, shape at the current one`,
+    );
   });
 
-  section('30', 'world-jump', 'page', async () => {
-    // 30. World-pill jump: tapping each world pill 1..4 scrolls its .world-header cleanly below
-    // the sticky .world-nav (top >= nav.bottom - 1 px) on both phone (412x915) and tablet (768x1024),
-    // with safe-area-inset-top 0 px and 48 px (Android status bar / cutout).
-    const ctx = await newContext({ ...phone, reducedMotion: 'reduce' });
-    await seedSeenAll(ctx);
-    const jp = watch(await ctx.newPage());
-    try {
-      const lastWorld = PROOF_LEVELS.worlds.at(-1);
-      const stars = Object.fromEntries(Array.from({ length: lastWorld.start + 4 }, (_, i) => [i + 1, (i % 3) + 1]));
-      await seedStorage(jp, { wallet: { coins: 120, items: {} }, progress: { stars, bestTimeMs: {} } });
-      await jp.waitForSelector(`.world-section[data-world="${lastWorld.id}"] .level-btn[data-level="${PROOF_LEVELS.levelCount}"]`);
-
-      const checkCase = async (label, width, height, safeTopPx, shotWorld, shotFile) => {
-        await jp.setViewportSize({ width, height });
-        await jp.evaluate((px) => {
-          document.documentElement.style.setProperty('--safe-top', `${px}px`);
-        }, safeTopPx);
-        await jp.waitForTimeout(100);
-        const failures = [];
-        const summary = [];
-        for (const { id: wid } of PROOF_LEVELS.worlds) {
-          await jp.click(`.world-pill[data-world="${wid}"]`);
-          // Wait for layout & scroll to settle.
-          await jp.evaluate(async () => {
-            const list = document.querySelector('.screen.list');
-            let prev = list?.scrollTop ?? -1;
-            for (let i = 0; i < 10; i++) {
-              await new Promise((r) => requestAnimationFrame(r));
-              const cur = list?.scrollTop ?? -1;
-              if (i >= 1 && cur === prev) break;
-              prev = cur;
-            }
-          });
-          const m = await jp.evaluate((id) => {
-            const nav = document.querySelector('.world-nav');
-            const header = document.querySelector(`.world-section[data-world="${id}"] .world-header`);
-            if (!nav || !header) return null;
-            const nr = nav.getBoundingClientRect();
-            const hr = header.getBoundingClientRect();
-            return {
-              world: id,
-              navBottom: Math.round(nr.bottom * 10) / 10,
-              navHeight: Math.round(nr.height * 10) / 10,
-              headerTop: Math.round(hr.top * 10) / 10,
-              gap: Math.round((hr.top - nr.bottom) * 10) / 10,
-            };
-          }, wid);
-          if (!m) {
-            failures.push(`${label} W${wid}: missing .world-nav or .world-header`);
-          } else {
-            summary.push(`W${wid}:gap=${m.gap}px`);
-            if (m.headerTop < m.navBottom - 1) {
-              failures.push(
-                `${label} W${wid}: header.top (${m.headerTop}) < nav.bottom (${m.navBottom}) [navH=${m.navHeight}, gap=${m.gap}px]`,
-              );
-            }
+  section('30', 'map-reveal', 'page', async () => {
+    // 30. Win a level, "Weiter", the map reveals the next place: picture series on a fake clock.
+    // 30a: next place, 30b: a special level appears with it, 30c: last level of a world leads to the next world.
+    // Then as a player: fog takes no taps, the current level starts by tapping its place, an old one from its card.
+    const series = async (name, level, wantWorld) => {
+      const ctx = await newContext(phone);
+      await seedSeenAll(ctx);
+      const p = watch(await ctx.newPage());
+      try {
+        await seedStorage(p, { wallet: { coins: 0, items: {} }, progress: clearedBefore(level) });
+        await p.goto(`${BASE}?level=${level}&autoplay=1&speed=16`);
+        await p.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 120000 });
+        await capture(p, { path: `${OUT}/30${name}-0-win.png` });
+        await p.clock.install();
+        await pauseClock(p);
+        await p.click('.win-card .btn:not(.secondary)');
+        await p.waitForSelector('#app[data-screen="map"] .map[data-reveal]');
+        let t = 0;
+        for (const [i, at] of [100, 900, 1500, 4200].entries()) {
+          // CSS animations ignore the fake clock: step them along with it.
+          for (; t < at; t += 50) {
+            await p.clock.runFor(50);
+            await p.evaluate(() => {
+              for (const a of document.getAnimations()) {
+                a.pause();
+                a.currentTime = (a.__proofTime ?? 0) + 50;
+                a.__proofTime = a.currentTime;
+              }
+            });
           }
-          if (wid === shotWorld && shotFile) {
-            await capture(jp, { path: `${OUT}/${shotFile}` });
-          }
+          await capture(p, { path: `${OUT}/30${name}-${i + 1}-${at}ms.png` });
         }
-        return { failures, summary };
-      };
-
-      const cases = [
-        await checkCase('phone 412x915 safe0', 412, 915, 0, null, null),
-        await checkCase('phone 412x915 safe48', 412, 915, 48, 3, '30b-world-jump-phone.png'),
-        await checkCase('tablet 768x1024 safe0', 768, 1024, 0, null, null),
-        await checkCase('tablet 768x1024 safe48', 768, 1024, 48, 3, '30c-world-jump-tablet.png'),
-      ];
-      const allFailures = cases.flatMap((c) => c.failures);
-      if (allFailures.length) {
-        throw new Error(`world-jump 30 failed:\n  ${allFailures.join('\n  ')}`);
+        const end = await p.evaluate(() => ({
+          reveal: document.querySelector('.map').dataset.reveal ?? null,
+          world: document.querySelector('.map').dataset.world,
+          form: document.querySelector('.map').dataset.form,
+          card: document.querySelector('.map-card').dataset.level,
+        }));
+        const next = String(level + 1);
+        if (end.reveal !== null || end.world !== String(wantWorld) || end.form !== next || end.card !== next) {
+          throw new Error(`map-reveal 30${name}: ${JSON.stringify(end)}`);
+        }
+        const shown = await p.evaluate(
+          (id) => getComputedStyle(document.querySelector(`.map-place[data-level="${id}"] .map-place-num`)).opacity,
+          next,
+        );
+        if (shown !== '1') throw new Error(`map-reveal 30${name}: number of level ${next} hidden after the reveal (opacity ${shown})`);
+      } finally {
+        await ctx.close();
       }
-      console.log(
-        `world-jump 30: phone 412x915 safe0 (${cases[0].summary.join(', ')}), safe48 (${cases[1].summary.join(', ')}) + ` +
-          `tablet 768x1024 safe0 (${cases[2].summary.join(', ')}), safe48 (${cases[3].summary.join(', ')}) ok`,
+    };
+    const special = PROOF_LEVELS.specials.find((sp) => sp.world === 1);
+    await Promise.all([series('a', 2, 1), series('b', 5, 1), series('c', PROOF_LEVELS.worlds[0].end, 2)]);
+
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(6) });
+    if (!(await onMap(page, special.id))) throw new Error('map-reveal 30: special level missing after its unlock level');
+    // The fog above the current place: nothing there reacts.
+    const top = await mapPlace(page, 6).boundingBox();
+    const nav = await page.locator('.map-nav').boundingBox();
+    for (let y = nav.y + nav.height + 12; y < top.y - 4; y += 24) for (let x = 20; x < 412; x += 48) await page.mouse.click(x, y);
+    if ((await page.getAttribute('#app', 'data-screen')) !== 'map') throw new Error('map-reveal 30: a tap into the fog left the map');
+    if ((await page.getAttribute('.map-card', 'data-level')) !== '6') throw new Error('map-reveal 30: a tap into the fog selected a level');
+    await mapPlace(page, 6).tap();
+    await page.waitForSelector('#app[data-screen="game"][data-level="6"]');
+    await page.click('.hud-back');
+    await waitForMap(page);
+    await mapPlace(page, 2).tap();
+    await page.waitForSelector('.map-card[data-level="2"]');
+    await capture(page, { path: `${OUT}/30d-old-level-card.png` });
+    await page.tap('.map-play');
+    await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
+    console.log(
+      'map-reveal 30: L2->3, L5->6 with special, L25->26 into world 2; fog takes no taps, L6 starts by tap, L2 again from its card',
+    );
+  });
+
+  section('73', 'map-perf', 'page', async () => {
+    // 73. Cost of the map while drawing: draw calls, triangles, CPU ms (frame times here come from software rendering).
+    const rows = [];
+    for (const w of PROOF_LEVELS.worlds) {
+      await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(w.start + 11) });
+      await page.goto(`${BASE}?perf=1`);
+      await waitForMap(page);
+      await setLiveRender(page);
+      await page.waitForTimeout(3500);
+      const perf = JSON.parse(await page.getAttribute('.perf-overlay', 'data-perf'));
+      rows.push(
+        `W${w.id}: ${perf.calls} calls, ${perf.triangles} triangles, cpu ${perf.cpuP50.toFixed(2)}/${perf.cpuP95.toFixed(2)} ms, ${perf.fps.toFixed(0)} fps (SwiftShader)`,
       );
-    } finally {
-      await ctx.close();
+      if (perf.calls > 12 || perf.triangles > 70000) throw new Error(`map-perf 73: too expensive: ${rows.at(-1)}`);
+      if (w.id === 1) await capture(page, { path: `${OUT}/73-map-perf.png` });
     }
+    console.log(`map-perf 73:\n  ${rows.join('\n  ')}`);
   });
 
   section('36', 'bonus-pack', 'game', async () => {
@@ -4303,33 +4212,16 @@ try {
     ).jsonValue();
     await capture(page, { path: `${OUT}/37b-r1-after-hit.png` });
 
-    // 37c: Frost-Panzer in Welt 3 (Eiswelt) of the level list: locked before L55, unlocked at L55 with its own ice icon.
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'done' }));
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 54: 3 }, bestTimeMs: {} }));
-    });
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const lockedBefore = await page.locator('.world-section[data-world="3"] .special-btn[data-special="frost-armor"].locked').count();
-    if (lockedBefore !== 1) {
-      throw new Error(`two-stage-ice 37c: expected frost-armor locked in world 3 before L55, got ${lockedBefore}`);
-    }
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 55: 3 }, bestTimeMs: {} }));
-    });
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const frostBtn = page.locator('.world-section[data-world="3"] .special-btn[data-special="frost-armor"]:not(.locked)');
-    if ((await frostBtn.count()) !== 1) {
-      throw new Error('two-stage-ice 37c: expected frost-armor unlocked in world 3 after L55');
-    }
-    const frostIconSvg = await frostBtn.locator('.special-icon').innerHTML();
-    if (!frostIconSvg.includes('polygon')) {
+    // 37c: Frost-Panzer in Welt 3 (Eiswelt) of the map: locked before L55, unlocked at L55 with its own ice icon.
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(55) });
+    if (await onMap(page, 202)) throw new Error('two-stage-ice 37c: frost-armor on the map before L55');
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(56) });
+    await selectOnMap(page, 202);
+    const frostIconSvg = await mapPlace(page, 202).locator('.map-place-num').innerHTML();
+    if (!frostIconSvg.includes('polygon'))
       throw new Error(`two-stage-ice 37c: expected ice crystal SVG icon, got ${frostIconSvg.slice(0, 80)}`);
-    }
-    await frostBtn.scrollIntoViewIfNeeded();
     await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/37c-frost-list-w3.png` });
+    await capture(page, { path: `${OUT}/37c-frost-map-w3.png` });
 
     // 37d: Frost-Panzer start (?special=frost-armor) — frosted outer shell in Welt 3 theme.
     await page.goto(`${BASE}?special=frost-armor`);
@@ -4457,34 +4349,18 @@ try {
     //  - 39d: Autoplay win (3 stars, >= 1 storm experienced)
     await page.setViewportSize(phone.viewport);
 
-    // 39a: Locked before L30, unlocked with unlock-all in World 2.
-    await page.evaluate(() => {
-      localStorage.removeItem('color-cannons.unlock-all.v1');
-      localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'done' }));
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 29: 3 }, bestTimeMs: {} }));
-    });
+    // 39a: Hidden before L30, on the map of World 2 with unlock-all.
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(30) });
+    if (await onMap(page, 203)) throw new Error('special-sandstorm 39a: sandstorm on the map before L30');
+    await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
     await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const lockedBefore = await page.locator('.world-section[data-world="2"] .special-btn[data-special="sandstorm"].locked').count();
-    if (lockedBefore !== 1) {
-      throw new Error(`special-sandstorm 39a: expected sandstorm locked in world 2 before L30, got ${lockedBefore}`);
-    }
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.unlock-all.v1', '1');
-    });
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const sandBtn = page.locator('.world-section[data-world="2"] .special-btn[data-special="sandstorm"]:not(.locked)');
-    if ((await sandBtn.count()) !== 1) {
-      throw new Error('special-sandstorm 39a: expected sandstorm unlocked in world 2 with unlock-all');
-    }
-    const sandIconSvg = await sandBtn.locator('.special-icon').innerHTML();
+    await selectOnMap(page, 203);
+    const sandIconSvg = await mapPlace(page, 203).locator('.map-place-num').innerHTML();
     if (!sandIconSvg.includes('<path') || !sandIconSvg.includes('#c88c32')) {
       throw new Error(`special-sandstorm 39a: expected sandstorm SVG icon, got ${sandIconSvg.slice(0, 80)}`);
     }
-    await sandBtn.scrollIntoViewIfNeeded();
     await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/39a-sandstorm-list-w2.png` });
+    await capture(page, { path: `${OUT}/39a-sandstorm-map-w2.png` });
 
     // Clean unlock-all so subsequent sections start cleanly.
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
@@ -4612,36 +4488,20 @@ try {
   section('40', 'special-spores', 'page', async () => {
     await resetStorageTutorialSeen(page);
     const sporeWallet = JSON.stringify({ coins: 5000, items: { rocket: 2, turbo: 1, joker: 0 } });
-    // 40a: Locked before Level 5, unlocked after Level 5 in World 1.
-    await page.evaluate((w) => {
-      localStorage.setItem('color-cannons.wallet.v1', w);
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 4: 3 }, bestTimeMs: {} }));
-    }, sporeWallet);
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const lockedBefore = await page.locator('.world-section[data-world="1"] .special-btn[data-special="spores"].locked').count();
-    if (lockedBefore !== 1) {
-      throw new Error(`special-spores 40a: expected spores locked in world 1 before L5, got ${lockedBefore}`);
-    }
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 5: 3 }, bestTimeMs: {} }));
-    });
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const sporeBtn = page.locator('.world-section[data-world="1"] .special-btn[data-special="spores"]:not(.locked)');
-    if ((await sporeBtn.count()) !== 1) {
-      throw new Error('special-spores 40a: expected spores unlocked in world 1 after L5');
-    }
-    const sporeIconSvg = await sporeBtn.locator('.special-icon').innerHTML();
+    // 40a: Hidden before Level 5, on the map of World 1 after it.
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(5) });
+    if (await onMap(page, 204)) throw new Error('special-spores 40a: spores on the map before L5');
+    await seedStorage(page, { wallet: JSON.parse(sporeWallet), progress: clearedBefore(6) });
+    await selectOnMap(page, 204);
+    const sporeIconSvg = await mapPlace(page, 204).locator('.map-place-num').innerHTML();
     if (!sporeIconSvg.includes('<circle') || !sporeIconSvg.includes('#ffd84a')) {
       throw new Error(`special-spores 40a: expected spores SVG icon, got ${sporeIconSvg.slice(0, 80)}`);
     }
-    await sporeBtn.scrollIntoViewIfNeeded();
     await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/40a-spores-list-w1.png` });
+    await capture(page, { path: `${OUT}/40a-spores-map-w1.png` });
 
     // 40b: Clicking unlocked card skips shop even with 200 coins, shows only decay slot with ∞, hides board.
-    await sporeBtn.click();
+    await playOnMap(page, 204);
     await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
     await page.waitForTimeout(200);
     const startUi = await page.evaluate(() => ({
@@ -4729,10 +4589,10 @@ try {
     }
     await capture(page, { path: `${OUT}/40c-spores-spread.png` });
 
-    // 40e: Transition spores-only -> level list -> normal Level 1 restores board and the item bar of world 1 with the own stock.
+    // 40e: Transition spores-only -> map -> normal Level 1 restores board and the item bar of world 1 with the own stock.
     await page.click('.hud-back');
-    await page.waitForSelector('#app[data-screen="list"]');
-    await page.click('.level-btn[data-level="1"]');
+    await waitForMap(page);
+    await playOnMap(page, 1);
     await page.waitForSelector('.shop-start');
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-mode="normal"]');
@@ -4767,16 +4627,16 @@ try {
     // 40e (part 2): Transition spores-only (World 1, pollen tint) -> World 2 level (L28) resets data-infection-tint to DECAY_TINT (#2e6b0f).
     await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
     await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    await page.locator('.world-section[data-world="1"] .special-btn[data-special="spores"]:not(.locked)').click();
+    await waitForMap(page);
+    await playOnMap(page, 204);
     await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
     const beforeW2Tint = await page.getAttribute('#app', 'data-infection-tint');
     if (beforeW2Tint !== '#ffd84a') {
       throw new Error(`special-spores 40e: expected pollen tint #ffd84a in spores before W2 switch, got ${beforeW2Tint}`);
     }
     await page.click('.hud-back');
-    await page.waitForSelector('#app[data-screen="list"]');
-    await page.click('.level-btn[data-level="28"]');
+    await waitForMap(page);
+    await playOnMap(page, 28);
     await page.waitForSelector('.shop-start');
     await page.click('.shop-start');
     await page.waitForSelector('#app[data-screen="game"][data-level="28"][data-mode="normal"][data-world="2"]');
@@ -4839,7 +4699,7 @@ try {
     );
   });
 
-  // 41. All worlds special-level overview: show each world's special level in the list and win each automatically.
+  // 41. All worlds special-level overview: show each world's special level on the map and win each automatically.
   section('41', 'all-specials-4worlds', 'page', async () => {
     await resetStorageTutorialSeen(page);
     await page.evaluate(() => {
@@ -4850,11 +4710,13 @@ try {
       auto: sp.mode === 'rockets-only' ? 'rockets' : 'bot',
     }));
     await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const counts = await page.evaluate(() => ({
-      regular: document.querySelectorAll('.level-btn').length,
-      special: document.querySelectorAll('.special-btn').length,
-    }));
+    await waitForMap(page);
+    const counts = { regular: 0, special: 0 };
+    for (const w of PROOF_LEVELS.worlds) {
+      await showWorld(page, w.id);
+      counts.regular += await page.locator('.map-place:not(.special)').count();
+      counts.special += await page.locator('.map-place.special').count();
+    }
     if (counts.regular !== PROOF_LEVELS.levelCount || counts.special !== PROOF_LEVELS.specialCount) {
       throw new Error(
         `all-specials-4worlds 41: expected ${PROOF_LEVELS.levelCount} regular + ${PROOF_LEVELS.specialCount} special cards, got ${JSON.stringify(counts)}`,
@@ -4866,14 +4728,10 @@ try {
     const summary = [];
     for (const sp of specials) {
       await page.goto(BASE);
-      await page.waitForSelector('#app[data-screen="list"]');
-      const card = page.locator(`.world-section[data-world="${sp.world}"] .special-btn[data-special="${sp.slug}"]:not(.locked)`);
-      if ((await card.count()) !== 1) {
-        throw new Error(`all-specials-4worlds 41: missing unlocked ${sp.slug} in world ${sp.world}`);
-      }
-      await card.scrollIntoViewIfNeeded();
+      await waitForMap(page);
+      await selectOnMap(page, sp.id);
       await page.waitForTimeout(120);
-      await capture(page, { path: `${OUT}/41-w${sp.world}-list-${sp.slug}.png` });
+      await capture(page, { path: `${OUT}/41-w${sp.world}-map-${sp.slug}.png` });
 
       if (sp.auto === 'bot') {
         await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=8`);
@@ -5787,11 +5645,11 @@ try {
     await run(1024, 768, '1024x768');
   });
 
-  section('53', 'mechanic-tile-icons', 'page', async () => {
-    // 53: mechanic symbols on level tiles (max 3 + "+N", new = highlighted) and the shop row "Neu in diesem Level:".
+  section('53', 'mechanic-card-icons', 'page', async () => {
+    // 53: mechanic symbols on the level card of the map (max 3 + "+N", new = highlighted) and the shop row "Neu in diesem Level:".
     // Own contexts: empty seen list, wallet with coins (shop opens), unlock-all (tiles open).
     const must = (cond, msg) => {
-      if (!cond) throw new Error(`mechanic-tile-icons 53: ${msg}`);
+      if (!cond) throw new Error(`mechanic-card-icons 53: ${msg}`);
     };
     const open = async (viewport, seen) => {
       const ctx = await newContext({ ...phone, viewport });
@@ -5806,13 +5664,14 @@ try {
         if (seenValue) localStorage.setItem('color-cannons.seen.v1', seenValue);
       }, seen);
       await p.goto(BASE);
-      await p.waitForSelector(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
+      await waitForMap(p);
       return { ctx, p };
     };
     // Tile checks in the page: symbols >= 24 px, inside the tile, clear of stars/time/number/name/label, no horizontal overflow.
-    const tileReport = (p, selector) =>
-      p.evaluate((sel) => {
-        const tile = document.querySelector(sel);
+    const cardReport = async (p, levelId) => {
+      await selectOnMap(p, levelId);
+      return p.evaluate(() => {
+        const tile = document.querySelector('.map-card');
         const t = tile.getBoundingClientRect();
         const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
         const icons = [...tile.querySelectorAll('.level-mech')].map((e) => ({
@@ -5823,7 +5682,7 @@ try {
         }));
         const more = tile.querySelector('.level-mech-more');
         const parts = [...icons.map((i) => i.rect), ...(more ? [more.getBoundingClientRect()] : [])];
-        const others = [...tile.querySelectorAll('.level-num, .level-name, .level-label, .level-stars, .level-time, .level-meta > *')]
+        const others = [...tile.querySelectorAll('.map-card-name, .level-label, .level-stars, .level-time, .map-play')]
           .filter((e) => !e.hidden)
           .map((e) => e.getBoundingClientRect())
           .filter((r) => r.width > 0 && r.height > 0);
@@ -5840,13 +5699,14 @@ try {
           hits: parts.flatMap((r) => others.filter((o) => overlaps(r, o))).length,
           overflowX: tile.scrollWidth > tile.clientWidth + 1,
         };
-      }, selector);
-    const clipTile = async (p, selector, path) => {
-      await p.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: 'center' }), selector);
+      });
+    };
+    const clipCard = async (p, levelId, path) => {
+      await selectOnMap(p, levelId);
       await p.waitForTimeout(150);
-      const b = await p.locator(selector).boundingBox();
+      const b = await p.locator('.map-card').boundingBox();
       const vw = p.viewportSize().width;
-      await capture(p, { path, clip: { x: 0, y: Math.max(0, b.y - 60), width: vw, height: b.height + 120 } });
+      await capture(p, { path, clip: { x: 0, y: Math.max(0, b.y - 60), width: vw, height: b.height + 70 } });
     };
 
     for (const [tag, viewport] of [
@@ -5859,32 +5719,30 @@ try {
       const c = await open(viewport, itemsSeen);
       try {
         const p = c.p;
-        const t10 = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
+        const t10 = await cardReport(p, PROOF_LEVELS.lockStones);
         must(t10.ids.join() === 'lock-stone', `${tag} lock-stone level symbols: ${t10.ids}`);
         must(t10.newIds.join() === 'lock-stone', `${tag} lock-stone level expected only lock-stone new, got ${t10.newIds}`);
         // Noise check with empty seen: highlighted tiles 1..30 = tiles with any symbol besides rocket-cube (derived from the rendered ids).
-        const noise = await p.evaluate(() => {
-          const tiles = [...document.querySelectorAll('.level-btn')].filter((b) => Number(b.dataset.level) <= 30);
-          const ids = (b) => [...b.querySelectorAll('.level-mech')].map((e) => e.dataset.mechanic);
-          const lit = tiles.filter((b) => b.querySelector('.level-mech[data-new]')).map((b) => Number(b.dataset.level));
-          const expected = tiles.filter((b) => ids(b).some((i) => i !== 'rocket-cube')).map((b) => Number(b.dataset.level));
-          const rocketLit = tiles.filter((b) => b.querySelector('.level-mech[data-mechanic="rocket-cube"][data-new]')).length;
-          return { total: tiles.length, lit, expected, rocketLit };
-        });
+        const cards = [];
+        for (let id = 1; id <= 30; id++) cards.push({ id, ...(await cardReport(p, id)) });
+        const noise = {
+          total: cards.length,
+          lit: cards.filter((c) => c.newIds.length > 0).map((c) => c.id),
+          expected: cards.filter((c) => c.ids.some((i) => i !== 'rocket-cube')).map((c) => c.id),
+          rocketLit: cards.filter((c) => c.newIds.includes('rocket-cube')).length,
+        };
         must(noise.rocketLit === 0, `${tag} rocket-cube highlighted on ${noise.rocketLit} tiles`);
         must(
           noise.lit.join() === noise.expected.join() && noise.lit.includes(PROOF_LEVELS.lockStones) && noise.lit.length < noise.total,
           `${tag} highlighted tiles ${noise.lit} vs expected ${noise.expected}`,
         );
         console.log(
-          `mechanic-tile-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), lock-stone level among them, rocket-cube highlighted on ${noise.rocketLit}`,
+          `mechanic-card-icons 53 ${tag} px noise: ${noise.lit.length} of ${noise.total} tiles highlighted (threshold ${noise.expected.length}, derived from rendered symbols), lock-stone level among them, rocket-cube highlighted on ${noise.rocketLit}`,
         );
         // First tile with "+N" (>= 4 mechanics).
-        const bigLevel = await p.evaluate(
-          () => document.querySelector('.level-btn .level-mech-more')?.closest('.level-btn')?.dataset.level,
-        );
+        const bigLevel = PROOF_LEVELS.manyMechanics;
         must(bigLevel, `${tag} no tile with +N`);
-        const big = await tileReport(p, `.level-btn[data-level="${bigLevel}"]`);
+        const big = await cardReport(p, bigLevel);
         must(big.ids.length === 3 && /^\+\d+$/.test(big.more), `${tag} big tile ${bigLevel}: ${big.ids} ${big.more}`);
         for (const [name, r] of [
           [String(PROOF_LEVELS.lockStones), t10],
@@ -5894,21 +5752,17 @@ try {
           must(r.inside && r.hits === 0 && !r.overflowX, `${tag} tile ${name} overflows/overlaps: ${JSON.stringify(r)}`);
         }
         console.log(
-          `mechanic-tile-icons 53 ${tag} px: tile ${PROOF_LEVELS.lockStones} [${t10.ids}] new=${t10.newIds.length}, tile ${bigLevel} [${big.ids}] ${big.more}, symbol >= ${Math.min(t10.minSize, big.minSize).toFixed(0)} px, tile ${t10.tile.w.toFixed(0)}x${t10.tile.h.toFixed(0)}, inside and clear of number/name/stars/time`,
+          `mechanic-card-icons 53 ${tag} px: tile ${PROOF_LEVELS.lockStones} [${t10.ids}] new=${t10.newIds.length}, tile ${bigLevel} [${big.ids}] ${big.more}, symbol >= ${Math.min(t10.minSize, big.minSize).toFixed(0)} px, tile ${t10.tile.w.toFixed(0)}x${t10.tile.h.toFixed(0)}, inside and clear of number/name/stars/time`,
         );
-        await clipTile(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`, `${OUT}/53a-tile-lock-${tag}.png`);
-        await clipTile(p, `.level-btn[data-level="${bigLevel}"]`, `${OUT}/53b-tile-${bigLevel}-${tag}.png`);
+        await clipCard(p, PROOF_LEVELS.lockStones, `${OUT}/53a-card-lock-${tag}.png`);
+        await clipCard(p, bigLevel, `${OUT}/53b-card-${bigLevel}-${tag}.png`);
 
         // Special tile.
-        const sp = await p.evaluate(() => document.querySelectorAll('.special-btn .level-mech').length);
-        must(sp > 0, `${tag} special tile without symbols`);
+        const sp = await cardReport(p, PROOF_LEVELS.specials[0].id);
+        must(sp.ids.length > 0, `${tag} special level card without symbols`);
 
         // Shop before the first lockStones level.
-        await p.evaluate(
-          (id) => document.querySelector(`.level-btn[data-level="${id}"]`).scrollIntoView({ block: 'center' }),
-          PROOF_LEVELS.lockStones,
-        );
-        await p.click(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
+        await playOnMap(p, PROOF_LEVELS.lockStones);
         await p.waitForSelector('#app[data-screen="shop"] .shop-fresh');
         const shop = await p.evaluate(() => {
           const row = document.querySelector('.shop-fresh').getBoundingClientRect();
@@ -5928,7 +5782,7 @@ try {
           `${tag} shop row: ${JSON.stringify(shop)}`,
         );
         must(shop.inside && shop.below && shop.above, `${tag} shop row misplaced: ${JSON.stringify(shop)}`);
-        console.log(`mechanic-tile-icons 53 ${tag} px shop: "${shop.label}" ${shop.items.join(' | ')}, icon ${shop.iconPx.toFixed(0)} px`);
+        console.log(`mechanic-card-icons 53 ${tag} px shop: "${shop.label}" ${shop.items.join(' | ')}, icon ${shop.iconPx.toFixed(0)} px`);
         await capture(p, { path: `${OUT}/53c-shop-${tag}.png` });
         if (tag === '412') {
           await p.click('.shop-fresh-item[data-mechanic="lock-stone"]');
@@ -5948,14 +5802,14 @@ try {
     const k = await open(phone.viewport, '["*"]');
     try {
       const p = k.p;
-      const r = await tileReport(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
+      const r = await cardReport(p, PROOF_LEVELS.lockStones);
       must(r.ids.length === 1 && r.newIds.length === 0, `seen: expected known symbols, got new=${r.newIds}`);
-      await clipTile(p, `.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`, `${OUT}/53e-tile-lock-known-412.png`);
-      await p.click(`.level-btn[data-level="${PROOF_LEVELS.lockStones}"]`);
+      await clipCard(p, PROOF_LEVELS.lockStones, `${OUT}/53e-card-lock-known-412.png`);
+      await playOnMap(p, PROOF_LEVELS.lockStones);
       await p.waitForSelector('#app[data-screen="shop"]');
       must((await p.locator('.shop-fresh').count()) === 0, 'shop row still shown after "seen"');
       await capture(p, { path: `${OUT}/53f-shop-known-412.png` });
-      console.log('mechanic-tile-icons 53 seen=*: symbols known (no highlight), shop row gone');
+      console.log('mechanic-card-icons 53 seen=*: symbols known (no highlight), shop row gone');
     } finally {
       await k.ctx.close();
     }
@@ -6390,33 +6244,29 @@ try {
   section('62', 'special-net-catch', 'page', async () => {
     await resetStorageTutorialSeen(page);
     await page.setViewportSize(phone.viewport);
-    // Locked before L105.
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 104: 3 }, bestTimeMs: {} }));
-    });
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const lockedCount = await page.locator('.world-section[data-world="5"] .special-btn[data-special="net-catch"].locked').count();
-    if (lockedCount !== 1) throw new Error(`special-net-catch 62a: expected locked card before L105, got ${lockedCount}`);
+    // Hidden before L105.
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(105) });
+    if (await onMap(page, 205)) throw new Error('special-net-catch 62a: on the map before L105');
 
     // Unlocked at L105 + seeded wallet to verify wallet.v1.items stays untouched.
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 105: 3 }, bestTimeMs: {} }));
-      localStorage.setItem(
-        'color-cannons.wallet.v1',
-        JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, net: 2, quake: 1 } }),
-      );
-    });
+    await page.evaluate(
+      (progress) => {
+        localStorage.setItem('color-cannons.progress.v1', progress);
+        localStorage.setItem(
+          'color-cannons.wallet.v1',
+          JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, net: 2, quake: 1 } }),
+        );
+      },
+      JSON.stringify(clearedBefore(106)),
+    );
     await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const openCard = page.locator('.world-section[data-world="5"] .special-btn[data-special="net-catch"]:not(.locked)');
-    if ((await openCard.count()) !== 1) throw new Error('special-net-catch 62a: expected unlocked card at L105');
-    await openCard.scrollIntoViewIfNeeded();
+    await waitForMap(page);
+    await selectOnMap(page, 205);
     await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/62a-net-catch-list.png` });
+    await capture(page, { path: `${OUT}/62a-net-catch-map.png` });
 
     // Click card -> skips shop, opens level 205 in World 5 nets-only mode.
-    await openCard.click();
+    await playOnMap(page, 205);
     await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
     await page.waitForTimeout(250);
     const before = await page.evaluate(() => {
@@ -6772,33 +6622,29 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
   section('67', 'special-laser-cut', 'page', async () => {
     await resetStorageTutorialSeen(page);
     await page.setViewportSize(phone.viewport);
-    // Locked before L130.
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 129: 3 }, bestTimeMs: {} }));
-    });
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const lockedCount = await page.locator('.world-section[data-world="6"] .special-btn[data-special="laser-cut"].locked').count();
-    if (lockedCount !== 1) throw new Error(`special-laser-cut 67a: expected locked card before L130, got ${lockedCount}`);
+    // Hidden before L130.
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(130) });
+    if (await onMap(page, 206)) throw new Error('special-laser-cut 67a: on the map before L130');
 
     // Unlocked at L130 + seeded wallet to verify wallet.v1.items stays untouched.
-    await page.evaluate(() => {
-      localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 130: 3 }, bestTimeMs: {} }));
-      localStorage.setItem(
-        'color-cannons.wallet.v1',
-        JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, tractor: 1, net: 2, quake: 1 } }),
-      );
-    });
+    await page.evaluate(
+      (progress) => {
+        localStorage.setItem('color-cannons.progress.v1', progress);
+        localStorage.setItem(
+          'color-cannons.wallet.v1',
+          JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, tractor: 1, net: 2, quake: 1 } }),
+        );
+      },
+      JSON.stringify(clearedBefore(131)),
+    );
     await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="list"]');
-    const openCard = page.locator('.world-section[data-world="6"] .special-btn[data-special="laser-cut"]:not(.locked)');
-    if ((await openCard.count()) !== 1) throw new Error('special-laser-cut 67a: expected unlocked card at L130');
-    await openCard.scrollIntoViewIfNeeded();
+    await waitForMap(page);
+    await selectOnMap(page, 206);
     await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/67a-laser-cut-list.png` });
+    await capture(page, { path: `${OUT}/67a-laser-cut-map.png` });
 
     // Click card -> skips shop, opens level 206 in World 6 lasers-only mode.
-    await openCard.click();
+    await playOnMap(page, 206);
     await page.waitForSelector('#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]');
     await page.waitForTimeout(250);
     const before = await page.evaluate(() => {
@@ -6919,7 +6765,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     );
   });
 
-  // 68: Welt 6 "Weltraum": level list section, L126/L138/L150 in-game, and L150 layout across 360x640, 360x700, 412x732, 412x915.
+  // 68: Welt 6 "Weltraum": map section, L126/L138/L150 in-game, and L150 layout across 360x640, 360x700, 412x732, 412x915.
   section('68', 'world6', 'page', async () => {
     const must = (cond, msg) => {
       if (!cond) throw new Error(`world6 68: ${msg}`);
@@ -6966,22 +6812,18 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     p.on('pageerror', (e) => errors.push(`world6 pageerror: ${e.message}`));
     p.on('console', (m) => m.type() === 'error' && errors.push(`world6 console: ${m.text()}`));
     try {
-      // 68a: World 6 section in the level list
+      // 68a: map of world 6
       await p.goto(BASE);
-      await p.waitForSelector('#app[data-screen="list"]');
-      const w6Section = p.locator('.world-section[data-world="6"]');
-      await w6Section.scrollIntoViewIfNeeded();
+      await waitForMap(p);
+      must(await showWorld(p, 6), 'world 6 closed');
       await p.waitForTimeout(200);
-      const listInfo = await p.evaluate(() => {
-        const sec = document.querySelector('.world-section[data-world="6"]');
-        return {
-          title: sec?.querySelector('.world-title')?.textContent?.trim() ?? '',
-          count: sec?.querySelectorAll('.level-btn').length ?? 0,
-          overflow: document.documentElement.scrollWidth > innerWidth,
-        };
-      });
-      must(listInfo.title.includes(w6.name) && listInfo.count === 25 && !listInfo.overflow, `list: ${JSON.stringify(listInfo)}`);
-      await capture(p, { path: `${OUT}/68a-world6-list.png` });
+      const mapInfo = await p.evaluate(() => ({
+        title: document.querySelector('.map-world-name')?.textContent ?? '',
+        count: document.querySelectorAll('.map-place:not(.special)').length,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+      }));
+      must(mapInfo.title.includes(w6.name) && mapInfo.count === 25 && !mapInfo.overflow, `map: ${JSON.stringify(mapInfo)}`);
+      await capture(p, { path: `${OUT}/68a-world6-map.png` });
 
       // 68b-68d: L126, L138, L150 at 412x915
       for (const [id, file] of [
@@ -7157,8 +6999,8 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         }));
       const enter = async (level) => {
         await page.goto(BASE);
-        await page.waitForSelector('.level-btn');
-        await page.click(`.level-btn[data-level="${level}"]`);
+        await waitForMap(page);
+        await playOnMap(page, level);
       };
       const check = async (name, level, shown, rocket) => {
         await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"]`);

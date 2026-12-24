@@ -24,8 +24,8 @@ src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/discar
 src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung, `world` = einzige Welt des Items, Reihenfolge `ITEM_IDS` nach Preis), `itemsOfWorld`, `Inventory`, `parseInventory`
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
 src/pvp/     Online-PvP: Protokoll, Raumcodes, STUN-ICE-Config, Transport-Interface + Trystero-/BroadcastChannel-Transports (`?pvpTransport=broadcast`), Session-Zustandsautomat (ohne Three.js/DOM)
-src/render/  Three.js-Ansicht (GameView), liest GameState; `framing.ts`: Kamera-Rahmung (FOV, View-Offset) als reine Funktion
-src/ui/      DOM-Oberfläche, Bildschirm-Layout (`layout.ts`: Handy/Tablet hoch/quer, freie Fläche für die Form), Level-Liste, Online-PvP-UI (`pvp-ui.ts`), Fortschritt & Einstellungen (localStorage), Gesten
+src/render/  Three.js-Ansicht (GameView), liest GameState; `framing.ts`: Kamera-Rahmung (FOV, View-Offset) als reine Funktion; `map/`: Gelände, Themen, Kamera und Ansicht der Weltkarte (`WorldMapView`)
+src/ui/      DOM-Oberfläche, Bildschirm-Layout (`layout.ts`: Handy/Tablet hoch/quer, freie Fläche für die Form), Weltkarte (`world-map-screen.ts`; `level-entries.ts`: was offen ist; `map-reveal.ts`: Ablauf des Aufdeckens), Online-PvP-UI (`pvp-ui.ts`), Fortschritt & Einstellungen (localStorage), Gesten
 src/ui/mechanics.ts  Regel-Registry `MECHANICS` (id, Name, Regeltext, Symbol-SVG, `appliesTo(level, mode)`), `mechanicsOf`, `newMechanics`; `seen.ts` Speicher `color-cannons.seen.v1`; `mechanic-toast.ts` Toast-Texte je Ereignis + Drossel
 src/platform.ts  Capacitor-Lebenszyklus, Vibration, Zurück-Taste
 src/vibrator.ts  JS-Seite des lokalen Android-Plugins GameVibrator (android/app/src/main/java/.../GameVibratorPlugin.java)
@@ -58,6 +58,7 @@ Single Version Source ist `package.json`. `vite.config.ts` injiziert `__APP_VERS
 | `docs/spielregeln.md` | `src/core/game.ts`, `bot.ts`, `items.ts`, `coins.ts`, `cell-marks.ts`: Lanes, Deck, Items, Raketen, Shop, Münzen, Spezial-Level, Endspurt |
 | `docs/block-erklaerungen.md` | `src/ui/mechanics.ts`, `seen.ts`, `mechanic-toast.ts`, `tile-mechanics.ts`: neue Mechanik, Einführungskarten, Lexikon, Toasts |
 | `docs/einfuehrungstakt.md` | `src/levels/schedule.ts`, `tests/mechanic-schedule.test.ts`, `STORAGE_VERSION`: Level-Mechaniken, Speicherformat |
+| `docs/weltkarte.md` | `src/render/map/*`, `src/ui/world-map-screen.ts`, `level-entries.ts`, `map-reveal.ts`: Weltkarte, Nebel, Aufdecken |
 | `docs/welt-themen.md` | `src/levels/worlds.ts`, `src/core/palette.ts`, Block "world themes" in `src/style.css`: Welten, Paletten, Hintergründe |
 | `docs/sichtbarkeit-levelpruefer.md` | `src/core/visibility.ts`, `camera.ts`, `src/levels/check.ts`: Sichtbarkeit, Kamera, Level-Gültigkeit |
 | `docs/tempo.md` | `BALANCE.duration`, `src/core/eval.ts`, `tests/duration-*.test.ts`, Würfel-Cap: Spieldauer, Feuerrate, Levelgrößen |
@@ -69,7 +70,8 @@ Single Version Source ist `package.json`. `vite.config.ts` injiziert `__APP_VERS
 | `docs/nutzer-weg-details.md` | Nutzer-Weg im Detail: Shop, Münzen, Einführungskarten, Einstellungen, Schlösser, APK/CI, Bohrer-Darstellung, URL-Parameter |
 
 ## Nutzer-Weg
-- Spiel starten: `npm run dev`, Browser auf Handyformat (z. B. 412x915), Level antippen.
+- Spiel starten: `npm run dev`, Browser auf Handyformat (z. B. 412x915). Die Karte der Welt erscheint, die Form des aktuellen Levels schwebt über seinem Ort: Ort oder "Spielen" antippen.
+- Weltkarte: Wischen verschiebt, Pfeile oben wechseln zwischen entdeckten Welten. Erledigten Ort antippen: Karte unten zeigt Name, Sterne, Bestzeit, "Nochmal". Nach dem Sieg führt "Weiter" zur Karte, der nächste Ort taucht aus dem Nebel auf.
 - Ein Level spielen: vordere Kanone antippen oder in einer der beiden Warte-Reihen nach oben wischen (vorderes Teil der Spalte fliegt auf den ersten freien Platz von links und feuert nach ca. 0,35 s Landezeit automatisch). Gewonnen, wenn alle Würfel weg sind.
 - Raketen: Würfel mit Raketen-Symbol abschießen, das Symbol steigt auf und fliegt in die Item-Leiste links (Zahl am Fach steigt). Vom Raketen-Fach auf die Form ziehen, Fadenkreuz auf einen Würfel, loslassen: die Rakete fliegt dorthin und sprengt alles im Radius 2. Loslassen neben der Form bricht ab.
 - Weitere URL-Parameter (`&autoplay=1`, `&speed=8`, `&perf=1`, `&items=`, `&slots=3` usw.), Shop, Einstellungen, APK: `docs/nutzer-weg-details.md`. Beweis fahren: `npm run proof`, Abschnitte in `docs/proof-abschnitte.md`.

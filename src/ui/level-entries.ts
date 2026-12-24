@@ -20,6 +20,11 @@ export interface LevelEntry {
   mechanics(): TileMechanics;
 }
 
+/** Entry of a special level. */
+export interface SpecialLevelEntry extends LevelEntry {
+  readonly special: SpecialLevelSpec;
+}
+
 export interface WorldEntries {
   readonly world: WorldDef;
   readonly start: number;
@@ -27,15 +32,15 @@ export interface WorldEntries {
   readonly earnedStars: number;
   readonly maxStars: number;
   readonly levels: readonly LevelEntry[];
-  readonly specials: readonly LevelEntry[];
+  readonly specials: readonly SpecialLevelEntry[];
 }
 
 export interface LevelOverview {
   readonly worlds: readonly WorldEntries[];
   /** Level the player should play next (`nextPlayableLevelId`). */
   readonly targetLevelId: number;
-  /** False before the first cleared level. */
-  readonly started: boolean;
+  /** Every level is unlocked (hidden switch in the settings). */
+  readonly allOpen: boolean;
 }
 
 export function buildLevelOverview(progress: Progress, seen: ReadonlySet<string>, allOpen: boolean): LevelOverview {
@@ -67,5 +72,5 @@ export function buildLevelOverview(progress: Progress, seen: ReadonlySet<string>
       })),
     }),
   );
-  return { worlds, targetLevelId, started: Object.keys(progress.stars).length > 0 };
+  return { worlds, targetLevelId, allOpen };
 }

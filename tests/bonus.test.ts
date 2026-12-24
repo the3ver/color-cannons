@@ -75,6 +75,15 @@ vi.mock('../src/render/view', () => ({
     setAim() {}
   },
 }));
+// The map's 3D side needs WebGL; the screen itself runs for real.
+vi.mock('../src/render/map/world-map-view', () => ({
+  WorldMapView: class {
+    setWorld() {}
+    setForm() {}
+    resize() {}
+    render() {}
+  },
+}));
 
 import { App } from '../src/ui/app';
 
@@ -300,7 +309,7 @@ describe('bonus mode App & wallet integration', () => {
     // Abort via back button
     const backBtn = root.querySelector<HTMLButtonElement>('.game .hud-back')!;
     backBtn.click();
-    expect(root.dataset.screen).toBe('list');
+    expect(root.dataset.screen).toBe('map');
     expect(loadWallet(localStorage)).toEqual({ coins: 120, items: { rocket: 2, turbo: 1 } });
     expect(loadProgress(localStorage).stars[state.level.id]).toBeUndefined();
   });
@@ -344,7 +353,7 @@ describe('bonus mode App & wallet integration', () => {
     expect(root.querySelector('.win-coins')?.getAttribute('data-first-clear')).toBe('true');
 
     // Repeat clear: restart via "Nochmal" button, collect 12 coin cubes again -> 12 * 1 = 12 coins
-    const replayBtn = root.querySelector<HTMLButtonElement>('.win-card .btn:not(.secondary)')!;
+    const replayBtn = [...root.querySelectorAll<HTMLButtonElement>('.win-card .btn')].find((b) => b.textContent === 'Nochmal')!;
     replayBtn.click();
     const state2 = getAppState(app);
     expect(state2.mode).toBe('bonus');
@@ -410,7 +419,7 @@ describe('bonus mode App & wallet integration', () => {
     expect(root.querySelector('.win-bonus-summary')?.textContent).toContain('+100 Räum-Bonus');
 
     // Repeat clear: full clear again -> 10 * 1 + 20 = 30
-    const replayBtn = root.querySelector<HTMLButtonElement>('.win-card .btn:not(.secondary)')!;
+    const replayBtn = [...root.querySelectorAll<HTMLButtonElement>('.win-card .btn')].find((b) => b.textContent === 'Nochmal')!;
     replayBtn.click();
     const state2 = getAppState(app);
     const last2 = state2.level.voxels[0]!;

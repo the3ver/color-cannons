@@ -196,6 +196,19 @@ export async function pauseClock(page: PausablePage, attempts = 6): Promise<void
   }
 }
 
+/** `work`, or an error naming it after `ms`: `page.evaluate` has no timeout, so a promise that never settles would hang the run. */
+export async function withTimeLimit<T>(name: string, ms: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${name} hangs: not finished after ${ms / 1000} s`)), ms);
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);

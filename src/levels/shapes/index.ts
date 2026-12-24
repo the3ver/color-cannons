@@ -1,0 +1,31 @@
+import type { Size3 } from '../../core/types';
+import { type FormulaShape, inFormulaShape } from './formulas';
+import { rasterize, type ShapeParts } from './parts';
+
+/** Shapes built from parts, grouped by the world they belong to. Each one brings its own colors. */
+export const PART_SHAPES = {} satisfies Record<string, ShapeParts>;
+
+export type PartShape = keyof typeof PART_SHAPES;
+export type ShapeKind = FormulaShape | PartShape;
+
+export function isPartShape(shape: ShapeKind): shape is PartShape {
+  return Object.hasOwn(PART_SHAPES, shape);
+}
+
+const cache = new Map<string, Int8Array>();
+
+/** Color per cell of a part shape (index like `VoxelGrid.index`), -1 for empty cells. */
+export function partCells(shape: PartShape, size: Size3): Int8Array {
+  const key = `${shape}:${size.x}x${size.y}x${size.z}`;
+  let cells = cache.get(key);
+  if (!cells) {
+    cells = rasterize(PART_SHAPES[shape], size);
+    cache.set(key, cells);
+  }
+  return cells;
+}
+
+export function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3): boolean {
+  if (isPartShape(shape)) return partCells(shape, size)[(y * size.z + z) * size.x + x] !== -1;
+  return inFormulaShape(shape, x, y, z, size);
+}

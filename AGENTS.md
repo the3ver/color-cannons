@@ -16,7 +16,7 @@ Android-Spiel für Handy (Hochformat) und Tablet (Hoch- und Querformat). Eine Vo
 ## Aufbau
 ```
 src/core/    reine Logik ohne Three.js/DOM: Typen, Palette, Grid, Kamera-Geometrie, Sichtbarkeit (3D-DDA), Rng
-src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS; `schedule.ts`: Mechaniken je Level als Daten (Einführungstakt)
+src/levels/  Level-Generator, Level-Prüfer, Verdeckungs-Metrik, LEVELS; `schedule.ts`: Mechaniken je Level als Daten (Einführungstakt); `shapes/`: Formen als Formel oder aus Bauteilen
 src/audio/   prozedurale Sounds (Web Audio) hinter GameAudio
 src/fx/      Treffer-Partikel hinter HitParticles
 src/core/balance.ts Zentrale Balancing-Konfiguration (`BALANCE`: Timings, Feuerrate, Dreh-/Ziehgeschwindigkeit, Lanes, Deck, Shop-Preise, Items, Münzformel, Spezial-Level)
@@ -59,6 +59,7 @@ Single Version Source ist `package.json`. `vite.config.ts` injiziert `__APP_VERS
 | `docs/block-erklaerungen.md` | `src/ui/mechanics.ts`, `seen.ts`, `mechanic-toast.ts`, `tile-mechanics.ts`: neue Mechanik, Einführungskarten, Lexikon, Toasts |
 | `docs/einfuehrungstakt.md` | `src/levels/schedule.ts`, `tests/mechanic-schedule.test.ts`, `STORAGE_VERSION`: Level-Mechaniken, Speicherformat |
 | `docs/weltkarte.md` | `src/render/map/*`, `src/ui/world-map-screen.ts`, `level-entries.ts`, `map-reveal.ts`: Weltkarte, Nebel, Aufdecken |
+| `docs/formen.md` | `src/levels/shapes/*`, `scripts/shape-sheet.mjs`: Formen aus Bauteilen, Muster innen, neue Form anlegen, Übersichtsbild |
 | `docs/welt-themen.md` | `src/levels/worlds.ts`, `src/core/palette.ts`, Block "world themes" in `src/style.css`: Welten, Paletten, Hintergründe |
 | `docs/sichtbarkeit-levelpruefer.md` | `src/core/visibility.ts`, `camera.ts`, `src/levels/check.ts`: Sichtbarkeit, Kamera, Level-Gültigkeit |
 | `docs/tempo.md` | `BALANCE.duration`, `src/core/eval.ts`, `tests/duration-*.test.ts`, Würfel-Cap: Spieldauer, Feuerrate, Levelgrößen |

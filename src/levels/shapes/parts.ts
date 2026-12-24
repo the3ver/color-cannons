@@ -6,12 +6,11 @@ import type { ColorId, Size3 } from '../../core/types';
  */
 export type Vec3 = readonly [number, number, number];
 type Inside = (x: number, y: number, z: number) => boolean;
-type Tint = ColorId | ((x: number, y: number, z: number) => ColorId);
 
 export interface Part {
   /** `add` places cubes, `cut` removes everything placed before, `paint` only recolors existing cubes. */
   readonly mode: 'add' | 'cut' | 'paint';
-  readonly tint: Tint;
+  readonly tint: ColorId;
   readonly min: Vec3;
   readonly max: Vec3;
   readonly inside: Inside;
@@ -19,10 +18,10 @@ export interface Part {
 
 export type ShapeParts = readonly (Part | readonly Part[])[];
 
-const add = (tint: Tint, min: Vec3, max: Vec3, inside: Inside): Part => ({ mode: 'add', tint, min, max, inside });
+const add = (tint: ColorId, min: Vec3, max: Vec3, inside: Inside): Part => ({ mode: 'add', tint, min, max, inside });
 
 /** Ellipsoid with center `c` and radii `r`. */
-export function ell(tint: Tint, c: Vec3, r: Vec3): Part {
+export function ell(tint: ColorId, c: Vec3, r: Vec3): Part {
   return add(
     tint,
     [c[0] - r[0], c[1] - r[1], c[2] - r[2]],
@@ -32,16 +31,17 @@ export function ell(tint: Tint, c: Vec3, r: Vec3): Part {
 }
 
 /** Axis-aligned box from corner `a` to corner `b`. */
-export function box(tint: Tint, a: Vec3, b: Vec3): Part {
+export function box(tint: ColorId, a: Vec3, b: Vec3): Part {
   const min: Vec3 = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])];
   const max: Vec3 = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])];
   return add(tint, min, max, (x, y, z) => x >= min[0] && x <= max[0] && y >= min[1] && y <= max[1] && z >= min[2] && z <= max[2]);
 }
 
 /** Round rod from `a` to `b`, radius `ra` tapering to `rb`; `round` adds spherical ends. */
-function rod(tint: Tint, a: Vec3, b: Vec3, ra: number, rb: number, round: boolean): Part {
+function rod(tint: ColorId, a: Vec3, b: Vec3, ra: number, rb: number, round: boolean): Part {
   const d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const len2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+  if (len2 === 0) throw new Error(`rod without length at ${a.join(', ')}`);
   // A flat end reaches only r * sin(angle to the axis) beyond its center along each axis.
   const reach = (i: number) => (round ? 1 : Math.sqrt(Math.max(0, 1 - d[i]! ** 2 / len2)));
   const lo = (i: number) => Math.min(a[i]! - ra * reach(i), b[i]! - rb * reach(i));
@@ -56,18 +56,18 @@ function rod(tint: Tint, a: Vec3, b: Vec3, ra: number, rb: number, round: boolea
 }
 
 /** Cylinder or cone frustum with flat ends. */
-export const cyl = (tint: Tint, a: Vec3, b: Vec3, ra: number, rb = ra): Part => rod(tint, a, b, ra, rb, false);
+export const cyl = (tint: ColorId, a: Vec3, b: Vec3, ra: number, rb = ra): Part => rod(tint, a, b, ra, rb, false);
 /** Capsule (rounded ends), optionally tapered. */
-export const cap = (tint: Tint, a: Vec3, b: Vec3, ra: number, rb = ra): Part => rod(tint, a, b, ra, rb, true);
+export const cap = (tint: ColorId, a: Vec3, b: Vec3, ra: number, rb = ra): Part => rod(tint, a, b, ra, rb, true);
 
 /** Chain of capsules through `points` with radii interpolated from `ra` to `rb`. */
-export function tube(tint: Tint, points: readonly Vec3[], ra: number, rb = ra): Part[] {
+export function tube(tint: ColorId, points: readonly Vec3[], ra: number, rb = ra): Part[] {
   const n = points.length - 1;
   return points.slice(1).map((p, i) => cap(tint, points[i]!, p, ra + ((rb - ra) * i) / n, ra + ((rb - ra) * (i + 1)) / n));
 }
 
 /** Torus around `axis` with ring radius `R` and tube radius `r`. */
-export function tor(tint: Tint, c: Vec3, axis: 'x' | 'y' | 'z', R: number, r: number): Part {
+export function tor(tint: ColorId, c: Vec3, axis: 'x' | 'y' | 'z', R: number, r: number): Part {
   const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
   const e: Vec3 = [k === 0 ? r : R + r, k === 1 ? r : R + r, k === 2 ? r : R + r];
   return add(tint, [c[0] - e[0], c[1] - e[1], c[2] - e[2]], [c[0] + e[0], c[1] + e[1], c[2] + e[2]], (x, y, z) => {
@@ -79,9 +79,10 @@ export function tor(tint: Tint, c: Vec3, axis: 'x' | 'y' | 'z', R: number, r: nu
 }
 
 /** Polygon in the x/y plane, extruded along z from `z0` to `z1`. */
-export function poly(tint: Tint, points: readonly (readonly [number, number])[], z0: number, z1: number): Part {
+export function poly(tint: ColorId, points: readonly (readonly [number, number])[], z0: number, z1: number): Part {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
+  if (points.length < 3 || z0 >= z1) throw new Error('poly needs 3 points and z0 < z1');
   return add(tint, [Math.min(...xs), Math.min(...ys), z0], [Math.max(...xs), Math.max(...ys), z1], (x, y, z) => {
     if (z < z0 || z > z1) return false;
     let odd = false;
@@ -289,7 +290,7 @@ export function rasterize(shape: ShapeParts, size: Size3): Int8Array {
       const z = min[2]! + (cz + 0.5) * step[2];
       if (x < part.min[0] || x > part.max[0] || y < part.min[1] || y > part.max[1] || z < part.min[2] || z > part.max[2]) return;
       if (!part.inside(x, y, z)) return;
-      cells[i] = part.mode === 'cut' ? EMPTY : typeof part.tint === 'function' ? part.tint(x, y, z) : part.tint;
+      cells[i] = part.mode === 'cut' ? EMPTY : part.tint;
     });
   }
   // A dropped crumb can leave a new thin spot next to it, so repeat until nothing changes.

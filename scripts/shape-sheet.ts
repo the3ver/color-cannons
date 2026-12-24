@@ -2,7 +2,7 @@
 import { createGame } from '../src/core/game';
 import type { ColorId, Level, Size3 } from '../src/core/types';
 import { getLevel } from '../src/levels/index';
-import { PART_SHAPES, type PartShape, partCells } from '../src/levels/shapes/index';
+import { isPartShape, PART_SHAPES, type PartShape, partCells, type ShapeKind } from '../src/levels/shapes/index';
 import { extentOf } from '../src/levels/shapes/parts';
 import { getSpecialLevel, SPECIAL_LEVEL_SPECS } from '../src/levels/special';
 import { WORLD_SIZE } from '../src/levels/worlds';
@@ -29,8 +29,10 @@ function draftLevel(shape: PartShape, world: number, max: number): Level {
 
 function levelsOf(item: string): Level[] {
   const draft = /^(\w+)@(\d)(?::(\d+))?$/.exec(item);
+  if (draft && !isPartShape(draft[1] as ShapeKind)) throw new Error(`unknown shape: ${draft[1]}`);
   if (draft) return [draftLevel(draft[1] as PartShape, Number(draft[2]), Number(draft[3] ?? 24))];
   const [from, to] = item.split('-').map(Number) as [number, number?];
+  if (!Number.isInteger(from) || (to !== undefined && !Number.isInteger(to))) throw new Error(`not a level, range or shape@world: ${item}`);
   return Array.from({ length: (to ?? from) - from + 1 }, (_, i) => {
     const special = SPECIAL_LEVEL_SPECS.find((s) => s.id === from + i);
     return special ? getSpecialLevel(special.slug).level : getLevel(from + i)!;

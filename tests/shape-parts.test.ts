@@ -4,7 +4,7 @@ import type { Size3 } from '../src/core/types';
 import { generateLevel, type LevelSpec } from '../src/levels/generator';
 import { LEVEL_SPECS } from '../src/levels/index';
 import { isPartShape, type PartShape, PART_SHAPES, partCells } from '../src/levels/shapes/index';
-import { box, cut, pair, paint, rasterize } from '../src/levels/shapes/parts';
+import { box, cap, cut, cyl, pair, paint, poly, rasterize } from '../src/levels/shapes/parts';
 import { SPECIAL_LEVEL_SPECS } from '../src/levels/special';
 
 const SHIPPED: readonly { spec: LevelSpec; shape: PartShape }[] = [...LEVEL_SPECS, ...SPECIAL_LEVEL_SPECS.map((s) => s.levelSpec)].flatMap(
@@ -59,6 +59,18 @@ describe('part shapes: rasterizer', () => {
   it('mirrors a part with pair', () => {
     const cells = rasterize([box(1, [-4, 0, -4], [4, 2, 4]), pair(box(2, [2, 2, -4], [4, 8, 4]))], size);
     expect([cells[at(size, 0, 7, 0)], cells[at(size, 7, 7, 0)], cells[at(size, 3, 7, 0)]]).toEqual([2, 2, -1]);
+  });
+
+  it('rejects empty parts instead of dropping them silently', () => {
+    expect(() => cyl(1, [1, 2, 3], [1, 2, 3], 2)).toThrow('rod without length');
+    expect(() => cap(1, [1, 2, 3], [1, 2, 3], 2)).toThrow('rod without length');
+    const triangle = [
+      [0, 0],
+      [4, 0],
+      [0, 4],
+    ] as const;
+    expect(() => poly(1, triangle, 2, -2)).toThrow('poly needs');
+    expect(() => poly(1, triangle.slice(1), -2, 2)).toThrow('poly needs');
   });
 
   it('drops loose pieces, fills cavities and thickens thin limbs', () => {

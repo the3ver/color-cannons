@@ -161,9 +161,9 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     levelSpec: {
       id: 206,
       name: 'Laser-Schnitt',
-      shape: 'spaceship',
-      pattern: 'sectors',
-      size: { x: 12, y: 14, z: 12 },
+      shape: 'battleStation',
+      pattern: 'motif',
+      size: { x: 10, y: 12, z: 10 },
       colors: 6,
       seed: 20601,
       kind: 'fun',

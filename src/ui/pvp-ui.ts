@@ -10,13 +10,7 @@ import {
   type PvpSnapshot,
 } from '../pvp';
 import { LEVEL_SPECS } from '../levels';
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-}
+import { el } from './dom';
 
 function clampCount(value: number, max: number): number {
   if (!Number.isFinite(value)) return 0;

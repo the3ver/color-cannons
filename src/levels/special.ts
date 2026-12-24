@@ -51,9 +51,9 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     levelSpec: {
       id: 201,
       name: 'Nur Raketen',
-      shape: 'cone',
-      pattern: 'sectors',
-      size: { x: 10, y: 8, z: 10 },
+      shape: 'firework',
+      pattern: 'motif',
+      size: { x: 9, y: 13, z: 9 },
       colors: 6,
       seed: 20101,
       kind: 'fun',

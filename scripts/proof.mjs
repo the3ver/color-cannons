@@ -22,6 +22,7 @@ import {
   shardCount,
   shardFailures,
   splitShards,
+  withTimeLimit,
 } from './proof-lib.ts';
 
 const exitGuard = installProofExitGuard();
@@ -154,6 +155,8 @@ const OUT = 'proof';
 mkdirSync(OUT, { recursive: true });
 // `npm run proof -- --only 17,18` or PROOF_ONLY=17,18: only these sections plus BASE_SECTIONS.
 const only = parseOnly(process.argv.slice(2), process.env.PROOF_ONLY);
+/** No section takes this long, even on a busy machine: it hangs. */
+const SECTION_LIMIT_MS = 10 * 60_000;
 /** Always run: map loads (1), a level starts and is won (3). */
 const BASE_SECTIONS = ['1', '3'];
 
@@ -406,16 +409,16 @@ try {
   };
   /** Whether a level has a place on the map right now. */
   const onMap = async (p, levelId) => (await showWorld(p, worldOf(levelId))) && (await mapPlace(p, levelId).count()) === 1;
-  // Brings the place into view, waits until the buttons followed (they move with the next frame), then taps it.
+  // Brings the place into view, lets the buttons follow (`__redraw`: works with a paused clock too), then taps it.
   const tapPlace = async (p, levelId) => {
-    await p.evaluate(async (id) => {
+    await p.evaluate((id) => {
       const place = document.querySelector(`.map-place[data-level="${id}"]`).getBoundingClientRect();
       const top = document.querySelector('.map-nav').getBoundingClientRect().bottom;
       const bottom = document.querySelector('.map-card').getBoundingClientRect().top;
       if (place.top < top || place.bottom > bottom) {
         document.querySelector('.map-scroll').scrollTop += (place.top + place.bottom - top - bottom) / 2;
       }
-      for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
+      window.__redraw();
     }, levelId);
     await mapPlace(p, levelId).click();
   };
@@ -7160,8 +7163,11 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
   for (const sec of plan) {
     exitGuard.setCurrentSection(`${sec.id} ${sec.name}`);
     await timed(`${sec.id} ${sec.name}`, async () => {
-      await (sec.ctx === 'game' ? openGame() : openPage());
-      await sec.fn();
+      const run = async () => {
+        await (sec.ctx === 'game' ? openGame() : openPage());
+        await sec.fn();
+      };
+      await withTimeLimit(`section ${sec.id} ${sec.name}`, SECTION_LIMIT_MS, run());
     });
     await closeGame();
     await closePage();

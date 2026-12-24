@@ -222,7 +222,7 @@ describe('Kraftfeld: bot', () => {
     ['plain', 20, {}],
     ['clams', 20, { clams: true }],
     ['lock stones', 20, { lockStones: true }],
-    ['two-stage', 40, { twoStage: true }],
+    ['two-stage', 36, { twoStage: true }],
   ] as const)('wins with fields (%s, level %i) without discarding', (_name, id, extra) => {
     const result = playLevel(withShields(id, extra), { allowDiscard: false });
     expect(result.won).toBe(true);

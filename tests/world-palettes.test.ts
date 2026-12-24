@@ -158,14 +158,8 @@ describe('world palettes', () => {
     });
   }
 
-  describe('level list theme and WCAG contrast', () => {
+  describe('level card WCAG contrast', () => {
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-
-    it('world header banner reuses --world-scenery/--world-sky variables and level cards use --wc palette variables', () => {
-      expect(css).toMatch(/\.world-section\[data-world\]\s+\.world-header\s*\{[^}]*var\(--world-scenery\)[^}]*var\(--world-sky\)/s);
-      expect(css).toMatch(/\.world-section\[data-world\]\s+\.level-btn\s*\{[^}]*var\(--wc\d\)/s);
-      expect(css).toMatch(/\.world-section\[data-world\]\s+\.level-num\s*\{[^}]*var\(--wc\d\)/s);
-    });
 
     it('every .level-label variant in style.css has WCAG AA contrast >= 4.5', () => {
       for (const variant of ['fun', 'bonus', 'special', 'puzzle']) {
@@ -179,27 +173,17 @@ describe('world palettes', () => {
       }
     });
 
-    it('card text (--ink and .level-time) stays readable (WCAG >= 4.5) on every world card background', () => {
+    it('card text (--ink and .level-time) stays readable (WCAG >= 4.5) on the level card, whatever map lies behind it', () => {
       const inkHex = css.match(/:root\s*\{[^}]*--ink:\s*#([0-9a-fA-F]{6})/s)?.[1];
       const timeHex = css.match(/\.level-time\s*\{[^}]*color:\s*#([0-9a-fA-F]{6})/s)?.[1];
-      const cardMix = css.match(
-        /\.world-section\[data-world\]\s+\.level-btn\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--bg-bottom\)\s+(\d+(?:\.\d+)?)%,\s*#([0-9a-fA-F]{6})\)/s,
-      );
+      const cardAlpha = css.match(/\.map-card\s*\{\s*background:\s*rgba\(255, 255, 255, ([\d.]+)\)/)?.[1];
       expect(inkHex).toBeDefined();
       expect(timeHex).toBeDefined();
-      expect(cardMix).toBeDefined();
-
-      const ink = parseInt(inkHex!, 16);
-      const time = parseInt(timeHex!, 16);
-      const pct = Number(cardMix![1]) / 100;
-      const base = parseInt(cardMix![2]!, 16);
-
-      for (const w of PALETTE_WORLDS) {
-        const [, bgBottom] = worldBackground(w.id);
-        const cardBg = mixHex(bgBottom!, base, pct);
-        expect(contrastRatio(ink, cardBg), `world ${w.id} ink`).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(time, cardBg), `world ${w.id} time`).toBeGreaterThanOrEqual(4.5);
-      }
+      expect(cardAlpha).toBeDefined();
+      // Worst case: black ground behind the white, slightly transparent card.
+      const cardBg = mixHex(0x000000, 0xffffff, 1 - Number(cardAlpha));
+      expect(contrastRatio(parseInt(inkHex!, 16), cardBg), 'ink').toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(parseInt(timeHex!, 16), cardBg), 'time').toBeGreaterThanOrEqual(4.5);
     });
   });
 });

@@ -72,9 +72,9 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     levelSpec: {
       id: 202,
       name: 'Frost-Panzer',
-      shape: 'diamond',
-      pattern: 'sectors',
-      size: { x: 11, y: 11, z: 11 },
+      shape: 'icebreaker',
+      pattern: 'motif',
+      size: { x: 15, y: 12, z: 6 },
       colors: 5,
       seed: 20201,
       kind: 'fun',

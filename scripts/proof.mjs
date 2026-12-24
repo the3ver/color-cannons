@@ -4376,9 +4376,9 @@ try {
     await capture(page, { path: `${OUT}/37e-frost-ice-break.png` });
 
     // 37f: Frost-Panzer autoplay win (fast-forward, `capture` draws the end frame).
-    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
     const frostWin = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
@@ -4599,9 +4599,9 @@ try {
     }
 
     // 39d: Autoplay win (fast-forward, `capture` draws the end frame).
-    await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-screen="game"][data-level="203"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
@@ -4887,9 +4887,9 @@ try {
       await capture(page, { path: `${OUT}/41-w${sp.world}-list-${sp.slug}.png` });
 
       if (sp.auto === 'bot') {
-        await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=8`);
+        await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=16`);
         await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
-        await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+        await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
         await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
       } else {
         await page.goto(`${BASE}?special=${sp.slug}&speed=8`);

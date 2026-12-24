@@ -88,8 +88,7 @@ export class WorldMapScreen {
 
   /** Opens the map: at the next level to play, or at the level just won, with the reveal after a first clear. */
   show(overview: LevelOverview, coins: number, arrival?: MapArrival): void {
-    this.reveal = null;
-    delete this.root.dataset.reveal;
+    this.stopReveal();
     this.overview = overview;
     this.renderBar(coins);
     const target = this.find(overview.targetLevelId);
@@ -139,12 +138,17 @@ export class WorldMapScreen {
     );
   }
 
+  /** Drops a running reveal without its end. */
+  private stopReveal(): void {
+    this.reveal = null;
+    delete this.root.dataset.reveal;
+  }
+
   /** Jumps to the end of a running reveal. */
   finishReveal(): void {
     const { reveal } = this;
     if (!reveal) return;
-    this.reveal = null;
-    delete this.root.dataset.reveal;
+    this.stopReveal();
     // Skipped early: a new place must not wait for its delayed pop.
     for (const b of this.places.querySelectorAll('.just-found')) b.classList.remove('just-found');
     reveal.end();
@@ -187,6 +191,7 @@ export class WorldMapScreen {
 
   /** Shows the map of `world` at rest with `selectedId` selected and in view. */
   private openWorld(world: WorldEntries, selectedId: number): void {
+    this.stopReveal();
     this.enterWorld(world, selectedId);
     this.fogEdge = this.fogBehind(world, lastOpenLevel(world));
     this.placeButtons();
@@ -237,7 +242,9 @@ export class WorldMapScreen {
     const { world } = this;
     if (!world) return;
     const layout = this.layoutOf(world);
-    const scroll = mapScroll(this.size, INSETS, layout.vMin, Math.min(layout.vMax, this.fogEdge + SCROLL_INTO_FOG));
+    // The fog at rest, not where a running reveal has it: the scroll area must not change with it.
+    const fog = this.fogBehind(world, lastOpenLevel(world));
+    const scroll = mapScroll(this.size, INSETS, layout.vMin, Math.min(layout.vMax, fog + SCROLL_INTO_FOG));
     this.scroll = scroll;
     this.content.style.height = `${scroll.contentHeight}px`;
     this.placeLayer.style.height = `${scroll.height}px`;
@@ -277,6 +284,7 @@ export class WorldMapScreen {
     b.addEventListener('click', () => {
       this.actions.playTap();
       this.finishReveal();
+      if (!b.isConnected) return; // that was the last place of a world: the map has moved on
       if (current || entry.id === this.selectedId) this.play(entry);
       else this.select(entry.id);
     });
@@ -301,7 +309,11 @@ export class WorldMapScreen {
   }
 
   private showPlace(levelId: number): void {
-    if (this.world && this.scroll) this.scrollTo(scrollToV(this.place(this.world, levelId).v, this.scroll));
+    if (this.world) this.showV(this.place(this.world, levelId).v);
+  }
+
+  private showV(v: number): void {
+    if (this.scroll) this.scrollTo(scrollToV(v, this.scroll));
   }
 
   private scrollTo(top: number): void {
@@ -339,9 +351,6 @@ export class WorldMapScreen {
     this.popStars(cleared.id);
     this.popNewPlaces(cleared.id);
     this.showPlace(cleared.id);
-    const { scroll } = this;
-    const startTop = this.scroller.scrollTop;
-    const endTop = scroll ? scrollToV(to.v, scroll) : startTop;
     this.showForm(cleared);
     let shape: RevealPose['shape'] = 'cleared';
     this.startReveal(
@@ -354,13 +363,16 @@ export class WorldMapScreen {
             shape = pose.shape;
             this.showForm(next);
           }
-          if (shape === 'next') this.scrollTo(startTop + (endTop - startTop) * ((pose.pos.x - from.pos.x) / (to.pos.x - from.pos.x || 1)));
+          if (shape === 'next') {
+            const flown = (pose.pos.x - from.pos.x) / (to.pos.x - from.pos.x || 1);
+            this.showV(from.v + (to.v - from.v) * flown);
+          }
           return pose;
         },
         end: () => {
           this.fogEdge = this.fogBehind(world, next);
           this.showRestingForm();
-          this.scrollTo(endTop);
+          this.showV(to.v);
         },
       },
       'place',
@@ -442,7 +454,6 @@ export class WorldMapScreen {
     b.setAttribute('aria-label', found ? `Zu Welt ${world.world.id}, ${world.world.name}` : 'Nächste Welt, noch nicht entdeckt');
     b.addEventListener('click', () => {
       this.actions.playTap();
-      this.finishReveal();
       const target = world.levels.find((l) => this.isTarget(l));
       this.openWorld(world, (target ?? lastOpenLevel(world) ?? world.levels[0]!).id);
     });

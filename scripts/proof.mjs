@@ -1376,8 +1376,16 @@ try {
 
     // Leaving right after a win must not show the old win overlay over the next level.
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.click('.hud-back');
+    // Leave in the page itself, in the frame of the win: a click from here can lose the race against the overlay.
+    await page.waitForFunction(
+      () => {
+        const won = document.getElementById('app').dataset.status === 'won';
+        if (won) document.querySelector('.hud-back').click();
+        return won;
+      },
+      null,
+      { timeout: 120000 },
+    );
     // The shop opens from the cheapest unlocked item up (rocket); the wins above paid less.
     await page.evaluate((c) => localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: c, items: {} })), PRICES.rocket);
     await page.goto(BASE);

@@ -19,6 +19,7 @@ import {
   shardCount,
   shardFailures,
   splitShards,
+  withTimeLimit,
 } from '../scripts/proof-lib';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
@@ -139,6 +140,14 @@ describe('pauseClock', () => {
 
   it('is the only way scripts/proof.mjs pauses a clock', () => {
     expect(readFileSync(resolve('scripts/proof.mjs'), 'utf8')).not.toMatch(/\.pauseAt\(/);
+  });
+});
+
+describe('withTimeLimit', () => {
+  it('names work that never settles and passes results and errors through', async () => {
+    await expect(withTimeLimit('section 26', 20, new Promise(() => {}))).rejects.toThrow('section 26 hangs: not finished after 0.02 s');
+    await expect(withTimeLimit('a', 1000, Promise.resolve(3))).resolves.toBe(3);
+    await expect(withTimeLimit('b', 1000, Promise.reject(new Error('real')))).rejects.toThrow('real');
   });
 });
 

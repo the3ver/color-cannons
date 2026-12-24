@@ -155,42 +155,29 @@ const EMPTY = -1;
 /** Same axis order as `VoxelGrid.index`. */
 const cellIndex = (x: number, y: number, z: number, size: Size3) => (y * size.z + z) * size.x + x;
 
-const NEIGHBORS: readonly Vec3[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
-
-function forEachCell(size: Size3, visit: (x: number, y: number, z: number, i: number) => void): void {
-  let i = 0;
-  for (let y = 0; y < size.y; y++) for (let z = 0; z < size.z; z++) for (let x = 0; x < size.x; x++) visit(x, y, z, i++);
-}
-
-/** Cells of the same kind (filled or empty) reachable from `starts` over faces. */
-function floodFrom(starts: readonly number[], size: Size3, open: (i: number) => boolean): Uint8Array {
-  const seen = new Uint8Array(size.x * size.y * size.z);
-  const stack = [...starts];
-  for (const i of starts) seen[i] = 1;
-  while (stack.length > 0) {
-    const i = stack.pop()!;
-    const x = i % size.x;
-    const z = Math.floor(i / size.x) % size.z;
-    const y = Math.floor(i / (size.x * size.z));
-    for (const [dx, dy, dz] of NEIGHBORS) {
-      const nx = x + dx;
-      const ny = y + dy;
-      const nz = z + dz;
-      if (nx < 0 || ny < 0 || nz < 0 || nx >= size.x || ny >= size.y || nz >= size.z) continue;
-      const n = cellIndex(nx, ny, nz, size);
-      if (seen[n] || !open(n)) continue;
-      seen[n] = 1;
-      stack.push(n);
-    }
+/** Cells reachable from `starts` over faces while `open`; marks them in `seen` and skips cells already marked. */
+function flood(starts: readonly number[], size: Size3, seen: Uint8Array, open: (i: number) => boolean): number[] {
+  const { x: sx, y: sy, z: sz } = size;
+  const reached = starts.filter((i) => !seen[i]);
+  for (const i of reached) seen[i] = 1;
+  const visit = (n: number) => {
+    if (seen[n] || !open(n)) return;
+    seen[n] = 1;
+    reached.push(n);
+  };
+  for (let head = 0; head < reached.length; head++) {
+    const i = reached[head]!;
+    const x = i % sx;
+    const z = Math.floor(i / sx) % sz;
+    const y = Math.floor(i / (sx * sz));
+    if (x + 1 < sx) visit(i + 1);
+    if (x > 0) visit(i - 1);
+    if (y + 1 < sy) visit(i + sx * sz);
+    if (y > 0) visit(i - sx * sz);
+    if (z + 1 < sz) visit(i + sx);
+    if (z > 0) visit(i - sx);
   }
-  return seen;
+  return reached;
 }
 
 /** Thin pieces with at least this many cubes are thickened (limbs, antennas), smaller ones are dropped as crumbs. */
@@ -202,71 +189,91 @@ const MAX_THIN_PASSES = 4;
  * their fullest block, or dropped if they are only a crumb. Returns whether anything changed.
  */
 function fixThin(cells: Int8Array, size: Size3): boolean {
-  const blocks = new Map<number, number[]>();
-  const covered = new Uint8Array(cells.length);
-  const blockAt = (x: number, y: number, z: number) =>
-    Array.from({ length: 8 }, (_, k) => cellIndex(x + (k & 1), y + ((k >> 1) & 1), z + (k >> 2), size));
+  const { x: sx, y: sy, z: sz } = size;
   const before = cells.slice();
-  for (let y = 0; y + 1 < size.y; y++) {
-    for (let z = 0; z + 1 < size.z; z++) {
-      for (let x = 0; x + 1 < size.x; x++) {
-        const block = blockAt(x, y, z);
-        const filled = block.filter((i) => before[i] !== EMPTY);
-        if (filled.length === 8) for (const i of block) covered[i] = 1;
-        else {
-          for (const i of filled) {
-            const best = blocks.get(i);
-            if (!best || filled.length > best.filter((n) => before[n] !== EMPTY).length) blocks.set(i, block);
+  // Offsets of the 8 cells of a 2x2x2 block from its lowest corner.
+  const block = Array.from({ length: 8 }, (_, k) => cellIndex(k & 1, (k >> 1) & 1, k >> 2, size));
+  const filledIn = (corner: number) => {
+    let n = 0;
+    for (const o of block) if (before[corner + o] !== EMPTY) n++;
+    return n;
+  };
+  const covered = new Uint8Array(cells.length);
+  for (let y = 0; y + 1 < sy; y++) {
+    for (let z = 0; z + 1 < sz; z++) {
+      for (let x = 0; x + 1 < sx; x++) {
+        const corner = cellIndex(x, y, z, size);
+        if (before[corner] !== EMPTY && filledIn(corner) === 8) for (const o of block) covered[corner + o] = 1;
+      }
+    }
+  }
+  const fullestBlock = (i: number) => {
+    const x = i % sx;
+    const z = Math.floor(i / sx) % sz;
+    const y = Math.floor(i / (sx * sz));
+    let best = -1;
+    let bestCount = 0;
+    for (let by = Math.max(0, y - 1); by <= Math.min(y, sy - 2); by++) {
+      for (let bz = Math.max(0, z - 1); bz <= Math.min(z, sz - 2); bz++) {
+        for (let bx = Math.max(0, x - 1); bx <= Math.min(x, sx - 2); bx++) {
+          const corner = cellIndex(bx, by, bz, size);
+          const count = filledIn(corner);
+          if (count > bestCount) {
+            best = corner;
+            bestCount = count;
           }
         }
       }
     }
-  }
+    return best;
+  };
   const thin = (i: number) => before[i] !== EMPTY && !covered[i];
   const done = new Uint8Array(cells.length);
+  let changed = false;
   for (let i = 0; i < cells.length; i++) {
     if (!thin(i) || done[i]) continue;
-    const seen = floodFrom([i], size, thin);
-    const piece = [...seen.keys()].filter((n) => seen[n]);
-    for (const n of piece) done[n] = 1;
+    changed = true;
+    const piece = flood([i], size, done, thin).sort((a, b) => a - b);
     for (const n of piece) {
-      if (piece.length < MIN_THIN_PIECE) cells[n] = EMPTY;
-      else for (const b of blocks.get(n)!) if (cells[b] === EMPTY) cells[b] = before[n]!;
+      if (piece.length < MIN_THIN_PIECE) {
+        cells[n] = EMPTY;
+        continue;
+      }
+      const corner = fullestBlock(n);
+      for (const o of block) if (cells[corner + o] === EMPTY) cells[corner + o] = before[n]!;
     }
   }
-  return done.includes(1);
+  return changed;
 }
 
 /** Keeps the largest connected piece only. */
 function dropLoosePieces(cells: Int8Array, size: Size3): void {
-  let best: Uint8Array | undefined;
-  let bestCount = 0;
-  const done = new Uint8Array(cells.length);
+  const seen = new Uint8Array(cells.length);
+  let largest: number[] = [];
   for (let i = 0; i < cells.length; i++) {
-    if (cells[i] === EMPTY || done[i]) continue;
-    const piece = floodFrom([i], size, (n) => cells[n] !== EMPTY);
-    let count = 0;
-    for (let k = 0; k < piece.length; k++) {
-      if (!piece[k]) continue;
-      done[k] = 1;
-      count++;
-    }
-    if (count > bestCount) {
-      best = piece;
-      bestCount = count;
-    }
+    if (cells[i] === EMPTY || seen[i]) continue;
+    const piece = flood([i], size, seen, (n) => cells[n] !== EMPTY);
+    if (piece.length > largest.length) largest = piece;
   }
-  for (let i = 0; i < cells.length; i++) if (!best?.[i]) cells[i] = EMPTY;
+  const kept = new Uint8Array(cells.length);
+  for (const i of largest) kept[i] = 1;
+  for (let i = 0; i < cells.length; i++) if (!kept[i]) cells[i] = EMPTY;
 }
 
 /** Fills cavities that no air from above or the sides reaches (level checker rule 2). */
 function fillCavities(cells: Int8Array, size: Size3): void {
   const starts: number[] = [];
-  forEachCell(size, (x, y, z, i) => {
-    const border = x === 0 || z === 0 || x === size.x - 1 || z === size.z - 1 || y === size.y - 1;
-    if (border && cells[i] === EMPTY) starts.push(i);
-  });
-  const air = floodFrom(starts, size, (n) => cells[n] === EMPTY);
+  for (let y = 0; y < size.y; y++) {
+    for (let z = 0; z < size.z; z++) {
+      for (let x = 0; x < size.x; x++) {
+        const border = x === 0 || z === 0 || x === size.x - 1 || z === size.z - 1 || y === size.y - 1;
+        const i = cellIndex(x, y, z, size);
+        if (border && cells[i] === EMPTY) starts.push(i);
+      }
+    }
+  }
+  const air = new Uint8Array(cells.length);
+  flood(starts, size, air, (n) => cells[n] === EMPTY);
   let last: number = EMPTY;
   for (let i = 0; i < cells.length; i++) {
     if (cells[i] !== EMPTY) last = cells[i]!;
@@ -282,16 +289,31 @@ export function rasterize(shape: ShapeParts, size: Size3): Int8Array {
   const max = [0, 1, 2].map((i) => Math.max(...solid.map((p) => p.max[i]!)));
   const step = [(max[0]! - min[0]!) / size.x, (max[1]! - min[1]!) / size.y, (max[2]! - min[2]!) / size.z] as const;
   const cells = new Int8Array(size.x * size.y * size.z).fill(EMPTY);
+  // Cell range whose centers can lie inside a part along one axis.
+  const range = (part: Part, k: 0 | 1 | 2, n: number): [number, number] => [
+    Math.max(0, Math.floor((part.min[k] - min[k]!) / step[k] - 0.5)),
+    Math.min(n - 1, Math.ceil((part.max[k] - min[k]!) / step[k] - 0.5)),
+  ];
   for (const part of parts) {
-    forEachCell(size, (cx, cy, cz, i) => {
-      if (part.mode !== 'add' && cells[i] === EMPTY) return;
-      const x = min[0]! + (cx + 0.5) * step[0];
+    const color = part.mode === 'cut' ? EMPTY : part.tint;
+    const [x0, x1] = range(part, 0, size.x);
+    const [y0, y1] = range(part, 1, size.y);
+    const [z0, z1] = range(part, 2, size.z);
+    for (let cy = y0; cy <= y1; cy++) {
       const y = min[1]! + (cy + 0.5) * step[1];
-      const z = min[2]! + (cz + 0.5) * step[2];
-      if (x < part.min[0] || x > part.max[0] || y < part.min[1] || y > part.max[1] || z < part.min[2] || z > part.max[2]) return;
-      if (!part.inside(x, y, z)) return;
-      cells[i] = part.mode === 'cut' ? EMPTY : part.tint;
-    });
+      if (y < part.min[1] || y > part.max[1]) continue;
+      for (let cz = z0; cz <= z1; cz++) {
+        const z = min[2]! + (cz + 0.5) * step[2];
+        if (z < part.min[2] || z > part.max[2]) continue;
+        for (let cx = x0; cx <= x1; cx++) {
+          const x = min[0]! + (cx + 0.5) * step[0];
+          if (x < part.min[0] || x > part.max[0]) continue;
+          const i = cellIndex(cx, cy, cz, size);
+          if (cells[i] === color || (part.mode !== 'add' && cells[i] === EMPTY)) continue;
+          if (part.inside(x, y, z)) cells[i] = color;
+        }
+      }
+    }
   }
   // A dropped crumb can leave a new thin spot next to it, so repeat until nothing changes.
   for (let pass = 0; pass < MAX_THIN_PASSES && fixThin(cells, size); pass++);

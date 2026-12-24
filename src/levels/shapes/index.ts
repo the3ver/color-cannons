@@ -38,3 +38,15 @@ export function inShape(shape: ShapeKind, x: number, y: number, z: number, size:
   if (isPartShape(shape)) return partCells(shape, size)[(y * size.z + z) * size.x + x] !== -1;
   return inFormulaShape(shape, x, y, z, size);
 }
+
+/** Number of cubes of a shape, without coloring or checking it. */
+export function shapeCount(shape: ShapeKind, size: Size3): number {
+  let n = 0;
+  if (isPartShape(shape)) {
+    for (const c of partCells(shape, size)) if (c !== -1) n++;
+    return n;
+  }
+  for (let y = 0; y < size.y; y++)
+    for (let z = 0; z < size.z; z++) for (let x = 0; x < size.x; x++) if (inFormulaShape(shape, x, y, z, size)) n++;
+  return n;
+}

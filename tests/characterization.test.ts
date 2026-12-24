@@ -87,9 +87,9 @@ const CASES: { name: string; level: Level; opts: BotOptions; expected: string }[
     opts: { allowDiscard: false },
     expected: '7d91ee5b ticks=36813 shots=2947 discards=0',
   },
-  { name: 'L28', level: byId(28), opts: { allowDiscard: false }, expected: '2f11db4f ticks=58048 shots=3424 discards=0' },
-  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '071d2460 ticks=56188 shots=3584 discards=0' },
-  { name: 'L50', level: byId(50), opts: { allowDiscard: false }, expected: '4b3851fe ticks=50893 shots=4523 discards=0' },
+  { name: 'L28', level: byId(28), opts: { allowDiscard: false }, expected: '822f70e4 ticks=38457 shots=3478 discards=0' },
+  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '07c5ea1b ticks=37926 shots=3398 discards=0' },
+  { name: 'L50', level: byId(50), opts: { allowDiscard: false }, expected: '3ac2c584 ticks=59069 shots=3522 discards=0' },
 ];
 
 describe('characterization: target sequence and bot result', () => {

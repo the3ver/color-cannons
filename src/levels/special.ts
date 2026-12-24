@@ -94,9 +94,9 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     levelSpec: {
       id: 203,
       name: 'Sandsturm',
-      shape: 'pyramid',
-      pattern: 'sectors',
-      size: { x: 13, y: 10, z: 13 },
+      shape: 'sandTornado',
+      pattern: 'motif',
+      size: { x: 14, y: 14, z: 14 },
       colors: 5,
       seed: 20301,
       kind: 'fun',

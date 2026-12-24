@@ -2,7 +2,7 @@
 
 Regel: Jede Form und jeder Name kommt im ganzen Spiel nur einmal vor, auch nicht in anderer Größe. Sie passt zum Thema ihrer Welt.
 
-Umgestellt sind bisher Welt 1 (`CATALOG_WORLDS` in `tests/shape-catalog.test.ts`); die übrigen Welten folgen einzeln.
+Umgestellt sind bisher Welt 1 bis 2 (`CATALOG_WORLDS` in `tests/shape-catalog.test.ts`); die übrigen Welten folgen einzeln.
 
 ## Zwei Arten
 - `src/levels/shapes/formulas.ts`: ältere Formen als Formel (`FormulaShape`). Farben kommen vom Muster.

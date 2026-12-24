@@ -5006,15 +5006,20 @@ try {
       ['a', 'resonance', `?level=${PROOF_LEVELS.funResonance}&speed=1`],
       ['b', 'drill', `?level=${PROOF_LEVELS.funDrill}&speed=1`],
       ['c', 'coin', `?level=${PROOF_LEVELS.bonusChainTime}&speed=1`],
-      ['d', 'treasure', `?level=${PROOF_LEVELS.bonusTreasure}&speed=2`],
+      // The treasure sits in the core, so the bot digs until it shows.
+      ['d', 'treasure', `?level=${PROOF_LEVELS.bonusTreasure}&autoplay=1&speed=4`],
       ['e', 'rocket', `?level=${PROOF_LEVELS.fun}&rocketdemo=1&speed=1`],
     ];
     const seen = [];
     for (const [letter, mark, query] of cases) {
       await load(query);
-      await run(150);
-      const sizes = await gp.evaluate(() => window.__markerSizes?.() ?? []);
-      const mine = sizes.filter((s) => s.mark === mark);
+      let sizes = [];
+      let mine = [];
+      for (let i = 0; i < (mark === 'treasure' ? 400 : 1) && mine.length === 0; i++) {
+        await run(150);
+        sizes = await gp.evaluate(() => window.__markerSizes?.() ?? []);
+        mine = sizes.filter((s) => s.mark === mark);
+      }
       if (mine.length === 0) throw new Error(`markers 46${letter}: no ${mark} symbol shown (${JSON.stringify(sizes.slice(0, 3))})`);
       const min = Math.min(...mine.map((s) => s.px));
       if (min < 24) throw new Error(`markers 46${letter}: ${mark} symbol only ${min.toFixed(1)} px (< 24)`);

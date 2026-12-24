@@ -117,9 +117,9 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     levelSpec: {
       id: 204,
       name: 'Blüten-Sporen',
-      shape: 'flower',
+      shape: 'dandelion',
       pattern: 'motif',
-      size: { x: 13, y: 13, z: 13 },
+      size: { x: 10, y: 15, z: 10 },
       colors: 6,
       seed: 20401,
       kind: 'fun',

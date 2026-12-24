@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { VoxelGrid } from '../src/core/grid';
 import type { Size3 } from '../src/core/types';
+import { generateLevel, type LevelSpec } from '../src/levels/generator';
+import { LEVEL_SPECS } from '../src/levels/index';
+import { isPartShape, type PartShape, PART_SHAPES, partCells } from '../src/levels/shapes/index';
 import { box, cap, cut, cyl, pair, paint, poly, rasterize } from '../src/levels/shapes/parts';
+import { SPECIAL_LEVEL_SPECS } from '../src/levels/special';
+
+const SHIPPED: readonly { spec: LevelSpec; shape: PartShape }[] = [...LEVEL_SPECS, ...SPECIAL_LEVEL_SPECS.map((s) => s.levelSpec)].flatMap(
+  (spec) => (isPartShape(spec.shape) ? [{ spec, shape: spec.shape }] : []),
+);
 
 const at = (size: Size3, x: number, y: number, z: number) => (y * size.z + z) * size.x + x;
 
@@ -75,4 +84,38 @@ describe('part shapes: rasterizer', () => {
     expect(thinCells(cells, big)).toBe(0);
     expect(pieces(cells, big)).toBe(1);
   });
+});
+
+describe('part shapes: shipped levels', () => {
+  it.each(SHIPPED.map((s) => [s.shape, s] as const))(
+    '%s is one solid piece and at least 2 cubes thick everywhere',
+    (_shape, { shape, spec }) => {
+      const cells = partCells(shape, spec.size);
+      expect(pieces(cells, spec.size)).toBe(1);
+      expect(thinCells(cells, spec.size)).toBe(0);
+      expect(rasterize(PART_SHAPES[shape], spec.size)).toEqual(cells);
+    },
+  );
+
+  it.each(SHIPPED.map((s) => [s.shape, s] as const))(
+    '%s shows its own colors on the outside, whatever the pattern',
+    (_shape, { shape, spec }) => {
+      const level = generateLevel(spec);
+      const grid = VoxelGrid.fromLevel(level);
+      const cells = partCells(shape, spec.size);
+      expect(level.voxels).toHaveLength(cells.filter((c) => c !== -1).length);
+      const openColors = new Set<number>();
+      const wrong = level.voxels.filter((v) => {
+        const own = cells[at(spec.size, v.x, v.y, v.z)]!;
+        if (!grid.isExposed(v.x, v.y, v.z)) return spec.pattern === 'motif' && v.color !== own;
+        openColors.add(own);
+        return v.color !== own;
+      });
+      // Niche levels paint the cells only seen when tilted in a color of their own.
+      if (spec.pattern !== 'niche-shells') expect(wrong).toEqual([]);
+      const hidden = new Set(level.voxels.map((v) => v.color).filter((c) => !openColors.has(c)));
+      if (spec.pattern === 'pinata') expect(hidden.size).toBe(1);
+      else if (spec.pattern !== 'motif') expect(hidden.size).toBeGreaterThanOrEqual(2);
+    },
+  );
 });

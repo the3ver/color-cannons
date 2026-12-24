@@ -1,9 +1,12 @@
 import type { Size3 } from '../../core/types';
 import { type FormulaShape, inFormulaShape } from './formulas';
 import { rasterize, type ShapeParts } from './parts';
+import { MEADOW_SHAPES } from './meadow';
 
 /** Shapes built from parts, grouped by the world they belong to. Each one brings its own colors. */
-export const PART_SHAPES = {} satisfies Record<string, ShapeParts>;
+export const PART_SHAPES = {
+  ...MEADOW_SHAPES,
+} satisfies Record<string, ShapeParts>;
 
 export type PartShape = keyof typeof PART_SHAPES;
 export type ShapeKind = FormulaShape | PartShape;
@@ -28,4 +31,16 @@ export function partCells(shape: PartShape, size: Size3): Int8Array {
 export function inShape(shape: ShapeKind, x: number, y: number, z: number, size: Size3): boolean {
   if (isPartShape(shape)) return partCells(shape, size)[(y * size.z + z) * size.x + x] !== -1;
   return inFormulaShape(shape, x, y, z, size);
+}
+
+/** Number of cubes of a shape, without coloring or checking it. */
+export function shapeCount(shape: ShapeKind, size: Size3): number {
+  let n = 0;
+  if (isPartShape(shape)) {
+    for (const c of partCells(shape, size)) if (c !== -1) n++;
+    return n;
+  }
+  for (let y = 0; y < size.y; y++)
+    for (let z = 0; z < size.z; z++) for (let x = 0; x < size.x; x++) if (inFormulaShape(shape, x, y, z, size)) n++;
+  return n;
 }

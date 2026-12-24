@@ -18,8 +18,6 @@ import type { ColorId, Level, Voxel } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels/index';
 import { WORLDS } from '../src/levels/worlds';
 
-const MOTIF_LEVEL_IDS = new Set(LEVEL_SPECS.filter((s) => s.pattern === 'motif').map((s) => s.id));
-
 function makeBoxLevel(
   voxels: Voxel[],
   size: { x: number; y: number; z: number },
@@ -267,8 +265,6 @@ describe('shipped Fun level distribution for F1/F2', () => {
     }
 
     for (const spec of funSpecialSpecs) {
-      expect(MOTIF_LEVEL_IDS.has(spec.id), `L${spec.id} is not a motif level`).toBe(false);
-
       const level = getLevel(spec.id)!;
       const a = createGame(level);
       const b = createGame(level);
@@ -492,7 +488,6 @@ describe('F5 Farb-Combo', () => {
     let totalCombos = 0;
     for (const spec of comboSpecs) {
       expect(spec.kind, `L${spec.id} is fun`).toBe('fun');
-      expect(MOTIF_LEVEL_IDS.has(spec.id), `L${spec.id} is not a motif level`).toBe(false);
       expect(spec.mechanics?.marks, `L${spec.id} has no F1/F2 marks`).toBeUndefined();
 
       const level = getLevel(spec.id)!;

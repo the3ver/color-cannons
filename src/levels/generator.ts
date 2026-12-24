@@ -6,7 +6,7 @@ import type { ColorId, Level, LevelKind, LevelMechanics, Size3, Voxel } from '..
 import { isVisible, VISIBILITY_ANGLES } from '../core/visibility';
 import { checkLevel } from './check';
 import { formulaMotif } from './shapes/formulas';
-import { inShape, isPartShape, type PartShape, partCells, type ShapeKind } from './shapes/index';
+import { inShape, isPartShape, type PartShape, partCells, shapeCount, type ShapeKind } from './shapes/index';
 
 export type { ShapeKind };
 export type PatternKind =
@@ -600,9 +600,6 @@ export function generateLevel(spec: LevelSpec): Level {
  * symbols): counts the shape cells without coloring or checking. Voxels are placeholders, never play them.
  */
 export function previewLevel(spec: LevelSpec): Level {
-  let n = 0;
-  for (let y = 0; y < spec.size.y; y++)
-    for (let z = 0; z < spec.size.z; z++) for (let x = 0; x < spec.size.x; x++) if (inShape(spec.shape, x, y, z, spec.size)) n++;
   const placeholder: Voxel = { x: 0, y: 0, z: 0, color: 0 };
   const mechanics = spec.pattern === 'niche-shells' ? { ...spec.mechanics, tilt: true } : spec.mechanics;
   return {
@@ -610,7 +607,7 @@ export function previewLevel(spec: LevelSpec): Level {
     id: spec.id,
     name: spec.name,
     size: { ...spec.size },
-    voxels: Array.from({ length: n }, () => placeholder),
+    voxels: Array.from({ length: shapeCount(spec.shape, spec.size) }, () => placeholder),
     seed: spec.seed,
     ...(spec.kind ? { kind: spec.kind } : {}),
     ...(mechanics ? { mechanics } : {}),

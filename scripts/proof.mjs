@@ -4236,7 +4236,8 @@ try {
       await page.waitForTimeout(30);
     }
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
-    if (peeledCubes < core.cubes * 0.8 || peeledCubes > core.cubes * 1.2) {
+    // Core cannons fire a few shots before the swipe throws them out, so part of the core may be gone.
+    if (peeledCubes < core.cubes * 0.4 || peeledCubes > core.cubes * 1.05) {
       throw new Error(`fun-motifs 31: L${pinataId} expected the core (${core.cubes} cubes), got ${peeledCubes}/${startCubes}`);
     }
     await capture(page, { path: `${OUT}/31f-pinata-core.png` });

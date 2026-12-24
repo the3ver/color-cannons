@@ -441,7 +441,7 @@ export function buildPvpOutcomeView(outcome: PvpOutcome, cb: PvpOutcomeCallbacks
   card.append(el('h2', 'pvp-card-title', info.title), el('p', 'pvp-card-desc', info.body));
 
   const actions = el('div', 'pvp-actions');
-  const listBtn = el('button', 'btn secondary', 'Level-Liste');
+  const listBtn = el('button', 'btn secondary', 'Zur Karte');
   listBtn.type = 'button';
   listBtn.addEventListener('click', () => cb.onBackToList());
   const retryBtn = el('button', 'btn', 'Zurück zu Online');
@@ -502,7 +502,7 @@ export function buildPvpMatchResultCard(outcome: PvpOutcome, fallbackTotal: numb
   }
 
   const buttons = el('div', 'win-buttons');
-  const listBtn = el('button', 'btn secondary', 'Level-Liste');
+  const listBtn = el('button', 'btn secondary', 'Zur Karte');
   listBtn.type = 'button';
   listBtn.addEventListener('click', () => cb.onBackToList());
   if (isMatchResult && cb.onRematch) {

@@ -50,7 +50,7 @@ export function vibrate(pattern: number | readonly number[]): void {
   navigator.vibrate(steps);
 }
 
-/** Android back button: returns to the level list instead of closing the app. */
+/** Android back button: returns to the map instead of closing the app. */
 export function onBackButton(handler: () => boolean): void {
   if (!Capacitor.isNativePlatform()) return;
   void App.addListener('backButton', () => {

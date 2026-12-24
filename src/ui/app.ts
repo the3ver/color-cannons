@@ -104,7 +104,9 @@ import {
 import { MECHANICS, isHighlighted, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
 import { coinSvg, fillLevelLabelEl, makeCoinBalanceEl } from './level-badges';
 import { buildLevelOverview } from './level-entries';
-import { LevelListScreen } from './level-list';
+import { type MapArrival, WorldMapScreen } from './world-map-screen';
+import { WorldMapView } from '../render/map/world-map-view';
+import { createTapCounter, stepTapCounter } from './tap-counter';
 import { el, hexCss, starText } from './dom';
 import {
   PULSE_RING_PX,
@@ -205,15 +207,7 @@ export class App {
   private readonly canvas = el('canvas', 'stage');
   private readonly view: GameView;
   private readonly audio: GameAudio = createAudio();
-  private readonly levelList = new LevelListScreen({
-    makeSettingsButton: () => this.makeSettingsButton(),
-    playTap: () => this.audio.play('tap'),
-    isReducedMotion: () => this.isReducedMotion(),
-    openPvp: () => this.showPvpEntry(),
-    openLevel: (id) => this.openLevel(id),
-    openSpecial: (spec) => this.startSpecialLevel(spec),
-    unlockAll: () => this.unlockAllLevels(),
-  });
+  private readonly worldMap: WorldMapScreen;
   private readonly shopScreen = el('section', 'screen shop');
   private readonly pvpScreen = el('section', 'screen pvp');
   private readonly gameScreen = el('section', 'screen game');
@@ -377,11 +371,19 @@ export class App {
       this.skipPulseStep();
     });
     this.pulseLayer.append(this.pulseBubble);
-    root.append(this.canvas, this.levelList.root, this.shopScreen, this.pvpScreen, this.gameScreen, this.tutorialLayer, this.pulseLayer);
     this.view = new GameView(this.canvas);
+    this.worldMap = new WorldMapScreen(new WorldMapView(this.view.renderer), {
+      makeSettingsButton: () => this.makeSettingsButton(),
+      playTap: () => this.audio.play('tap'),
+      isReducedMotion: () => this.isReducedMotion(),
+      openPvp: () => this.showPvpEntry(),
+      openLevel: (id) => this.openLevel(id),
+      openSpecial: (spec) => this.startSpecialLevel(spec),
+    });
+    root.append(this.canvas, this.worldMap.root, this.shopScreen, this.pvpScreen, this.gameScreen, this.tutorialLayer, this.pulseLayer);
     this.applySettings();
     this.buildGameScreen();
-    this.showList();
+    this.showMap();
 
     window.addEventListener('resize', () => this.resize());
     // Rotation, split screen and screen changes (game shown, board hidden) move the stage: redraw right away,
@@ -411,14 +413,14 @@ export class App {
           this.cleanupPvpSession();
           this.showPvpEntry();
         } else {
-          this.showList();
+          this.showMap();
         }
         return true;
       }
       if (this.root.dataset.screen === 'game' || this.root.dataset.screen === 'shop') {
         if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
         this.cleanupPvpSession();
-        this.showList();
+        this.showMap();
         return true;
       }
       return false;
@@ -696,6 +698,7 @@ export class App {
   private redraw(draw = true): void {
     this.resize();
     if (this.state) this.view.render(Math.min(1, this.acc / DT), 0, this.slotOrigins, this.itemOrigins, draw);
+    else if (this.root.dataset.screen === 'map') this.worldMap.frame(0, draw);
   }
 
   private resize(): void {
@@ -703,6 +706,7 @@ export class App {
     const h = window.innerHeight;
     this.stage = this.measureStage(w, h);
     this.view.resize(w, h, this.stage);
+    this.worldMap.resize(w, h);
     this.updateSlotOrigins();
     this.syncTutorialUi();
   }
@@ -752,9 +756,10 @@ export class App {
     );
   }
 
-  // ---------- level list ----------
+  // ---------- world map ----------
 
-  private showList(): void {
+  /** Opens the world map; `arrival` is the level just won. */
+  private showMap(arrival?: MapArrival): void {
     this.closeModals();
     this.cleanupPvpSession();
     this.endAim(null);
@@ -776,7 +781,7 @@ export class App {
     this.itemLoc.clear();
     this.renderCache = new WeakMap();
     this.boardReady = false;
-    this.root.dataset.screen = 'list';
+    this.root.dataset.screen = 'map';
     delete this.root.dataset.world;
     this.root.dataset.mode = '';
     this.root.dataset.status = '';
@@ -818,9 +823,11 @@ export class App {
     this.root.dataset.pvpOpponent = '';
     this.root.dataset.pvpView = '';
     this.syncTutorialUi();
-    this.levelList.show(
+    this.worldMap.resize(window.innerWidth, window.innerHeight);
+    this.worldMap.show(
       buildLevelOverview(loadProgress(localStorage), loadSeen(localStorage), this.isAllOpen()),
       loadWallet(localStorage).coins,
+      arrival,
     );
   }
 
@@ -832,7 +839,8 @@ export class App {
     this.allOpen = true;
     setUnlockAll(localStorage);
     this.audio.play('win');
-    this.showList();
+    // Unlocked from the settings of a running level: the map shows it later.
+    if (this.root.dataset.screen === 'map') this.showMap();
   }
 
   // ---------- shop screen ----------
@@ -878,12 +886,12 @@ export class App {
     const bar = el('div', 'shop-bar');
     const back = el('button', 'hud-back', '‹');
     back.type = 'button';
-    back.setAttribute('aria-label', 'Zurück zur Level-Liste');
+    back.setAttribute('aria-label', 'Zurück zur Karte');
     back.addEventListener('click', () => {
       this.audio.play('tap');
       if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
       this.cleanupPvpSession();
-      this.showList();
+      this.showMap();
     });
     const balanceEl = makeCoinBalanceEl(wallet.coins);
     const balanceAmount = balanceEl.querySelector<HTMLElement>('.coin-amount')!;
@@ -1210,12 +1218,12 @@ export class App {
   private buildGameScreen(): void {
     const hud = this.hudEl;
     const back = el('button', 'hud-back', '‹');
-    back.setAttribute('aria-label', 'Zurück zur Level-Liste');
+    back.setAttribute('aria-label', 'Zurück zur Karte');
     back.addEventListener('click', () => {
       this.audio.play('tap');
       if (this.tutorial) saveTutorialRecord(localStorage, 'skipped');
       this.cleanupPvpSession();
-      this.showList();
+      this.showMap();
     });
     const mid = el('div', 'hud-mid');
     const hudSub = el('div', 'hud-sub');
@@ -2358,30 +2366,22 @@ export class App {
     }
     card.append(coinsEl);
     const buttons = el('div', 'win-buttons');
-    const list = el('button', 'btn secondary', 'Level-Liste');
-    list.addEventListener('click', () => this.showList());
-    buttons.append(list);
+    const button = (cls: string, text: string, onTap: () => void): void => {
+      const b = el('button', cls, text);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        this.audio.play('tap');
+        onTap();
+      });
+      buttons.append(b);
+    };
+    const toMap = (): void => this.showMap({ levelId: state.level.id, firstClear });
     if (special) {
-      const replay = el('button', 'btn', 'Nochmal');
-      replay.addEventListener('click', () => {
-        this.audio.play('tap');
-        this.startSpecialLevel(special);
-      });
-      buttons.append(replay);
-    } else if (nextSpec) {
-      const go = el('button', 'btn', 'Weiter');
-      go.addEventListener('click', () => {
-        this.audio.play('tap');
-        this.openLevel(nextSpec.id);
-      });
-      buttons.append(go);
-    } else if (isBonus) {
-      const replay = el('button', 'btn', 'Nochmal');
-      replay.addEventListener('click', () => {
-        this.audio.play('tap');
-        this.startLevel(state.level);
-      });
-      buttons.append(replay);
+      button('btn secondary', 'Zur Karte', toMap);
+      button('btn', 'Nochmal', () => this.startSpecialLevel(special));
+    } else {
+      if (isBonus && !nextSpec) button('btn secondary', 'Nochmal', () => this.startLevel(state.level));
+      button('btn', 'Weiter', toMap);
     }
     card.append(buttons);
     this.winOverlay.append(card);
@@ -2398,7 +2398,11 @@ export class App {
     const dt = Math.min(0.25, Math.max(0, frameMs / 1000));
     this.last = now;
     const state = this.state;
-    if (!state || this.paused) return;
+    if (this.paused) return;
+    if (!state) {
+      this.mapFrame(now, frameMs, dt);
+      return;
+    }
 
     if (state.status === 'playing' && !this.isPvpInputBlocked()) {
       this.acc += dt * this.speed;
@@ -2432,6 +2436,15 @@ export class App {
     this.lastCpuMs = cpuMs;
     if (this.perf && this.view.lastShapeMs > 0) this.perf.logShape(this.view.lastShapeMs);
     this.perf?.frame(now, frameMs, cpuMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
+  }
+
+  private mapFrame(now: number, frameMs: number, dt: number): void {
+    if (this.root.dataset.screen !== 'map' || this.view.contextLost) return;
+    const t0 = performance.now();
+    if (!this.skipRender) this.view.adaptPixelRatio(frameMs, this.lastCpuMs);
+    this.worldMap.frame(dt, !this.skipRender);
+    this.lastCpuMs = performance.now() - t0;
+    this.perf?.frame(now, frameMs, this.lastCpuMs, this.view.renderer.info.render, this.view.renderer.getPixelRatio());
   }
 
   private renderDom(state: GameState): void {
@@ -2908,14 +2921,14 @@ export class App {
     const bar = el('div', 'pvp-bar');
     const back = el('button', 'hud-back', '‹');
     back.type = 'button';
-    back.setAttribute('aria-label', 'Zurück zur Level-Liste');
+    back.setAttribute('aria-label', 'Zurück zur Karte');
     back.addEventListener('click', () => {
       this.audio.play('tap');
       if (this.pvpSession) {
         this.cleanupPvpSession();
         this.showPvpEntry();
       } else {
-        this.showList();
+        this.showMap();
       }
     });
     const title = el('h1', 'pvp-bar-title', 'Online PvP');
@@ -2978,7 +2991,7 @@ export class App {
       this.renderPvpScreen(
         buildPvpOutcomeView(
           { kind: 'connect_failed', hint: PVP_CONNECTION_FAILED_HINT },
-          { onBackToOnline: () => this.showPvpEntry(), onBackToList: () => this.showList() },
+          { onBackToOnline: () => this.showPvpEntry(), onBackToList: () => this.showMap() },
         ),
         'outcome',
       );
@@ -3088,7 +3101,7 @@ export class App {
             },
             onBackToList: () => {
               this.audio.play('tap');
-              this.showList();
+              this.showMap();
             },
             onRematch: canRematch
               ? () => {
@@ -3108,7 +3121,7 @@ export class App {
             },
             onBackToList: () => {
               this.audio.play('tap');
-              this.showList();
+              this.showMap();
             },
           }),
           'outcome',
@@ -3289,6 +3302,13 @@ export class App {
     });
 
     const version = el('p', 'settings-version', `Version ${this.appVersion()}`);
+    // Hidden switch: tapping the version line often enough in a row unlocks every level.
+    let taps = createTapCounter();
+    version.addEventListener('click', () => {
+      const res = stepTapCounter(taps, true, performance.now());
+      taps = res.state;
+      if (res.reached) this.unlockAllLevels();
+    });
     card.append(rows, lexiconBtn, tutorialBtn, close, version);
     overlay.append(card);
     this.settingsOverlay = overlay;

@@ -1,5 +1,5 @@
 {
-  "1 level-list": 4,
+  "1 world-map": 4,
   "2 game-projectiles": 15,
   "3 win": 32,
   "4 context-restore": 6,
@@ -7,7 +7,7 @@
   "6 drag-gestures": 41,
   "7 rockets": 102,
   "9 item-bar": 97,
-  "10 list-2": 2,
+  "10 map-unlock": 2,
   "11 settings": 7,
   "12 coins": 34,
   "13 shop": 5,
@@ -29,8 +29,8 @@
   "26 shop-feedback": 14,
   "27 world-themes": 36,
   "28 level-labels": 44,
-  "29 world-list-themes": 6,
-  "30 world-jump": 6,
+  "29 world-maps": 30,
+  "30 map-reveal": 60,
   "31 fun-motifs": 22,
   "32 puzzle-niches": 8,
   "35 three-slots": 34,
@@ -51,7 +51,7 @@
   "50 two-stage-look": 22,
   "51 lock-stone-look": 154,
   "52 mechanic-pulse": 248,
-  "53 mechanic-tile-icons": 145,
+  "53 mechanic-card-icons": 145,
   "54 recolor": 6,
   "55 quake": 4,
   "56 color-symbols": 74,
@@ -68,5 +68,6 @@
   "67 special-laser-cut": 11,
   "68 world6": 48,
   "69 two-col-framing": 24,
-  "70 side-scenery": 327
+  "70 side-scenery": 327,
+  "73 map-perf": 30
 }

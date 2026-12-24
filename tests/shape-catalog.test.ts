@@ -2,14 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Level } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels/index';
 import { getSpecialLevel, SPECIAL_LEVEL_SPECS } from '../src/levels/special';
-import { worldForLevel } from '../src/levels/worlds';
 
-/** Worlds already on the new catalog; the older ones follow one by one. */
-const CATALOG_WORLDS = 5;
-const SPECIALS = SPECIAL_LEVEL_SPECS.filter((s) => s.worldId <= CATALOG_WORLDS);
-const SPECS = LEVEL_SPECS.filter((s) => worldForLevel(s.id).id <= CATALOG_WORLDS);
-
-const ALL_LEVELS: readonly Level[] = [...SPECS.map((s) => getLevel(s.id)!), ...SPECIALS.map((s) => getSpecialLevel(s.slug).level)];
+/** Everything a player can pick from the level list. */
+const ALL_LEVELS: readonly Level[] = [
+  ...LEVEL_SPECS.map((s) => getLevel(s.id)!),
+  ...SPECIAL_LEVEL_SPECS.map((s) => getSpecialLevel(s.slug).level),
+];
 
 const GRID = 16;
 /** Two shapes sharing at least this part of their combined volume count as the same shape. */
@@ -65,7 +63,7 @@ function overlap(a: Uint8Array, b: Uint8Array): number {
 describe('shape catalog', () => {
   it('uses every shape and every name only once across all worlds and special levels', () => {
     const uses = new Map<string, number[]>();
-    for (const s of [...SPECS, ...SPECIALS.map((x) => x.levelSpec)]) {
+    for (const s of [...LEVEL_SPECS, ...SPECIAL_LEVEL_SPECS.map((x) => x.levelSpec)]) {
       for (const key of [`shape ${s.shape}`, `name ${s.name}`]) uses.set(key, [...(uses.get(key) ?? []), s.id]);
     }
     expect([...uses].filter(([, ids]) => ids.length > 1).map(([key, ids]) => `${key}: ${ids.join(', ')}`)).toEqual([]);

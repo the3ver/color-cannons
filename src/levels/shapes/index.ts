@@ -1,5 +1,6 @@
 import type { Size3 } from '../../core/types';
 import { REEF_SHAPES } from './reef';
+import { SPACE_SHAPES } from './space';
 import { VOLCANO_SHAPES } from './volcano';
 import { type FormulaShape, inFormulaShape } from './formulas';
 import { rasterize, type ShapeParts } from './parts';
@@ -14,6 +15,7 @@ export const PART_SHAPES = {
   ...ICE_SHAPES,
   ...VOLCANO_SHAPES,
   ...REEF_SHAPES,
+  ...SPACE_SHAPES,
 } satisfies Record<string, ShapeParts>;
 
 export type PartShape = keyof typeof PART_SHAPES;

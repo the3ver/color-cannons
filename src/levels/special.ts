@@ -139,9 +139,9 @@ export const SPECIAL_LEVEL_SPECS: readonly SpecialLevelSpec[] = [
     levelSpec: {
       id: 205,
       name: 'Netz-Fang',
-      shape: 'nautilus',
-      pattern: 'sectors',
-      size: { x: 12, y: 12, z: 12 },
+      shape: 'fishingBoat',
+      pattern: 'motif',
+      size: { x: 17, y: 14, z: 7 },
       colors: 6,
       seed: 20501,
       kind: 'fun',

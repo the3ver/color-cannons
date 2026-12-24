@@ -48,9 +48,9 @@ import { paletteHex, PALETTE } from '../core/palette';
 import type { CellMarkId, ColorId, Level, LevelMechanics, Vec3 } from '../core/types';
 import { isVisible } from '../core/visibility';
 import { getLevel, LEVEL_SPECS } from '../levels';
-import { levelLabel, levelLabelForKind, type LevelLabel, type LevelLabelId } from '../levels/labels';
-import { groupSpecsByWorld, nextPlayableLevelId, themeWorldId, worldForLevel } from '../levels/worlds';
-import { getSpecialLevel, getSpecialLevelBySlug, getSpecialLevelsForWorld, type SpecialLevelSpec } from '../levels/special';
+import { levelLabel, levelLabelForKind, type LevelLabel } from '../levels/labels';
+import { themeWorldId } from '../levels/worlds';
+import { getSpecialLevel, getSpecialLevelBySlug, type SpecialLevelSpec } from '../levels/special';
 import { getBonusDemoLevel } from '../levels/bonus-demo';
 import { getTutorialLevel, type TutorialStage } from '../levels/tutorial';
 import { onBackButton, onLifecycle, setVibrationEnabled, vibrate } from '../platform';
@@ -83,16 +83,7 @@ import { rocketSvg } from '../render/rocket-icon';
 import { itemSvg, turboSvg } from './item-icons';
 import { specialIconSvg } from '../render/stage-fx';
 import { rocketDemoCells } from './rocket-demo';
-import {
-  displayedSeconds,
-  formatLevelTime,
-  isSpecialUnlocked,
-  isUnlocked,
-  loadProgress,
-  maxUnlockedLevel,
-  recordWin,
-  setUnlockAll,
-} from './progress';
+import { displayedSeconds, formatLevelTime, hasUnlockAll, loadProgress, maxUnlockedLevel, recordWin, setUnlockAll } from './progress';
 import {
   PVP_CONNECTION_FAILED_HINT,
   PVP_WAIT_HINT_MS,
@@ -109,10 +100,12 @@ import {
   buildPvpOutcomeView,
   buildPvpWaitingView,
   createPvpHud,
-  pvpEntryIconSvg,
 } from './pvp-ui';
 import { MECHANICS, isHighlighted, mechanicsOf, newMechanics, type MechanicDef } from './mechanics';
-import { tileMechanics, type TileMechanics } from './tile-mechanics';
+import { coinSvg, fillLevelLabelEl, makeCoinBalanceEl } from './level-badges';
+import { buildLevelOverview } from './level-entries';
+import { LevelListScreen } from './level-list';
+import { el, hexCss, starText } from './dom';
 import {
   PULSE_RING_PX,
   PULSE_TICKS,
@@ -139,7 +132,6 @@ import {
   TUTORIAL_ITEM,
 } from './tutorial';
 import { addCoins, buyItem, changeItemCount, loadWallet, walletInventory, type Wallet } from './wallet';
-import { createTapCounter, stepTapCounter } from './tap-counter';
 import { PerfOverlay } from './perf';
 
 const DT = 1 / TICK_HZ;
@@ -199,21 +191,6 @@ const ITEM_ONLY_UI: Readonly<Record<ItemOnlyMode, { unit: string; winClass: stri
 /** Duration of a cannon's shot recoil animation in ms (real-time at 1x speed). */
 export const RECOIL_ANIM_MS = 120;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-}
-
-function hexCss(hex: number): string {
-  return `#${hex.toString(16).padStart(6, '0')}`;
-}
-
-function starText(n: number): string {
-  return '★'.repeat(n) + '☆'.repeat(3 - n);
-}
-
 /** Place a slot or waiting cell in its lane column and apply the lane's pose. */
 function styleLane(e: HTMLElement, lane: number, column: number, lanes: readonly Lane[]): void {
   e.style.gridColumn = String(column);
@@ -228,7 +205,15 @@ export class App {
   private readonly canvas = el('canvas', 'stage');
   private readonly view: GameView;
   private readonly audio: GameAudio = createAudio();
-  private readonly listScreen = el('section', 'screen list');
+  private readonly levelList = new LevelListScreen({
+    makeSettingsButton: () => this.makeSettingsButton(),
+    playTap: () => this.audio.play('tap'),
+    isReducedMotion: () => this.isReducedMotion(),
+    openPvp: () => this.showPvpEntry(),
+    openLevel: (id) => this.openLevel(id),
+    openSpecial: (spec) => this.startSpecialLevel(spec),
+    unlockAll: () => this.unlockAllLevels(),
+  });
   private readonly shopScreen = el('section', 'screen shop');
   private readonly pvpScreen = el('section', 'screen pvp');
   private readonly gameScreen = el('section', 'screen game');
@@ -369,7 +354,6 @@ export class App {
   private readonly recoilAnims = new Map<HTMLElement, Animation[]>();
   private readonly activeAnims = new Set<Animation>();
   private shopCleanup: (() => void) | null = null;
-  private worldNavObserver: ResizeObserver | null = null;
   private boardReady = false;
   private winTimer = 0;
   private winAwarded = false;
@@ -393,7 +377,7 @@ export class App {
       this.skipPulseStep();
     });
     this.pulseLayer.append(this.pulseBubble);
-    root.append(this.canvas, this.listScreen, this.shopScreen, this.pvpScreen, this.gameScreen, this.tutorialLayer, this.pulseLayer);
+    root.append(this.canvas, this.levelList.root, this.shopScreen, this.pvpScreen, this.gameScreen, this.tutorialLayer, this.pulseLayer);
     this.view = new GameView(this.canvas);
     this.applySettings();
     this.buildGameScreen();
@@ -834,202 +818,21 @@ export class App {
     this.root.dataset.pvpOpponent = '';
     this.root.dataset.pvpView = '';
     this.syncTutorialUi();
-    const progress = loadProgress(localStorage);
-    const wallet = loadWallet(localStorage);
-    const lastLevelId = LEVEL_SPECS[LEVEL_SPECS.length - 1]?.id;
-    let tapCounter = createTapCounter();
-    this.worldNavObserver?.disconnect();
-    this.worldNavObserver = null;
-    this.listScreen.replaceChildren();
-    const listBar = el('div', 'list-bar');
-    listBar.append(makeCoinBalanceEl(wallet.coins), this.makeSettingsButton());
-    this.listScreen.append(listBar, el('h1', 'title', 'Color Cannons'));
-    const pvpSection = el('div', 'pvp-entry-section');
-    const pvpBtn = el('button', 'pvp-entry-btn');
-    pvpBtn.type = 'button';
-    pvpBtn.dataset.pvpEntry = '1';
-    const pvpIcon = el('span', 'pvp-entry-icon');
-    pvpIcon.innerHTML = pvpEntryIconSvg();
-    pvpBtn.append(pvpIcon, el('span', 'pvp-entry-name', 'Online PvP'), el('span', 'pvp-entry-sub', 'Gegen Freund spielen'));
-    pvpBtn.addEventListener('click', () => {
-      tapCounter = createTapCounter();
-      this.audio.play('tap');
-      this.showPvpEntry();
-    });
-    pvpSection.append(pvpBtn);
-    this.listScreen.append(pvpSection);
-    const seenIds = loadSeen(localStorage);
-    const makeSpecialButton = (spec: SpecialLevelSpec): HTMLButtonElement => {
-      const open = this.allOpen || isSpecialUnlocked(progress, spec.unlockAfterLevel, localStorage);
-      const b = el('button', `special-btn${open ? '' : ' locked'}`);
-      b.type = 'button';
-      b.dataset.special = spec.slug;
-      b.dataset.level = String(spec.id);
-      const icon = el('span', 'special-icon');
-      icon.innerHTML = specialIconSvg(spec.icon);
-      const stars = progress.stars[spec.id];
-      const sub = stars !== undefined ? starText(stars) : open ? spec.subtitle : `Ab Level ${spec.unlockAfterLevel}`;
-      const specialMeta = el('span', 'special-meta');
-      specialMeta.append(el('span', 'special-stars', sub));
-      const specialBestMs = progress.bestTimeMs[spec.id];
-      if (specialBestMs !== undefined) {
-        const timeEl = el('span', 'level-time', formatLevelTime(specialBestMs));
-        timeEl.dataset.bestTimeMs = String(specialBestMs);
-        specialMeta.append(timeEl);
-      }
-      const specialLabel = levelLabel(spec.id);
-      b.append(icon, el('span', 'special-name', spec.name), ...(specialLabel ? [makeLevelLabelEl(specialLabel)] : []), specialMeta);
-      const specialMechs = this.mechStripEl(tileMechanics(spec.levelSpec, spec.mode, seenIds));
-      if (specialMechs) b.append(specialMechs);
-      if (!open) b.setAttribute('aria-disabled', 'true');
-      b.addEventListener('click', () => {
-        if (!open) return;
-        tapCounter = createTapCounter();
-        this.audio.play('tap');
-        this.startSpecialLevel(spec);
-      });
-      return b;
-    };
-    const groups = groupSpecsByWorld(LEVEL_SPECS);
-    const isSpecOpen = (id: number) => this.allOpen || isUnlocked(progress, id, localStorage);
-    const targetLevelId = nextPlayableLevelId(LEVEL_SPECS, progress.stars, isSpecOpen);
-    const activeWorldId = worldForLevel(targetLevelId).id;
-    const sectionEls = new Map<number, HTMLElement>();
-    const pillEls = new Map<number, HTMLButtonElement>();
-    const setActiveWorld = (worldId: number): void => {
-      for (const [id, pill] of pillEls) {
-        const active = id === worldId;
-        pill.classList.toggle('active', active);
-        if (active) pill.setAttribute('aria-current', 'true');
-        else pill.removeAttribute('aria-current');
-      }
-    };
+    this.levelList.show(
+      buildLevelOverview(loadProgress(localStorage), loadSeen(localStorage), this.isAllOpen()),
+      loadWallet(localStorage).coins,
+    );
+  }
 
-    if (groups.length > 1) {
-      const worldNav = el('nav', 'world-nav');
-      worldNav.setAttribute('aria-label', 'Welten');
-      const syncWorldNavHeight = (): void => {
-        const h = Math.ceil(worldNav.getBoundingClientRect().height);
-        if (h > 0) this.listScreen.style.setProperty('--world-nav-h', `${h}px`);
-      };
-      for (const group of groups) {
-        const pill = el('button', 'world-pill');
-        pill.type = 'button';
-        pill.dataset.world = String(group.world.id);
-        pill.append(
-          el('span', 'world-pill-label', `Welt ${group.world.id}`),
-          el('span', 'world-pill-range', `${group.start}–${group.end}`),
-        );
-        pill.addEventListener('click', () => {
-          tapCounter = createTapCounter();
-          this.audio.play('tap');
-          setActiveWorld(group.world.id);
-          syncWorldNavHeight();
-          const section = sectionEls.get(group.world.id);
-          section?.scrollIntoView?.({
-            behavior: this.isReducedMotion() ? 'auto' : 'smooth',
-            block: 'start',
-          });
-        });
-        pillEls.set(group.world.id, pill);
-        worldNav.append(pill);
-      }
-      setActiveWorld(activeWorldId);
-      this.listScreen.append(worldNav);
-      syncWorldNavHeight();
-      if (typeof ResizeObserver !== 'undefined') {
-        const ro = new ResizeObserver(syncWorldNavHeight);
-        ro.observe(worldNav);
-        this.worldNavObserver = ro;
-      }
-    }
+  private isAllOpen(): boolean {
+    return this.allOpen || hasUnlockAll(localStorage);
+  }
 
-    let targetBtn: HTMLButtonElement | null = null;
-    for (const group of groups) {
-      const section = el('section', 'world-section');
-      section.dataset.world = String(group.world.id);
-      // World palette as CSS variables (--wc0..--wc5, index = ColorId) for themed list styling.
-      paletteHex(group.world.id).forEach((hex, i) => {
-        section.style.setProperty(`--wc${i}`, hexCss(hex));
-      });
-      const earnedStars = group.specs.reduce((sum, s) => sum + (progress.stars[s.id] ?? 0), 0);
-      const maxStars = group.specs.length * 3;
-      const header = el('div', 'world-header');
-      const title = el('h2', 'world-title');
-      title.append(el('span', 'world-kicker', `Welt ${group.world.id}`), ' ', el('span', 'world-theme', group.world.name));
-      header.append(title, el('span', 'world-meta', `${group.start}–${group.end} · ★ ${earnedStars}/${maxStars}`));
-      section.append(header);
-
-      const worldSpecials = getSpecialLevelsForWorld(group.world.id);
-      if (worldSpecials.length > 0) {
-        const specialGrid = el('div', 'special-grid');
-        for (const spec of worldSpecials) {
-          specialGrid.append(makeSpecialButton(spec));
-        }
-        section.append(specialGrid);
-      }
-
-      const grid = el('div', 'level-grid');
-      for (const spec of group.specs) {
-        const open = isSpecOpen(spec.id);
-        const isCurrent = spec.id === targetLevelId && (targetLevelId > 1 || Object.keys(progress.stars).length > 0);
-        const b = el('button', `level-btn${open ? '' : ' locked'}${isCurrent ? ' current' : ''}`);
-        b.dataset.level = String(spec.id);
-        if (isCurrent) b.dataset.current = '1';
-        const label = levelLabel(spec.id);
-        b.append(
-          el('span', 'level-num', String(spec.id)),
-          el('span', 'level-name', spec.name),
-          ...(label ? [makeLevelLabelEl(label)] : []),
-        );
-        const stars = progress.stars[spec.id];
-        const meta = el('span', 'level-meta');
-        meta.append(el('span', 'level-stars', stars === undefined ? (open ? '' : 'gesperrt') : starText(stars)));
-        const bestMs = progress.bestTimeMs[spec.id];
-        if (bestMs !== undefined) {
-          const timeEl = el('span', 'level-time', formatLevelTime(bestMs));
-          timeEl.dataset.bestTimeMs = String(bestMs);
-          meta.append(timeEl);
-        }
-        b.append(meta);
-        // Locked tiles show their symbols too (preview of what is coming), dimmed with the whole tile.
-        const mechs = this.mechStripEl(tileMechanics(spec, spec.kind === 'bonus' ? 'bonus' : 'normal', seenIds));
-        if (mechs) b.append(mechs);
-        if (!open) b.setAttribute('aria-disabled', 'true');
-        b.addEventListener('click', () => {
-          if (open) {
-            tapCounter = createTapCounter();
-            this.audio.play('tap');
-            this.openLevel(spec.id);
-            return;
-          }
-          const res = stepTapCounter(tapCounter, spec.id === lastLevelId, performance.now());
-          tapCounter = res.state;
-          if (res.reached) {
-            this.allOpen = true;
-            setUnlockAll(localStorage);
-            this.audio.play('win');
-            this.showList();
-          }
-        });
-        if (spec.id === targetLevelId) targetBtn = b;
-        grid.append(b);
-      }
-      section.append(grid);
-      sectionEls.set(group.world.id, section);
-      this.listScreen.append(section);
-    }
-
-    if (targetLevelId > 4 && targetBtn) {
-      this.listScreen.dataset.autoScrollTarget = String(targetLevelId);
-      const btn = targetBtn;
-      requestAnimationFrame(() => {
-        btn.scrollIntoView?.({ behavior: 'auto', block: 'center' });
-      });
-    } else {
-      delete this.listScreen.dataset.autoScrollTarget;
-      this.listScreen.scrollTop = 0;
-    }
+  private unlockAllLevels(): void {
+    this.allOpen = true;
+    setUnlockAll(localStorage);
+    this.audio.play('win');
+    this.showList();
   }
 
   // ---------- shop screen ----------
@@ -3736,28 +3539,6 @@ export class App {
     this.syncPaused();
   }
 
-  /** Symbol strip of a level tile (max 3 + "+N"); null without mechanics. New ones carry a dot and `data-new`. */
-  private mechStripEl(tm: TileMechanics): HTMLElement | null {
-    if (tm.shown.length === 0) return null;
-    const strip = el('span', 'level-mechs');
-    for (const { def, isNew } of tm.shown) {
-      const icon = el('span', `level-mech${isNew ? ' is-new' : ''}`);
-      icon.dataset.mechanic = def.id;
-      if (isNew) icon.dataset.new = '1';
-      icon.setAttribute('role', 'img');
-      icon.setAttribute('aria-label', isNew ? `${def.name} (neu)` : def.name);
-      icon.title = def.name;
-      icon.innerHTML = def.icon;
-      strip.append(icon);
-    }
-    if (tm.more > 0) {
-      const more = el('span', 'level-mech-more', `+${tm.more}`);
-      more.setAttribute('aria-label', `${tm.more} weitere Regeln`);
-      strip.append(more);
-    }
-    return strip;
-  }
-
   /** Shop row "Neu in diesem Level:" with the not yet seen mechanics; a tap opens the rule card (read only, nothing is marked seen). Null when nothing is new. */
   private freshMechanicsRow(levelId: number): HTMLElement | null {
     const level = getLevel(levelId);
@@ -4075,73 +3856,6 @@ export class App {
       this.tutorialBubble.style.bottom = `${Math.round(bottomPx)}px`;
     }
   }
-}
-
-function levelLabelSvg(id: LevelLabelId): string {
-  switch (id) {
-    case 'fun':
-      return (
-        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-        '<circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
-        '<circle cx="5.8" cy="6.6" r="1" fill="currentColor"/>' +
-        '<circle cx="10.2" cy="6.6" r="1" fill="currentColor"/>' +
-        '<path d="M5.2 9.5a3.2 3.2 0 0 0 5.6 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
-        '</svg>'
-      );
-    case 'bonus':
-      return (
-        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-        '<circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
-        '<path d="M8 4.2l1.1 2.3 2.5.4-1.8 1.7.4 2.5L8 9.9l-2.2 1.2.4-2.5-1.8-1.7 2.5-.4z" fill="currentColor"/>' +
-        '</svg>'
-      );
-    case 'special':
-      return (
-        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-        '<path d="M9.4 1.5L3.2 9h4.1l-1 5.5L12.8 7H8.7l.7-5.5z" fill="currentColor"/>' +
-        '</svg>'
-      );
-    case 'puzzle':
-      return (
-        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-        '<path d="M5.2 3.5a1.5 1.5 0 1 1 3 0h2.8a1 1 0 0 1 1 1v2.6a1.5 1.5 0 1 1 0 3V12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2a1.5 1.5 0 1 0 0-2.6V4.5a1 1 0 0 1 1-1h1.2z" fill="currentColor"/>' +
-        '</svg>'
-      );
-  }
-}
-
-function fillLevelLabelEl(target: HTMLElement, label: LevelLabel): void {
-  target.dataset.levelLabel = label.id;
-  target.setAttribute('aria-label', label.text);
-  const icon = el('span', 'level-label-icon');
-  icon.setAttribute('aria-hidden', 'true');
-  icon.innerHTML = levelLabelSvg(label.id);
-  target.replaceChildren(icon, el('span', 'level-label-text', label.text));
-}
-
-function makeLevelLabelEl(label: LevelLabel): HTMLElement {
-  const badge = el('span', 'level-label');
-  fillLevelLabelEl(badge, label);
-  return badge;
-}
-
-function coinSvg(): string {
-  return (
-    '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">' +
-    '<circle cx="12" cy="12" r="10" fill="#ffd60a" stroke="#d98a00" stroke-width="2"/>' +
-    '<circle cx="12" cy="12" r="6.5" fill="none" stroke="#f5a600" stroke-width="1.5"/>' +
-    '<circle cx="12" cy="12" r="2.2" fill="#d98a00"/>' +
-    '</svg>'
-  );
-}
-
-function makeCoinBalanceEl(coins: number): HTMLElement {
-  const box = el('div', 'coin-balance');
-  box.setAttribute('aria-label', `${coins} Münzen`);
-  const icon = el('span', 'coin-icon');
-  icon.innerHTML = coinSvg();
-  box.append(icon, el('span', 'coin-amount', String(coins)));
-  return box;
 }
 
 function gearSvg(): string {

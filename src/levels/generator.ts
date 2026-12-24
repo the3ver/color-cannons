@@ -5,9 +5,10 @@ import { Rng } from '../core/rng';
 import type { ColorId, Level, LevelKind, LevelMechanics, Size3, Voxel } from '../core/types';
 import { isVisible, VISIBILITY_ANGLES } from '../core/visibility';
 import { checkLevel } from './check';
-import { type FormulaShape, formulaMotif, inFormulaShape } from './shapes/formulas';
+import { formulaMotif } from './shapes/formulas';
+import { inShape, isPartShape, type PartShape, partCells, type ShapeKind } from './shapes/index';
 
-export type ShapeKind = FormulaShape;
+export type { ShapeKind };
 export type PatternKind =
   | 'stripes'
   | 'checker'
@@ -55,7 +56,7 @@ function computeSurfaceDepth(shape: ShapeKind, size: Size3): { depth: Int16Array
   for (let y = 0; y < sy; y++) {
     for (let z = 0; z < sz; z++) {
       for (let x = 0; x < sx; x++) {
-        if (inFormulaShape(shape, x, y, z, size)) occupied[index(x, y, z)] = 1;
+        if (inShape(shape, x, y, z, size)) occupied[index(x, y, z)] = 1;
       }
     }
   }
@@ -177,6 +178,139 @@ function splitPaletteByShell(palette: readonly ColorId[], shells: number): Color
   return groups;
 }
 
+/**
+ * Surface cells that are hidden at the default camera tilt from every angle but visible at full tilt
+ * (1 per cell, index like `depth`).
+ */
+function nicheCells(depth: Int16Array, size: Size3): Uint8Array {
+  const { x: sx, y: sy, z: sz } = size;
+  const total = sx * sy * sz;
+  const grid = new VoxelGrid(size);
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        if (depth[(y * sz + z) * sx + x]! >= 0) grid.set(x, y, z, 0);
+      }
+    }
+  }
+  const defaultEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) => cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, 0));
+  const tiltedEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
+    cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, MAX_TILT),
+  );
+  const isNicheCell = new Uint8Array(total);
+  for (let y = 0; y < sy; y++) {
+    for (let z = 0; z < sz; z++) {
+      for (let x = 0; x < sx; x++) {
+        const idx = (y * sz + z) * sx + x;
+        if (depth[idx] !== 0) continue;
+        let seenDefault = false;
+        for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+          if (isVisible(grid, x, y, z, defaultEyes[k]!)) {
+            seenDefault = true;
+            break;
+          }
+        }
+        if (seenDefault) continue;
+        for (let k = 0; k < VISIBILITY_ANGLES; k++) {
+          if (isVisible(grid, x, y, z, tiltedEyes[k]!)) {
+            isNicheCell[idx] = 1;
+            break;
+          }
+        }
+      }
+    }
+  }
+  return isNicheCell;
+}
+
+/** Chomper figure (ball with eye and open mouth) in normalized coordinates, `rest` colors around it. */
+function chomperColor(
+  nx: number,
+  ny: number,
+  nz: number,
+  x: number,
+  y: number,
+  z: number,
+  cell: number,
+  body: ColorId,
+  rest: readonly ColorId[],
+): ColorId {
+  if (nx * nx + ny * ny + nz * nz <= 0.92) {
+    const isEye = nx > 0.05 && nx < 0.42 && ny > 0.28 && ny < 0.62 && Math.abs(nz) < 0.45;
+    const isMouth = nx > 0.05 && Math.abs(ny) < nx * 0.65;
+    if (isEye && rest.length > 0) return rest[0]!;
+    if (!isMouth) return body;
+  }
+  if (rest.length === 0) return body;
+  return rest[(Math.floor(x / cell) + Math.floor(y / cell) + Math.floor(z / cell)) % rest.length]!;
+}
+
+/** Colors a part shape shows on its surface. */
+function surfaceColors(shape: PartShape, size: Size3): ColorId[] {
+  const cells = partCells(shape, size);
+  const { depth } = computeSurfaceDepth(shape, size);
+  const seen = new Set<number>();
+  for (let i = 0; i < cells.length; i++) if (depth[i] === 0) seen.add(cells[i]!);
+  return [...seen].sort((a, b) => a - b) as ColorId[];
+}
+
+/**
+ * Part shapes always show their own colors on the surface. The pattern decides what lies below:
+ * `motif` nothing special, `shells` concentric shells, `chomper-core` the chomper, `pinata` one single
+ * color, `niche-shells` shells plus an own color for cells only seen when tilted.
+ */
+function makePartsColor(
+  pattern: PatternKind,
+  shape: PartShape,
+  size: Size3,
+  palette: readonly ColorId[],
+): (x: number, y: number, z: number) => ColorId {
+  const { x: sx, z: sz } = size;
+  const cells = partCells(shape, size);
+  const at = (x: number, y: number, z: number) => (y * sz + z) * sx + x;
+  if (pattern === 'motif') return (x, y, z) => cells[at(x, y, z)] as ColorId;
+
+  const { depth, maxDepth } = computeSurfaceDepth(shape, size);
+  const visible = surfaceColors(shape, size);
+  const hidden = palette.filter((c) => !visible.includes(c));
+  if (hidden.length < (pattern === 'pinata' ? 1 : 2)) throw new Error(`${shape}/${pattern}: too few colors left for the inside`);
+  if (pattern === 'pinata') return (x, y, z) => (depth[at(x, y, z)] === 0 ? (cells[at(x, y, z)] as ColorId) : hidden[0]!);
+
+  if (pattern === 'chomper-core') {
+    // A one cube thick shell below the surface, then the chomper in the bounding box of the rest.
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < depth.length; i++) {
+      if (depth[i]! < 2) continue;
+      const p = [i % sx, Math.floor(i / (sx * sz)), Math.floor(i / sx) % sz];
+      for (let k = 0; k < 3; k++) {
+        lo[k] = Math.min(lo[k]!, p[k]!);
+        hi[k] = Math.max(hi[k]!, p[k]! + 1);
+      }
+    }
+    const norm = (v: number, k: number) => (v + 0.5 - (lo[k]! + hi[k]!) / 2) / ((hi[k]! - lo[k]!) / 2);
+    return (x, y, z) => {
+      if (depth[at(x, y, z)] === 0) return cells[at(x, y, z)] as ColorId;
+      if (depth[at(x, y, z)] === 1) return hidden[0]!;
+      return chomperColor(norm(x, 0), norm(y, 1), norm(z, 2), x, y, z, 2, hidden[1]!, hidden.slice(2));
+    };
+  }
+
+  if (pattern !== 'shells' && pattern !== 'niche-shells') throw new Error(`${shape}: pattern ${pattern} needs a formula shape`);
+  const niche = pattern === 'niche-shells' ? nicheCells(depth, size) : undefined;
+  const nicheColor = niche ? hidden.shift()! : hidden[0]!;
+  const inner = depth.map((d) => d - 1);
+  const { depthToShell, shells } = partitionShells(inner, Math.max(0, maxDepth - 1), hidden.length);
+  const groups = splitPaletteByShell(hidden, shells);
+  return (x, y, z) => {
+    const i = at(x, y, z);
+    if (niche?.[i]) return nicheColor;
+    if (depth[i] === 0) return cells[i] as ColorId;
+    const group = groups[depthToShell[inner[i]!]!]!;
+    return group[Math.floor((x + y + z) / 2) % group.length]!;
+  };
+}
+
 function makePatternColor(
   pattern: PatternKind,
   shape: ShapeKind,
@@ -184,6 +318,7 @@ function makePatternColor(
   palette: readonly ColorId[],
   rng: Rng,
 ): (x: number, y: number, z: number) => ColorId {
+  if (isPartShape(shape)) return makePartsColor(pattern, shape, size, palette);
   const n = palette.length;
   const maxDim = Math.max(size.x, size.y, size.z);
   const cx = size.x / 2;
@@ -305,18 +440,7 @@ function makePatternColor(
         const d = depth[(y * sz + z) * sx + x]!;
         if (d <= outerDepth) return palette[0]!;
         if (midDepth >= 0 && d <= midDepth) return rest[0]!;
-        const nx = (x + 0.5 - cx) / rx;
-        const ny = (y + 0.5 - cy) / ry;
-        const nz = (z + 0.5 - cz) / rz;
-        if (nx * nx + ny * ny + nz * nz <= 0.92) {
-          const isEye = nx > 0.05 && nx < 0.42 && ny > 0.28 && ny < 0.62 && Math.abs(nz) < 0.45;
-          const isMouth = nx > 0.05 && Math.abs(ny) < nx * 0.65;
-          if (isEye && innerRest.length > 0) return innerRest[0]!;
-          if (!isMouth) return palette[1]!;
-        }
-        if (innerRest.length === 0) return palette[1]!;
-        const idx = Math.floor(x / cell) + Math.floor(y / cell) + Math.floor(z / cell);
-        return innerRest[idx % innerRest.length]!;
+        return chomperColor((x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry, (z + 0.5 - cz) / rz, x, y, z, cell, palette[1]!, innerRest);
       };
     }
     case 'pinata': {
@@ -381,43 +505,9 @@ function makePatternColor(
       // - palette[0]: outer surface visible at default tilt.
       // - palette[2..n-1]: buried interior shells (depth >= 1) so standard puzzle traps hold.
       const { depth } = computeSurfaceDepth(shape, size);
-      const { x: sx, y: sy, z: sz } = size;
-      const total = sx * sy * sz;
-      const grid = new VoxelGrid(size);
-      for (let y = 0; y < sy; y++) {
-        for (let z = 0; z < sz; z++) {
-          for (let x = 0; x < sx; x++) {
-            if (depth[(y * sz + z) * sx + x]! >= 0) grid.set(x, y, z, 0);
-          }
-        }
-      }
-      const defaultEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) => cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, 0));
-      const tiltedEyes = Array.from({ length: VISIBILITY_ANGLES }, (_, k) =>
-        cameraInGrid(size, (k * 2 * Math.PI) / VISIBILITY_ANGLES, MAX_TILT),
-      );
-      const isNicheCell = new Uint8Array(total);
-      for (let y = 0; y < sy; y++) {
-        for (let z = 0; z < sz; z++) {
-          for (let x = 0; x < sx; x++) {
-            const idx = (y * sz + z) * sx + x;
-            if (depth[idx] !== 0) continue;
-            let seenDefault = false;
-            for (let k = 0; k < VISIBILITY_ANGLES; k++) {
-              if (isVisible(grid, x, y, z, defaultEyes[k]!)) {
-                seenDefault = true;
-                break;
-              }
-            }
-            if (seenDefault) continue;
-            for (let k = 0; k < VISIBILITY_ANGLES; k++) {
-              if (isVisible(grid, x, y, z, tiltedEyes[k]!)) {
-                isNicheCell[idx] = 1;
-                break;
-              }
-            }
-          }
-        }
-      }
+      const { x: sx, z: sz } = size;
+      const total = depth.length;
+      const isNicheCell = nicheCells(depth, size);
       const buriedPalette = palette.slice(2);
       const innerDepth = new Int16Array(total).fill(-1);
       let maxInner = 0;
@@ -454,7 +544,11 @@ function makePatternColor(
 function buildCandidate(spec: LevelSpec, seed: number): Level {
   const rng = new Rng(seed);
   let palette: ColorId[];
-  if (spec.pattern === 'chomper-core') {
+  if (isPartShape(spec.shape)) {
+    const visible = surfaceColors(spec.shape, spec.size);
+    const others = rng.shuffle(ALL_COLORS.filter((c) => !visible.includes(c)));
+    palette = [...visible, ...others].slice(0, Math.max(spec.colors, visible.length));
+  } else if (spec.pattern === 'chomper-core') {
     const others = rng.shuffle(ALL_COLORS.filter((c) => c !== 0 && c !== 2));
     palette = ([0, 2, ...others] as ColorId[]).slice(0, spec.colors);
   } else {
@@ -466,7 +560,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
   for (let y = 0; y < spec.size.y; y++) {
     for (let z = 0; z < spec.size.z; z++) {
       for (let x = 0; x < spec.size.x; x++) {
-        if (inFormulaShape(spec.shape, x, y, z, spec.size)) {
+        if (inShape(spec.shape, x, y, z, spec.size)) {
           voxels.push({ x, y, z, color: colorAt(x, y, z) });
         }
       }
@@ -508,7 +602,7 @@ export function generateLevel(spec: LevelSpec): Level {
 export function previewLevel(spec: LevelSpec): Level {
   let n = 0;
   for (let y = 0; y < spec.size.y; y++)
-    for (let z = 0; z < spec.size.z; z++) for (let x = 0; x < spec.size.x; x++) if (inFormulaShape(spec.shape, x, y, z, spec.size)) n++;
+    for (let z = 0; z < spec.size.z; z++) for (let x = 0; x < spec.size.x; x++) if (inShape(spec.shape, x, y, z, spec.size)) n++;
   const placeholder: Voxel = { x: 0, y: 0, z: 0, color: 0 };
   const mechanics = spec.pattern === 'niche-shells' ? { ...spec.mechanics, tilt: true } : spec.mechanics;
   return {

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Formen-Übersicht</title>
+    <style>
+      body { margin: 0; padding: 10px; width: 1480px; background: #1c3a50; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+      figure { margin: 0; background: linear-gradient(#5b86a3, #27475d); border-radius: 8px; overflow: hidden; text-align: center; }
+      figure img { display: block; width: 100%; }
+      figcaption { color: #fff; font: 600 17px sans-serif; padding: 4px 0 7px; }
+      canvas { position: fixed; left: -2000px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script type="module" src="./shape-sheet.ts"></script>
+  </body>
+</html>

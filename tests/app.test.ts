@@ -93,6 +93,15 @@ vi.mock('../src/render/view', () => ({
     }
   },
 }));
+// The map's 3D side needs WebGL; the screen itself runs for real.
+vi.mock('../src/render/map/world-map-view', () => ({
+  WorldMapView: class {
+    setWorld() {}
+    setForm() {}
+    resize() {}
+    render() {}
+  },
+}));
 
 // --- Audio wrapper around real createAudio ---
 let lastAudio: GameAudio | null = null;
@@ -162,6 +171,44 @@ function tapElement(target: HTMLElement, pointerId = 1): void {
   const up = new MouseEvent('pointerup', { clientX: 10, clientY: 10, bubbles: true });
   Object.defineProperty(up, 'pointerId', { value: pointerId });
   target.dispatchEvent(up);
+}
+
+/** Saved progress with every level up to `levelId` cleared with 3 stars. */
+function clearedUpTo(levelId: number): void {
+  const stars = Object.fromEntries(Array.from({ length: levelId }, (_, i) => [i + 1, 3]));
+  localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars }));
+}
+
+/** Walks the map arrows to the world of `levelId` (special levels: `worldId`) and returns its place, null while undiscovered. */
+function mapPlace(r: HTMLElement, levelId: number, worldId = Math.ceil(levelId / 25)): HTMLButtonElement | null {
+  const shown = () => Number(r.querySelector<HTMLElement>('.map')!.dataset.world);
+  for (let i = 0; i < WORLDS.length && shown() !== worldId; i++) {
+    r.querySelector<HTMLButtonElement>(shown() < worldId ? '.map-arrow-next' : '.map-arrow-prev')!.click();
+  }
+  return shown() === worldId ? r.querySelector<HTMLButtonElement>(`.map-place[data-level="${levelId}"]`) : null;
+}
+
+/** Selects a place on the map and starts its level (the current one starts on the first tap). */
+function playFromMap(r: HTMLElement, levelId: number, worldId?: number): void {
+  mapPlace(r, levelId, worldId)!.click();
+  if (r.dataset.screen === 'map') r.querySelector<HTMLButtonElement>('.map-play')!.click();
+}
+
+/** Selects a place without starting it and returns the level card. */
+function mapCard(r: HTMLElement, levelId: number, worldId?: number): HTMLElement {
+  const place = mapPlace(r, levelId, worldId)!;
+  if (!place.classList.contains('selected')) place.click();
+  const card = r.querySelector<HTMLElement>('.map-card')!;
+  expect(card.dataset.level).toBe(String(levelId));
+  return card;
+}
+
+/** Taps "Weiter" on the win card: opens the map. */
+function continueToMap(r: HTMLElement): void {
+  const next = [...r.querySelectorAll<HTMLButtonElement>('.win-card .btn')].find((b) => b.textContent === 'Weiter');
+  expect(next).toBeDefined();
+  next!.click();
+  expect(r.dataset.screen).toBe('map');
 }
 
 function parseTranslateY(transform: string): number {
@@ -409,42 +456,44 @@ describe('App (jsdom)', () => {
     });
 
     describe('mechanic symbols on tiles and in the shop', () => {
-      const tile = (n: number) => root.querySelector<HTMLElement>(`.level-btn[data-level="${n}"]`)!;
-      const tileIds = (n: number) => [...tile(n).querySelectorAll<HTMLElement>('.level-mech')].map((e) => e.dataset.mechanic);
+      const card = (n: number) => mapCard(root, n);
+      const cardIds = (n: number) => [...card(n).querySelectorAll<HTMLElement>('.level-mech')].map((e) => e.dataset.mechanic);
 
-      it('tiles show registry symbols, max 3 plus "+N", marked new while unseen, also on locked tiles', () => {
+      it('the level card shows registry symbols, max 3 plus "+N", marked new while unseen', () => {
+        localStorage.removeItem(SEEN_KEY);
+        clearedUpTo(80);
         new App(root);
-        expect(tileIds(1)).toEqual([]);
-        expect(tile(1).querySelector('.level-mechs')).toBeNull();
-        expect(tileIds(27)).toEqual(['lock-stone']);
-        expect(tile(27).classList.contains('locked')).toBe(true);
-        expect(tile(27).querySelectorAll('.level-mech[data-new]')).toHaveLength(1);
-        expect(tile(76).querySelectorAll('.level-mech[data-mechanic="rocket-cube"]')).toHaveLength(1);
-        expect(tile(76).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
-        expect(tileIds(81)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
-        expect(tile(81).querySelector('.level-mech-more')?.textContent).toBe('+2');
-        const first = tile(27).querySelector<HTMLElement>('.level-mech')!;
+        // The current level first: once another place is selected, tapping it starts it.
+        expect(cardIds(81)).toEqual(['bonus-coins', 'coin-chain', 'time-cube']);
+        expect(card(81).querySelector('.level-mech-more')?.textContent).toBe('+2');
+        expect(cardIds(1)).toEqual([]);
+        expect(card(1).querySelector('.level-mechs')).toBeNull();
+        expect(cardIds(27)).toEqual(['lock-stone']);
+        expect(card(27).querySelectorAll('.level-mech[data-new]')).toHaveLength(1);
+        const first = card(27).querySelector<HTMLElement>('.level-mech')!;
         expect(first.getAttribute('role')).toBe('img');
         expect(first.getAttribute('aria-label')).toContain('Schloss');
-        expect(root.querySelector('.special-btn .level-mech')).not.toBeNull();
+        expect(card(76).querySelectorAll('.level-mech[data-mechanic="rocket-cube"]')).toHaveLength(1);
+        expect(card(76).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
+        expect(mapCard(root, 201, 4).querySelector('.level-mech')).not.toBeNull();
       });
 
       it('seen mechanics are known (no new marker); "*" marks everything known', () => {
+        clearedUpTo(80);
         localStorage.setItem(SEEN_KEY, JSON.stringify(['lock-stone']));
         new App(root);
-        expect(tile(27).querySelector('.level-mech[data-mechanic="lock-stone"]')?.hasAttribute('data-new')).toBe(false);
-        expect(tile(76).querySelector('.level-mech[data-mechanic="rocket-cube"]')?.hasAttribute('data-new')).toBe(false);
+        expect(card(27).querySelector('.level-mech[data-mechanic="lock-stone"]')?.hasAttribute('data-new')).toBe(false);
         localStorage.setItem(SEEN_KEY, JSON.stringify([SEEN_ALL]));
         root.replaceChildren();
         new App(root);
-        expect(tile(27).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
+        expect(card(27).querySelectorAll('.level-mech[data-new]')).toHaveLength(0);
       });
 
       const openShopFor = (level: number) => {
         localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 5000, items: {} }));
         localStorage.setItem('color-cannons.unlock-all.v1', '1');
         new App(root);
-        tile(level).click();
+        playFromMap(root, level);
       };
 
       it('shop lists unseen mechanics of the level; a tap opens the card read-only, back closes the card first', () => {
@@ -560,26 +609,18 @@ describe('App (jsdom)', () => {
     flushFrames(16);
     expect(root.dataset.world).toBe('4');
     root.querySelector<HTMLButtonElement>('.game .hud-back')!.click();
-    expect(root.dataset.screen).toBe('list');
+    expect(root.dataset.screen).toBe('map');
     expect(root.dataset.world).toBeUndefined();
   });
 
-  it('level list: every world section carries its world id, theme banner text and palette variables', async () => {
-    const { paletteHex } = await import('../src/core/palette');
-    const { WORLDS } = await import('../src/levels/worlds');
+  it('every world map carries its world id, name, range and stars', () => {
+    clearedUpTo(LEVEL_COUNT);
     new App(root);
-    const sections = [...root.querySelectorAll<HTMLElement>('.world-section')];
-    expect(sections.map((s) => s.dataset.world)).toEqual(WORLDS.map((w) => String(w.id)));
-    expect(root.dataset.world).toBeUndefined();
-    for (const [idx, s] of sections.entries()) {
-      const world = WORLDS[idx]!;
-      expect(s.querySelector('.world-header')).not.toBeNull();
-      expect(s.querySelector('.world-kicker')?.textContent).toBe(`Welt ${world.id}`);
-      expect(s.querySelector('.world-theme')?.textContent).toBe(world.name);
-      expect(s.querySelector('.world-title')?.textContent).toContain(world.name);
-      paletteHex(world.id).forEach((hex, i) => {
-        expect(s.style.getPropertyValue(`--wc${i}`)).toBe(`#${hex.toString(16).padStart(6, '0')}`);
-      });
+    for (const world of WORLDS) {
+      expect(mapPlace(root, world.start)).not.toBeNull();
+      expect(root.querySelector('.map-world-name')?.textContent).toBe(`${world.id} · ${world.name}`);
+      expect(root.querySelector('.map-world-meta')?.textContent).toBe(`Level ${world.start}–${world.end} · ★ 75/75`);
+      expect(root.dataset.world).toBeUndefined();
     }
   });
 
@@ -978,7 +1019,7 @@ describe('App (jsdom)', () => {
 
       // 2nd back: leaves game to level list.
       backCb!({});
-      expect(root.dataset.screen).toBe('list');
+      expect(root.dataset.screen).toBe('map');
       expect(exitApp).not.toHaveBeenCalled();
 
       // 3rd back on level list: delegates to exitApp.
@@ -1124,9 +1165,8 @@ describe('App (jsdom)', () => {
       flushFrames(wonAt + 100);
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(125);
 
-      // Returning to level list shows 125 in header.
-      root.querySelector<HTMLButtonElement>('.win-card .btn.secondary')!.click();
-      expect(root.dataset.screen).toBe('list');
+      // Returning to the map shows 125 in its header.
+      continueToMap(root);
       expect(root.querySelector('.coin-balance .coin-amount')?.textContent).toBe('125');
 
       // Simulated reload: fresh App on list screen still shows 125 without changing wallet.
@@ -1151,7 +1191,7 @@ describe('App (jsdom)', () => {
       expect(repeatOverlayCoins.textContent).not.toContain('Erstlösung');
 
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!)).toEqual({ coins: 150, items: {} });
-      root.querySelector<HTMLButtonElement>('.win-card .btn.secondary')!.click();
+      continueToMap(root);
       expect(root.querySelector('.coin-balance .coin-amount')?.textContent).toBe('150');
     });
 
@@ -1173,10 +1213,10 @@ describe('App (jsdom)', () => {
       const left = 120; // coins after the spores: enough for no Umfärber
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: decay + left, items: { recolor: 1, rocket: 1 } }));
       const app = new App(root) as unknown as { state: import('../src/core/game').GameState | null };
-      expect(root.dataset.screen).toBe('list');
+      expect(root.dataset.screen).toBe('map');
 
       // Tapping level 1 opens the shop; world 1 sells only Blüten-Sporen and Umfärber.
-      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      playFromMap(root, 1);
       expect(root.dataset.screen).toBe('shop');
       expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe(String(decay + left));
       expect([...root.querySelectorAll('.shop-item')].map((c) => (c as HTMLElement).dataset.item)).toEqual(['decay', 'recolor']);
@@ -1222,8 +1262,8 @@ describe('App (jsdom)', () => {
       root.replaceChildren();
       rafQueue = [];
       new App(root);
-      expect(root.querySelector('.list .coin-balance .coin-amount')?.textContent).toBe(String(left));
-      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      expect(root.querySelector('.map .coin-balance .coin-amount')?.textContent).toBe(String(left));
+      playFromMap(root, 1);
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('1');
       flushFrames(2000);
@@ -1250,10 +1290,10 @@ describe('App (jsdom)', () => {
     it('returns from shop to level list via back button', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: BALANCE.items.prices.rocket, items: {} }));
       new App(root);
-      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      playFromMap(root, 1);
       expect(root.dataset.screen).toBe('shop');
       root.querySelector<HTMLButtonElement>('.shop .hud-back')!.click();
-      expect(root.dataset.screen).toBe('list');
+      expect(root.dataset.screen).toBe('map');
     });
 
     it('skips shop from level list when balance < 50 (0 and 49 coins) and loads owned items into item bar', () => {
@@ -1264,7 +1304,7 @@ describe('App (jsdom)', () => {
         rafQueue = [];
         new App(root);
 
-        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        playFromMap(root, 1);
         expect(root.dataset.screen).toBe('game');
         expect(root.dataset.level).toBe('1');
         flushFrames(1000);
@@ -1278,7 +1318,7 @@ describe('App (jsdom)', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: BALANCE.items.prices.decay, items: { turbo: 1 } }));
       new App(root);
 
-      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      playFromMap(root, 1);
       expect(root.dataset.screen).toBe('shop');
       expect(root.dataset.level).toBe('1');
       expect(root.querySelector('.shop .coin-balance .coin-amount')?.textContent).toBe(String(BALANCE.items.prices.decay));
@@ -1297,9 +1337,8 @@ describe('App (jsdom)', () => {
       expect(root.dataset.status).toBe('won');
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(25);
 
-      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find((b) => b.textContent === 'Weiter');
-      expect(nextBtn).toBeDefined();
-      nextBtn!.click();
+      continueToMap(root);
+      playFromMap(root, 2);
 
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.level).toBe('2');
@@ -1320,9 +1359,8 @@ describe('App (jsdom)', () => {
       expect(root.dataset.status).toBe('won');
       expect(JSON.parse(localStorage.getItem(WALLET_KEY)!).coins).toBe(BALANCE.items.prices.decay);
 
-      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find((b) => b.textContent === 'Weiter');
-      expect(nextBtn).toBeDefined();
-      nextBtn!.click();
+      continueToMap(root);
+      playFromMap(root, 2);
 
       expect(root.dataset.screen).toBe('shop');
       expect(root.dataset.level).toBe('2');
@@ -1340,9 +1378,8 @@ describe('App (jsdom)', () => {
       }
       expect(root.dataset.status).toBe('won');
 
-      const nextBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.win-card .btn')).find((b) => b.textContent === 'Weiter');
-      expect(nextBtn).toBeDefined();
-      nextBtn!.click();
+      continueToMap(root);
+      playFromMap(root, 2);
 
       expect(root.dataset.screen).toBe('shop');
       expect(root.dataset.level).toBe('2');
@@ -1358,17 +1395,12 @@ describe('App (jsdom)', () => {
   describe('world items: shop, item cards, item bar, Umfärber and Frost-Bruch', () => {
     type StateLike = import('../src/core/game').GameState;
     const shopItems = () => [...root.querySelectorAll<HTMLElement>('.shop-item')].map((c) => c.dataset.item);
-    const clearedUpTo = (levelId: number) => {
-      const stars: Record<number, number> = {};
-      for (let i = 1; i <= levelId; i++) stars[i] = 3;
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars }));
-    };
     /** First level of world `w` that is not a bonus level (bonus levels skip the shop). */
     const shopLevelOf = (w: number) => LEVEL_SPECS.find((l) => l.id >= WORLDS[w]!.start && l.kind !== 'bonus')!.id;
     const openShop = (levelId = 1) => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 5000, items: {} }));
       new App(root);
-      root.querySelector<HTMLButtonElement>(`.level-btn[data-level="${levelId}"]`)!.click();
+      playFromMap(root, levelId);
       expect(root.dataset.screen).toBe('shop');
     };
 
@@ -1399,7 +1431,7 @@ describe('App (jsdom)', () => {
         root.replaceChildren();
         rafQueue = [];
         const app = new App(root) as unknown as { state: StateLike };
-        root.querySelector<HTMLButtonElement>(`.level-btn[data-level="${level}"]`)!.click();
+        playFromMap(root, level);
         if (buy) root.querySelector<HTMLButtonElement>(`.shop-buy[data-item="${buy}"]`)!.click();
         if (root.dataset.screen === 'shop') root.querySelector<HTMLButtonElement>('.shop-start')!.click();
         flushFrames(1000);
@@ -1474,14 +1506,14 @@ describe('App (jsdom)', () => {
 
       root.replaceChildren();
       new App(root);
-      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      playFromMap(root, 1);
       expect(card()).toBeUndefined();
 
       // First shop visit in world 2: its own items get cards.
       root.replaceChildren();
       clearedUpTo(shopLevelOf(1) - 1);
       new App(root);
-      root.querySelector<HTMLButtonElement>(`.level-btn[data-level="${shopLevelOf(1)}"]`)!.click();
+      playFromMap(root, shopLevelOf(1));
       expect(card()).toBe('item:wind');
       root.querySelector<HTMLButtonElement>('.mech-ok')!.click();
       expect(card()).toBe('item:joker');
@@ -1881,7 +1913,7 @@ describe('App (jsdom)', () => {
       const root2 = document.createElement('div');
       document.body.replaceChildren(root2);
       new App(root2);
-      expect(root2.dataset.screen).toBe('list');
+      expect(root2.dataset.screen).toBe('map');
       expect(root2.dataset.tutorial).toBe('');
     });
 
@@ -1924,8 +1956,8 @@ describe('App (jsdom)', () => {
 
     it('can replay tutorial from Settings dialog', () => {
       new App(root);
-      expect(root.dataset.screen).toBe('list');
-      root.querySelector<HTMLButtonElement>('.list .settings-btn')!.click();
+      expect(root.dataset.screen).toBe('map');
+      root.querySelector<HTMLButtonElement>('.map .settings-btn')!.click();
       expect(root.querySelector('.settings-dialog')).not.toBeNull();
       root.querySelector<HTMLButtonElement>('.settings-tutorial')!.click();
       flushFrames(1000);
@@ -1943,33 +1975,22 @@ describe('App (jsdom)', () => {
       target.dispatchEvent(e);
     }
 
-    it(`renders inside world 4 (not a separate section), is locked before Level 80, keeps .level-btn count at ${LEVEL_COUNT}, and unlocks after Level 80 skipping the shop`, () => {
+    it('lies on the map of world 4 only, is hidden before Level 80 and unlocks after Level 80 skipping the shop', () => {
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 500, items: { rocket: 3, turbo: 1, joker: 2 } }));
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 76: 3, 77: 3, 78: 3, 79: 3 } }));
+      clearedUpTo(79);
       new App(root);
-      expect(root.querySelectorAll('.level-btn')).toHaveLength(LEVEL_COUNT);
-      expect(root.querySelector('.special-section')).toBeNull();
-      for (const w of [1, 2, 3]) {
-        expect(root.querySelector(`.world-section[data-world="${w}"] .special-btn[data-special="rockets-only"]`)).toBeNull();
-      }
-      expect(root.querySelector('.world-section[data-world="3"] .special-btn[data-special="frost-armor"].locked')).not.toBeNull();
-      const lockedBtn = root.querySelector<HTMLButtonElement>('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]')!;
-      expect(lockedBtn).not.toBeNull();
-      expect(lockedBtn.classList.contains('locked')).toBe(true);
-      expect(lockedBtn.getAttribute('aria-disabled')).toBe('true');
-      expect(lockedBtn.textContent).toContain('Ab Level 80');
-      lockedBtn.click();
-      expect(root.dataset.screen).toBe('list');
+      expect(mapPlace(root, 80)).not.toBeNull();
+      expect(mapPlace(root, 201, 4)).toBeNull();
+      for (const w of [1, 2, 3]) expect(mapPlace(root, 201, w)).toBeNull();
+      expect(mapPlace(root, 202, 3)).not.toBeNull();
 
       // Unlock by clearing Level 80: clicking skips shop even with 500 coins and applies World 4 theme.
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 76: 3, 77: 3, 78: 3, 79: 3, 80: 2 } }));
+      clearedUpTo(80);
       const root2 = document.createElement('div');
       document.body.replaceChildren(root2);
       new App(root2);
-      const openBtn = root2.querySelector<HTMLButtonElement>('.world-section[data-world="4"] .special-btn[data-special="rockets-only"]')!;
-      expect(openBtn.classList.contains('locked')).toBe(false);
-      expect(openBtn.textContent).toContain('∞ Raketen');
-      openBtn.click();
+      expect(mapCard(root2, 201, 4).textContent).toContain('∞ Raketen');
+      playFromMap(root2, 201, 4);
       flushFrames(1000);
       expect(root2.dataset.screen).toBe('game');
       expect(root2.dataset.level).toBe('201');
@@ -2028,9 +2049,9 @@ describe('App (jsdom)', () => {
 
       // Returning to list and starting a volcano level restores board, turbo, and wallet rocket count (4); the joker belongs to world 2.
       root.querySelector<HTMLButtonElement>('.game .hud-back')!.click();
-      expect(root.dataset.screen).toBe('list');
+      expect(root.dataset.screen).toBe('map');
       localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: 0, items: { rocket: 4, turbo: 2, joker: 1 } }));
-      root.querySelector<HTMLButtonElement>('.level-btn[data-level="77"]')!.click();
+      playFromMap(root, 77);
       flushFrames(1100);
       expect(root.dataset.screen).toBe('game');
       expect(root.dataset.mode).toBe('normal');
@@ -2094,7 +2115,7 @@ describe('App (jsdom)', () => {
           stars: number;
         };
       };
-      root.querySelector<HTMLButtonElement>('.special-btn[data-special="spores"]')!.click();
+      playFromMap(root, 204, 1);
       expect(root.dataset.mode).toBe('spores-only');
       expect(root.dataset.infectionTint).toBe('#ffd84a');
       flushFrames(1000);
@@ -2112,16 +2133,14 @@ describe('App (jsdom)', () => {
       expect(winCard.querySelector('.win-rockets')).toBeNull();
     });
 
-    it('renders net-catch card in world 5 (locked < L105, open >= L105), hides board, shows infinite net, skips shop, saves stars under 205, leaves wallet items untouched', () => {
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 104: 3 }, bestTimeMs: {} }));
+    it('shows net-catch on the map of world 5 (hidden < L105, open >= L105), hides board, shows infinite net, skips shop, saves stars under 205, leaves wallet items untouched', () => {
+      clearedUpTo(104);
       new App(root);
-      const lockedBtn = root.querySelector<HTMLButtonElement>('.world-section[data-world="5"] .special-btn[data-special="net-catch"]')!;
-      expect(lockedBtn).not.toBeNull();
-      expect(lockedBtn.classList.contains('locked')).toBe(true);
+      expect(mapPlace(root, 205, 5)).toBeNull();
 
       const root2 = document.createElement('div');
       document.body.append(root2);
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 105: 2 }, bestTimeMs: {} }));
+      clearedUpTo(105);
       localStorage.setItem(
         WALLET_KEY,
         JSON.stringify({ coins: 500, items: { rocket: 1, turbo: 1, joker: 1, recolor: 1, net: 2, quake: 1 } }),
@@ -2137,9 +2156,7 @@ describe('App (jsdom)', () => {
           stars: number;
         };
       };
-      const openBtn = root2.querySelector<HTMLButtonElement>('.world-section[data-world="5"] .special-btn[data-special="net-catch"]')!;
-      expect(openBtn.classList.contains('locked')).toBe(false);
-      openBtn.click();
+      playFromMap(root2, 205, 5);
       expect(root2.dataset.screen).toBe('game');
       expect(root2.dataset.level).toBe('205');
       expect(root2.dataset.world).toBe('5');
@@ -2170,45 +2187,133 @@ describe('App (jsdom)', () => {
     });
   });
 
-  describe('level list worlds, jump pills, and auto-scroll', () => {
-    it('renders world sections and jump pills and scrolls to clicked world', () => {
-      new App(root);
-      const pills = root.querySelectorAll<HTMLButtonElement>('.world-pill');
-      const sections = root.querySelectorAll<HTMLElement>('.world-section');
-      expect(pills).toHaveLength(WORLDS.length);
-      expect(sections).toHaveLength(WORLDS.length);
-      expect(pills[0]!.classList.contains('active')).toBe(true);
-      expect(pills[0]!.getAttribute('aria-current')).toBe('true');
+  describe('world map', () => {
+    const ids = () => [...root.querySelectorAll<HTMLElement>('.map-place')].map((b) => Number(b.dataset.level));
+    const map = () => root.querySelector<HTMLElement>('.map')!;
+    /** Finishes the running level `levelId` and returns to the map. */
+    const winLevel = (levelId: number) => {
+      root.replaceChildren();
+      rafQueue = [];
+      new App(root, { level: levelId, autoplay: { allowDiscard: false }, speed: 16 });
+      let t = 1000;
+      for (let i = 0; i < 4000 && root.dataset.status !== 'won'; i++) {
+        t += 50;
+        flushFrames(t);
+      }
+      expect(root.dataset.status).toBe('won');
+      continueToMap(root);
+      return t;
+    };
 
-      const scrollSpy = vi.fn();
-      sections[1]!.scrollIntoView = scrollSpy;
-      pills[1]!.click();
-      expect(pills[1]!.classList.contains('active')).toBe(true);
-      expect(pills[1]!.getAttribute('aria-current')).toBe('true');
-      expect(pills[0]!.classList.contains('active')).toBe(false);
-      expect(scrollSpy).toHaveBeenCalledTimes(1);
+    it('a new player sees only level 1 and cannot enter world 2', () => {
+      new App(root);
+      expect(ids()).toEqual([1]);
+      expect(map().dataset.form).toBe('1');
+      const next = root.querySelector<HTMLButtonElement>('.map-arrow-next')!;
+      expect(next.disabled).toBe(true);
+      next.click();
+      expect(map().dataset.world).toBe('1');
     });
 
-    it('auto-scrolls returning players to their next playable level and activates its world pill', () => {
-      const stars = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [i + 1, 3]));
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars }));
-      const scrollSpy = vi.fn();
-      const origScrollIntoView = Element.prototype.scrollIntoView;
-      Element.prototype.scrollIntoView = scrollSpy;
-      try {
-        new App(root);
-        flushFrames(1000);
-        const list = root.querySelector<HTMLElement>('.screen.list')!;
-        expect(list.dataset.autoScrollTarget).toBe('27');
-        const currentBtn = root.querySelector<HTMLButtonElement>('.level-btn[data-level="27"]')!;
-        expect(currentBtn.classList.contains('current')).toBe(true);
-        expect(currentBtn.dataset.current).toBe('1');
-        const pill2 = root.querySelector<HTMLButtonElement>('.world-pill[data-world="2"]')!;
-        expect(pill2.classList.contains('active')).toBe(true);
-        expect(scrollSpy).toHaveBeenCalled();
-      } finally {
-        Element.prototype.scrollIntoView = origScrollIntoView;
-      }
+    it('opens at the next level to play, in its world, with everything before it discovered', () => {
+      clearedUpTo(30);
+      new App(root);
+      expect(map().dataset.world).toBe('2');
+      expect(ids()).toEqual([26, 27, 28, 29, 30, 31, 203]);
+      const current = root.querySelector<HTMLElement>('.map-place.current')!;
+      expect(current.dataset.level).toBe('31');
+      expect(current.getAttribute('aria-current')).toBe('true');
+      expect(map().dataset.form).toBe('31');
+      expect(root.querySelector<HTMLElement>('.map-card')!.dataset.level).toBe('31');
+    });
+
+    it('a tap on the map skips the reveal: the new place shows at once instead of popping up later', () => {
+      winLevel(1);
+      expect(mapPlace(root, 2)!.classList.contains('just-found')).toBe(true);
+      root.querySelector('.map-scroll')!.dispatchEvent(new Event('pointerdown'));
+      expect(map().dataset.reveal).toBeUndefined();
+      expect(mapPlace(root, 2)!.classList.contains('just-found')).toBe(false);
+    });
+
+    it('leaving the map during a reveal ends it: the map opens at rest afterwards', () => {
+      winLevel(1);
+      expect(map().dataset.reveal).toBe('place');
+      root.querySelector<HTMLButtonElement>('.map-play')!.click();
+      expect(root.dataset.screen).toBe('game');
+      root.querySelector<HTMLButtonElement>('.hud-back')!.click();
+      expect(root.dataset.screen).toBe('map');
+      expect(map().dataset.reveal).toBeUndefined();
+      expect(map().dataset.form).toBe('2');
+    });
+
+    it('the current level starts on the first tap, an old one shows its card first and starts from there', () => {
+      clearedUpTo(3);
+      new App(root);
+      mapPlace(root, 2)!.click();
+      expect(root.dataset.screen).toBe('map');
+      expect(root.querySelector('.map-card .level-stars')?.textContent).toBe('★★★');
+      expect(root.querySelector('.map-play')?.textContent).toBe('Nochmal');
+      root.querySelector<HTMLButtonElement>('.map-play')!.click();
+      expect(root.dataset.level).toBe('2');
+
+      root.replaceChildren();
+      new App(root);
+      mapPlace(root, 4)!.click();
+      expect(root.dataset.screen).toBe('game');
+      expect(root.dataset.level).toBe('4');
+    });
+
+    it('a first clear reveals the next place: old shape first, then the next one', () => {
+      const t = winLevel(1);
+      expect(ids()).toEqual([1, 2]);
+      expect(map().dataset.reveal).toBe('place');
+      expect(map().dataset.form).toBe('1');
+      expect(root.querySelector('.map-place[data-level="1"]')!.classList.contains('just-cleared')).toBe(true);
+      expect(root.querySelector('.map-place[data-level="2"]')!.classList.contains('just-found')).toBe(true);
+      for (let i = 1; i <= 60; i++) flushFrames(t + i * 50);
+      expect(map().dataset.reveal).toBeUndefined();
+      expect(map().dataset.form).toBe('2');
+    });
+
+    it('touching the map ends the reveal at once', () => {
+      winLevel(1);
+      root.querySelector('.map-scroll')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      expect(map().dataset.reveal).toBeUndefined();
+      expect(map().dataset.form).toBe('2');
+    });
+
+    it('clearing the last level of a world leads on to the next world', () => {
+      clearedUpTo(24);
+      const t = winLevel(25);
+      expect(map().dataset.world).toBe('1');
+      expect(map().dataset.reveal).toBe('leave-world');
+      for (let i = 1; i <= 30; i++) flushFrames(t + i * 50);
+      expect(map().dataset.world).toBe('2');
+      expect(map().dataset.reveal).toBe('arrive-world');
+      for (let i = 31; i <= 80; i++) flushFrames(t + i * 50);
+      expect(map().dataset.reveal).toBeUndefined();
+      expect(ids()).toEqual([26]);
+    });
+
+    it('replaying an old level returns to its place without a reveal', () => {
+      clearedUpTo(30);
+      winLevel(1);
+      expect(map().dataset.reveal).toBeUndefined();
+      expect(map().dataset.world).toBe('1');
+      expect(root.querySelector<HTMLElement>('.map-card')!.dataset.level).toBe('1');
+    });
+
+    it('tapping the version line in the settings 11 times unlocks every level', () => {
+      new App(root);
+      root.querySelector<HTMLButtonElement>('.map .settings-btn')!.click();
+      const version = root.querySelector<HTMLElement>('.settings-version')!;
+      for (let i = 0; i < 10; i++) version.click();
+      expect(ids()).toEqual([1]);
+      version.click();
+      expect(root.querySelector('.settings-dialog')).toBeNull();
+      expect(ids()).toHaveLength(26);
+      expect(mapPlace(root, LEVEL_COUNT)).not.toBeNull();
+      expect(localStorage.getItem('color-cannons.unlock-all.v1')).toBe('1');
     });
   });
 
@@ -2254,9 +2359,9 @@ describe('App (jsdom)', () => {
       const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY)!);
       expect(saved.bestTimeMs[1]).toBe(recordedMs);
 
-      // Return to level list -> best time shown on level 1 card.
-      root.querySelector<HTMLButtonElement>('.win-card .btn.secondary')!.click();
-      const level1Time = root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-time')!;
+      // Back on the map -> best time shown on the card of level 1.
+      continueToMap(root);
+      const level1Time = mapCard(root, 1).querySelector<HTMLElement>('.level-time')!;
       expect(level1Time).not.toBeNull();
       expect(level1Time.dataset.bestTimeMs).toBe(String(recordedMs));
       expect(level1Time.textContent).toMatch(/^\d+:\d{2}$/);
@@ -2265,15 +2370,15 @@ describe('App (jsdom)', () => {
       root.replaceChildren();
       rafQueue = [];
       new App(root);
-      expect(root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-time')?.dataset.bestTimeMs).toBe(String(recordedMs));
+      expect(mapCard(root, 1).querySelector<HTMLElement>('.level-time')?.dataset.bestTimeMs).toBe(String(recordedMs));
     });
 
     it('loads legacy progress.v1 without bestTimeMs and renders list cleanly without a time label', () => {
       localStorage.setItem(PROGRESS_KEY, JSON.stringify({ stars: { 1: 3, 2: 2 } }));
       new App(root);
-      expect(root.querySelector('.level-btn[data-level="1"] .level-stars')?.textContent).toBe('★★★');
-      expect(root.querySelector('.level-btn[data-level="1"] .level-time')).toBeNull();
-      expect(root.querySelector('.level-btn[data-level="3"]')?.classList.contains('locked')).toBe(false);
+      expect(root.querySelector('.map-place[data-level="1"] .map-place-stars')?.textContent).toBe('★★★');
+      expect(mapCard(root, 1).querySelector('.level-time')).toBeNull();
+      expect(mapPlace(root, 3)).not.toBeNull();
     });
 
     it('highlights a faster repeat clear as Neue Bestzeit! and keeps faster best time on a slower clear', () => {
@@ -2550,7 +2655,7 @@ describe('App (jsdom)', () => {
         const playSpy = vi.spyOn(lastAudio!, 'play');
         nativeVibrate.mockClear();
 
-        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        playFromMap(root, 1);
         expect(root.dataset.screen).toBe('shop');
 
         const card = root.querySelector<HTMLElement>('.shop-item[data-item="decay"]')!;
@@ -2599,7 +2704,7 @@ describe('App (jsdom)', () => {
         const playSpy = vi.spyOn(lastAudio!, 'play');
         nativeVibrate.mockClear();
 
-        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        playFromMap(root, 1);
         const card = root.querySelector<HTMLElement>('.shop-item[data-item="recolor"]')!;
         const buy = card.querySelector<HTMLButtonElement>('.shop-buy')!;
         expect(buy.classList.contains('cant-afford')).toBe(true);
@@ -2627,7 +2732,7 @@ describe('App (jsdom)', () => {
       expect(lastAudio!.muted).toBe(true);
       nativeVibrate.mockClear();
 
-      root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+      playFromMap(root, 1);
       root.querySelector<HTMLButtonElement>('.shop-buy[data-item="decay"]')!.click();
       expect(nativeVibrate).not.toHaveBeenCalled();
       expect(lastAudio!.muted).toBe(true);
@@ -2645,7 +2750,7 @@ describe('App (jsdom)', () => {
       try {
         localStorage.setItem(WALLET_KEY, JSON.stringify({ coins: BALANCE.items.prices.decay + 90, items: {} }));
         new App(root);
-        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
+        playFromMap(root, 1);
         const card = root.querySelector<HTMLElement>('.shop-item[data-item="decay"]')!;
         const amount = root.querySelector<HTMLElement>('.shop .coin-balance .coin-amount')!;
 
@@ -2665,30 +2770,21 @@ describe('App (jsdom)', () => {
   });
 
   describe('level labels UI', () => {
-    it('renders exactly one level label with icon and text on every level card and special card', () => {
+    it('renders exactly one level label with icon and text on the card of every level and special level', () => {
+      clearedUpTo(LEVEL_COUNT);
       new App(root);
-      const levelBtns = [...root.querySelectorAll<HTMLElement>('.level-btn')];
-      expect(levelBtns.length).toBe(LEVEL_COUNT);
-      for (const btn of levelBtns) {
-        const badges = btn.querySelectorAll<HTMLElement>('.level-label');
-        expect(badges.length, `level ${btn.dataset.level}`).toBe(1);
-        const badge = badges[0]!;
-        expect(badge.querySelector('.level-label-icon svg')).not.toBeNull();
-        expect(['Fun', 'Bonus', 'Rätsel']).toContain(badge.querySelector('.level-label-text')?.textContent);
-      }
-      expect(root.querySelector<HTMLElement>('.level-btn[data-level="1"] .level-label')?.dataset.levelLabel).toBe('fun');
-      expect(root.querySelector<HTMLElement>('.level-btn[data-level="4"] .level-label')?.dataset.levelLabel).toBe('puzzle');
-      expect(root.querySelector<HTMLElement>('.level-btn[data-level="15"] .level-label')?.dataset.levelLabel).toBe('bonus');
-
-      const specialBtns = [...root.querySelectorAll<HTMLElement>('.special-btn')];
-      expect(specialBtns.length).toBeGreaterThan(0);
-      for (const btn of specialBtns) {
-        const badges = btn.querySelectorAll<HTMLElement>('.level-label');
-        expect(badges.length, `special ${btn.dataset.special}`).toBe(1);
-        expect(badges[0]!.dataset.levelLabel).toBe('special');
-        expect(badges[0]!.querySelector('.level-label-text')?.textContent).toBe('Spezial');
+      const labelOf = (levelId: number, worldId?: number) => {
+        const badges = mapCard(root, levelId, worldId).querySelectorAll<HTMLElement>('.level-label');
+        expect(badges.length, `level ${levelId}`).toBe(1);
         expect(badges[0]!.querySelector('.level-label-icon svg')).not.toBeNull();
-      }
+        return { id: badges[0]!.dataset.levelLabel, text: badges[0]!.querySelector('.level-label-text')?.textContent };
+      };
+      // From the last one back: it is the current level, and tapping that starts it once another place is selected.
+      for (const spec of [...LEVEL_SPECS].reverse()) expect(['Fun', 'Bonus', 'Rätsel']).toContain(labelOf(spec.id).text);
+      expect(labelOf(1).id).toBe('fun');
+      expect(labelOf(4).id).toBe('puzzle');
+      expect(labelOf(15).id).toBe('bonus');
+      for (const spec of SPECIAL_LEVEL_SPECS) expect(labelOf(spec.id, spec.worldId)).toEqual({ id: 'special', text: 'Spezial' });
     });
 
     it('shows the matching label in the game HUD for Fun, Rätsel, Bonus, Spezial and hides it in Tutorial', () => {
@@ -2719,70 +2815,6 @@ describe('App (jsdom)', () => {
       expect(root.querySelector<HTMLElement>('.hud')!.classList.contains('hud-special')).toBe(false);
       expect(tutBadge.hidden).toBe(true);
       expect(tutBadge.getAttribute('aria-label')).toBeNull();
-    });
-  });
-
-  describe('world-nav scroll offset', () => {
-    it('measures .world-nav via ResizeObserver and sets --world-nav-h on .screen.list', () => {
-      const instances: Array<{ cb: ResizeObserverCallback; targets: Element[]; disconnected: boolean }> = [];
-      class FakeResizeObserver {
-        readonly targets: Element[] = [];
-        disconnected = false;
-        constructor(readonly cb: ResizeObserverCallback) {
-          instances.push(this);
-        }
-        observe(el: Element): void {
-          this.targets.push(el);
-        }
-        unobserve(): void {}
-        disconnect(): void {
-          this.disconnected = true;
-        }
-      }
-      const origRO = globalThis.ResizeObserver;
-      globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
-      try {
-        new App(root);
-        const list = root.querySelector<HTMLElement>('.screen.list')!;
-        const nav = root.querySelector<HTMLElement>('.world-nav')!;
-        const navObs = instances.find((o) => o.targets.includes(nav));
-        expect(navObs).toBeDefined();
-
-        let mockHeight = 84.2;
-        vi.spyOn(nav, 'getBoundingClientRect').mockImplementation(() => ({
-          top: 0,
-          bottom: mockHeight,
-          left: 0,
-          right: 380,
-          width: 380,
-          height: mockHeight,
-          x: 0,
-          y: 0,
-          toJSON: () => ({}),
-        }));
-        navObs!.cb([], navObs as unknown as ResizeObserver);
-        expect(list.style.getPropertyValue('--world-nav-h')).toBe('85px');
-
-        mockHeight = 47;
-        navObs!.cb([], navObs as unknown as ResizeObserver);
-        expect(list.style.getPropertyValue('--world-nav-h')).toBe('47px');
-
-        // Clicking a pill re-syncs height before scrollIntoView.
-        mockHeight = 92;
-        const sec3 = root.querySelector<HTMLElement>('.world-section[data-world="3"]')!;
-        const scrollSpy = vi.fn();
-        sec3.scrollIntoView = scrollSpy;
-        root.querySelector<HTMLButtonElement>('.world-pill[data-world="3"]')!.click();
-        expect(list.style.getPropertyValue('--world-nav-h')).toBe('92px');
-        expect(scrollSpy).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
-
-        // Opening a level and returning to list disconnects the previous observer.
-        root.querySelector<HTMLButtonElement>('.level-btn[data-level="1"]')!.click();
-        root.querySelector<HTMLButtonElement>('.hud .hud-back')!.click();
-        expect(navObs!.disconnected).toBe(true);
-      } finally {
-        globalThis.ResizeObserver = origRO;
-      }
     });
   });
 

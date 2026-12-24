@@ -8,7 +8,10 @@ import { visibleColorMask } from '../src/core/visibility';
 import { LEVEL_COUNT, MAX_COLORS, MAX_SIZE, MIN_COLORS, type ColorId, type Level, type Voxel } from '../src/core/types';
 import { checkLevel } from '../src/levels/check';
 import { generateLevel, type PatternKind, type ShapeKind } from '../src/levels/generator';
+import { BONUS_DEMO_SPEC } from '../src/levels/bonus-demo';
 import { getLevel, LEVEL_SPECS, LEVELS } from '../src/levels/index';
+import { type PartShape, PART_SHAPES } from '../src/levels/shapes/index';
+import { SPECIAL_LEVEL_SPECS } from '../src/levels/special';
 import { WORLDS, worldForLevel } from '../src/levels/worlds';
 
 function distinctColors(level: Level): number {
@@ -84,47 +87,10 @@ describe('shipped LEVELS', () => {
   }, 60000);
 
   it('covers all shape types and color patterns', () => {
-    const shapes = new Set<ShapeKind>(LEVEL_SPECS.map((s) => s.shape));
-    const patterns = new Set<PatternKind>(LEVEL_SPECS.map((s) => s.pattern));
-    expect(shapes).toEqual(
-      new Set<ShapeKind>([
-        'box',
-        'sphere',
-        'pyramid',
-        'layers',
-        'cross',
-        'dome',
-        'ziggurat',
-        'diamond',
-        'cone',
-        'star',
-        'octagon',
-        'castle',
-        'obelisk',
-        'cube',
-        'd20',
-        'matryoshka',
-        'sphinx',
-        'lighthouse',
-        'colosseum',
-        'hourglass',
-        'prism',
-        'crown',
-        'flower',
-        'cactus',
-        'penguin',
-        'volcano',
-        'atrium',
-        'chalice',
-        'pavilion',
-        'coral',
-        'jellyfish',
-        'nautilus',
-        'spaceship',
-        'saturn',
-        'satellite',
-      ]),
-    );
+    const shapes = new Set<ShapeKind>([...LEVEL_SPECS, ...SPECIAL_LEVEL_SPECS.map((s) => s.levelSpec)].map((s) => s.shape));
+    const unused = (Object.keys(PART_SHAPES) as PartShape[]).filter((s) => !shapes.has(s));
+    expect(unused, 'catalog shapes without a level').toEqual([]);
+    const patterns = new Set<PatternKind>([...LEVEL_SPECS, BONUS_DEMO_SPEC].map((s) => s.pattern));
     expect(patterns).toEqual(
       new Set<PatternKind>([
         'stripes',
@@ -179,31 +145,31 @@ describe('shipped LEVELS', () => {
   it('matches pinned voxel position+color hashes for all shipped levels', () => {
     const hashes = LEVELS.map((level) => `${level.id}:${hashLevel(level)}`);
     expect(hashes).toEqual([
-      '1:71a161fcace6657d',
-      '2:77a173b09f997a20',
-      '3:c2d2c8bc0f6c08fa',
-      '4:412b3edf5fb62913',
-      '5:7ec7d7bd6eeab492',
-      '6:4022bd1fe45d48f5',
-      '7:bd72afc55d9b7137',
-      '8:3e7c6ff175340575',
-      '9:3f7fdb7d25702f1f',
-      '10:921e7892b511f647',
-      '11:542e811897e6e3f9',
-      '12:b7c4d8b4c1a9babc',
-      '13:f24dbc83224271a8',
-      '14:8dfb2858fb67707c',
-      '15:620e01160d16c6fd',
-      '16:08c3829b8d3cf808',
-      '17:b92abd82abf69fcb',
-      '18:2682703d5cb6f991',
-      '19:7dc1c4ab5d35f4d3',
+      '1:e2a5e33aa5e4af9b',
+      '2:f7969781485aaa07',
+      '3:90b420aa95062369',
+      '4:ad8c6667e0a9ec45',
+      '5:c0af829d6be29c9d',
+      '6:9cc8b5cb5f2b92b1',
+      '7:42c7a66f3236d016',
+      '8:e4f23cf8f76f8523',
+      '9:fe507abc51b9a328',
+      '10:719122aa46ab55dd',
+      '11:c964208f0af0bd16',
+      '12:e1e4ea4824ac3344',
+      '13:41015b81600ece4d',
+      '14:83295c20f84c5299',
+      '15:87b04e1fc5586645',
+      '16:cdf2e6734e1067f8',
+      '17:5f66d9afb2c3d77f',
+      '18:1aab87cfc9eb3ca0',
+      '19:df6fff9ffb6127d9',
       '20:a85cd22627add723',
-      '21:c2298010e9e8c1f1',
-      '22:e7bd6bb816112394',
-      '23:803a3d63efe808a3',
-      '24:a249e19fd349f5b5',
-      '25:f4a1ea8385154586',
+      '21:95e8c5ff6bac222d',
+      '22:8600d61ffc41303b',
+      '23:a8cdbc3295d23e8b',
+      '24:802289c0ce00fc8c',
+      '25:e62c15db9750cc11',
       '26:411e7162a4c847e7',
       '27:e5281850610f0507',
       '28:32a87356eebc109a',

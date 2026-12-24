@@ -2,6 +2,8 @@
 
 Regel: Jede Form und jeder Name kommt im ganzen Spiel nur einmal vor, auch nicht in anderer Größe. Sie passt zum Thema ihrer Welt.
 
+Umgestellt sind bisher Welt 1 (`CATALOG_WORLDS` in `tests/shape-catalog.test.ts`); die übrigen Welten folgen einzeln.
+
 ## Zwei Arten
 - `src/levels/shapes/formulas.ts`: ältere Formen als Formel (`FormulaShape`). Farben kommen vom Muster.
 - `src/levels/shapes/<welt>.ts`: Formen aus Bauteilen (`PART_SHAPES`). Jedes Bauteil bringt seine Farbe mit (`ColorId`, Palette der Welt), außen sieht der Spieler immer genau diese Farben.
@@ -27,4 +29,4 @@ Rätsel brauchen deshalb außen höchstens `colors - 2` Farben, sonst wirft der 
 ## Neue Form
 1. Eintrag in `src/levels/shapes/<welt>.ts`, Level in `src/levels/index.ts`.
 2. Ansehen: `node scripts/shape-sheet.mjs <bild.png> 26-50 203` (Level-IDs oder Bereiche) oder `<form>@<welt>[:<längste Seite>]`.
-3. `tests/shape-parts.test.ts` prüft den Baukasten.
+3. `tests/shape-catalog.test.ts` wird rot, wenn Form oder Name schon vorkommt oder die Form nach Größenangleich zu mindestens 85 % mit einer anderen übereinstimmt. `tests/shape-parts.test.ts` prüft ein Stück, mindestens 2 Würfel dick, Farben außen.

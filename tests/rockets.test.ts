@@ -99,8 +99,8 @@ describe('rocket cubes', () => {
   it('do not change the deck: same cannons as before rockets existed (own Rng)', () => {
     // Snapshot of color * 100 + shots for level 5 (re-pinned in v0.3.6 for L1..50 curve, issue #37).
     const deck = [
-      510, 214, 115, 110, 525, 225, 305, 120, 320, 105, 135, 210, 510, 505, 115, 327, 205, 105, 310, 520, 225, 315, 210, 515, 230, 120, 111,
-      315, 505, 522, 515, 135, 130, 525, 310, 210, 220,
+      310, 305, 115, 114, 30, 110, 310, 110, 210, 45, 210, 10, 135, 25, 205, 115, 28, 305, 15, 25, 305, 130, 205, 135, 215, 45, 25, 211,
+      210, 105, 110, 205, 110, 40,
     ];
     expect(createGame(LEVELS[4]!).deck.map((c) => c.color * 100 + c.shots)).toEqual(deck);
   });

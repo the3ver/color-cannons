@@ -1,9 +1,12 @@
 import type { Size3 } from '../../core/types';
 import { type FormulaShape, inFormulaShape } from './formulas';
 import { rasterize, type ShapeParts } from './parts';
+import { MEADOW_SHAPES } from './meadow';
 
 /** Shapes built from parts, grouped by the world they belong to. Each one brings its own colors. */
-export const PART_SHAPES = {} satisfies Record<string, ShapeParts>;
+export const PART_SHAPES = {
+  ...MEADOW_SHAPES,
+} satisfies Record<string, ShapeParts>;
 
 export type PartShape = keyof typeof PART_SHAPES;
 export type ShapeKind = FormulaShape | PartShape;

@@ -1,6 +1,17 @@
 import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
 
 /** World 4 (Vulkanwelt). Colors: 0 magma, 1 lava, 2 glow yellow, 3 sulfur green, 4 flame blue, 5 amethyst. */
+const SHIELD_OUTLINE = [
+  [-9, 24],
+  [0, 22.6],
+  [9, 24],
+  [9, 12],
+  [6, 5],
+  [0, 0],
+  [-6, 5],
+  [-9, 12],
+] as const;
+
 export const VOLCANO_SHAPES = {
   cauldron: [
     ell(5, [0, 9, 0], [9.4, 8, 9.4]),
@@ -282,36 +293,8 @@ export const VOLCANO_SHAPES = {
     ...[0, 1, 2, 3].map((i) => ell(1, [0, 17 - i * 1.9 - (i > 1 ? 1 : 0), -2.6 - i * 3], [1.2, 2.2, 1.4])),
   ],
   shield: [
-    poly(
-      0,
-      [
-        [-9, 24],
-        [0, 22.6],
-        [9, 24],
-        [9, 12],
-        [6, 5],
-        [0, 0],
-        [-6, 5],
-        [-9, 12],
-      ],
-      -2.6,
-      2.6,
-    ),
-    poly(
-      5,
-      [
-        [-9, 24],
-        [0, 22.6],
-        [9, 24],
-        [9, 12],
-        [6, 5],
-        [0, 0],
-        [-6, 5],
-        [-9, 12],
-      ],
-      -1.6,
-      1.6,
-    ),
+    poly(0, SHIELD_OUTLINE, -2.6, 2.6),
+    poly(5, SHIELD_OUTLINE, -1.6, 1.6),
     ell(0, [0, 13, 0], [7, 9, 4.4]),
     paint(box(2, [-1.6, 0, 0], [1.6, 25, 6])),
     paint(box(2, [-10, 13.4, 0], [10, 16.6, 6])),

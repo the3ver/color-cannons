@@ -5,7 +5,7 @@ import { getSpecialLevel, SPECIAL_LEVEL_SPECS } from '../src/levels/special';
 import { worldForLevel } from '../src/levels/worlds';
 
 /** Worlds already on the new catalog; the older ones follow one by one. */
-const CATALOG_WORLDS = 4;
+const CATALOG_WORLDS = 5;
 const SPECIALS = SPECIAL_LEVEL_SPECS.filter((s) => s.worldId <= CATALOG_WORLDS);
 const SPECS = LEVEL_SPECS.filter((s) => worldForLevel(s.id).id <= CATALOG_WORLDS);
 

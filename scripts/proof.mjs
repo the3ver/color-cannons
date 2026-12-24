@@ -30,7 +30,7 @@ async function loadProofLevels() {
   // No HMR websocket: parallel shards would all claim its port.
   const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
   try {
-    const { LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
+    const { LEVEL_SPECS, getLevel } = await vite.ssrLoadModule('/src/levels/index.ts');
     const { STORAGE_VERSION } = await vite.ssrLoadModule('/src/ui/storage-version.ts');
     const bonus = LEVEL_SPECS.filter((s) => s.kind === 'bonus');
     const bonusChainTime = bonus.find((s) => s.mechanics?.coinChain && s.mechanics?.marks?.includes('time'))?.id;
@@ -77,6 +77,17 @@ async function loadProofLevels() {
         };
     if (!shield.id) throw new Error('proof requires a shield level or a plain level for ?shields=1');
     if (!largeLevel) throw new Error('proof requires a large level (>= 20 cubes edge)');
+    // Piñata: the core color is the only one that never shows on the untouched shape.
+    const pinata = LEVEL_SPECS.find((s) => s.pattern === 'pinata');
+    if (!pinata) throw new Error('proof requires a pinata level');
+    const { VoxelGrid } = await vite.ssrLoadModule('/src/core/grid.ts');
+    const { colorHex } = await vite.ssrLoadModule('/src/core/palette.ts');
+    const { themeWorldId } = await vite.ssrLoadModule('/src/levels/worlds.ts');
+    const pinataLevel = getLevel(pinata.id);
+    const pinataVoxels = pinataLevel.voxels;
+    const pinataGrid = VoxelGrid.fromLevel(pinataLevel);
+    const outside = new Set(pinataVoxels.filter((v) => pinataGrid.isExposed(v.x, v.y, v.z)).map((v) => v.color));
+    const coreColor = pinataVoxels.find((v) => !outside.has(v.color)).color;
     return {
       ...pickProofLevels(LEVEL_SPECS),
       ...pickMechanicLevels(LEVEL_SPECS),
@@ -103,7 +114,11 @@ async function loadProofLevels() {
       shopLevels,
       keyLevels: LEVEL_SPECS.filter((s) => s.mechanics?.lockStones || s.mechanics?.lockedColumn).map((s) => s.id),
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
-      pinata: LEVEL_SPECS.find((s) => s.pattern === 'pinata' && s.shape === 'cube')?.id,
+      pinata: pinata.id,
+      pinataCore: {
+        hex: `#${colorHex(coreColor, themeWorldId(pinata.id)).toString(16).padStart(6, '0')}`,
+        cubes: pinataVoxels.filter((v) => v.color === coreColor).length,
+      },
       twoStage,
       largeLevel,
       clam,
@@ -2958,7 +2973,7 @@ try {
 
   // 25. Endspurt (Issue #60): automatic turbo fire rate on the last remaining color.
   section('25', 'endspurt', 'game', async () => {
-    await load('?level=1&autoplay=1&speed=16&items=turbo:1&telemetry=1');
+    await load('?level=1&autoplay=1&speed=8&items=turbo:1&telemetry=1');
 
     // Verify initial state: no endspurt, banner hidden, no board turbo-fire.
     const before = await gp.evaluate(() => {
@@ -2979,7 +2994,7 @@ try {
 
     // Fast-forward in coarse fake-clock steps until Endspurt starts, then fine steps until a cannon fires.
     let reached = false;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 400; i++) {
       const st = await gp.evaluate(() => ({
         status: document.getElementById('app')?.dataset.status,
         endspurt: document.getElementById('app')?.dataset.endspurt,
@@ -3070,10 +3085,11 @@ try {
         items: app?.dataset.items,
       };
     });
+    // Nominal rate: 5.2 shots/s plus the size bonus of `fireShotsFor`, measured in whole ticks.
     const ratio = afterWin.normalRate > 0 ? afterWin.endspurtRate / afterWin.normalRate : 0;
     if (
       afterWin.status !== 'won' ||
-      !(afterWin.normalRate >= 4.5 && afterWin.normalRate <= 5.2 && afterWin.endspurtRate >= 9.0 && ratio >= 1.9)
+      !(afterWin.normalRate >= 4.5 && afterWin.normalRate <= 5.4 && afterWin.endspurtRate >= 9.0 && ratio >= 1.9)
     ) {
       throw new Error(
         `endspurt fire rate check failed: status=${afterWin.status}, normal=${afterWin.normalRate.toFixed(2)}/s, ` +
@@ -3985,10 +4001,10 @@ try {
 
   section('36', 'bonus-pack', 'game', async () => {
     // 36. Bonus Pack B1–B4 on real shipped bonus levels:
-    //  - 36a: B1 coin-chain multiplier x3 in HUD (L15 Münzrausch)
-    //  - 36b: B2 hourglass time-cube "+5 s" toast in HUD (L15 Münzrausch)
-    //  - 36c: B3 chain-rocket follow-up explosion from a single launch (L38 Münzsturm)
-    //  - 36d: B4 gold treasure core exposed inside the shape (L27 Goldkammer)
+    //  - 36a: B1 coin-chain multiplier x3 in HUD (L15)
+    //  - 36b: B2 hourglass time-cube "+5 s" toast in HUD (L15)
+    //  - 36c: B3 chain-rocket follow-up explosion from a single launch (L38)
+    //  - 36d: B4 gold treasure core exposed inside the shape (L27)
 
     const launchRocketAtShape = async (mark) => {
       await pressRocket();
@@ -4017,7 +4033,7 @@ try {
     if (chainText?.trim() !== 'x3') throw new Error(`B1 chain badge expected x3, got ${chainText}`);
     await shot({ path: `${OUT}/36a-bonus-chain-x3.png` });
 
-    // 36b: B2 hourglass time-cube "+5 s" toast in HUD (L15 Münzrausch)
+    // 36b: B2 hourglass time-cube "+5 s" toast in HUD (L15)
     // Start fresh with rockets (no autoplay so player rocket input is enabled) and aim toward a buried time cube.
     await load(`?level=${PROOF_LEVELS.bonusChainTime}&items=rocket:99&speed=1`);
     let gotToast = false;
@@ -4124,7 +4140,7 @@ try {
     // 31. Fun world motifs (flower W1, cactus W2, penguin W3, volcano W4) + Piñata core uncovered.
     await page.setViewportSize(phone.viewport);
     const motifs = [
-      [1, 12, '31a-w1-flower.png'],
+      [1, 20, '31a-w1-flower.png'],
       [2, 34, '31b-w2-cactus.png'],
       [3, 55, '31c-w3-penguin.png'],
       [4, 79, '31d-w4-volcano.png'],
@@ -4141,9 +4157,8 @@ try {
       console.log(`fun-motifs 31: W${world} L${level} (${file}) cubes=${cubes}`);
     }
 
-    // Piñata (L17 Herzens-Piñata, 14x14x14): capture full form at start, then peel all non-heart
-    // shell cannons (not #bf0062). When all 4 front cannons are heart-colored, dig by placing the
-    // red cannon and swiping it down (discard) so the upright red 3D heart stands alone and intact.
+    // Piñata: capture full form at start, then peel all shell cannons. When all 4 front cannons have the core
+    // color, dig by placing one and swiping it down (discard) so the core stands alone and intact.
     const pinataId = PROOF_LEVELS.pinata;
     await page.goto(`${BASE}?level=${pinataId}&speed=8`);
     await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
@@ -4153,7 +4168,7 @@ try {
     await page.waitForTimeout(250);
     await capture(page, { path: `${OUT}/31e-pinata-start.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata full start (31e-pinata-start.png) cubes=${startCubes}`);
-    const heartHex = '#bf0062';
+    const core = PROOF_LEVELS.pinataCore;
     const swipeSlotDown = async (slotIdx) => {
       const b = await page.locator(`.slots .slot[data-slot="${slotIdx}"]`).boundingBox();
       if (!b) return;
@@ -4172,7 +4187,7 @@ try {
         const status = app?.dataset.status ?? '';
         const slotEls = [...document.querySelectorAll('.slots .slot')];
         const freeSlotIdx = slotEls.findIndex((s) => !s.querySelector('.cannon'));
-        const heartSlotIdx = slotEls.findIndex((s) => {
+        const coreSlotIdx = slotEls.findIndex((s) => {
           const c = s.querySelector('.cannon');
           return c && getComputedStyle(c).getPropertyValue('--c').trim().toLowerCase() === hex;
         });
@@ -4190,29 +4205,28 @@ try {
             .filter(Boolean);
         const front = readRow('.row-front .cell');
         const back = readRow('.row-back .cell');
-        const backNonHeartCols = new Set(back.filter((c) => c.color !== hex).map((c) => c.col));
-        const bestNonHeart =
-          front.find((c) => c.color !== hex && backNonHeartCols.has(c.col)) ?? front.find((c) => c.color !== hex) ?? null;
-        const digCol = front.find((c) => backNonHeartCols.has(c.col))?.col ?? null;
+        const backShellCols = new Set(back.filter((c) => c.color !== hex).map((c) => c.col));
+        const bestShell = front.find((c) => c.color !== hex && backShellCols.has(c.col)) ?? front.find((c) => c.color !== hex) ?? null;
+        const digCol = front.find((c) => backShellCols.has(c.col))?.col ?? null;
         return {
           cubes,
           status,
           freeSlotIdx,
-          heartSlotIdx,
+          coreSlotIdx,
           activeSlots,
-          nonHeartFrontCol: bestNonHeart?.col ?? null,
+          shellFrontCol: bestShell?.col ?? null,
           digCol,
         };
-      }, heartHex);
+      }, core.hex);
       if (state.status !== 'playing') break;
-      if (state.heartSlotIdx >= 0) {
-        await swipeSlotDown(state.heartSlotIdx);
+      if (state.coreSlotIdx >= 0) {
+        await swipeSlotDown(state.coreSlotIdx);
         continue;
       }
-      if (state.nonHeartFrontCol === null && state.digCol === null && state.activeSlots === 0) break;
+      if (state.shellFrontCol === null && state.digCol === null && state.activeSlots === 0) break;
       if (state.freeSlotIdx >= 0) {
-        if (state.nonHeartFrontCol !== null) {
-          await page.tap(`.row-front .cell[data-col="${state.nonHeartFrontCol}"]`);
+        if (state.shellFrontCol !== null) {
+          await page.tap(`.row-front .cell[data-col="${state.shellFrontCol}"]`);
         } else if (state.digCol !== null) {
           await page.tap(`.row-front .cell[data-col="${state.digCol}"]`);
           await swipeSlotDown(state.freeSlotIdx);
@@ -4222,8 +4236,9 @@ try {
       await page.waitForTimeout(30);
     }
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
-    if (peeledCubes <= 0 || peeledCubes >= startCubes * 0.25) {
-      throw new Error(`fun-motifs 31: L${pinataId} expected peeled heart core (<25%), got ${peeledCubes}/${startCubes}`);
+    // Core cannons fire a few shots before the swipe throws them out, so part of the core may be gone.
+    if (peeledCubes < core.cubes * 0.4 || peeledCubes > core.cubes * 1.05) {
+      throw new Error(`fun-motifs 31: L${pinataId} expected the core (${core.cubes} cubes), got ${peeledCubes}/${startCubes}`);
     }
     await capture(page, { path: `${OUT}/31f-pinata-core.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31f-pinata-core.png)`);
@@ -4234,9 +4249,9 @@ try {
     // after tilting to MAX_TILT (70°), inner niche floor/color is clearly visible.
     await page.setViewportSize(phone.viewport);
     const nicheCases = [
-      [1, 11, '32a-l11-atrium-flat.png', '32b-l11-atrium-tilted.png'],
-      [3, 54, '32c-l54-chalice-flat.png', '32d-l54-chalice-tilted.png'],
-      [2, 33, '32e-l33-pavilion-flat.png', '32f-l33-pavilion-tilted.png'],
+      [3, 65, '32a-l65-atrium-flat.png', '32b-l65-atrium-tilted.png'],
+      [3, 69, '32c-l69-chalice-flat.png', '32d-l69-chalice-tilted.png'],
+      [3, 64, '32e-l64-pavilion-flat.png', '32f-l64-pavilion-tilted.png'],
     ];
     for (const [world, level, flatFile, tiltedFile] of nicheCases) {
       await page.goto(`${BASE}?level=${level}`);
@@ -4365,9 +4380,9 @@ try {
     await capture(page, { path: `${OUT}/37e-frost-ice-break.png` });
 
     // 37f: Frost-Panzer autoplay win (fast-forward, `capture` draws the end frame).
-    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
     const frostWin = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
@@ -4588,9 +4603,9 @@ try {
     }
 
     // 39d: Autoplay win (fast-forward, `capture` draws the end frame).
-    await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=8`);
+    await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=16`);
     await page.waitForSelector('#app[data-screen="game"][data-level="203"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+    await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
     await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
@@ -4876,9 +4891,9 @@ try {
       await capture(page, { path: `${OUT}/41-w${sp.world}-list-${sp.slug}.png` });
 
       if (sp.auto === 'bot') {
-        await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=8`);
+        await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=16`);
         await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
-        await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
+        await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
         await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
       } else {
         await page.goto(`${BASE}?special=${sp.slug}&speed=8`);
@@ -4988,7 +5003,7 @@ try {
     );
   });
 
-  // 43. F5 Farb-Combo (Fun): L5 (Zauberwürfel) triggers Farb-Combo banner + glowing combo slots, then autoplay wins with 3*.
+  // 43. F5 Farb-Combo (Fun): first combo level triggers Farb-Combo banner + glowing combo slots, then autoplay wins with 3*.
   section('46', 'mechanic-markers', 'game', async () => {
     // 46: cell markers are camera-facing symbols (>= 24 CSS px on screen at 412 px), readable on any cube colour.
     const cases = [

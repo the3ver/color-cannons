@@ -81,7 +81,7 @@ async function loadProofLevels() {
     const pinata = LEVEL_SPECS.find((s) => s.pattern === 'pinata');
     if (!pinata) throw new Error('proof requires a pinata level');
     const { VoxelGrid } = await vite.ssrLoadModule('/src/core/grid.ts');
-    const { paletteHex } = await vite.ssrLoadModule('/src/core/palette.ts');
+    const { colorHex } = await vite.ssrLoadModule('/src/core/palette.ts');
     const { themeWorldId } = await vite.ssrLoadModule('/src/levels/worlds.ts');
     const pinataLevel = getLevel(pinata.id);
     const pinataVoxels = pinataLevel.voxels;
@@ -115,7 +115,10 @@ async function loadProofLevels() {
       keyLevels: LEVEL_SPECS.filter((s) => s.mechanics?.lockStones || s.mechanics?.lockedColumn).map((s) => s.id),
       lockedColumnSpec: LEVEL_SPECS.find((s) => s.mechanics?.lockedColumn)?.mechanics.lockedColumn,
       pinata: pinata.id,
-      pinataCore: paletteHex(themeWorldId(pinata.id))[coreColor],
+      pinataCore: {
+        hex: `#${colorHex(coreColor, themeWorldId(pinata.id)).toString(16).padStart(6, '0')}`,
+        cubes: pinataVoxels.filter((v) => v.color === coreColor).length,
+      },
       twoStage,
       largeLevel,
       clam,
@@ -4165,7 +4168,7 @@ try {
     await page.waitForTimeout(250);
     await capture(page, { path: `${OUT}/31e-pinata-start.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata full start (31e-pinata-start.png) cubes=${startCubes}`);
-    const coreHex = PROOF_LEVELS.pinataCore;
+    const core = PROOF_LEVELS.pinataCore;
     const swipeSlotDown = async (slotIdx) => {
       const b = await page.locator(`.slots .slot[data-slot="${slotIdx}"]`).boundingBox();
       if (!b) return;
@@ -4214,7 +4217,7 @@ try {
           shellFrontCol: bestShell?.col ?? null,
           digCol,
         };
-      }, coreHex);
+      }, core.hex);
       if (state.status !== 'playing') break;
       if (state.coreSlotIdx >= 0) {
         await swipeSlotDown(state.coreSlotIdx);
@@ -4233,8 +4236,8 @@ try {
       await page.waitForTimeout(30);
     }
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
-    if (peeledCubes <= 0 || peeledCubes >= startCubes * 0.25) {
-      throw new Error(`fun-motifs 31: L${pinataId} expected peeled core (<25%), got ${peeledCubes}/${startCubes}`);
+    if (peeledCubes < core.cubes * 0.8 || peeledCubes > core.cubes * 1.2) {
+      throw new Error(`fun-motifs 31: L${pinataId} expected the core (${core.cubes} cubes), got ${peeledCubes}/${startCubes}`);
     }
     await capture(page, { path: `${OUT}/31f-pinata-core.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31f-pinata-core.png)`);

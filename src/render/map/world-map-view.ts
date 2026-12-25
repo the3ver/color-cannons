@@ -3,15 +3,10 @@ import { VoxelGrid } from '../../core/grid';
 import { paletteHex } from '../../core/palette';
 import type { Level, Vec3 } from '../../core/types';
 import { FOG_BAND, MAP_ELEVATION, NO_FOG, tilePx } from './camera';
-import { MAP_HALF_WIDTH, type MapLayout, PATH_Y } from './layout';
+import { FORM_BOB, FORM_LIFT, FORM_SIZE, MAP_HALF_WIDTH, type MapLayout, PATH_Y } from './layout';
 import { buildClouds, buildTerrain, type MapMesh } from './terrain';
 import { mapTheme } from './themes';
 
-/** Largest extent of the floating shape (tiles). */
-const FORM_SIZE = 2.7;
-/** Gap between pad and floating shape (tiles). */
-const FORM_LIFT = 1.35;
-const BOB = 0.14;
 const TURN_PER_SECOND = 0.6;
 const CAMERA_DISTANCE = 120;
 
@@ -193,7 +188,7 @@ export class WorldMapView {
   }
 
   private placeForm(pos: Vec3, lift: number, scale: number): void {
-    const bob = Math.sin(this.time * 1.9) * BOB;
+    const bob = Math.sin(this.time * 1.9) * FORM_BOB;
     this.form.position.set(pos.x, pos.y + (FORM_LIFT + this.formHalfHeight + bob) * scale + lift, pos.z);
     this.formSpin.rotation.y = this.time * TURN_PER_SECOND;
     this.formSpin.scale.setScalar(this.formScale * scale);

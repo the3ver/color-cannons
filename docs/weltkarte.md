@@ -7,4 +7,5 @@
 - Antippen: aktuelles Level startet, jedes andere zeigt seine Karte unten (`.map-card`). Sind alle Level freigeschaltet, gibt es keinen Nebel.
 - Aufdecken: "Weiter" auf der Siegkarte ruft `showMap(arrival)`. `data-reveal` = `place` | `leave-world` | `arrive-world`, danach fehlt das Attribut. Ein Tippen beendet die Animation sofort (`finishReveal`).
 - Die Form kommt aus `getLevel(id)`. Generiert wird nur das aktuelle Level.
+- Oben am Scrollbereich bleibt Platz für die Kopfzeile (gemessen, sie rutscht mit der Statusleiste) und die schwebende Form (`FORM_REACH_V`), damit das letzte Level samt Form frei liegt.
 - Kosten misst Proof-Abschnitt 73. Echte Bildrate nur am Handy (Einstellungen, "Leistungsanzeige").

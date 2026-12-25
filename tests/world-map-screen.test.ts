@@ -60,3 +60,36 @@ describe('world map screen: interrupted reveals', () => {
     expect(turned).toBeCloseTo(fresh.root.querySelector('.map-scroll')!.scrollTop, 6);
   });
 });
+
+describe('world map screen: room below the header', () => {
+  beforeEach(() => document.body.replaceChildren());
+
+  /** The header as laid out on a phone with a tall status bar (jsdom has no layout). */
+  const setHeaderBottom = (root: HTMLElement, bottom: number) => {
+    const nav = root.querySelector('.map-nav')!;
+    Object.defineProperty(nav, 'offsetTop', { configurable: true, value: bottom - 64 });
+    Object.defineProperty(nav, 'offsetHeight', { configurable: true, value: 64 });
+  };
+  /** Top edge of the shape floating over a place when the map is scrolled all the way up: about 4 tiles of 412 / 14 px. */
+  const formTopAtScrollEnd = (root: HTMLElement, levelId: number) =>
+    Number.parseFloat(root.querySelector<HTMLElement>(`[data-level="${levelId}"]`)!.style.top) - 119;
+
+  it('the last level of a world and its shape scroll out from under a header pushed down by the status bar', () => {
+    const { root, run } = wonLevel(24);
+    setHeaderBottom(root, 196);
+    run(6);
+    expect(root.dataset.form).toBe('25');
+    expect(formTopAtScrollEnd(root, 25)).toBeGreaterThanOrEqual(196);
+  });
+
+  it('follows a header that moves while the map is open and keeps the scroll position', () => {
+    const { root, run } = wonLevel(24);
+    setHeaderBottom(root, 130);
+    run(6);
+    root.querySelector('.map-scroll')!.scrollTop = 600;
+    const before = run(0.05).centerV;
+    setHeaderBottom(root, 196);
+    expect(run(0.1).centerV).toBeCloseTo(before, 6);
+    expect(formTopAtScrollEnd(root, 25)).toBeGreaterThanOrEqual(196);
+  });
+});

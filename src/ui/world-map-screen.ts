@@ -40,8 +40,8 @@ export interface MapArrival {
 const FOG_BEHIND_PLACE = 1;
 /** How far beyond the fog's edge the player can scroll. */
 const SCROLL_INTO_FOG = FOG_BAND + 2;
-/** Room for the header and the level card above and below the map (CSS px). */
-const INSETS = { top: 150, bottom: 190 };
+/** Room for the level card below the map (CSS px). */
+const CARD_ROOM = 190;
 
 /** A running reveal; `at` turns its time into the pose, `end` runs once it is over. */
 interface Reveal {
@@ -72,6 +72,8 @@ export class WorldMapScreen {
   private scroll: MapScroll | null = null;
   private reveal: Reveal | null = null;
   private size = { width: 1, height: 1 };
+  /** Lower edge of the header the scroll area was laid out for (CSS px). */
+  private headerBottom = 0;
 
   constructor(
     private readonly view: MapView,
@@ -108,16 +110,31 @@ export class WorldMapScreen {
   resize(width: number, height: number): void {
     this.view.resize(width, height);
     if (width === this.size.width && height === this.size.height) return;
-    const middle = this.scroll && centerV(this.scroller.scrollTop, this.scroll);
+    const middle = this.middleV();
     this.size = { width, height };
+    this.layOutAround(middle);
+  }
+
+  private middleV(): number | null {
+    return this.scroll && centerV(this.scroller.scrollTop, this.scroll);
+  }
+
+  /** Lays the scroll area out again and keeps `middle` in the middle of the screen. */
+  private layOutAround(middle: number | null): void {
     if (!this.world || middle === null) return;
     this.placeButtons();
     if (this.scroll) this.scrollTo(scrollToV(middle, this.scroll, 0.5));
   }
 
+  /** Measured, because it moves with the status bar: the safe area may arrive after the first layout, without a resize. */
+  private measureHeader(): number {
+    return this.nav.offsetTop + this.nav.offsetHeight;
+  }
+
   /** Advances the map by `dt` seconds and draws it (`draw = false` skips WebGL). */
   frame(dt: number, draw = true): void {
     if (!this.world || !this.scroll) return;
+    if (this.measureHeader() !== this.headerBottom) this.layOutAround(this.middleV());
     const { reveal } = this;
     if (reveal) {
       reveal.time += dt;
@@ -244,7 +261,9 @@ export class WorldMapScreen {
     const layout = this.layoutOf(world);
     // The fog at rest, not where a running reveal has it: the scroll area must not change with it.
     const fog = this.fogBehind(world, lastOpenLevel(world));
-    const scroll = mapScroll(this.size, INSETS, layout.vMin, Math.min(layout.vMax, fog + SCROLL_INTO_FOG));
+    this.headerBottom = this.measureHeader();
+    const insets = { top: this.headerBottom, bottom: CARD_ROOM };
+    const scroll = mapScroll(this.size, insets, layout.vMin, Math.min(layout.vMax, fog + SCROLL_INTO_FOG));
     this.scroll = scroll;
     this.content.style.height = `${scroll.contentHeight}px`;
     this.placeLayer.style.height = `${scroll.height}px`;

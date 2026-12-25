@@ -7,7 +7,7 @@ Weitere Abschnitte (Nits 2026-12-20): Abschnitt 28 prüft zusätzlich `scrollWid
 Weltkarte:
 - Abschnitt 10 (`10-unlocked.png`): 11× Tippen auf die Versionszeile der Einstellungen schaltet alle Level frei, das letzte Level startet von der Karte.
 - Abschnitt 20 (`20a-worlds-new-player.png`, `20b-worlds-returning.png`): neuer Spieler sieht nur Level 1 und kommt nicht in Welt 2; bei Stand Level 27 öffnet Welt 2 mit Level 27 im Bild, zurück in Welt 1 per Pfeil.
-- Abschnitt 29 (`29-map-w<n>-phone.png`, `29-map-w<n>-tablet.png`, `29-map-all-open.png`): Karte jeder Welt halb entdeckt auf 412x915 und 1024x768, dazu alles freigeschaltet.
+- Abschnitt 29 (`29-map-w<n>-phone.png`, `29-map-w<n>-tablet.png`, `29-map-all-open.png`): Karte jeder Welt halb entdeckt auf 412x915 und 1024x768, dazu alles freigeschaltet. `29-map-last-level-safe<0|66>.png`: letztes Level der Welt ganz nach oben gescrollt, Form frei unter der Kopfzeile, auch mit hoher Statusleiste.
 - Abschnitt 30 (`30a-*` Level 2→3, `30b-*` Level 5→6 mit Spezial-Level, `30c-*` Level 25→26 mit Weltwechsel, `30d-old-level-card.png`): Aufdecken als Bilderfolge mit angehaltener Uhr; Tippen in den Nebel bewirkt nichts, aktuelles Level startet per Antippen, altes über seine Karte.
 - Abschnitt 73 (`73-map-perf.png`): Draw Calls, Dreiecke und CPU-ms der Karte je Welt, Obergrenzen 12 Calls und 70000 Dreiecke.
 

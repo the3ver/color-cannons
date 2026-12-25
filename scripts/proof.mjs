@@ -3838,6 +3838,23 @@ try {
     await waitForMap(page);
     await page.waitForTimeout(150);
     await capture(page, { path: `${OUT}/29-map-all-open.png` });
+    // The last level with its shape scrolls out from under the header, also with a tall status bar.
+    await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
+    for (const safeTop of [0, 66]) {
+      await seedStorage(page, { wallet: { coins: 840, items: {} }, progress: clearedBefore(25) });
+      await page.evaluate((px) => document.documentElement.style.setProperty('--safe-top', `${px}px`), safeTop);
+      await page.waitForTimeout(150);
+      const room = await page.evaluate(() => {
+        document.querySelector('.map-scroll').scrollTop = 0;
+        window.__redraw();
+        const place = document.querySelector('.map-place[data-level="25"] .map-place-num').getBoundingClientRect();
+        return Math.round(place.top + place.height / 2 - document.querySelector('.map-nav').getBoundingClientRect().bottom);
+      });
+      await capture(page, { path: `${OUT}/29-map-last-level-safe${safeTop}.png` });
+      // The shape reaches about 120 px above its place at this width.
+      if (room < 115) throw new Error(`world-maps 29: only ${room}px between header and level 25 at safe-top=${safeTop}px`);
+    }
+    await page.evaluate(() => document.documentElement.style.removeProperty('--safe-top'));
     console.log(
       `world-maps 29: ${PROOF_LEVELS.worlds.length} worlds on phone and tablet, 12 of 25 places discovered, shape at the current one`,
     );

@@ -1,4 +1,5 @@
 import type { Vec3 } from '../../core/types';
+import { MAP_ELEVATION } from './camera';
 
 /**
  * Geometry of a world map, pure data without Three.js. World space: x/z ground grid of 1x1 tiles, y up.
@@ -22,6 +23,15 @@ const END_MARGIN = 16;
 export const PLACE_MAX_U = 5.2;
 /** Smallest u distance between a special place and the regular place at the same height. */
 const SPECIAL_GAP = 5;
+
+/** Largest extent of the shape floating over the current place (tiles). */
+export const FORM_SIZE = 2.7;
+/** Gap between pad and floating shape (tiles). */
+export const FORM_LIFT = 1.35;
+/** How far the shape bobs up and down (tiles). */
+export const FORM_BOB = 0.14;
+/** How far the shape reaches up the screen from its place, as a distance in v. */
+const FORM_REACH_V = (FORM_LIFT + FORM_SIZE + FORM_BOB) / Math.tan(MAP_ELEVATION) + FORM_SIZE / 2;
 
 export interface MapPoint {
   readonly u: number;
@@ -54,7 +64,7 @@ export interface MapLayout {
   readonly places: readonly MapPlace[];
   readonly specials: readonly MapSpecialPlace[];
   readonly tiles: readonly MapTile[];
-  /** v range the player can scroll over. */
+  /** v range the player can scroll over; ends above the shape floating over the last place. */
   readonly vMin: number;
   readonly vMax: number;
 }
@@ -144,7 +154,7 @@ export function createMapLayout(worldId: number, levelIds: readonly number[], an
   const specials = anchors.map((a) => specialPlace(a, places));
   const samples = [...sampleCurve(places), ...specials.flatMap((s) => sampleCurve([s.from, s]))];
   const vMin = FIRST_PLACE_V - 4;
-  const vMax = (places.at(-1)?.v ?? FIRST_PLACE_V) + 5;
+  const vMax = (places.at(-1)?.v ?? FIRST_PLACE_V) + FORM_REACH_V;
   const from = vMin - END_MARGIN;
   const to = vMax + END_MARGIN;
   const reach = Math.ceil((Math.max(-from, to) + MAP_HALF_WIDTH) * Math.SQRT1_2) + 1;

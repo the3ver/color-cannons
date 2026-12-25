@@ -2053,15 +2053,16 @@ try {
 
   section('54', 'recolor', 'game', async () => {
     // 54. Umfärber: tap item, tap a waiting cannon, pick a new color: the cannon keeps its shots and changes color.
+    // Real touch taps (`tap`, not `click`): on touch the click of the cannon tap arrives after the dialog opened.
     await load(`?level=${PROOF_LEVELS.fun}&items=recolor:1`);
-    await gp.click('.item-slot[data-item="recolor"]');
+    await gp.tap('.item-slot[data-item="recolor"]');
     if ((await ds('pick')) !== 'recolor:cannon') throw new Error(`pick state ${await ds('pick')}`);
     await shot({ path: `${OUT}/54a-recolor-cannon.png` });
     const before = await gp.evaluate(() => {
       const c = document.querySelector('.row-front .cell[data-col="0"] .cannon');
       return { color: c.dataset.color, shots: c.querySelector('.shots').textContent };
     });
-    await gp.click('.row-front .cell[data-col="0"]');
+    await gp.tap('.row-front .cell[data-col="0"]');
     if ((await ds('pick')) !== 'recolor:color') throw new Error(`pick state after cannon tap ${await ds('pick')}`);
     if ((await ds('paused')) !== 'true') throw new Error('game not paused during the color choice');
     const choices = await gp.$$eval('.pick-dialog .pick-color', (els) => els.map((e) => e.dataset.color));
@@ -2081,7 +2082,7 @@ try {
     await shot({ path: `${OUT}/54c-recolor-pick-360.png` });
     await gp.setViewportSize(phone.viewport);
     await run(50);
-    await gp.click(`.pick-dialog .pick-color[data-color="${choices[0]}"]`);
+    await gp.tap(`.pick-dialog .pick-color[data-color="${choices[0]}"]`);
     await run(100);
     const after = await gp.evaluate(() => {
       const c = document.querySelector('.row-front .cell[data-col="0"] .cannon');
@@ -2101,14 +2102,33 @@ try {
       throw new Error(`recolor state ${JSON.stringify(after)}`);
     }
     await shot({ path: `${OUT}/54d-recolor-done.png` });
-    // Cancel path: nothing used. (No stock left, so reload with a fresh stock.)
+    // Back row, then both ways out: nothing used. (No stock left, so reload with a fresh stock.)
     await load(`?level=${PROOF_LEVELS.fun}&items=recolor:1`);
-    await gp.click('.item-slot[data-item="recolor"]');
-    await gp.click('.row-front .cell[data-col="0"]');
-    await gp.click('.pick-cancel');
-    if ((await ds('pick')) !== '' || !(await ds('items')).includes('recolor:1')) throw new Error('cancel consumed the Umfärber');
+    for (const out of ['.pick-cancel', 'beside']) {
+      await gp.tap('.item-slot[data-item="recolor"]');
+      await gp.tap('.row-back .cell[data-col="0"]');
+      if ((await ds('pick')) !== 'recolor:color') throw new Error(`pick state after back cannon tap ${await ds('pick')}`);
+      if (out === 'beside') await gp.touchscreen.tap(8, 8);
+      else await gp.tap(out);
+      if ((await ds('pick')) !== '' || !(await ds('items')).includes('recolor:1')) throw new Error(`${out} consumed the Umfärber`);
+    }
+    const back = () =>
+      gp.evaluate(() => {
+        const c = document.querySelector('.row-back .cell[data-col="0"] .cannon');
+        return { color: c.dataset.color, shots: c.querySelector('.shots').textContent };
+      });
+    const backBefore = await back();
+    await gp.tap('.item-slot[data-item="recolor"]');
+    await gp.tap('.row-back .cell[data-col="0"]');
+    const backChoice = await gp.getAttribute('.pick-dialog .pick-color', 'data-color');
+    await gp.tap(`.pick-dialog .pick-color[data-color="${backChoice}"]`);
+    await run(100);
+    const backAfter = await back();
+    if (backAfter.color !== backChoice || backAfter.shots !== backBefore.shots || !(await ds('items')).includes('recolor:0'))
+      throw new Error(`back row recolor ${JSON.stringify(backAfter)} vs ${JSON.stringify(backBefore)}`);
+    await shot({ path: `${OUT}/54e-recolor-back-done.png` });
     console.log(
-      `recolor 54: cannon ${before.color} -> ${after.color}, ${after.shots} shots kept, item used once, cancel keeps it, 360 px clean`,
+      `recolor 54: cannon ${before.color} -> ${after.color}, ${after.shots} shots kept, item used once, back row too, cancel and tap beside keep it, 360 px clean`,
     );
   });
 

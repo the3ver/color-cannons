@@ -1672,9 +1672,19 @@ export class App {
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.dataset.item = pick.item;
-    overlay.addEventListener('click', (ev) => {
-      if (ev.target === overlay) this.cancelPick();
-    });
+    // Touch: the tap on a cannon opens this dialog on pointerup, and the click of that same tap then lands on it
+    // (backdrop, swatch or cancel). A pointer click counts only if it was pressed inside the dialog; keyboard and
+    // screen reader clicks have detail 0.
+    let pressed = false;
+    overlay.addEventListener('pointerdown', () => (pressed = true), true);
+    overlay.addEventListener(
+      'click',
+      (ev) => {
+        if (!pressed && ev.detail > 0) ev.stopPropagation();
+        else if (ev.target === overlay) this.cancelPick();
+      },
+      true,
+    );
     const card = el('div', 'pick-card');
     card.append(
       el('h2', 'pick-title', pick.item === 'recolor' ? 'Neue Farbe für die Kanone' : `${ITEMS.quake.name}: Farbe wählen`),

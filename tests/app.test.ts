@@ -1590,6 +1590,46 @@ describe('App (jsdom)', () => {
       expect(root.dataset.recolors).toBe('1');
     });
 
+    it('Umfärber on touch: the click that follows the tap on the cannon does not act on the new dialog', () => {
+      const app = new App(root, { level: 1, items: { recolor: 1 } }) as unknown as { state: StateLike };
+      flushFrames(1000);
+      const slot = root.querySelector<HTMLElement>('.item-slot[data-item="recolor"]')!;
+      const cell = root.querySelector<HTMLElement>('.row-front .cell[data-col="0"]')!;
+      const own = app.state.rows[0][0]!.color;
+      const click = (target: HTMLElement) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      // Touch order: pointerdown and pointerup on the cell, then the click hits whatever now lies under the finger.
+      for (const under of ['.pick-dialog', '.pick-color', '.pick-cancel']) {
+        slot.click();
+        pointerOn(cell, 'pointerdown', 10, 10);
+        pointerOn(cell, 'pointerup', 10, 10);
+        click(root.querySelector<HTMLElement>(under)!);
+        expect(root.dataset.pick, under).toBe('recolor:color');
+        expect(app.state.inventory.recolor, under).toBe(1);
+        expect(app.state.rows[0][0]!.color, under).toBe(own);
+        slot.click(); // cancel
+      }
+      // A tap of its own inside the dialog works: beside the card cancels, on a swatch recolors.
+      const tap = (selector: string) => {
+        const target = root.querySelector<HTMLElement>(selector)!;
+        pointerOn(target, 'pointerdown', 10, 10);
+        pointerOn(target, 'pointerup', 10, 10);
+        click(target);
+      };
+      const open = () => {
+        slot.click();
+        pointerOn(cell, 'pointerdown', 10, 10);
+        pointerOn(cell, 'pointerup', 10, 10);
+      };
+      open();
+      tap('.pick-dialog');
+      expect(root.querySelector('.pick-dialog')).toBeNull();
+      expect(app.state.inventory.recolor).toBe(1);
+      open();
+      tap('.pick-color');
+      expect(app.state.inventory.recolor).toBe(0);
+      expect(app.state.rows[0][0]!.color).not.toBe(own);
+    });
+
     it('Umfärber: cancel in either step uses nothing', () => {
       const app = new App(root, { level: 1, items: { recolor: 1 } }) as unknown as { state: StateLike };
       flushFrames(1000);

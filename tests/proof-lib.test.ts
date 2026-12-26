@@ -47,6 +47,18 @@ describe('proof section ids', () => {
   });
 });
 
+describe('world map sections of scripts/proof.mjs', () => {
+  const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+  const blocks = source.split(/^(?= {2}section\()/m);
+
+  it.each(['1', '10', '12', '20', '29', '30', '40', '73'])('section %s runs on the frozen clock and waits on it', (id) => {
+    const block = blocks.find((b) => b.startsWith(`  section('${id}', `))!;
+    expect(block.split('\n')[0]).toContain("'frozen'");
+    // Wall-time waits and unstepped captures make two runs differ; `live` is the page 73 measures frame cost on.
+    expect(block).not.toMatch(/\bpage\.waitFor|\bp\.waitFor|waitForFunction|pauseClock/);
+  });
+});
+
 describe('planSections', () => {
   const sections = [{ id: '1' }, { id: '3' }, { id: '12' }, { id: '14' }, { id: '15' }, { id: '15' }];
   const ids = (plan: ReturnType<typeof planSections>) => plan.map((s) => s.id);

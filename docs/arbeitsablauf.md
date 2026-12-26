@@ -34,5 +34,5 @@ Erstelle ein Release nur im Auftrag des Repo-Besitzers.
 
 - Änderungen an Levelgröße oder Seed verändern die gepinnten Hashes in `tests/levels.test.ts` und die Bot-Verläufe in `tests/characterization.test.ts`.
 - Proof-Abschnitt 36 (`bonus-pack`) braucht ein Bonus-Level mit Münzkette und Zeitwürfeln, das im Autoplay den Multiplikator `x3` erreicht. Proof-Abschnitt 46 (`mechanic-markers`) verlangt für alle geprüften Zell-Marker mindestens 24 px auf dem Bildschirm.
-- Die Proof-Abschnitte 5, 15, 17 und 21 können unter Last wackeln. Prüfe Fehlschläge dieser Abschnitte einzeln mit `npm run proof -- --only <id>` nach. Ein voller Proof-Lauf über 3 Shards dauert laut `scripts/proof-weights.json` etwa 17 bis 18 Minuten.
+- Die Proof-Abschnitte 5, 15, 17, 21 und 74 können unter Last wackeln. Prüfe Fehlschläge dieser Abschnitte einzeln mit `npm run proof -- --only <id>` nach. Ein voller Proof-Lauf über 3 Shards dauert laut `scripts/proof-weights.json` etwa 17 bis 18 Minuten.
 - Beim ersten Shop-Besuch einer Welt erscheinen Item-Freischaltkarten (`color-cannons.seen.v1`, Einträge `item:<id>`). Sie öffnen sich auch in Proof-Kontexten ohne `seen.v1 = ["*"]`. Proof-Abschnitte mit leerem Speicher belegen die bekannten `item:<id>`-Einträge deshalb vor, wenn sie nur Level-Mechaniken prüfen.

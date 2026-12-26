@@ -36,6 +36,17 @@ describe('parseOnly', () => {
   });
 });
 
+describe('proof section ids', () => {
+  it('registers every section of scripts/proof.mjs under its own id', () => {
+    const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    const ids = [...source.matchAll(/^\s*section\(\s*'([^']+)'/gm)].map((m) => m[1]!);
+    // Every registration has a literal id, or the check below would not see it.
+    expect(ids.length).toBe(source.match(/^\s*section\(/gm)?.length);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+});
+
 describe('planSections', () => {
   const sections = [{ id: '1' }, { id: '3' }, { id: '12' }, { id: '14' }, { id: '15' }, { id: '15' }];
   const ids = (plan: ReturnType<typeof planSections>) => plan.map((s) => s.id);

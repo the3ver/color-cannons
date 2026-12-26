@@ -267,10 +267,13 @@ if (shards > 1) {
   process.exit(code);
 }
 
-/** Proof sections in run order. `id` is the number in comments and screenshot names; one id may have several entries. */
+/** Proof sections in run order. `id` is the number in comments and screenshot names; each id is unique. */
 const sections = [];
 /** `ctx`: 'page' (real clock, `page`) or 'game' (fake clock, `gp`). Each section gets a fresh context of that kind. */
-const section = (id, name, ctx, fn) => sections.push({ id, name, ctx, fn });
+const section = (id, name, ctx, fn) => {
+  if (sections.some((s) => s.id === id)) throw new Error(`duplicate proof section id ${id} (${name})`);
+  sections.push({ id, name, ctx, fn });
+};
 
 let browser;
 /** Sections of this process still to finish. */
@@ -1608,8 +1611,8 @@ try {
     );
   });
 
-  section('15', 'puzzle', 'page', async () => {
-    // 15. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
+  section('74', 'puzzle', 'page', async () => {
+    // 74. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
     for (const puzzleId of PROOF_LEVELS.puzzles) {
       await page.goto(`${BASE}?level=${puzzleId}`);
       await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
@@ -2009,8 +2012,8 @@ try {
     );
   });
 
-  section('18', 'shop-worlds', 'page', async () => {
-    // 18. Shop of every world: a card for each of its two items on the first visit, then exactly these two items with
+  section('75', 'shop-worlds', 'page', async () => {
+    // 75. Shop of every world: a card for each of its two items on the first visit, then exactly these two items with
     // their prices. The cards are saved in seen.v1 and never come back. Own context: nothing leaks into later sections.
     const ctx = await newContext(phone);
     await seedSeenAll(ctx);
@@ -2029,22 +2032,22 @@ try {
         for (const [i, id] of want.entries()) {
           await page.waitForSelector(`.mech-intro .mech-card[data-mechanic="item:${id}"]`);
           const text = await page.textContent('.mech-intro .mech-text');
-          if (!text.includes(String(PRICES[id])) || !text.includes(world.name)) throw new Error(`shop 18: card ${id}: ${text}`);
+          if (!text.includes(String(PRICES[id])) || !text.includes(world.name)) throw new Error(`shop 75: card ${id}: ${text}`);
           if (i === 0) await capture(page, { path: `${OUT}/18-shop-w${world.id}-card.png` });
           await page.click('.mech-ok');
         }
         await page.waitForSelector('.mech-intro', { state: 'detached' });
         const items = await ids('.shop-item', 'item');
-        if (items.join() !== want.join()) throw new Error(`shop 18: world ${world.id} sells ${items}, want ${want}`);
+        if (items.join() !== want.join()) throw new Error(`shop 75: world ${world.id} sells ${items}, want ${want}`);
         const prices = await page.$$eval('.shop-buy-price', (els) => els.map((e) => Number(e.textContent)));
-        if (prices.join() !== want.map((id) => PRICES[id]).join()) throw new Error(`shop 18: world ${world.id} prices ${prices}`);
+        if (prices.join() !== want.map((id) => PRICES[id]).join()) throw new Error(`shop 75: world ${world.id} prices ${prices}`);
         await capture(page, { path: `${OUT}/18-shop-w${world.id}.png` });
         await page.reload();
         await waitForMap(page);
         await playOnMap(page, lvl);
         await page.waitForSelector('#app[data-screen="shop"]');
-        if (await page.$('.mech-intro')) throw new Error('shop 18: item card shown a second time');
-        console.log(`shop 18: ${world.name} (L${lvl}) sells ${items.map((id, i) => `${id} ${prices[i]}`).join(', ')}, cards once`);
+        if (await page.$('.mech-intro')) throw new Error('shop 75: item card shown a second time');
+        console.log(`shop 75: ${world.name} (L${lvl}) sells ${items.map((id, i) => `${id} ${prices[i]}`).join(', ')}, cards once`);
       }
     } finally {
       await ctx.close();
@@ -2535,7 +2538,7 @@ try {
     { width: 1024, height: 768, tag: '1024x768', portrait: false },
     { width: 1280, height: 800, tag: '1280x800', portrait: false },
   ];
-  section('22', 'tablet-list-shop', 'page', async () => {
+  section('76', 'tablet-list-shop', 'page', async () => {
     for (const [i, t] of TABLETS.entries()) {
       await page.setViewportSize({ width: t.width, height: t.height });
       await seedStorage(page, { wallet: { coins: 500, items: {} }, progress: { stars: { 1: 3, 2: 2, 3: 3, 4: 1 } } });

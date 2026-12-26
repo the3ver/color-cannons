@@ -11,6 +11,7 @@ import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import {
   acquireLock,
+  animationsOnFakeClock,
   formatTimings,
   freezeForCapture,
   installFrozenClock,
@@ -435,6 +436,8 @@ try {
   // Brings the place into view, lets the buttons follow (`__redraw`: works with a paused clock too), then taps it.
   const tapPlace = async (p, levelId) => {
     await p.evaluate((id) => {
+      // The places follow the scroll position with the next map frame only: draw one before measuring.
+      window.__redraw();
       const place = document.querySelector(`.map-place[data-level="${id}"]`).getBoundingClientRect();
       const top = document.querySelector('.map-nav').getBoundingClientRect().bottom;
       const bottom = document.querySelector('.map-card').getBoundingClientRect().top;
@@ -530,13 +533,26 @@ try {
   /** Until the frame loop (switched on with `setLiveRender`) has drawn and the perf overlay says so. */
   const tickDrawn = (p) =>
     tickUntil(p, () => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, 'a drawn frame');
-  /** A real browser event (WebGL context loss, a PvP message) shows up in `selector`: no game time passes while waiting. */
-  const untilEvent = (p, selector) => p.waitForSelector(selector);
+  /**
+   * For what another page sends (PvP): messages are real browser events, so give them real time, but always pass the
+   * same game time (4 s, longer than the PvP countdown), however fast they arrive.
+   */
+  const tickExchange = async (p, selector) => {
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      await tick(p, 100);
+    }
+    if (!(await p.$(selector))) throw new Error(`timeout waiting for ${selector}`);
+  };
   const frozenPages = new WeakSet();
+  // The fake clock belongs to the context: a second page shares it and must not pause it again.
+  const frozenContexts = new WeakSet();
   /** A page whose time only passes through `tick`; its sections use the context 'frozen'. */
   const newFrozenPage = async (ctx) => {
     const p = watch(await ctx.newPage());
-    await installFrozenClock(p);
+    if (frozenContexts.has(ctx)) await p.addInitScript(animationsOnFakeClock);
+    else await installFrozenClock(p);
+    frozenContexts.add(ctx);
     frozenPages.add(p);
     return p;
   };
@@ -1401,14 +1417,22 @@ try {
     await openFrozen(page, `${BASE}?level=${PROOF_LEVELS.fun}`, '#app[data-screen="game"]');
     // The frame loop must draw through loss and restore, or a broken restore would go unnoticed.
     await setLiveRender(page);
-    await page.evaluate(() => {
-      const gl = document.querySelector('canvas').getContext('webgl2');
-      window.__loseCtx = gl.getExtension('WEBGL_lose_context');
-      window.__loseCtx.loseContext();
-    });
-    await untilEvent(page, '#app[data-gl="lost"]');
-    await page.evaluate(() => window.__loseCtx.restoreContext());
-    await untilEvent(page, '#app[data-gl="ok"]');
+    // The WebGL events are real ones: no game time passes until they have fired. `data-gl` follows with the next frame.
+    const glEvent = (type, call) =>
+      page.evaluate(
+        ([t, c]) =>
+          new Promise((resolve) => {
+            const canvas = document.querySelector('canvas');
+            window.__loseCtx ??= canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+            canvas.addEventListener(t, () => resolve(), { once: true });
+            window.__loseCtx[c]();
+          }),
+        [type, call],
+      );
+    await glEvent('webglcontextlost', 'loseContext');
+    await tickShown(page, '#app[data-gl="lost"]');
+    await glEvent('webglcontextrestored', 'restoreContext');
+    await tickShown(page, '#app[data-gl="ok"]');
     await tick(page, 400);
     await shoot(page, { path: `${OUT}/4-after-context-restore.png` });
 
@@ -3750,6 +3774,11 @@ try {
       try {
         // The other side answers over a BroadcastChannel: waiting for it passes no game time, so both runs agree.
         await resizeFrozen(lp, { width: 412, height: 915 });
+        // The host draws the match seed (one uint32) at random, and with it the cannons in the picture: fix it.
+        await lp.addInitScript(() => {
+          const random = crypto.getRandomValues.bind(crypto);
+          crypto.getRandomValues = (array) => (array instanceof Uint32Array && array.length === 1 ? array.fill(28) : random(array));
+        });
         await openFrozen(lp, `${BASE}?pvpTransport=broadcast&speed=1`, '.pvp-entry-btn[data-pvp-entry="1"]');
         await lp.click('.pvp-entry-btn[data-pvp-entry="1"]');
         await tickShown(lp, '[data-pvp-create="1"]');
@@ -3761,12 +3790,12 @@ try {
         await tickShown(pvpGuest, '.pvp-code-input');
         await pvpGuest.fill('.pvp-code-input', roomCode);
         await pvpGuest.click('[data-pvp-join="1"]');
-        await untilEvent(lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
-        await untilEvent(pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await tickExchange(lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await tickExchange(pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
         await lp.click('.pvp-level-btn[data-pvp-level="1"]');
-        await untilEvent(pvpGuest, '[data-pvp-remote-ready="true"]');
+        await tickExchange(pvpGuest, '[data-pvp-remote-ready="true"]');
         await pvpGuest.click('[data-pvp-ready="1"]');
-        await untilEvent(lp, '#app[data-screen="game"][data-pvp-phase="playing"]');
+        await tickExchange(lp, '#app[data-screen="game"][data-pvp-phase="playing"]');
         await tick(lp, 200);
 
         const pvpViewports = [
@@ -4181,7 +4210,23 @@ try {
       await page.mouse.move(cx, cy + 75, { steps: 3 });
       await page.mouse.up();
     };
+    // A cannon still flying to its slot covers the front row, and on a frozen clock it only lands when stepped.
+    const tapFrontCell = async (col) => {
+      await tickUntil(
+        page,
+        (c) => {
+          const cell = document.querySelector(`.row-front .cell[data-col="${c}"]`);
+          const r = cell.getBoundingClientRect();
+          return cell.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        },
+        `front cell ${col} free`,
+        col,
+      );
+      await page.tap(`.row-front .cell[data-col="${col}"]`);
+    };
     for (let turn = 0; turn < 3000; turn++) {
+      // Every turn passes game time, also the ones that only swipe.
+      await tick(page, 30);
       const state = await page.evaluate((hex) => {
         const app = document.getElementById('app');
         const cubes = Number(app?.dataset.cubes ?? Infinity);
@@ -4227,14 +4272,13 @@ try {
       if (state.shellFrontCol === null && state.digCol === null && state.activeSlots === 0) break;
       if (state.freeSlotIdx >= 0) {
         if (state.shellFrontCol !== null) {
-          await page.tap(`.row-front .cell[data-col="${state.shellFrontCol}"]`);
+          await tapFrontCell(state.shellFrontCol);
         } else if (state.digCol !== null) {
-          await page.tap(`.row-front .cell[data-col="${state.digCol}"]`);
+          await tapFrontCell(state.digCol);
           await swipeSlotDown(state.freeSlotIdx);
           continue;
         }
       }
-      await tick(page, 30);
     }
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
     // Core cannons fire a few shots before the swipe throws them out, so part of the core may be gone.

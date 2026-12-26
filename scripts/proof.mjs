@@ -269,9 +269,10 @@ if (shards > 1) {
 
 /** Proof sections in run order. `id` is the number in comments and screenshot names; each id is unique. */
 const sections = [];
-/** `ctx`: 'page' (real clock, `page`) or 'game' (fake clock, `gp`). Each section gets a fresh context of that kind. */
+/** `ctx`: 'page' (real clock, `page`), 'frozen' (frozen clock, `page`) or 'game' (frozen clock, `gp`). Each section gets a fresh context. */
 const section = (id, name, ctx, fn) => {
   if (sections.some((s) => s.id === id)) throw new Error(`duplicate proof section id ${id} (${name})`);
+  if (!['page', 'frozen', 'game'].includes(ctx)) throw new Error(`unknown context '${ctx}' of proof section ${id} (${name})`);
   sections.push({ id, name, ctx, fn });
 };
 
@@ -718,8 +719,7 @@ try {
   const openGame = async () => {
     gameContext = await newContext(phone);
     await seedSeenAll(gameContext);
-    gp = watch(await gameContext.newPage());
-    await installFrozenClock(gp);
+    gp = await newFrozenPage(gameContext);
   };
   const closeGame = async () => {
     await gameContext?.close();

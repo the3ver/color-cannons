@@ -45,6 +45,11 @@ describe('proof section ids', () => {
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
+
+  it('runs only with a known context, so a typo cannot fall back to the real clock', () => {
+    const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    expect(source).toContain("if (!['page', 'frozen', 'game'].includes(ctx)) throw new Error(");
+  });
 });
 
 describe('world map sections of scripts/proof.mjs', () => {

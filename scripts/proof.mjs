@@ -491,7 +491,8 @@ try {
   /** Advance the page in 50 ms steps until `cond` (evaluated in the page) holds. */
   const tickUntil = async (p, cond, what, arg, maxMs = 20000) => {
     for (let t = 0; t <= maxMs; t += 50) {
-      if (await p.evaluate(cond, arg)) return;
+      const value = await p.evaluate(cond, arg);
+      if (value) return value;
       await tick(p, 50);
     }
     throw new Error(`timeout waiting for ${what}`);

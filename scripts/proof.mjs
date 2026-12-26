@@ -6636,6 +6636,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     }
     const slotsBefore = await ds('slots');
     if (slotsBefore.includes('-')) throw new Error(`tractor 65: expected all slots full, got ${slotsBefore}`);
+    await run(600); // cannon cards have landed
     await shot({ path: `${OUT}/65a-tractor-full.png` });
 
     // First tap enters slot-pick mode; second tap cancels without consuming the item.
@@ -6681,6 +6682,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         `tractor 65: unexpected state after lift ${JSON.stringify(after)} (deckBefore=${deckBefore}, starsBefore=${starsBefore})`,
       );
     }
+    await run(600); // cannon cards have landed
     await shot({ path: `${OUT}/65b-tractor-after.png` });
     console.log(
       `tractor 65: slots ${slotsBefore} -> ${after.slots}, deck ${deckBefore} -> ${after.deck}, stars ${starsBefore} unchanged, cancel keeps stock`,

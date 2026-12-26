@@ -516,6 +516,18 @@ try {
   };
   /** Until `selector` matches on a frozen page. */
   const tickShown = (p, selector, maxMs) => tickUntil(p, (sel) => Boolean(document.querySelector(sel)), selector, selector, maxMs);
+  /** Loads `url` on a frozen page, waits for `selector` and runs the first frames. */
+  const openFrozen = async (p, url, selector) => {
+    await p.goto(url);
+    await tickShown(p, selector);
+    await tick(p, 250);
+  };
+  const resizeFrozen = async (p, viewport) => {
+    await p.setViewportSize(viewport);
+    await tick(p, 150);
+  };
+  /** A real browser event (WebGL context loss) shows up in `selector`: no game time passes while waiting. */
+  const untilEvent = (p, selector) => p.waitForSelector(selector);
   const frozenPages = new WeakSet();
   /** A page whose time only passes through `tick`; its sections use the context 'frozen'. */
   const newFrozenPage = async (ctx) => {
@@ -548,10 +560,10 @@ try {
     await shoot(page, { path: `${OUT}/1-world-map.png` });
   });
 
-  section('11', 'settings', 'page', async () => {
+  section('11', 'settings', 'frozen', async () => {
     // 11. Settings dialog from the map: screenshot, toggle Vibration off and Leistungsanzeige on, reload, persists, toggle off removes overlay.
     await page.tap('.map .settings-btn');
-    await page.waitForSelector('.settings-dialog');
+    await tickShown(page, '.settings-dialog');
     const soundInitial = await page.getAttribute('.settings-toggle[data-setting="sound"]', 'aria-checked');
     const vibInitial = await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked');
     const perfInitial = await page.getAttribute('.settings-toggle[data-setting="perf"]', 'aria-checked');
@@ -584,7 +596,7 @@ try {
       }
     };
     await checkVersionLine('412');
-    await capture(page, { path: `${OUT}/11-settings.png` });
+    await shoot(page, { path: `${OUT}/11-settings.png` });
     await page.tap('.settings-toggle[data-setting="vibration"]');
     if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
       throw new Error('vibration toggle did not switch off');
@@ -627,7 +639,7 @@ try {
     await waitForMap(page);
     if (!(await page.$('.perf-overlay'))) throw new Error('perf overlay did not persist across reload');
     await page.tap('.map .settings-btn');
-    await page.waitForSelector('.settings-dialog');
+    await tickShown(page, '.settings-dialog');
     if ((await page.getAttribute('.settings-toggle[data-setting="vibration"]', 'aria-checked')) !== 'false') {
       throw new Error('vibration setting did not persist across reload');
     }
@@ -646,12 +658,15 @@ try {
     );
 
     // Game page at a mid-sized fun level on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
-    await page.goto(`${BASE}?level=${PROOF_LEVELS.fun}&perf=1`);
-    await page.waitForSelector('#app[data-screen="game"]');
+    await openFrozen(page, `${BASE}?level=${PROOF_LEVELS.fun}&perf=1`, '#app[data-screen="game"]');
     await setLiveRender(page);
-    await page.waitForFunction(() => (document.querySelector('.perf-overlay')?.textContent?.trim().length ?? 0) > 0, null, {
-      timeout: 5000,
-    });
+    await tickUntil(
+      page,
+      () => (document.querySelector('.perf-overlay')?.textContent?.trim().length ?? 0) > 0,
+      'the perf overlay',
+      null,
+      5000,
+    );
     const gamePerfRect = await page.evaluate(() => {
       const r = document.querySelector('.perf-overlay').getBoundingClientRect();
       return {
@@ -665,7 +680,7 @@ try {
     }
     // Check 360 px phone HUD layout: on < 600 px `.hud-stars` sits in the top-right corner of `.hud-mid`,
     // clear of `.hud-name` (right margin) and `.hud-sub` (second line), and the whole card stays clear of back and gear.
-    await page.setViewportSize({ width: 360, height: 800 });
+    await resizeFrozen(page, { width: 360, height: 800 });
     const hudLayout = await page.evaluate(() => {
       const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
       const hud = document.querySelector('.hud').getBoundingClientRect();
@@ -702,13 +717,13 @@ try {
       throw new Error(`HUD overlap at 360px: ${JSON.stringify(hudLayout)}`);
     }
     await page.tap('.hud .settings-btn');
-    await page.waitForSelector('.settings-dialog');
+    await tickShown(page, '.settings-dialog');
     if ((await page.getAttribute('#app', 'data-paused')) !== 'true') throw new Error('opening settings in-game did not pause');
     await checkVersionLine('360');
-    await capture(page, { path: `${OUT}/11-settings-360.png` });
+    await shoot(page, { path: `${OUT}/11-settings-360.png` });
     await page.tap('.settings-close');
     if ((await page.getAttribute('#app', 'data-paused')) !== 'false') throw new Error('closing settings in-game did not resume');
-    await page.setViewportSize(phone.viewport);
+    await resizeFrozen(page, phone.viewport);
     console.log('in-game settings: 360px HUD non-overlapping, open pauses and close resumes');
   });
 
@@ -1377,10 +1392,9 @@ try {
     console.log(`cannon look & recoil ok: ${cannonDom.count} cannons, peak transform ${f2.rigTransform}`);
   });
 
-  section('4', 'context-restore', 'page', async () => {
+  section('4', 'context-restore', 'frozen', async () => {
     // Robustness: WebGL context loss + restore, then pause/resume via visibilitychange.
-    await page.goto(`${BASE}?level=${PROOF_LEVELS.fun}`);
-    await page.waitForSelector('#app[data-screen="game"]');
+    await openFrozen(page, `${BASE}?level=${PROOF_LEVELS.fun}`, '#app[data-screen="game"]');
     // The frame loop must draw through loss and restore, or a broken restore would go unnoticed.
     await setLiveRender(page);
     await page.evaluate(() => {
@@ -1388,11 +1402,11 @@ try {
       window.__loseCtx = gl.getExtension('WEBGL_lose_context');
       window.__loseCtx.loseContext();
     });
-    await page.waitForSelector('#app[data-gl="lost"]');
+    await untilEvent(page, '#app[data-gl="lost"]');
     await page.evaluate(() => window.__loseCtx.restoreContext());
-    await page.waitForSelector('#app[data-gl="ok"]');
-    await page.waitForTimeout(400);
-    await capture(page, { path: `${OUT}/4-after-context-restore.png` });
+    await untilEvent(page, '#app[data-gl="ok"]');
+    await tick(page, 400);
+    await shoot(page, { path: `${OUT}/4-after-context-restore.png` });
 
     const setHidden = (hidden) =>
       page.evaluate((h) => {
@@ -1401,10 +1415,10 @@ try {
       }, hidden);
     await setHidden(true);
     const tickPaused = await page.getAttribute('#app', 'data-tick');
-    await page.waitForTimeout(500);
+    await tick(page, 500);
     if ((await page.getAttribute('#app', 'data-tick')) !== tickPaused) throw new Error('game kept running while hidden');
     await setHidden(false);
-    await page.waitForFunction((t) => Number(document.getElementById('app').dataset.tick) > Number(t), tickPaused);
+    await tickUntil(page, (t) => Number(document.getElementById('app').dataset.tick) > Number(t), 'the game running again', tickPaused);
     console.log('context loss + pause/resume ok');
   });
 
@@ -1543,25 +1557,29 @@ try {
     console.log('coins: first clear +125 (highlighted), persists across reload, repeat clear +25 -> 150');
   });
 
-  section('13', 'shop', 'page', async () => {
+  section('13', 'shop', 'frozen', async () => {
     // 13. Shop world 1: level tap -> shop with only Blüten-Sporen and Umfärber, buy the spores -> 120 left,
     // Umfärber rejected without enough coins, Start loads inventory into item bar, a held rocket (volcano item) stays out of the level,
     // balance and remaining inventory persist across reload (120 < cheapest item of world 1: shop is skipped).
     const left = 120;
     await seedStorage(page, { wallet: { coins: PRICES.decay + left, items: { rocket: 1 } }, progress: { stars: { 1: 3 } } });
     await playOnMap(page, 1);
-    await page.waitForSelector('#app[data-screen="shop"]');
+    await tickShown(page, '#app[data-screen="shop"]');
     if ((await page.textContent('.shop .coin-balance .coin-amount')) !== String(PRICES.decay + left)) {
       throw new Error(`expected shop balance ${PRICES.decay + left}, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
     }
     const w1Cards = await page.$$eval('.shop-item', (els) => els.map((e) => e.dataset.item));
     if (w1Cards.join(',') !== 'decay,recolor') throw new Error(`world 1 shop cards: ${w1Cards}`);
-    await capture(page, { path: `${OUT}/13a-shop-before.png` });
+    await shoot(page, { path: `${OUT}/13a-shop-before.png` });
 
     await page.click('.shop-buy[data-item="decay"]');
-    await page.waitForFunction((c) => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === String(c), left, {
-      timeout: 3000,
-    });
+    await tickUntil(
+      page,
+      (c) => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === String(c),
+      'the balance after the buy',
+      left,
+      3000,
+    );
     // Umfärber is dearer than what is left: aria-disabled, click rejected without changing balance or owned count.
     if ((await page.getAttribute('.shop-buy[data-item="recolor"]', 'aria-disabled')) !== 'true') {
       throw new Error('expected unaffordable recolor button to have aria-disabled="true"');
@@ -1573,12 +1591,12 @@ try {
     if ((await page.textContent('.shop-item[data-item="recolor"] .shop-item-owned')) !== '0×') {
       throw new Error('unaffordable recolor buy incremented owned count');
     }
-    await capture(page, { path: `${OUT}/13b-shop-after.png` });
+    await shoot(page, { path: `${OUT}/13b-shop-after.png` });
 
     await page.click('.shop-start');
-    await page.waitForSelector('#app[data-screen="game"]');
-    await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ decay: 1 }));
-    await capture(page, { path: `${OUT}/13c-shop-in-level.png` });
+    await tickShown(page, '#app[data-screen="game"]');
+    await tickUntil(page, (exp) => document.getElementById('app').dataset.items === exp, 'the items in the level', itemsText({ decay: 1 }));
+    await shoot(page, { path: `${OUT}/13c-shop-in-level.png` });
 
     if (await page.isVisible('.item-slot[data-item="rocket"]')) throw new Error('volcano rocket visible in world 1');
 
@@ -1591,9 +1609,9 @@ try {
       );
     }
     await playOnMap(page, 1);
-    await page.waitForSelector('#app[data-screen="game"][data-level="1"]');
-    await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ decay: 1 }));
-    await capture(page, { path: `${OUT}/13d-shop-skip-direct.png` });
+    await tickShown(page, '#app[data-screen="game"][data-level="1"]');
+    await tickUntil(page, (exp) => document.getElementById('app').dataset.items === exp, 'the items in the level', itemsText({ decay: 1 }));
+    await shoot(page, { path: `${OUT}/13d-shop-skip-direct.png` });
     console.log(
       `shop W1: decay+recolor only, bought decay(${PRICES.decay}) -> ${left} coins, recolor(${PRICES.recolor}) rejected, held rocket hidden, reload + ${left} coins skips shop with persisted items`,
     );
@@ -3277,29 +3295,32 @@ try {
     }
   });
 
-  section('27', 'world-themes', 'page', async () => {
+  section('27', 'world-themes', 'frozen', async () => {
     // 27. Level worlds (WORLDS): own background (data-world, CSS) and cube/cannon palette per world.
-    await page.setViewportSize(phone.viewport);
+    await resizeFrozen(page, phone.viewport);
     await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: { stars: {} } });
     const listWorld = await page.getAttribute('#app', 'data-world');
     if (listWorld !== null) throw new Error(`map must not carry a world theme, got ${listWorld}`);
-    await capture(page, { path: `${OUT}/27a-world-map.png` });
+    await shoot(page, { path: `${OUT}/27a-world-map.png` });
 
     // First non-bonus level of each world (bonus levels run a different flow).
     const worlds = PROOF_LEVELS.worlds.map((w, i) => [w.id, PROOF_LEVELS.shopLevels[i]]);
     for (const [world, level] of worlds) {
-      await page.goto(`${BASE}?level=${level}&autoplay=1&speed=16`);
-      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
-      const start = Number(
-        await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
+      await openFrozen(
+        page,
+        `${BASE}?level=${level}&autoplay=1&speed=16`,
+        `#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`,
       );
-      await page.waitForFunction(
+      const start = await tickUntil(page, () => Number(document.getElementById('app')?.dataset.cubes ?? 0), 'cubes');
+      await tickUntil(
+        page,
         (limit) => {
           const n = Number(document.getElementById('app')?.dataset.cubes ?? Infinity);
           return n > 0 && n <= limit;
         },
+        `world ${world} peeled to 85 %`,
         Math.floor(start * 0.85),
-        { timeout: 120000 },
+        120000,
       );
       const look = await page.evaluate(() => {
         const app = document.getElementById('app');
@@ -3310,7 +3331,7 @@ try {
       if (!look.bg.includes('svg') || !look.bg.includes('gradient'))
         throw new Error(`world ${world}: no themed background: ${look.bg.slice(0, 120)}`);
       if (look.cannons.length === 0) throw new Error(`world ${world}: no cannons on the board`);
-      await capture(page, { path: `${OUT}/27${String.fromCharCode(97 + world)}-world${world}-level${level}.png` });
+      await shoot(page, { path: `${OUT}/27${String.fromCharCode(97 + world)}-world${world}-level${level}.png` });
       console.log(`world-themes 27: world ${world} level ${level}: bg-top ${look.top}, cannons ${[...new Set(look.cannons)].join(' ')}`);
     }
     // Cannon colors come from the world palette (checked against src/core/palette.ts in tests/app.test.ts).
@@ -4120,9 +4141,9 @@ try {
     );
   });
 
-  section('31', 'fun-motifs', 'page', async () => {
+  section('31', 'fun-motifs', 'frozen', async () => {
     // 31. Fun world motifs (flower W1, cactus W2, penguin W3, volcano W4) + Piñata core uncovered.
-    await page.setViewportSize(phone.viewport);
+    await resizeFrozen(page, phone.viewport);
     const motifs = [
       [1, 20, '31a-w1-flower.png'],
       [2, 34, '31b-w2-cactus.png'],
@@ -4130,27 +4151,21 @@ try {
       [4, 79, '31d-w4-volcano.png'],
     ];
     for (const [world, level, file] of motifs) {
-      await page.goto(`${BASE}?level=${level}`);
-      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
-      const cubes = Number(
-        await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
-      );
+      await openFrozen(page, `${BASE}?level=${level}`, `#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
+      const cubes = await tickUntil(page, () => Number(document.getElementById('app')?.dataset.cubes ?? 0), 'cubes');
       if (cubes <= 0) throw new Error(`fun-motifs 31: W${world} L${level} rendered 0 cubes`);
-      await page.waitForTimeout(250);
-      await capture(page, { path: `${OUT}/${file}` });
+      await tick(page, 250);
+      await shoot(page, { path: `${OUT}/${file}` });
       console.log(`fun-motifs 31: W${world} L${level} (${file}) cubes=${cubes}`);
     }
 
     // Piñata: capture full form at start, then peel all shell cannons. When all 4 front cannons have the core
     // color, dig by placing one and swiping it down (discard) so the core stands alone and intact.
     const pinataId = PROOF_LEVELS.pinata;
-    await page.goto(`${BASE}?level=${pinataId}&speed=8`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${pinataId}"]`);
-    const startCubes = Number(
-      await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
-    );
-    await page.waitForTimeout(250);
-    await capture(page, { path: `${OUT}/31e-pinata-start.png` });
+    await openFrozen(page, `${BASE}?level=${pinataId}&speed=8`, `#app[data-screen="game"][data-level="${pinataId}"]`);
+    const startCubes = await tickUntil(page, () => Number(document.getElementById('app')?.dataset.cubes ?? 0), 'cubes');
+    await tick(page, 250);
+    await shoot(page, { path: `${OUT}/31e-pinata-start.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata full start (31e-pinata-start.png) cubes=${startCubes}`);
     const core = PROOF_LEVELS.pinataCore;
     const swipeSlotDown = async (slotIdx) => {
@@ -4163,8 +4178,7 @@ try {
       await page.mouse.move(cx, cy + 75, { steps: 3 });
       await page.mouse.up();
     };
-    const deadline = Date.now() + 90000;
-    while (Date.now() < deadline) {
+    for (let turn = 0; turn < 3000; turn++) {
       const state = await page.evaluate((hex) => {
         const app = document.getElementById('app');
         const cubes = Number(app?.dataset.cubes ?? Infinity);
@@ -4217,47 +4231,44 @@ try {
           continue;
         }
       }
-      await page.waitForTimeout(30);
+      await tick(page, 30);
     }
     const peeledCubes = Number(await page.getAttribute('#app', 'data-cubes'));
     // Core cannons fire a few shots before the swipe throws them out, so part of the core may be gone.
     if (peeledCubes < core.cubes * 0.4 || peeledCubes > core.cubes * 1.05) {
       throw new Error(`fun-motifs 31: L${pinataId} expected the core (${core.cubes} cubes), got ${peeledCubes}/${startCubes}`);
     }
-    await capture(page, { path: `${OUT}/31f-pinata-core.png` });
+    await shoot(page, { path: `${OUT}/31f-pinata-core.png` });
     console.log(`fun-motifs 31: L${pinataId} pinata peeled ${startCubes} -> ${peeledCubes} cubes (31f-pinata-core.png)`);
   });
 
-  section('32', 'puzzle-niches', 'page', async () => {
+  section('32', 'puzzle-niches', 'frozen', async () => {
     // 32. Niche puzzle levels: before tilting (default 28°), inner niche color is hidden;
     // after tilting to MAX_TILT (70°), inner niche floor/color is clearly visible.
-    await page.setViewportSize(phone.viewport);
+    await resizeFrozen(page, phone.viewport);
     const nicheCases = [
       [3, 65, '32a-l65-atrium-flat.png', '32b-l65-atrium-tilted.png'],
       [3, 69, '32c-l69-chalice-flat.png', '32d-l69-chalice-tilted.png'],
       [3, 64, '32e-l64-pavilion-flat.png', '32f-l64-pavilion-tilted.png'],
     ];
     for (const [world, level, flatFile, tiltedFile] of nicheCases) {
-      await page.goto(`${BASE}?level=${level}`);
-      await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
-      const cubes = Number(
-        await (await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.cubes ?? 0) || null)).jsonValue(),
-      );
+      await openFrozen(page, `${BASE}?level=${level}`, `#app[data-screen="game"][data-level="${level}"][data-world="${world}"]`);
+      const cubes = await tickUntil(page, () => Number(document.getElementById('app')?.dataset.cubes ?? 0), 'cubes');
       if (cubes <= 0) throw new Error(`puzzle-niches 32: L${level} rendered 0 cubes`);
-      await page.waitForTimeout(250);
+      await tick(page, 250);
       const flatTilt = Number(await page.getAttribute('#app', 'data-tilt'));
       if (Math.abs(flatTilt) > 0.05) throw new Error(`puzzle-niches 32: L${level} expected flat tilt ~0, got ${flatTilt}`);
-      await capture(page, { path: `${OUT}/${flatFile}` });
+      await shoot(page, { path: `${OUT}/${flatFile}` });
 
       // Drag downward to tilt to MAX_TILT (~0.733 rad, 70° effective elevation).
       await page.mouse.move(180, 220);
       await page.mouse.down();
       for (let i = 1; i <= 12; i++) await page.mouse.move(180, 220 + i * 20);
       await page.mouse.up();
-      await page.waitForTimeout(250);
+      await tick(page, 250);
       const highTilt = Number(await page.getAttribute('#app', 'data-tilt'));
       if (highTilt < 0.7) throw new Error(`puzzle-niches 32: L${level} expected tilt >= 0.7 rad, got ${highTilt}`);
-      await capture(page, { path: `${OUT}/${tiltedFile}` });
+      await shoot(page, { path: `${OUT}/${tiltedFile}` });
       console.log(
         `puzzle-niches 32: W${world} L${level} cubes=${cubes} tilt ${flatTilt.toFixed(2)} -> ${highTilt.toFixed(2)} (${flatFile}, ${tiltedFile})`,
       );

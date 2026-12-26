@@ -5551,7 +5551,7 @@ try {
     }
   });
 
-  section('52', 'mechanic-pulse', 'page', async () => {
+  section('52', 'mechanic-pulse', 'frozen', async () => {
     // 52: after the intro cards the cells of each new mechanic pulse for 2 s with a speech bubble; once per mechanic. Fresh storage.
     const must = (cond, msg) => {
       if (!cond) throw new Error(`mechanic-pulse 52: ${msg}`);
@@ -5563,28 +5563,29 @@ try {
     const run = async (width, height, tag) => {
       const ctx = await newContext({ ...phone, viewport: { width, height } });
       await seedStorageVersion(ctx);
-      const p = watch(await ctx.newPage());
+      const p = await newFrozenPage(ctx);
       try {
         await p.goto(BASE);
         await p.evaluate(() => {
           localStorage.clear();
           localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
         });
-        await p.goto(`${BASE}?level=${pulseLevel}&speed=0.5`);
-        await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+        await openFrozen(p, `${BASE}?level=${pulseLevel}&speed=0.5`, '.info-dialog .mech-card[data-mechanic="lock-stone"]');
         must((await data(p, 'pulse')) === '', 'pulse before the card is confirmed');
         await p.click('.mech-ok');
-        await p.waitForSelector('.info-dialog', { state: 'detached' });
-        await p.waitForFunction(
+        await tickGone(p, '.info-dialog');
+        await tickUntil(
+          p,
           () => {
             const d = document.getElementById('app')?.dataset;
             return d?.pulse === 'lock-stone' && Number(d.pulseProgress) >= 0.48 && Number(d.pulseProgress) <= 0.53;
           },
-          undefined,
-          { timeout: 15000, polling: 30 },
+          'half of the lock-stone pulse',
+          null,
+          15000,
         );
         await p.evaluate(() => window.__pulseForce(1));
-        await p.waitForTimeout(80);
+        await tick(p, 80);
         const cells = Number(await data(p, 'pulseCells'));
         const bubble = await data(p, 'pulseBubble');
         must(cells > 0, `no pulsing cells (${cells})`);
@@ -5683,7 +5684,7 @@ try {
         await p.evaluate(() => window.__redraw());
         const onPng = await p.screenshot();
         await p.evaluate(() => window.__pulseForce(0));
-        await p.waitForTimeout(80);
+        await tick(p, 80);
         await p.evaluate(() => window.__redraw());
         const offPng = await p.screenshot();
         await p.evaluate(() => {
@@ -5696,20 +5697,22 @@ try {
         );
         must(lumaOn - lumaOff >= PULSE_MIN_LUMA_DIFF, `glow contrast too low: ${(lumaOn - lumaOff).toFixed(1)} < ${PULSE_MIN_LUMA_DIFF}`);
         await p.evaluate(() => window.__pulseForce(1));
-        await p.waitForTimeout(80);
-        await capture(p, { path: `${OUT}/52-${tag}-pulse-lock-stone.png` });
+        await tick(p, 80);
+        await shoot(p, { path: `${OUT}/52-${tag}-pulse-lock-stone.png` });
         await p.evaluate(() => window.__pulseForce(null));
         const releaseTick = Number(await data(p, 'tick'));
         console.log(
           `mechanic-pulse 52 ${tag}: pulse ${cells} cells, bubble "${bubble}" at ${box.x},${box.y} ${box.w}x${box.h}, ${box.rings} bright rings, clear of HUD/item bar/lanes/board`,
         );
-        await p.waitForFunction(
+        await tickUntil(
+          p,
           () => {
             const d = document.getElementById('app')?.dataset;
             return d?.pulse === '';
           },
-          undefined,
-          { timeout: 15000, polling: 20 },
+          'the end of the pulse',
+          null,
+          15000,
         );
         const endTick = Number(await data(p, 'tick'));
         const left = endTick - releaseTick;
@@ -5717,8 +5720,8 @@ try {
         must((await p.locator('.pulse-bubble:visible').count()) === 0, 'bubble still visible after the pulse');
         console.log(`mechanic-pulse 52 ${tag}: pulse ended ${left} ticks after the peak, bubble gone`);
         await p.reload();
-        await p.waitForSelector(`#app[data-screen="game"][data-level="${pulseLevel}"]`);
-        await p.waitForTimeout(1200);
+        await tickShown(p, `#app[data-screen="game"][data-level="${pulseLevel}"]`);
+        await tick(p, 1200);
         must(
           (await data(p, 'pulse')) === '' && (await p.locator('.pulse-bubble:visible, .pulse-ring:visible').count()) === 0,
           'pulse after reload',
@@ -5734,7 +5737,7 @@ try {
     await run(1024, 768, '1024x768');
   });
 
-  section('53', 'mechanic-card-icons', 'page', async () => {
+  section('53', 'mechanic-card-icons', 'frozen', async () => {
     // 53: mechanic symbols on the level card of the map (max 3 + "+N", new = highlighted) and the shop row "Neu in diesem Level:".
     // Own contexts: empty seen list, wallet with coins (shop opens), unlock-all (tiles open).
     const must = (cond, msg) => {
@@ -5743,7 +5746,7 @@ try {
     const open = async (viewport, seen) => {
       const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
-      const p = watch(await ctx.newPage());
+      const p = await newFrozenPage(ctx);
       await p.goto(BASE);
       await p.evaluate((seenValue) => {
         localStorage.clear();
@@ -5792,10 +5795,10 @@ try {
     };
     const clipCard = async (p, levelId, path) => {
       await selectOnMap(p, levelId);
-      await p.waitForTimeout(150);
+      await tick(p, 150);
       const b = await p.locator('.map-card').boundingBox();
       const vw = p.viewportSize().width;
-      await capture(p, { path, clip: { x: 0, y: Math.max(0, b.y - 60), width: vw, height: b.height + 70 } });
+      await shoot(p, { path, clip: { x: 0, y: Math.max(0, b.y - 60), width: vw, height: b.height + 70 } });
     };
 
     for (const [tag, viewport] of [
@@ -5852,7 +5855,7 @@ try {
 
         // Shop before the first lockStones level.
         await playOnMap(p, PROOF_LEVELS.lockStones);
-        await p.waitForSelector('#app[data-screen="shop"] .shop-fresh');
+        await tickShown(p, '#app[data-screen="shop"] .shop-fresh');
         const shop = await p.evaluate(() => {
           const row = document.querySelector('.shop-fresh').getBoundingClientRect();
           const title = document.querySelector('.shop-title').getBoundingClientRect();
@@ -5872,15 +5875,15 @@ try {
         );
         must(shop.inside && shop.below && shop.above, `${tag} shop row misplaced: ${JSON.stringify(shop)}`);
         console.log(`mechanic-card-icons 53 ${tag} px shop: "${shop.label}" ${shop.items.join(' | ')}, icon ${shop.iconPx.toFixed(0)} px`);
-        await capture(p, { path: `${OUT}/53c-shop-${tag}.png` });
+        await shoot(p, { path: `${OUT}/53c-shop-${tag}.png` });
         if (tag === '412') {
           await p.click('.shop-fresh-item[data-mechanic="lock-stone"]');
-          await p.waitForSelector('.info-dialog .mech-card[data-mechanic="lock-stone"]');
+          await tickShown(p, '.info-dialog .mech-card[data-mechanic="lock-stone"]');
           const seenAfter = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
           must(seenAfter === itemsSeen, `card in shop wrote seen.v1: ${seenAfter}`);
-          await capture(p, { path: `${OUT}/53d-shop-card-${tag}.png` });
+          await shoot(p, { path: `${OUT}/53d-shop-card-${tag}.png` });
           await p.click('.mech-close');
-          await p.waitForSelector('.info-dialog', { state: 'detached' });
+          await tickGone(p, '.info-dialog');
         }
       } finally {
         await c.ctx.close();
@@ -5895,21 +5898,21 @@ try {
       must(r.ids.length === 1 && r.newIds.length === 0, `seen: expected known symbols, got new=${r.newIds}`);
       await clipCard(p, PROOF_LEVELS.lockStones, `${OUT}/53e-card-lock-known-412.png`);
       await playOnMap(p, PROOF_LEVELS.lockStones);
-      await p.waitForSelector('#app[data-screen="shop"]');
+      await tickShown(p, '#app[data-screen="shop"]');
       must((await p.locator('.shop-fresh').count()) === 0, 'shop row still shown after "seen"');
-      await capture(p, { path: `${OUT}/53f-shop-known-412.png` });
+      await shoot(p, { path: `${OUT}/53f-shop-known-412.png` });
       console.log('mechanic-card-icons 53 seen=*: symbols known (no highlight), shop row gone');
     } finally {
       await k.ctx.close();
     }
   });
 
-  section('45', 'mechanic-intro', 'page', async () => {
+  section('45', 'mechanic-intro', 'frozen', async () => {
     // 45: intro cards on first sight of a mechanic, lexicon, HUD info button, trigger toasts. Own contexts: fresh storage, no "all seen" seed.
     const fresh = async (viewport) => {
       const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
-      const p = watch(await ctx.newPage());
+      const p = await newFrozenPage(ctx);
       await p.goto(BASE);
       await p.evaluate(() => {
         localStorage.clear();
@@ -5950,50 +5953,49 @@ try {
     const a = await fresh(phone.viewport);
     try {
       const p = a.p;
-      await p.goto(`${BASE}?level=${introLevel}`);
-      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="drill"]');
-      await p.waitForTimeout(400);
+      await openFrozen(p, `${BASE}?level=${introLevel}`, '.info-dialog .mech-card[data-mechanic="drill"]');
+      await tick(p, 400);
       const t0 = await tickOf(p);
-      await p.waitForTimeout(500);
+      await tick(p, 500);
       const paused = await p.evaluate(() => document.getElementById('app')?.dataset.paused);
       must(
         (await tickOf(p)) === t0 && paused === 'true',
         `game must stand still behind the card (tick ${t0} -> ${await tickOf(p)}, paused=${paused})`,
       );
-      await capture(p, { path: `${OUT}/45a-intro-drill.png` });
+      await shoot(p, { path: `${OUT}/45a-intro-drill.png` });
 
       await p.click('.mech-ok'); // next card: rocket cube
-      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="rocket-cube"]');
-      await capture(p, { path: `${OUT}/45a2-intro-rocket-cube.png` });
+      await tickShown(p, '.info-dialog .mech-card[data-mechanic="rocket-cube"]');
+      await shoot(p, { path: `${OUT}/45a2-intro-rocket-cube.png` });
       await p.click('.mech-ok');
-      await p.waitForSelector('.info-dialog', { state: 'detached' });
+      await tickGone(p, '.info-dialog');
       const t1 = await tickOf(p);
-      await p.waitForFunction((t) => Number(document.getElementById('app')?.dataset.tick) > t + 20, t1, { timeout: 10000 });
+      await tickUntil(p, (t) => Number(document.getElementById('app')?.dataset.tick) > t + 20, 'the game running again', t1, 10000);
       const seen = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
       must(seen === '["drill","rocket-cube"]', `seen.v1 after both cards: ${seen}`);
-      await capture(p, { path: `${OUT}/45b-running-after-ok.png` });
+      await shoot(p, { path: `${OUT}/45b-running-after-ok.png` });
 
       await p.reload();
-      await p.waitForSelector(`#app[data-screen="game"][data-level="${introLevel}"]`);
-      await p.waitForTimeout(600);
+      await tickShown(p, `#app[data-screen="game"][data-level="${introLevel}"]`);
+      await tick(p, 600);
       must((await p.locator('.info-dialog').count()) === 0, 'card shown again after reload');
       const r1 = await tickOf(p);
-      await p.waitForTimeout(300);
+      await tick(p, 300);
       must((await tickOf(p)) > r1, 'level must run after reload without card');
-      await capture(p, { path: `${OUT}/45b-after-reload-no-card.png` });
+      await shoot(p, { path: `${OUT}/45b-after-reload-no-card.png` });
 
       // 45c: lexicon in settings, then the HUD "i" (also pauses).
       await p.click('.game .settings-btn');
       await p.click('.settings-lexicon');
-      await p.waitForSelector('.mech-lexicon .mech-card');
+      await tickShown(p, '.mech-lexicon .mech-card');
       const lex = await p.evaluate(() => [...document.querySelectorAll('.mech-lexicon .mech-card')].map((c) => c.dataset.mechanic));
       must(lex.join() === 'drill,rocket-cube', `lexicon cards ${lex}`);
-      await capture(p, { path: `${OUT}/45c-lexicon.png` });
+      await shoot(p, { path: `${OUT}/45c-lexicon.png` });
       await p.click('.mech-close');
       await p.click('.info-btn');
-      await p.waitForSelector('.mech-info .mech-card[data-mechanic="drill"]');
+      await tickShown(p, '.mech-info .mech-card[data-mechanic="drill"]');
       must((await p.evaluate(() => document.getElementById('app')?.dataset.paused)) === 'true', 'info dialog must pause');
-      await capture(p, { path: `${OUT}/45c-hud-info.png` });
+      await shoot(p, { path: `${OUT}/45c-hud-info.png` });
       await p.click('.mech-close');
       console.log('mechanic-intro 45a-45c: card pauses, Verstanden runs, no card after reload, lexicon and HUD info ok');
     } finally {
@@ -6004,28 +6006,27 @@ try {
     const c = await fresh({ width: 360, height: 780 });
     try {
       const p = c.p;
-      await p.goto(`${BASE}?level=${introLevel}`);
-      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="drill"]');
+      await openFrozen(p, `${BASE}?level=${introLevel}`, '.info-dialog .mech-card[data-mechanic="drill"]');
       const card = await layoutCheck(p, '.mech-dialog', []);
       must(!card.missing && card.inside, `intro card outside the 360 px screen: ${JSON.stringify(card)}`);
-      await capture(p, { path: `${OUT}/45e-360-intro-card.png` });
+      await shoot(p, { path: `${OUT}/45e-360-intro-card.png` });
       await p.click('.mech-ok');
       await p.click('.mech-ok');
-      await p.waitForSelector('.info-dialog', { state: 'detached' });
+      await tickGone(p, '.info-dialog');
       const info = await layoutCheck(p, '.info-btn', ['.hud-back', '.hud-mid', '.hud-stars', '.settings-btn']);
       must(!info.missing && info.inside && info.hits.length === 0, `360 px info button overlaps: ${JSON.stringify(info)}`);
       await p.click('.game .settings-btn');
       await p.click('.settings-lexicon');
-      await p.waitForSelector('.mech-lexicon .mech-card');
+      await tickShown(p, '.mech-lexicon .mech-card');
       const lex = await layoutCheck(p, '.mech-dialog', []);
       must(!lex.missing && lex.inside, `lexicon outside the 360 px screen: ${JSON.stringify(lex)}`);
-      await capture(p, { path: `${OUT}/45e-360-lexicon.png` });
+      await shoot(p, { path: `${OUT}/45e-360-lexicon.png` });
       console.log('mechanic-intro 45e: 360 px card, info button and lexicon fit');
     } finally {
       await c.ctx.close();
     }
 
-    // 45d/45e toast: level 5 (Farb-Combo) under autoplay with a fake clock, so the screenshot catches the toast.
+    // 45d/45e toast: level 5 (Farb-Combo) under autoplay, stepped until the toast shows.
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
       [{ width: 360, height: 780 }, '360'],
@@ -6033,24 +6034,21 @@ try {
       const t = await fresh(viewport);
       try {
         const p = t.p;
-        await p.clock.install({ time: 0 });
-        await p.goto(`${BASE}?level=${comboLevel}&autoplay=1&speed=8`);
-        await p.waitForSelector(`#app[data-screen="game"][data-level="${comboLevel}"]`);
+        await openFrozen(p, `${BASE}?level=${comboLevel}&autoplay=1&speed=8`, `#app[data-screen="game"][data-level="${comboLevel}"]`);
         must((await p.locator('.info-dialog').count()) === 0, 'autoplay must not show cards');
-        await pauseClock(p);
         let text = '';
         for (let i = 0; i < 600 && !text; i++) {
-          await p.clock.runFor(100);
+          await tick(p, 100);
           text = await p.evaluate(() => {
             const el = document.querySelector('.mech-toast');
             return el && !el.hidden ? (el.textContent ?? '') : '';
           });
         }
         must(/^Combo ×\d$/.test(text), `expected a "Combo ×n" toast, got "${text}"`);
-        await p.clock.runFor(30);
+        await tick(p, 30);
         const box = await layoutCheck(p, '.mech-toast', toastAvoid);
         must(!box.missing && box.inside && box.hits.length === 0, `${tag} px toast overlaps: ${JSON.stringify(box)}`);
-        await capture(p, { path: `${OUT}/45${tag === '412' ? 'd' : 'e'}-toast-${tag}.png` });
+        await shoot(p, { path: `${OUT}/45${tag === '412' ? 'd' : 'e'}-toast-${tag}.png` });
         console.log(`mechanic-intro 45 toast ${tag} px: "${text}" clear of HUD, item bar, slots and rows`);
       } finally {
         await t.ctx.close();
@@ -6061,18 +6059,18 @@ try {
     const f = await fresh(phone.viewport);
     try {
       await f.p.goto(`${BASE}?level=${introLevel}&autoplay=1`);
-      await f.p.waitForSelector(`#app[data-screen="game"][data-level="${introLevel}"]`);
-      await f.p.waitForTimeout(500);
+      await tickShown(f.p, `#app[data-screen="game"][data-level="${introLevel}"]`);
+      await tick(f.p, 500);
       must((await f.p.locator('.info-dialog').count()) === 0, 'autoplay showed a card');
       must((await f.p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'))) === null, 'autoplay wrote seen.v1');
-      await capture(f.p, { path: `${OUT}/45f-autoplay-no-card.png` });
+      await shoot(f.p, { path: `${OUT}/45f-autoplay-no-card.png` });
       console.log('mechanic-intro 45f: autoplay URL without card');
     } finally {
       await f.ctx.close();
     }
   });
 
-  section('56', 'color-symbols', 'page', async () => {
+  section('56', 'color-symbols', 'frozen', async () => {
     const GLYPH_NAMES = ['circle', 'triangle', 'square', 'diamond', 'star', 'plus'];
     const ctx = await newContext({ ...phone });
     await ctx.addInitScript((v) => {
@@ -6080,14 +6078,10 @@ try {
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
       localStorage.setItem('color-cannons.tutorial.v1', 'done');
     }, PROOF_LEVELS.storageVersion);
-    const p = await ctx.newPage();
-    p.on('pageerror', (e) => errors.push(`color-symbols pageerror: ${e.message}`));
-    p.on('console', (m) => m.type() === 'error' && errors.push(`color-symbols console: ${m.text()}`));
+    const p = await newFrozenPage(ctx);
     const readPerf = async () => {
       // Without draws the overlay reports 0 calls, and comparing two such readings would check nothing.
-      await p.waitForFunction(() => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, null, {
-        timeout: 15000,
-      });
+      await tickDrawn(p);
       return p.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
     };
     const checkCannons = async (expectOn) =>
@@ -6120,10 +6114,9 @@ try {
 
     try {
       // 56a: L1 phone with color symbols ON (default); measure perf while idle so cube count stays constant.
-      await p.goto(`${BASE}?level=1&perf=1`);
-      await p.waitForSelector('#app[data-screen="game"][data-level="1"]');
+      await openFrozen(p, `${BASE}?level=1&perf=1`, '#app[data-screen="game"][data-level="1"]');
       await setLiveRender(p);
-      await p.waitForTimeout(350);
+      await tick(p, 350);
       const perfOn = await readPerf();
       const attrOn = await p.getAttribute('#app', 'data-color-symbols');
       if (attrOn !== 'true') throw new Error(`expected data-color-symbols="true", got ${attrOn}`);
@@ -6134,7 +6127,7 @@ try {
 
       // 56b: Toggle Farbsymbole OFF while still idle -> immediately removes cannon & cube symbols, draw calls & tris unchanged.
       await p.tap('.game .settings-btn');
-      await p.waitForSelector('.settings-dialog');
+      await tickShown(p, '.settings-dialog');
       const toggle = p.locator('.settings-toggle[data-setting="colorSymbols"]');
       if ((await toggle.getAttribute('aria-checked')) !== 'true') {
         throw new Error('expected colorSymbols toggle default true');
@@ -6144,8 +6137,8 @@ try {
         throw new Error('colorSymbols toggle did not switch off');
       }
       await p.tap('.settings-close');
-      await p.waitForSelector('.settings-dialog', { state: 'detached' });
-      await p.waitForTimeout(350);
+      await tickGone(p, '.settings-dialog');
+      await tick(p, 350);
       const attrOff = await p.getAttribute('#app', 'data-color-symbols');
       if (attrOff !== 'false') throw new Error(`expected data-color-symbols="false", got ${attrOff}`);
       const cannonsOff = await checkCannons(false);
@@ -6158,34 +6151,33 @@ try {
       if (perfOn.calls !== perfOff.calls || perfOn.triangles !== perfOff.triangles) {
         throw new Error(`perf changed when toggling symbols: on=${JSON.stringify(perfOn)} off=${JSON.stringify(perfOff)}`);
       }
-      await capture(p, { path: `${OUT}/56b-color-symbols-l1-off.png` });
+      await shoot(p, { path: `${OUT}/56b-color-symbols-l1-off.png` });
 
       // Persists across reload.
       await p.reload();
-      await p.waitForSelector('#app[data-screen="game"][data-level="1"]');
+      await tickShown(p, '#app[data-screen="game"][data-level="1"]');
       if ((await p.getAttribute('#app', 'data-color-symbols')) !== 'false') {
         throw new Error('colorSymbols=false did not persist across reload');
       }
 
       // Re-enable Farbsymbole, tap one front cannon so 56a shows symbols on both active slot & waiting rows + cubes.
       await p.tap('.game .settings-btn');
-      await p.waitForSelector('.settings-dialog');
+      await tickShown(p, '.settings-dialog');
       await p.tap('.settings-toggle[data-setting="colorSymbols"]');
       await p.tap('.settings-close');
-      await p.waitForSelector('.settings-dialog', { state: 'detached' });
+      await tickGone(p, '.settings-dialog');
       await p.tap('.row-front .cell .cannon');
-      await p.waitForSelector('.slot .cannon');
-      await p.waitForTimeout(350);
+      await tickShown(p, '.slot .cannon');
+      await tick(p, 350);
       const cannonsOn = await checkCannons(true);
       if (cannonsOn.count === 0 || cannonsOn.bad.length > 0) {
         throw new Error(`L1 cannon symbols failed: ${JSON.stringify(cannonsOn)}`);
       }
-      await capture(p, { path: `${OUT}/56a-color-symbols-l1-on.png` });
+      await shoot(p, { path: `${OUT}/56a-color-symbols-l1-on.png` });
 
       // 56c: Large level (>= 20 cubes edge): cubes below threshold have no symbols, cannons still do.
-      await p.goto(`${BASE}?level=${PROOF_LEVELS.largeLevel}`);
-      await p.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.largeLevel}"]`);
-      await p.waitForTimeout(300);
+      await openFrozen(p, `${BASE}?level=${PROOF_LEVELS.largeLevel}`, `#app[data-screen="game"][data-level="${PROOF_LEVELS.largeLevel}"]`);
+      await tick(p, 300);
       const cubesLarge = await p.evaluate(() => window.__cubeSymbols?.());
       if (!cubesLarge?.enabled || cubesLarge.active || cubesLarge.cubePx >= cubesLarge.minPx || cubesLarge.withSymbol !== 0) {
         throw new Error(`L${PROOF_LEVELS.largeLevel} cubes expected below threshold, got ${JSON.stringify(cubesLarge)}`);
@@ -6194,7 +6186,7 @@ try {
       if (cannonsLarge.count === 0 || cannonsLarge.bad.length > 0) {
         throw new Error(`L${PROOF_LEVELS.largeLevel} cannon symbols failed: ${JSON.stringify(cannonsLarge)}`);
       }
-      await capture(p, { path: `${OUT}/56c-color-symbols-large-below-threshold.png` });
+      await shoot(p, { path: `${OUT}/56c-color-symbols-large-below-threshold.png` });
       console.log(
         `color-symbols 56: L1 on=${cubesOn.withSymbol}/${cubesOn.total} (${cubesOn.cubePx}px, ${perfOn.calls} calls, ${perfOn.triangles} tris), off=0, L${PROOF_LEVELS.largeLevel}=${cubesLarge.cubePx}px (<${cubesLarge.minPx}px) -> 0 cube symbols`,
       );
@@ -6203,16 +6195,14 @@ try {
     }
   });
 
-  section('58', 'hidden-back-row', 'page', async () => {
+  section('58', 'hidden-back-row', 'frozen', async () => {
     const ctx = await newContext({ ...phone });
     await ctx.addInitScript((v) => {
       localStorage.setItem('color-cannons.storage', String(v));
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
       localStorage.setItem('color-cannons.tutorial.v1', 'done');
     }, PROOF_LEVELS.storageVersion);
-    const p = await ctx.newPage();
-    p.on('pageerror', (e) => errors.push(`hidden-back-row pageerror: ${e.message}`));
-    p.on('console', (m) => m.type() === 'error' && errors.push(`hidden-back-row console: ${m.text()}`));
+    const p = await newFrozenPage(ctx);
     const inspectRows = () =>
       p.evaluate(() => {
         const read = (sel) =>
@@ -6245,26 +6235,25 @@ try {
     };
     try {
       const id = PROOF_LEVELS.hiddenBackRow;
-      await p.goto(`${BASE}?level=${id}`);
-      await p.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
-      await p.waitForTimeout(350);
+      await openFrozen(p, `${BASE}?level=${id}`, `#app[data-screen="game"][data-level="${id}"]`);
+      await tick(p, 350);
       const before = await inspectRows();
       assertState(before, `L${id} initial`);
-      await capture(p, { path: `${OUT}/58a-hidden-back-row.png` });
+      await shoot(p, { path: `${OUT}/58a-hidden-back-row.png` });
 
       await p.tap('.row-front .cell .cannon');
-      await p.waitForSelector('.slot .cannon');
-      await p.waitForTimeout(450);
+      await tickShown(p, '.slot .cannon');
+      await tick(p, 450);
       const after = await inspectRows();
       assertState(after, `L${id} after advance`);
-      await capture(p, { path: `${OUT}/58b-hidden-back-row-revealed.png` });
+      await shoot(p, { path: `${OUT}/58b-hidden-back-row-revealed.png` });
       console.log(`hidden-back-row 58: L${id} front=${before.front.length} visible, back=${before.back.length} "?", advance reveals front`);
     } finally {
       await ctx.close();
     }
   });
 
-  section('59', 'clam', 'page', async () => {
+  section('59', 'clam', 'frozen', async () => {
     const ctx = await newContext({ ...phone });
     // Only the clam card is new (rocket cubes already known).
     await ctx.addInitScript((v) => {
@@ -6272,9 +6261,7 @@ try {
       localStorage.setItem('color-cannons.seen.v1', '["rocket-cube"]');
       localStorage.setItem('color-cannons.tutorial.v1', 'done');
     }, PROOF_LEVELS.storageVersion);
-    const p = await ctx.newPage();
-    p.on('pageerror', (e) => errors.push(`clam pageerror: ${e.message}`));
-    p.on('console', (m) => m.type() === 'error' && errors.push(`clam console: ${m.text()}`));
+    const p = await newFrozenPage(ctx);
     const must = (cond, msg) => {
       if (!cond) throw new Error(`clam 59: ${msg}`);
     };
@@ -6285,39 +6272,46 @@ try {
       });
     try {
       const { id, query } = PROOF_LEVELS.clam;
-      await p.goto(`${BASE}?level=${id}${query}`);
-      await p.waitForSelector('.info-dialog .mech-card[data-mechanic="clam"]');
-      await p.waitForTimeout(400);
+      await openFrozen(p, `${BASE}?level=${id}${query}`, '.info-dialog .mech-card[data-mechanic="clam"]');
+      await tick(p, 400);
       const d0 = await data();
-      await p.waitForTimeout(500);
+      await tick(p, 500);
       const d1 = await data();
       must(d1.tick === d0.tick && d1.paused === 'true', `game must stand still behind the card (tick ${d0.tick} -> ${d1.tick})`);
       const cards = await p.evaluate(() => [...document.querySelectorAll('.info-dialog .mech-card')].map((c) => c.dataset.mechanic));
       must(cards.join() === 'clam', `cards ${cards}`);
-      await capture(p, { path: `${OUT}/59a-intro-clam.png` });
+      await shoot(p, { path: `${OUT}/59a-intro-clam.png` });
       await p.click('.mech-ok');
-      await p.waitForSelector('.info-dialog', { state: 'detached' });
+      await tickGone(p, '.info-dialog');
       const seen = await p.evaluate(() => localStorage.getItem('color-cannons.seen.v1'));
       must(seen === '["rocket-cube","clam"]', `seen.v1 after card: ${seen}`);
 
       // Spielbild after the intro pulse: some clams open, some closed at the same moment.
-      await p.waitForSelector('.pulse-layer', { state: 'hidden', timeout: 10000 });
-      await p.waitForFunction(
+      await tickUntil(
+        p,
+        () => !document.querySelector('.pulse-layer')?.checkVisibility({ visibilityProperty: true }),
+        'the end of the intro pulse',
+        null,
+        10000,
+      );
+      await tickUntil(
+        p,
         () => {
           const d = document.getElementById('app')?.dataset ?? {};
           const open = Number(d.clamsOpen);
           return Number(d.clams) > 0 && open > 0 && open < Number(d.clams) && Number(d.tick) > 30;
         },
+        'open and closed clams',
         null,
-        { timeout: 15000 },
+        15000,
       );
       const a = await data();
-      await capture(p, { path: `${OUT}/59b-clams-open-closed.png` });
+      await shoot(p, { path: `${OUT}/59b-clams-open-closed.png` });
       // The beat moves on: the open count changes within one beat, without any shot needed.
-      await p.waitForFunction((n) => Number(document.getElementById('app')?.dataset.clamsOpen) !== n, a.open, { timeout: 8000 });
-      await p.waitForFunction(() => document.getElementById('app')?.dataset.mechToast === 'Muschel offen!', null, { timeout: 8000 });
+      await tickUntil(p, (n) => Number(document.getElementById('app')?.dataset.clamsOpen) !== n, 'the next clam beat', a.open, 8000);
+      await tickUntil(p, () => document.getElementById('app')?.dataset.mechToast === 'Muschel offen!', 'the clam toast', null, 8000);
       const b = await data();
-      await capture(p, { path: `${OUT}/59c-clams-later.png` });
+      await shoot(p, { path: `${OUT}/59c-clams-later.png` });
       console.log(
         `clam 59: L${id}${query} card pauses, seen ok; clams=${a.clams} open ${a.open} -> ${b.open} (tick ${a.tick} -> ${b.tick}), toast "${b.toast}"`,
       );

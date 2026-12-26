@@ -26,11 +26,20 @@ class FakeCss extends FakeAnimation {}
 function fakePage(animations: FakeAnimation[]) {
   const page = { now: 0, frames: [] as (() => void)[], animations, window: {} as Record<string, unknown> };
   vi.stubGlobal('window', page.window);
-  vi.stubGlobal('performance', { now: () => page.now });
+  // Only `now`: vitest itself needs the rest of `performance` to report a failing test.
+  vi.spyOn(performance, 'now').mockImplementation(() => page.now);
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => page.frames.push(fn));
   vi.stubGlobal('CSSAnimation', FakeCss);
   vi.stubGlobal('CSSTransition', class {});
-  vi.stubGlobal('Element', { prototype: { animate: () => new FakeAnimation(100) } });
+  // A class, not a plain object: vitest tests `instanceof Element` while it reports a failure.
+  vi.stubGlobal(
+    'Element',
+    class {
+      animate() {
+        return new FakeAnimation(100);
+      }
+    },
+  );
   vi.stubGlobal('document', {
     getAnimations: () => page.animations,
     getElementById: () => null,
@@ -45,7 +54,10 @@ const step = (page: ReturnType<typeof fakePage>, ms: number) => {
   for (const fn of page.frames.splice(0)) fn();
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('installFrozenClock', () => {
   it('pauses the clock before the page loads and ties animations to it', async () => {
@@ -111,6 +123,26 @@ describe('freezeForCapture', () => {
     step(page, 120);
     freezeForCapture(true);
     expect([motion.playState, motion.currentTime, pop.playState]).toEqual(['paused', 120, 'finished']);
+  });
+
+  it('starts clean when the screenshot before failed and was never released', () => {
+    const page = fakePage([]);
+    const styles = new Set<object>();
+    Object.assign(document, {
+      querySelector: () => ({}),
+      createElement: () => {
+        const style = { remove: () => styles.delete(style) };
+        return style;
+      },
+      documentElement: { append: (style: object) => styles.add(style) },
+    });
+    // Like the real overlay: its size reads as 0 while an earlier capture style still hides its text.
+    vi.stubGlobal('getComputedStyle', () => ({ fontSize: styles.size ? '0px' : '12px' }));
+    freezeForCapture(true);
+    freezeForCapture(true);
+    expect([...styles].map((s) => (s as { textContent: string }).textContent.includes('font-size: 12px'))).toEqual([true]);
+    releaseCapture();
+    expect([styles.size, page.window.__proofRelease]).toEqual([0, undefined]);
   });
 
   it('touches nothing when the section steps its animations itself', () => {

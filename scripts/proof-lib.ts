@@ -281,6 +281,8 @@ export function animationsOnFakeClock(): void {
  */
 export function freezeForCapture(settle: boolean): void {
   const w = window as unknown as { __proofSyncAnimations?: () => void; __proofRelease?: () => void };
+  // A screenshot that failed was never released: a retry starts from the untouched page.
+  w.__proofRelease?.();
   const tracked = w.__proofSyncAnimations !== undefined;
   w.__proofSyncAnimations?.();
   const held: Animation[] = [];

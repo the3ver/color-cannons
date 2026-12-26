@@ -6547,6 +6547,8 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       // Layout: the listed elements exist, lie inside the viewport, and their text is not clipped sideways.
       const fits = async (selectors) => {
         const bad = await p.evaluate((list) => {
+          // Autoplay runs on: measure the resting layout, not a cannon in mid-flight.
+          for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
           const out = [];
           for (const sel of list) {
             const el = document.querySelector(sel);

@@ -477,6 +477,35 @@ try {
         localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
       }
     }, PROOF_LEVELS.storageVersion);
+  // ---- frozen clock (`installFrozenClock`) ----
+  // Advance the fake clock without WebGL draws (see `newContext`), so SwiftShader never
+  // queues intermediate frames and no `gl.readPixels` drain is needed. Animations follow this clock.
+  const tick = (p, ms) => p.clock.runFor(ms);
+  /** Advance the page in 50 ms steps until `cond` (evaluated in the page) holds. */
+  const tickUntil = async (p, cond, what, arg, maxMs = 20000) => {
+    for (let t = 0; t <= maxMs; t += 50) {
+      if (await p.evaluate(cond, arg)) return;
+      await tick(p, 50);
+    }
+    throw new Error(`timeout waiting for ${what}`);
+  };
+  // A screenshot waits for a real compositor frame and sometimes stalls behind SwiftShader work. It only
+  // reads state (the fake clock is paused), so a retry after a short timeout is safe.
+  const withTimeout = (promise, ms, what) =>
+    Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms).unref()),
+    ]);
+  const shoot = async (p, opts) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await withTimeout(capture(p, opts), 30000, 'screenshot');
+      } catch (e) {
+        console.log(`[proof] screenshot ${opts.path} attempt ${attempt} failed: ${e.message}`);
+        if (attempt >= 4) throw e;
+      }
+    }
+  };
   // Every section starts from its own context (see the runner at the end), so none depends on what ran before it
   // or on which other sections share its process. `context` and `page` belong to the running 'page' section.
   let context;
@@ -687,34 +716,10 @@ try {
     // The clock stands still while loading: a fixed quarter second draws the first frames.
     await run(250);
   };
-  // Advance the fake clock without WebGL draws (see `newContext`), so SwiftShader never
-  // queues intermediate frames and no `gl.readPixels` drain is needed. Animations follow this clock (`installFrozenClock`).
-  const run = (ms) => gp.clock.runFor(ms);
-  /** Advance the game in 50 ms steps until `cond` (evaluated in the page) holds. */
-  const until = async (cond, what, arg, maxMs = 20000) => {
-    for (let t = 0; t <= maxMs; t += 50) {
-      if (await gp.evaluate(cond, arg)) return;
-      await run(50);
-    }
-    throw new Error(`timeout waiting for ${what}`);
-  };
-  // A screenshot waits for a real compositor frame and sometimes stalls behind SwiftShader work. It only
-  // reads state (the fake clock is paused), so a retry after a short timeout is safe.
-  const withTimeout = (promise, ms, what) =>
-    Promise.race([
-      promise,
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms).unref()),
-    ]);
-  const shot = async (opts) => {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await withTimeout(capture(gp, opts), 30000, 'screenshot');
-      } catch (e) {
-        console.log(`[proof] screenshot ${opts.path} attempt ${attempt} failed: ${e.message}`);
-        if (attempt >= 4) throw e;
-      }
-    }
-  };
+  // Game sections advance their page with the shared clock steps (see `tick`).
+  const run = (ms) => tick(gp, ms);
+  const until = (cond, what, arg, maxMs) => tickUntil(gp, cond, what, arg, maxMs);
+  const shot = (opts) => shoot(gp, opts);
   const app = (key) => gp.evaluate((k) => document.getElementById('app').dataset[k], key);
   const swipeOn = async (selector, dy) => {
     const b = await (await gp.$(selector)).boundingBox();

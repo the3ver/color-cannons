@@ -2056,12 +2056,12 @@ try {
     );
   });
 
-  section('75', 'shop-worlds', 'page', async () => {
+  section('75', 'shop-worlds', 'frozen', async () => {
     // 75. Shop of every world: a card for each of its two items on the first visit, then exactly these two items with
     // their prices. The cards are saved in seen.v1 and never come back. Own context: nothing leaks into later sections.
     const ctx = await newContext(phone);
     await seedSeenAll(ctx);
-    const page = watch(await ctx.newPage());
+    const page = await newFrozenPage(ctx);
     const ids = (sel, key) => page.$$eval(sel, (els, k) => els.map((e) => e.dataset[k]), key);
     try {
       for (const world of PROOF_LEVELS.worlds) {
@@ -2072,24 +2072,24 @@ try {
         await page.reload();
         await waitForMap(page);
         await playOnMap(page, lvl);
-        await page.waitForSelector('#app[data-screen="shop"]', { timeout: 5000 });
+        await tickShown(page, '#app[data-screen="shop"]', 5000);
         for (const [i, id] of want.entries()) {
-          await page.waitForSelector(`.mech-intro .mech-card[data-mechanic="item:${id}"]`);
+          await tickShown(page, `.mech-intro .mech-card[data-mechanic="item:${id}"]`);
           const text = await page.textContent('.mech-intro .mech-text');
           if (!text.includes(String(PRICES[id])) || !text.includes(world.name)) throw new Error(`shop 75: card ${id}: ${text}`);
-          if (i === 0) await capture(page, { path: `${OUT}/18-shop-w${world.id}-card.png` });
+          if (i === 0) await shoot(page, { path: `${OUT}/18-shop-w${world.id}-card.png` });
           await page.click('.mech-ok');
         }
-        await page.waitForSelector('.mech-intro', { state: 'detached' });
+        await tickGone(page, '.mech-intro');
         const items = await ids('.shop-item', 'item');
         if (items.join() !== want.join()) throw new Error(`shop 75: world ${world.id} sells ${items}, want ${want}`);
         const prices = await page.$$eval('.shop-buy-price', (els) => els.map((e) => Number(e.textContent)));
         if (prices.join() !== want.map((id) => PRICES[id]).join()) throw new Error(`shop 75: world ${world.id} prices ${prices}`);
-        await capture(page, { path: `${OUT}/18-shop-w${world.id}.png` });
+        await shoot(page, { path: `${OUT}/18-shop-w${world.id}.png` });
         await page.reload();
         await waitForMap(page);
         await playOnMap(page, lvl);
-        await page.waitForSelector('#app[data-screen="shop"]');
+        await tickShown(page, '#app[data-screen="shop"]');
         if (await page.$('.mech-intro')) throw new Error('shop 75: item card shown a second time');
         console.log(`shop 75: ${world.name} (L${lvl}) sells ${items.map((id, i) => `${id} ${prices[i]}`).join(', ')}, cards once`);
       }
@@ -2582,9 +2582,9 @@ try {
     { width: 1024, height: 768, tag: '1024x768', portrait: false },
     { width: 1280, height: 800, tag: '1280x800', portrait: false },
   ];
-  section('76', 'tablet-list-shop', 'page', async () => {
+  section('76', 'tablet-list-shop', 'frozen', async () => {
     for (const [i, t] of TABLETS.entries()) {
-      await page.setViewportSize({ width: t.width, height: t.height });
+      await resizeFrozen(page, { width: t.width, height: t.height });
       await seedStorage(page, { wallet: { coins: 500, items: {} }, progress: { stars: { 1: 3, 2: 2, 3: 3, 4: 1 } } });
       const layout = await page.evaluate(() => {
         const box = (sel) => document.querySelector(sel).getBoundingClientRect();
@@ -2596,17 +2596,17 @@ try {
         };
       });
       if (!layout.clear || !layout.inside) throw new Error(`map at ${t.tag}: ${JSON.stringify(layout)}`);
-      await capture(page, { path: `${OUT}/22${'abc'[i]}1-tablet-${t.tag}-map.png` });
+      await shoot(page, { path: `${OUT}/22${'abc'[i]}1-tablet-${t.tag}-map.png` });
       await playOnMap(page, 1);
-      await page.waitForSelector('#app[data-screen="shop"]');
+      await tickShown(page, '#app[data-screen="shop"]');
       const shopCols = await page.evaluate(
         () => getComputedStyle(document.querySelector('.shop-items')).gridTemplateColumns.split(' ').length,
       );
       if (shopCols !== 2) throw new Error(`shop at ${t.tag}: ${shopCols} item columns, want 2`);
-      await capture(page, { path: `${OUT}/22${'abc'[i]}2-tablet-${t.tag}-shop.png` });
+      await shoot(page, { path: `${OUT}/22${'abc'[i]}2-tablet-${t.tag}-shop.png` });
       console.log(`tablet ${t.tag}: map clear of header and card, shop 2 columns`);
     }
-    await page.setViewportSize(phone.viewport);
+    await resizeFrozen(page, phone.viewport);
   });
 
   section('22', 'tablet-game', 'game', async () => {
@@ -6418,7 +6418,7 @@ try {
     );
   });
 
-  section('63', 'cube-seams', 'page', async () => {
+  section('63', 'cube-seams', 'frozen', async () => {
     // 63: CUBE_EDGE = 1.0 + 4-way edge plugs seal all seams and corner channels with 0 see-through background pixels.
     const ctx = await newContext(phone);
     await ctx.addInitScript((v) => {
@@ -6426,18 +6426,15 @@ try {
       localStorage.setItem('color-cannons.seen.v1', '["*"]');
       localStorage.setItem('color-cannons.tutorial.v1', 'done');
     }, PROOF_LEVELS.storageVersion);
-    const p = await ctx.newPage();
-    p.on('pageerror', (e) => errors.push(`cube-seams pageerror: ${e.message}`));
-    p.on('console', (m) => m.type() === 'error' && errors.push(`cube-seams console: ${m.text()}`));
+    const p = await newFrozenPage(ctx);
     try {
       const id = PROOF_LEVELS.intro;
-      await p.goto(`${BASE}?level=${id}&perf=1`);
-      await p.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
-      await p.waitForTimeout(400);
+      await openFrozen(p, `${BASE}?level=${id}&perf=1`, `#app[data-screen="game"][data-level="${id}"]`);
+      await tick(p, 400);
       const fullPath = `${OUT}/63a-cube-seams.png`;
       const zoomPath = `${OUT}/63b-cube-seams-zoom.png`;
       const cornerZoomPath = `${OUT}/63c-cube-seams-corner-zoom.png`;
-      await capture(p, { path: fullPath });
+      await shoot(p, { path: fullPath });
       const crop = spawnSync(
         'python3',
         [
@@ -6853,7 +6850,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
   });
 
   // 68: Welt 6 "Weltraum": map section, L126/L138/L150 in-game, and L150 layout across 360x640, 360x700, 412x732, 412x915.
-  section('68', 'world6', 'page', async () => {
+  section('68', 'world6', 'frozen', async () => {
     const must = (cond, msg) => {
       if (!cond) throw new Error(`world6 68: ${msg}`);
     };
@@ -6895,22 +6892,20 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
       localStorage.setItem('color-cannons.unlock-all.v1', '1');
     }, PROOF_LEVELS.storageVersion);
-    const p = await ctx.newPage();
-    p.on('pageerror', (e) => errors.push(`world6 pageerror: ${e.message}`));
-    p.on('console', (m) => m.type() === 'error' && errors.push(`world6 console: ${m.text()}`));
+    const p = await newFrozenPage(ctx);
     try {
       // 68a: map of world 6
       await p.goto(BASE);
       await waitForMap(p);
       must(await showWorld(p, 6), 'world 6 closed');
-      await p.waitForTimeout(200);
+      await tick(p, 200);
       const mapInfo = await p.evaluate(() => ({
         title: document.querySelector('.map-world-name')?.textContent ?? '',
         count: document.querySelectorAll('.map-place:not(.special)').length,
         overflow: document.documentElement.scrollWidth > innerWidth,
       }));
       must(mapInfo.title.includes(w6.name) && mapInfo.count === 25 && !mapInfo.overflow, `map: ${JSON.stringify(mapInfo)}`);
-      await capture(p, { path: `${OUT}/68a-world6-map.png` });
+      await shoot(p, { path: `${OUT}/68a-world6-map.png` });
 
       // 68b-68d: L126, L138, L150 at 412x915
       for (const [id, file] of [
@@ -6918,9 +6913,8 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         [midId, '68c-l138.png'],
         [lastId, '68d-l150.png'],
       ]) {
-        await p.goto(`${BASE}?level=${id}`);
-        await p.waitForSelector(`#app[data-screen="game"][data-level="${id}"][data-world="6"]`);
-        await p.waitForTimeout(300);
+        await openFrozen(p, `${BASE}?level=${id}`, `#app[data-screen="game"][data-level="${id}"][data-world="6"]`);
+        await tick(p, 300);
         await checkLayout(p, `L${id} 412x915`);
         if (id === lastId) {
           const d = await p.evaluate(() => ({
@@ -6929,7 +6923,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
           }));
           must(d.shields >= 3 && d.shieldCells > 0, `L${lastId} shields missing: ${JSON.stringify(d)}`);
         }
-        await capture(p, { path: `${OUT}/${file}` });
+        await shoot(p, { path: `${OUT}/${file}` });
       }
 
       // 68e-68g: L150 layout across the remaining three phone sizes (360x640, 360x700, 412x732)
@@ -6938,10 +6932,10 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         [{ width: 360, height: 700 }, '68f-l150-360x700.png'],
         [{ width: 412, height: 732 }, '68g-l150-412x732.png'],
       ]) {
-        await p.setViewportSize(size);
-        await p.waitForTimeout(250);
+        await resizeFrozen(p, size);
+        await tick(p, 250);
         await checkLayout(p, `L${lastId} ${size.width}x${size.height}`);
-        await capture(p, { path: `${OUT}/${file}` });
+        await shoot(p, { path: `${OUT}/${file}` });
       }
       console.log(`world6 68: ${w6.name} (L${firstId}, L${midId}, L${lastId}) + 4 viewports ok`);
     } finally {
@@ -7070,11 +7064,11 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     }
   });
 
-  section('72', 'world-switch', 'page', async () => {
+  section('72', 'world-switch', 'frozen', async () => {
     // 72. Buy a rocket in the volcano, see it hidden (not lost) in the reef, find it again in the volcano.
     const ctx = await newContext(phone);
     await seedSeenAll(ctx);
-    const page = watch(await ctx.newPage());
+    const page = await newFrozenPage(ctx);
     try {
       const [volcano, reef] = [PROOF_LEVELS.shopLevels[3], PROOF_LEVELS.shopLevels[4]];
       await seedStorage(page, { wallet: { coins: PRICES.rocket, items: {} }, progress: clearedBefore(reef) });
@@ -7090,17 +7084,21 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         await playOnMap(page, level);
       };
       const check = async (name, level, shown, rocket) => {
-        await page.waitForSelector(`#app[data-screen="game"][data-level="${level}"]`);
-        await page.waitForTimeout(600);
+        await tickShown(page, `#app[data-screen="game"][data-level="${level}"]`);
+        await tick(page, 600);
         const got = await bar();
         if (got.shown !== shown.join() || got.rocket !== rocket || got.stock !== 1) throw new Error(`72 ${name}: ${JSON.stringify(got)}`);
-        await capture(page, { path: `${OUT}/72${name}.png` });
+        await shoot(page, { path: `${OUT}/72${name}.png` });
         console.log(`world switch 72${name}: L${level} bar ${got.shown}, rockets in level ${got.rocket}, in wallet ${got.stock}`);
       };
       await enter(volcano);
       await page.click('.shop-buy[data-item="rocket"]');
-      await page.waitForFunction(() => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0');
-      await capture(page, { path: `${OUT}/72a-volcano-shop.png` });
+      await tickUntil(
+        page,
+        () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0',
+        'the balance after the buy',
+      );
+      await shoot(page, { path: `${OUT}/72a-volcano-shop.png` });
       await page.click('.shop-start');
       await check('b-volcano', volcano, PROOF_LEVELS.worldItems[3], '1');
       await enter(reef);
@@ -7112,7 +7110,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     }
   });
 
-  section('70', 'side-scenery', 'page', async () => {
+  section('70', 'side-scenery', 'frozen', async () => {
     const sizes = [
       [360, 640],
       [360, 700],
@@ -7130,15 +7128,14 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'completed' }));
         localStorage.setItem('color-cannons.unlock-all.v1', '1');
       });
-      const p = watch(await ctx.newPage());
+      const p = await newFrozenPage(ctx);
       try {
-        await p.goto(`${BASE}?level=${world.start}`);
-        await p.waitForSelector(`#app[data-screen="game"][data-world="${world.id}"]`);
+        await openFrozen(p, `${BASE}?level=${world.start}`, `#app[data-screen="game"][data-world="${world.id}"]`);
         for (const [width, height] of sizes) {
           const label = `${world.id}-${width}x${height}`;
-          await p.setViewportSize({ width, height });
-          await p.waitForTimeout(300);
-          await capture(p, { path: `${OUT}/70-w${world.id}-${width}x${height}.png`, dpr: 1 });
+          await resizeFrozen(p, { width, height });
+          await tick(p, 300);
+          await shoot(p, { path: `${OUT}/70-w${world.id}-${width}x${height}.png`, dpr: 1 });
           // The shape keeps turning and overlays animate: hide canvas and game UI (their boxes stay and count as covered),
           // then compare the background with and without the side layers.
           await p.evaluate(() => {
@@ -7146,7 +7143,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
           });
           const shot = async () => {
             const path = `${OUT}/70-diff.png`;
-            await capture(p, { path, dpr: 1 });
+            await shoot(p, { path, dpr: 1 });
             return readFileSync(path).toString('base64');
           };
           const withLayers = await shot();

@@ -82,7 +82,13 @@ describe('frozen sections of scripts/proof.mjs', () => {
     '56',
     '58',
     '59',
+    '63',
+    '68',
+    '70',
+    '72',
     '73',
+    '75',
+    '76',
   ])('section %s runs on the frozen clock and waits on it', (id) => {
     const found = blocks.find((b) => b.startsWith(`  section('${id}', `))!;
     // Only the section itself: helpers defined after it may wait for real events.

@@ -12,6 +12,8 @@ import { createServer } from 'vite';
 import {
   acquireLock,
   formatTimings,
+  freezeForCapture,
+  installFrozenClock,
   installProofExitGuard,
   parseOnly,
   parseShard,
@@ -19,6 +21,7 @@ import {
   pickMechanicLevels,
   pickProofLevels,
   planSections,
+  releaseCapture,
   shardCount,
   shardFailures,
   splitShards,
@@ -274,7 +277,10 @@ let browser;
 let pending = [];
 try {
   browser = await timed('browser start', () =>
-    chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'] }),
+    chromium.launch({
+      // Software compositing: the GPU compositor dithers gradients differently from run to run (`proof:diff`).
+      args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-compositing', '--disable-dev-shm-usage'],
+    }),
   );
   browser.on('disconnected', () => exitGuard.onBrowserDisconnected());
   // Checks run at device pixel ratio 1 (a quarter of the pixels for SwiftShader); `capture` switches to 2 for each screenshot.
@@ -298,7 +304,8 @@ try {
   const setLiveRender = (p, on = true) => p.evaluate((live) => window.__setSkipRender(!live), on);
   // Evidence screenshots at device pixel ratio 2 (824 px wide at 412 CSS px). Playwright fixes the ratio per context,
   // so switch it over CDP for the capture only, redraw the canvas without advancing time (`__redraw`), and clear the override again.
-  // Page coordinates (`clip`) stay CSS pixels. `animations: 'disabled'` finishes running animations first.
+  // Page coordinates (`clip`) stay CSS pixels. Animations are settled first (`freezeForCapture`), so two runs give
+  // the same pixels; `animations: 'keep'` for a section that steps them itself to show one mid-way.
   const cdpSessions = new WeakMap();
   // One capture per page at a time: a capture that timed out in `shot` keeps running, and a retry that overlaps it
   // sets and clears the DPR override in between, which left the page laid out at 824x1830.
@@ -308,7 +315,7 @@ try {
     lastCapture.set(p, next);
     return next;
   };
-  const captureNow = async (p, { path, clip, animations, dpr = 2 } = {}) => {
+  const captureNow = async (p, { path, clip, animations = 'settle', dpr = 2 } = {}) => {
     if (!cdpSessions.has(p)) cdpSessions.set(p, await p.context().newCDPSession(p));
     const cdp = cdpSessions.get(p);
     const { width, height } = p.viewportSize();
@@ -336,12 +343,20 @@ try {
           dontSetVisibleSize: true,
         });
       }
-      await p.evaluate((finish) => {
-        if (finish) for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations !== Infinity) a.finish();
+      await p.evaluate(freezeForCapture, animations !== 'keep');
+      // Chromium reuses tiles rastered earlier, with edges that depend on when that happened: throw one screenshot of
+      // the hidden page away, so the real one is rastered from scratch.
+      await p.evaluate(() => {
+        document.body.style.visibility = 'hidden';
+      });
+      await cdp.send('Page.captureScreenshot', { format: 'png' });
+      await p.evaluate(() => {
+        document.body.style.visibility = '';
         window.__redraw?.();
-      }, animations === 'disabled');
+      });
       const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
       writeFileSync(path, Buffer.from(data, 'base64'));
+      await p.evaluate(releaseCapture);
     } catch (err) {
       captureFailed = true;
       throw err;
@@ -656,7 +671,7 @@ try {
     gameContext = await newContext(phone);
     await seedSeenAll(gameContext);
     gp = watch(await gameContext.newPage());
-    await gp.clock.install({ time: 0 });
+    await installFrozenClock(gp);
   };
   const closeGame = async () => {
     await gameContext?.close();
@@ -666,27 +681,12 @@ try {
   const load = async (query) => {
     await gp.goto(`${BASE}${query}`);
     await gp.waitForSelector('#app[data-screen="game"]');
-    await pauseClock(gp);
+    // The clock stands still while loading: a fixed quarter second draws the first frames.
+    await run(250);
   };
   // Advance the fake clock without WebGL draws (see `newContext`), so SwiftShader never
-  // queues intermediate frames and no `gl.readPixels` drain is needed. Running WAAPI animations (card FLIPs,
-  // `.found-icon`) use Chromium's real compositor clock, so advance those that were already running in lockstep.
-  const run = async (ms) => {
-    const active = await gp.evaluate(() => {
-      const anims = document.getAnimations().filter((a) => a.playState === 'running' && typeof a.currentTime === 'number');
-      window.__proofAnims = anims;
-      return anims.length;
-    });
-    await gp.clock.runFor(ms);
-    if (active > 0) {
-      await gp.evaluate((dt) => {
-        for (const a of window.__proofAnims ?? []) {
-          if (a.playState === 'running' && typeof a.currentTime === 'number') a.currentTime += dt;
-        }
-        window.__proofAnims = null;
-      }, ms);
-    }
-  };
+  // queues intermediate frames and no `gl.readPixels` drain is needed. Animations follow this clock (`installFrozenClock`).
+  const run = (ms) => gp.clock.runFor(ms);
   /** Advance the game in 50 ms steps until `cond` (evaluated in the page) holds. */
   const until = async (cond, what, arg, maxMs = 20000) => {
     for (let t = 0; t <= maxMs; t += 50) {
@@ -2331,7 +2331,7 @@ try {
       ) {
         throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
       }
-      await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png`, animations: 'disabled' });
+      await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png` });
       await guestPage.setViewportSize(phone.viewport);
 
       // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, both show identical numbers, storage untouched.
@@ -2499,7 +2499,7 @@ try {
     if (lowCheck.wallet.coins !== 50 || lowCheck.wallet.items?.rocket !== 1) {
       throw new Error(`wallet modified before bonus completion: ${JSON.stringify(lowCheck.wallet)}`);
     }
-    await capture(page, { path: `${OUT}/21b-bonus-timer-low.png`, animations: 'disabled' });
+    await capture(page, { path: `${OUT}/21b-bonus-timer-low.png` });
 
     // 21c: Wait for timer completion -> win card with coins credited, wallet.v1.items still untouched.
     await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
@@ -2894,7 +2894,7 @@ try {
       ) {
         throw new Error(`expected 0/N tied start state ("Gleichauf"): ${JSON.stringify(startInfo)}`);
       }
-      await capture(page, { path: `${OUT}/24a-pvp-bars-start.png`, animations: 'disabled' });
+      await capture(page, { path: `${OUT}/24a-pvp-bars-start.png` });
 
       // 24b: Diverging progress (Host fires 3 cannons, Guest fires 1 cannon) -> inspect at 360x780.
       for (let i = 0; i < 3; i++) {
@@ -2942,8 +2942,8 @@ try {
           `expected opposite lead states & Klartext: host=${JSON.stringify(midHost360)} guest=${JSON.stringify(midGuest360)}`,
         );
       }
-      await capture(page, { path: `${OUT}/24b-pvp-bars-mid-360.png`, animations: 'disabled' });
-      await capture(guestPage, { path: `${OUT}/24b2-pvp-bars-behind-360.png`, animations: 'disabled' });
+      await capture(page, { path: `${OUT}/24b-pvp-bars-mid-360.png` });
+      await capture(guestPage, { path: `${OUT}/24b2-pvp-bars-behind-360.png` });
 
       // 24c: Near end (>= 70% local, < 100%) at 412x915, then 24d at Tablet landscape (1024x768).
       await page.setViewportSize(phone.viewport);
@@ -2961,13 +2961,13 @@ try {
       if (!(near412.localFillPct >= 70 && near412.localFillPct < 100)) {
         throw new Error(`expected near-end fill in [70, 100): ${JSON.stringify(near412)}`);
       }
-      await capture(page, { path: `${OUT}/24c-pvp-bars-near-end-412.png`, animations: 'disabled' });
+      await capture(page, { path: `${OUT}/24c-pvp-bars-near-end-412.png` });
 
       await page.setViewportSize({ width: 1024, height: 768 });
       await page.waitForTimeout(250);
       const tabletInfo = await inspectPvpBars(page);
       assertBarsClean(tabletInfo, 'tablet@1024x768');
-      await capture(page, { path: `${OUT}/24d-pvp-bars-tablet-landscape.png`, animations: 'disabled' });
+      await capture(page, { path: `${OUT}/24d-pvp-bars-tablet-landscape.png` });
 
       await page.setViewportSize(phone.viewport);
       console.log(
@@ -3076,7 +3076,7 @@ try {
     ) {
       throw new Error(`endspurt UI/geometry check failed: ${JSON.stringify(during)}`);
     }
-    await shot({ path: `${OUT}/25a-endspurt.png`, animations: 'disabled' });
+    await shot({ path: `${OUT}/25a-endspurt.png` });
 
     // Finish the level and verify exact per-cannon fire-rate jump + cleanup + untouched turbo item.
     for (let i = 0; i < 200; i++) {
@@ -3890,7 +3890,7 @@ try {
               }
             });
           }
-          await capture(p, { path: `${OUT}/30${name}-${i + 1}-${at}ms.png` });
+          await capture(p, { path: `${OUT}/30${name}-${i + 1}-${at}ms.png`, animations: 'keep' });
         }
         const end = await p.evaluate(() => ({
           reveal: document.querySelector('.map').dataset.reveal ?? null,

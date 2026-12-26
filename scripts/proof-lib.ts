@@ -196,6 +196,126 @@ export async function pauseClock(page: PausablePage, attempts = 6): Promise<void
   }
 }
 
+/** `Date.now()` of the frozen proof clock at load (ms). */
+export const PROOF_CLOCK_START = 60_000;
+
+interface FreezablePage {
+  clock: { pauseAt(time: number): Promise<unknown> };
+  addInitScript(script: () => void): Promise<unknown>;
+}
+
+/**
+ * Fake clock that stands still from before the first load: time only passes through `clock.runFor`, so loading
+ * takes no game time, and CSS and Web Animations follow that clock too. Call before the first `goto`.
+ */
+export async function installFrozenClock(page: FreezablePage): Promise<void> {
+  // No `clock.install` first: the real milliseconds between it and `pauseAt` would end up in `performance.now()`.
+  await page.clock.pauseAt(PROOF_CLOCK_START);
+  // After the clock's own init script, so `performance` and `requestAnimationFrame` are the faked ones.
+  await page.addInitScript(animationsOnFakeClock);
+}
+
+/**
+ * Init script (runs in the page, so self-contained): every animation is held and its time set from the fake clock
+ * once per fake frame. Chromium's compositor clock would otherwise run them in real time.
+ */
+export function animationsOnFakeClock(): void {
+  const state = new WeakMap<Animation, { last: number; t: number }>();
+  const track = (a: Animation) => {
+    let s = state.get(a);
+    if (!s) {
+      s = { last: performance.now(), t: 0 };
+      state.set(a, s);
+    }
+    return s;
+  };
+  const sync = () => {
+    const now = performance.now();
+    // The game pauses its own Web Animations with the game; CSS animations keep running there.
+    const gamePaused = document.getElementById('app')?.dataset.paused === 'true';
+    for (const a of document.getAnimations()) {
+      const s = track(a);
+      if (!gamePaused || a instanceof CSSAnimation || a instanceof CSSTransition) s.t += (now - s.last) * a.playbackRate;
+      s.last = now;
+      const end = a.effect?.getComputedTiming().endTime;
+      if (typeof end === 'number' && s.t >= end) {
+        a.finish();
+        // Chromium reports the end with its next real frame; the game's clean-up has to run on the fake clock.
+        const done = a.onfinish;
+        a.onfinish = null;
+        done?.call(a, undefined as unknown as AnimationPlaybackEvent);
+      } else {
+        a.pause();
+        a.currentTime = s.t;
+      }
+    }
+  };
+  // A short animation must not end in real time before the next fake frame: hold it from the start.
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (...args) {
+    const a = animate.apply(this, args);
+    a.pause();
+    a.currentTime = 0;
+    track(a);
+    return a;
+  };
+  const style = () => {
+    const el = document.createElement('style');
+    el.textContent = '*, *::before, *::after { animation-play-state: paused !important; }';
+    document.documentElement.append(el);
+  };
+  if (document.documentElement) style();
+  else document.addEventListener('DOMContentLoaded', style, { once: true });
+  const frame = () => {
+    sync();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  (window as unknown as { __proofSyncAnimations?: () => void }).__proofSyncAnimations = sync;
+}
+
+/**
+ * Runs in the page right before a screenshot (self-contained). `settle`: finite animations jump to their end and
+ * endless ones to their start. On a frozen clock Web Animations keep their fake time (they are the game's motion).
+ * The FPS overlay shows fixed numbers. `releaseCapture` undoes what would change the page afterwards.
+ */
+export function freezeForCapture(settle: boolean): void {
+  const w = window as unknown as { __proofSyncAnimations?: () => void; __proofRelease?: () => void };
+  // A screenshot that failed was never released: a retry starts from the untouched page.
+  w.__proofRelease?.();
+  const tracked = w.__proofSyncAnimations !== undefined;
+  w.__proofSyncAnimations?.();
+  const held: Animation[] = [];
+  if (settle) {
+    for (const a of document.getAnimations()) {
+      if (a.effect?.getComputedTiming().endTime === Infinity) {
+        if (!tracked && a.playState === 'running') held.push(a);
+        a.pause();
+        a.currentTime = 0;
+      } else if (!tracked || a instanceof CSSAnimation || a instanceof CSSTransition) a.finish();
+    }
+  }
+  let style: HTMLStyleElement | undefined;
+  const perf = document.querySelector('.perf-overlay');
+  if (perf) {
+    style = document.createElement('style');
+    const text = '"60 fps  16.7/16.7 ms  cpu 1.0/1.0\\A 100 calls  10k tris  px 1.00"';
+    style.textContent = `.perf-overlay { font-size: 0 !important; } .perf-overlay::before { font-size: ${getComputedStyle(perf).fontSize}; content: ${text}; }`;
+    document.documentElement.append(style);
+  }
+  w.__proofRelease = () => {
+    style?.remove();
+    for (const a of held) a.play();
+  };
+}
+
+/** Runs in the page after the screenshot. */
+export function releaseCapture(): void {
+  const w = window as unknown as { __proofRelease?: () => void };
+  w.__proofRelease?.();
+  delete w.__proofRelease;
+}
+
 /** `work`, or an error naming it after `ms`: `page.evaluate` has no timeout, so a promise that never settles would hang the run. */
 export async function withTimeLimit<T>(name: string, ms: number, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;

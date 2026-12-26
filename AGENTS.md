@@ -69,6 +69,7 @@ Single Version Source ist `package.json`. `vite.config.ts` injiziert `__APP_VERS
 | `docs/befehle-proof-bench.md` | `scripts/proof*.mjs`, `scripts/bench*`, `npm run proof/bench/bench:puzzles`: Optionen, Sperrdatei, Messgrößen |
 | `docs/proof-abschnitte.md` | `scripts/proof.mjs`: Liste aller Screenshots und was jeder Abschnitt prüft |
 | `docs/nutzer-weg-details.md` | Nutzer-Weg im Detail: Shop, Münzen, Einführungskarten, Einstellungen, Schlösser, APK/CI, Bohrer-Darstellung, URL-Parameter |
+| `docs/arbeitsablauf.md` | PR öffnen, mergen, releasen oder Level ändern (Worktree, Merge-Konflikte, CI, Proof-Hinweise) |
 
 ## Nutzer-Weg
 - Spiel starten: `npm run dev`, Browser auf Handyformat (z. B. 412x915). Die Karte der Welt erscheint, die Form des aktuellen Levels schwebt über seinem Ort: Ort oder "Spielen" antippen.

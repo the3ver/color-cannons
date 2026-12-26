@@ -269,9 +269,10 @@ if (shards > 1) {
 
 /** Proof sections in run order. `id` is the number in comments and screenshot names; each id is unique. */
 const sections = [];
-/** `ctx`: 'page' (real clock, `page`) or 'game' (fake clock, `gp`). Each section gets a fresh context of that kind. */
+/** `ctx`: 'page' (real clock, `page`), 'frozen' (frozen clock, `page`) or 'game' (frozen clock, `gp`). Each section gets a fresh context. */
 const section = (id, name, ctx, fn) => {
   if (sections.some((s) => s.id === id)) throw new Error(`duplicate proof section id ${id} (${name})`);
+  if (!['page', 'frozen', 'game'].includes(ctx)) throw new Error(`unknown context '${ctx}' of proof section ${id} (${name})`);
   sections.push({ id, name, ctx, fn });
 };
 
@@ -407,7 +408,11 @@ try {
     await waitForMap(p);
   };
   // ---- world map ----
-  const waitForMap = (p) => p.waitForSelector('#app[data-screen="map"] .map-place');
+  // A frozen page draws nothing on its own: a fixed quarter second runs the first map frames.
+  const waitForMap = async (p) => {
+    await p.waitForSelector('#app[data-screen="map"] .map-place');
+    if (frozenPages.has(p)) await tick(p, 250);
+  };
   const worldOf = (levelId) => {
     const special = PROOF_LEVELS.specials.find((sp) => sp.id === levelId);
     return special ? special.world : PROOF_LEVELS.worlds.find((w) => levelId >= w.start && levelId <= w.end).id;
@@ -463,7 +468,9 @@ try {
   const winToMap = async (p) => {
     await p.click('.win-card .btn:not(.secondary)');
     await waitForMap(p);
-    await p.waitForSelector('.map:not([data-reveal])');
+    // The reveal runs on map frames, so a frozen page has to be stepped through it.
+    if (frozenPages.has(p)) await tickUntil(p, () => !document.querySelector('.map[data-reveal]'), 'the end of the reveal');
+    else await p.waitForSelector('.map:not([data-reveal])');
   };
   // Intro cards pause the game on first sight of a mechanic; sections other than 45 start from "everything seen"
   // (`*`, see src/ui/seen.ts). The script also re-seeds after a section's `localStorage.clear()` + reload.
@@ -477,14 +484,53 @@ try {
         localStorage.setItem('color-cannons.seen.v1', JSON.stringify(['*']));
       }
     }, PROOF_LEVELS.storageVersion);
+  // ---- frozen clock (`installFrozenClock`) ----
+  // Advance the fake clock without WebGL draws (see `newContext`), so SwiftShader never
+  // queues intermediate frames and no `gl.readPixels` drain is needed. Animations follow this clock.
+  const tick = (p, ms) => p.clock.runFor(ms);
+  /** Advance the page in 50 ms steps until `cond` (evaluated in the page) holds. */
+  const tickUntil = async (p, cond, what, arg, maxMs = 20000) => {
+    for (let t = 0; t <= maxMs; t += 50) {
+      if (await p.evaluate(cond, arg)) return;
+      await tick(p, 50);
+    }
+    throw new Error(`timeout waiting for ${what}`);
+  };
+  // A screenshot waits for a real compositor frame and sometimes stalls behind SwiftShader work. It only
+  // reads state (the fake clock is paused), so a retry after a short timeout is safe.
+  const withTimeout = (promise, ms, what) =>
+    Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms).unref()),
+    ]);
+  const shoot = async (p, opts) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await withTimeout(capture(p, opts), 30000, 'screenshot');
+      } catch (e) {
+        console.log(`[proof] screenshot ${opts.path} attempt ${attempt} failed: ${e.message}`);
+        if (attempt >= 4) throw e;
+      }
+    }
+  };
+  /** Until `selector` matches on a frozen page. */
+  const tickShown = (p, selector, maxMs) => tickUntil(p, (sel) => Boolean(document.querySelector(sel)), selector, selector, maxMs);
+  const frozenPages = new WeakSet();
+  /** A page whose time only passes through `tick`; its sections use the context 'frozen'. */
+  const newFrozenPage = async (ctx) => {
+    const p = watch(await ctx.newPage());
+    await installFrozenClock(p);
+    frozenPages.add(p);
+    return p;
+  };
   // Every section starts from its own context (see the runner at the end), so none depends on what ran before it
-  // or on which other sections share its process. `context` and `page` belong to the running 'page' section.
+  // or on which other sections share its process. `context` and `page` belong to the running 'page' or 'frozen' section.
   let context;
   let page;
-  const openPage = async () => {
+  const openPage = async ({ frozen = false } = {}) => {
     context = await newContext(phone);
     await seedSeenAll(context);
-    page = watch(await context.newPage());
+    page = frozen ? await newFrozenPage(context) : watch(await context.newPage());
     await resetStorageTutorialSeen(page);
   };
   const closePage = async () => {
@@ -492,13 +538,13 @@ try {
     context = undefined;
     page = undefined;
   };
-  section('1', 'world-map', 'page', async () => {
+  section('1', 'world-map', 'frozen', async () => {
     // 1. World map with some progress.
     await page.goto(BASE);
     await page.evaluate(() => localStorage.setItem('color-cannons.progress.v1', JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3, 4: 1 } })));
     await page.reload();
     await waitForMap(page);
-    await capture(page, { path: `${OUT}/1-world-map.png` });
+    await shoot(page, { path: `${OUT}/1-world-map.png` });
   });
 
   section('11', 'settings', 'page', async () => {
@@ -673,8 +719,7 @@ try {
   const openGame = async () => {
     gameContext = await newContext(phone);
     await seedSeenAll(gameContext);
-    gp = watch(await gameContext.newPage());
-    await installFrozenClock(gp);
+    gp = await newFrozenPage(gameContext);
   };
   const closeGame = async () => {
     await gameContext?.close();
@@ -687,34 +732,10 @@ try {
     // The clock stands still while loading: a fixed quarter second draws the first frames.
     await run(250);
   };
-  // Advance the fake clock without WebGL draws (see `newContext`), so SwiftShader never
-  // queues intermediate frames and no `gl.readPixels` drain is needed. Animations follow this clock (`installFrozenClock`).
-  const run = (ms) => gp.clock.runFor(ms);
-  /** Advance the game in 50 ms steps until `cond` (evaluated in the page) holds. */
-  const until = async (cond, what, arg, maxMs = 20000) => {
-    for (let t = 0; t <= maxMs; t += 50) {
-      if (await gp.evaluate(cond, arg)) return;
-      await run(50);
-    }
-    throw new Error(`timeout waiting for ${what}`);
-  };
-  // A screenshot waits for a real compositor frame and sometimes stalls behind SwiftShader work. It only
-  // reads state (the fake clock is paused), so a retry after a short timeout is safe.
-  const withTimeout = (promise, ms, what) =>
-    Promise.race([
-      promise,
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms).unref()),
-    ]);
-  const shot = async (opts) => {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await withTimeout(capture(gp, opts), 30000, 'screenshot');
-      } catch (e) {
-        console.log(`[proof] screenshot ${opts.path} attempt ${attempt} failed: ${e.message}`);
-        if (attempt >= 4) throw e;
-      }
-    }
-  };
+  // Game sections advance their page with the shared clock steps (see `tick`).
+  const run = (ms) => tick(gp, ms);
+  const until = (cond, what, arg, maxMs) => tickUntil(gp, cond, what, arg, maxMs);
+  const shot = (opts) => shoot(gp, opts);
   const app = (key) => gp.evaluate((k) => document.getElementById('app').dataset[k], key);
   const swipeOn = async (selector, dy) => {
     const b = await (await gp.$(selector)).boundingBox();
@@ -1420,7 +1441,7 @@ try {
     console.log('no stale win overlay');
   });
 
-  section('10', 'map-unlock', 'page', async () => {
+  section('10', 'map-unlock', 'frozen', async () => {
     // 10. Hidden unlock: 11 taps on the version line in the settings open every level; no fog, the last level is playable.
     await resetStorageTutorialSeen(page);
     await waitForMap(page);
@@ -1428,18 +1449,18 @@ try {
     if (await onMap(page, lastLevel)) throw new Error(`map-unlock 10: L${lastLevel} on the map before the unlock`);
     await page.tap('.map .settings-btn');
     for (let i = 0; i < 11; i++) await page.tap('.settings-version');
-    await page.waitForSelector('.settings-dialog', { state: 'detached' });
+    await tickUntil(page, () => !document.querySelector('.settings-dialog'), 'the settings dialog to close');
     const first = PROOF_LEVELS.worlds[0];
     const open = await page.locator('.map-place:not(.special)').count();
     if (open !== first.end - first.start + 1) throw new Error(`map-unlock 10: ${open} open places in world 1`);
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/10-unlocked.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/10-unlocked.png` });
     await playOnMap(page, lastLevel);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${lastLevel}"]`);
+    await tickShown(page, `#app[data-screen="game"][data-level="${lastLevel}"]`);
     console.log(`map-unlock 10: 11 taps on the version line open all worlds, L${lastLevel} starts`);
   });
 
-  section('12', 'coins', 'page', async () => {
+  section('12', 'coins', 'frozen', async () => {
     // 12. Coins: first clear awards 5*B (+125 on L1), shown highlighted in overlay and in map,
     // persists across reload, and a second win awards the repeat amount (+25 on L1 with 3 stars -> 150).
     await resetStorageTutorialSeen(page);
@@ -1471,15 +1492,15 @@ try {
     };
 
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await tickShown(page, '#app[data-status="won"]', 120000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card');
     const firstCoins = await page.textContent('.win-coins');
     if (!firstCoins?.includes('+125 Münzen') || !(await page.$('.win-coins.first-clear'))) {
       throw new Error(`expected highlighted +125 Münzen on first clear, got "${firstCoins}"`);
     }
-    await page.waitForTimeout(500);
+    await tick(page, 500);
     await assertWinCoinsSingleLine('412px first-clear');
-    await capture(page, { path: `${OUT}/12a-coins-first-win.png` });
+    await shoot(page, { path: `${OUT}/12a-coins-first-win.png` });
     await page.setViewportSize({ width: 360, height: 800 });
     await assertWinCoinsSingleLine('360px first-clear');
     await page.setViewportSize(phone.viewport);
@@ -1488,7 +1509,7 @@ try {
     if ((await page.textContent('.coin-balance .coin-amount')) !== '125') {
       throw new Error(`expected coin balance 125 after first win, got ${await page.textContent('.coin-balance .coin-amount')}`);
     }
-    await capture(page, { path: `${OUT}/12b-coins-list.png` });
+    await shoot(page, { path: `${OUT}/12b-coins-list.png` });
 
     await page.goto(BASE);
     await page.reload();
@@ -1498,15 +1519,15 @@ try {
     }
 
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await tickShown(page, '#app[data-status="won"]', 120000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card');
     const repeatCoins = await page.textContent('.win-coins');
     if (!repeatCoins?.includes('+25 Münzen') || (await page.$('.win-coins.first-clear'))) {
       throw new Error(`expected non-highlighted +25 Münzen on repeat clear, got "${repeatCoins}"`);
     }
-    await page.waitForTimeout(500);
+    await tick(page, 500);
     await assertWinCoinsSingleLine('412px repeat-clear');
-    await capture(page, { path: `${OUT}/12c-coins-repeat-win.png` });
+    await shoot(page, { path: `${OUT}/12c-coins-repeat-win.png` });
 
     await winToMap(page);
     if ((await page.textContent('.coin-balance .coin-amount')) !== '150') {
@@ -2415,13 +2436,13 @@ try {
     }
   });
 
-  section('20', 'worlds', 'page', async () => {
+  section('20', 'worlds', 'frozen', async () => {
     // 20. World arrows on the map: undiscovered worlds are closed, returning players land at their next level.
     await resetStorageTutorialSeen(page);
     await waitForMap(page);
     if (await showWorld(page, 2)) throw new Error('worlds 20: a new player can enter world 2');
     if ((await page.locator('.map-place').count()) !== 1) throw new Error('worlds 20: a new player must see level 1 only');
-    await capture(page, { path: `${OUT}/20a-worlds-new-player.png` });
+    await shoot(page, { path: `${OUT}/20a-worlds-new-player.png` });
 
     await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(27) });
     const back = await page.evaluate(() => {
@@ -2431,7 +2452,7 @@ try {
       return { world: document.querySelector('.map').dataset.world, inView: Boolean(r && r.top > nav.bottom && r.bottom < card.top) };
     });
     if (back.world !== '2' || !back.inView) throw new Error(`worlds 20: returning player at L27: ${JSON.stringify(back)}`);
-    await capture(page, { path: `${OUT}/20b-worlds-returning.png` });
+    await shoot(page, { path: `${OUT}/20b-worlds-returning.png` });
     if (!(await showWorld(page, 1)) || (await page.locator('.map-place:not(.special)').count()) !== 25) {
       throw new Error('worlds 20: world 1 is not complete when going back');
     }
@@ -3801,7 +3822,7 @@ try {
     }
   });
 
-  section('29', 'world-maps', 'page', async () => {
+  section('29', 'world-maps', 'frozen', async () => {
     // 29. The map of every world on phone and landscape tablet: half discovered, plus one fully unlocked.
     // Undiscovered places have no button, the next one is only a silhouette in the fog.
     for (const [tag, viewport] of [
@@ -3831,29 +3852,29 @@ try {
           info.form === String(current) &&
           info.app === null;
         if (!ok) throw new Error(`world-maps 29 ${tag} world ${w.id}: ${JSON.stringify(info)}`);
-        await page.waitForTimeout(150);
-        await capture(page, { path: `${OUT}/29-map-w${w.id}-${tag}.png` });
+        await tick(page, 150);
+        await shoot(page, { path: `${OUT}/29-map-w${w.id}-${tag}.png` });
       }
     }
     await page.setViewportSize(phone.viewport);
     await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
     await page.reload();
     await waitForMap(page);
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/29-map-all-open.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/29-map-all-open.png` });
     // The last level with its shape scrolls out from under the header, also with a tall status bar.
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
     for (const safeTop of [0, 66]) {
       await seedStorage(page, { wallet: { coins: 840, items: {} }, progress: clearedBefore(25) });
       await page.evaluate((px) => document.documentElement.style.setProperty('--safe-top', `${px}px`), safeTop);
-      await page.waitForTimeout(150);
+      await tick(page, 150);
       const room = await page.evaluate(() => {
         document.querySelector('.map-scroll').scrollTop = 0;
         window.__redraw();
         const place = document.querySelector('.map-place[data-level="25"] .map-place-num').getBoundingClientRect();
         return Math.round(place.top + place.height / 2 - document.querySelector('.map-nav').getBoundingClientRect().bottom);
       });
-      await capture(page, { path: `${OUT}/29-map-last-level-safe${safeTop}.png` });
+      await shoot(page, { path: `${OUT}/29-map-last-level-safe${safeTop}.png` });
       // The shape reaches about 120 px above its place at this width.
       if (room < 115) throw new Error(`world-maps 29: only ${room}px between header and level 25 at safe-top=${safeTop}px`);
     }
@@ -3863,37 +3884,27 @@ try {
     );
   });
 
-  section('30', 'map-reveal', 'page', async () => {
+  section('30', 'map-reveal', 'frozen', async () => {
     // 30. Win a level, "Weiter", the map reveals the next place: picture series on a fake clock.
     // 30a: next place, 30b: a special level appears with it, 30c: last level of a world leads to the next world.
     // Then as a player: fog takes no taps, the current level starts by tapping its place, an old one from its card.
     const series = async (name, level, wantWorld) => {
       const ctx = await newContext(phone);
       await seedSeenAll(ctx);
-      const p = watch(await ctx.newPage());
+      const p = await newFrozenPage(ctx);
       try {
         await seedStorage(p, { wallet: { coins: 0, items: {} }, progress: clearedBefore(level) });
         await p.goto(`${BASE}?level=${level}&autoplay=1&speed=16`);
-        await p.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 120000 });
-        await capture(p, { path: `${OUT}/30${name}-0-win.png` });
-        await p.clock.install();
-        await pauseClock(p);
+        await tickShown(p, '.overlay:not([hidden]) .win-card', 120000);
+        await tick(p, 500);
+        await shoot(p, { path: `${OUT}/30${name}-0-win.png` });
         await p.click('.win-card .btn:not(.secondary)');
-        await p.waitForSelector('#app[data-screen="map"] .map[data-reveal]');
+        await tickShown(p, '#app[data-screen="map"] .map[data-reveal]');
         let t = 0;
         for (const [i, at] of [100, 900, 1500, 4200].entries()) {
-          // CSS animations ignore the fake clock: step them along with it.
-          for (; t < at; t += 50) {
-            await p.clock.runFor(50);
-            await p.evaluate(() => {
-              for (const a of document.getAnimations()) {
-                a.pause();
-                a.currentTime = (a.__proofTime ?? 0) + 50;
-                a.__proofTime = a.currentTime;
-              }
-            });
-          }
-          await capture(p, { path: `${OUT}/30${name}-${i + 1}-${at}ms.png`, animations: 'keep' });
+          await tick(p, at - t);
+          t = at;
+          await shoot(p, { path: `${OUT}/30${name}-${i + 1}-${at}ms.png`, animations: 'keep' });
         }
         const end = await p.evaluate(() => ({
           reveal: document.querySelector('.map').dataset.reveal ?? null,
@@ -3926,35 +3937,48 @@ try {
     if ((await page.getAttribute('#app', 'data-screen')) !== 'map') throw new Error('map-reveal 30: a tap into the fog left the map');
     if ((await page.getAttribute('.map-card', 'data-level')) !== '6') throw new Error('map-reveal 30: a tap into the fog selected a level');
     await mapPlace(page, 6).tap();
-    await page.waitForSelector('#app[data-screen="game"][data-level="6"]');
+    await tickShown(page, '#app[data-screen="game"][data-level="6"]');
     await page.click('.hud-back');
     await waitForMap(page);
     await mapPlace(page, 2).tap();
-    await page.waitForSelector('.map-card[data-level="2"]');
-    await capture(page, { path: `${OUT}/30d-old-level-card.png` });
+    await tickShown(page, '.map-card[data-level="2"]');
+    await shoot(page, { path: `${OUT}/30d-old-level-card.png` });
     await page.tap('.map-play');
-    await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
+    await tickShown(page, '#app[data-screen="game"][data-level="2"]');
     console.log(
       'map-reveal 30: L2->3, L5->6 with special, L25->26 into world 2; fog takes no taps, L6 starts by tap, L2 again from its card',
     );
   });
 
-  section('73', 'map-perf', 'page', async () => {
+  section('73', 'map-perf', 'frozen', async () => {
     // 73. Cost of the map while drawing: draw calls, triangles, CPU ms (frame times here come from software rendering).
+    // Measured on a page of its own in real time (a stopped clock has no frame times); the picture is from the frozen page.
+    const costCtx = await newContext(phone);
     const rows = [];
-    for (const w of PROOF_LEVELS.worlds) {
-      await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(w.start + 11) });
-      await page.goto(`${BASE}?perf=1`);
-      await waitForMap(page);
-      await setLiveRender(page);
-      await page.waitForTimeout(3500);
-      const perf = JSON.parse(await page.getAttribute('.perf-overlay', 'data-perf'));
-      rows.push(
-        `W${w.id}: ${perf.calls} calls, ${perf.triangles} triangles, cpu ${perf.cpuP50.toFixed(2)}/${perf.cpuP95.toFixed(2)} ms, ${perf.fps.toFixed(0)} fps (SwiftShader)`,
-      );
-      if (perf.calls > 12 || perf.triangles > 70000) throw new Error(`map-perf 73: too expensive: ${rows.at(-1)}`);
-      if (w.id === 1) await capture(page, { path: `${OUT}/73-map-perf.png` });
+    try {
+      await seedSeenAll(costCtx);
+      const live = watch(await costCtx.newPage());
+      await resetStorageTutorialSeen(live);
+      for (const w of PROOF_LEVELS.worlds) {
+        await seedStorage(live, { wallet: { coins: 0, items: {} }, progress: clearedBefore(w.start + 11) });
+        await live.goto(`${BASE}?perf=1`);
+        await waitForMap(live);
+        await setLiveRender(live);
+        await live.waitForTimeout(3500);
+        const perf = JSON.parse(await live.getAttribute('.perf-overlay', 'data-perf'));
+        rows.push(
+          `W${w.id}: ${perf.calls} calls, ${perf.triangles} triangles, cpu ${perf.cpuP50.toFixed(2)}/${perf.cpuP95.toFixed(2)} ms, ${perf.fps.toFixed(0)} fps (SwiftShader)`,
+        );
+        if (perf.calls > 12 || perf.triangles > 70000) throw new Error(`map-perf 73: too expensive: ${rows.at(-1)}`);
+      }
+    } finally {
+      await costCtx.close();
     }
+    await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(PROOF_LEVELS.worlds[0].start + 11) });
+    await page.goto(`${BASE}?perf=1`);
+    await waitForMap(page);
+    await tick(page, 3500);
+    await shoot(page, { path: `${OUT}/73-map-perf.png` });
     console.log(`map-perf 73:\n  ${rows.join('\n  ')}`);
   });
 
@@ -4550,7 +4574,7 @@ try {
   });
 
   // 40. Spezial Blumenwiese: Blüten-Sporen (Welt 1 Kachel gesperrt vor L5 / offen ab L5, Start, Wurf+Ausbreitung, Autoplay-Sieg).
-  section('40', 'special-spores', 'page', async () => {
+  section('40', 'special-spores', 'frozen', async () => {
     await resetStorageTutorialSeen(page);
     const sporeWallet = JSON.stringify({ coins: 5000, items: { rocket: 2, turbo: 1, joker: 0 } });
     // 40a: Hidden before Level 5, on the map of World 1 after it.
@@ -4562,13 +4586,13 @@ try {
     if (!sporeIconSvg.includes('<circle') || !sporeIconSvg.includes('#ffd84a')) {
       throw new Error(`special-spores 40a: expected spores SVG icon, got ${sporeIconSvg.slice(0, 80)}`);
     }
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/40a-spores-map-w1.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/40a-spores-map-w1.png` });
 
     // 40b: Clicking unlocked card skips shop even with 200 coins, shows only decay slot with ∞, hides board.
     await playOnMap(page, 204);
-    await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
-    await page.waitForTimeout(200);
+    await tickShown(page, '#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
+    await tick(page, 200);
     const startUi = await page.evaluate(() => ({
       boardHidden: document.querySelector('.board')?.hidden ?? false,
       rocketHidden: document.querySelector('.item-slot[data-item="rocket"]')?.hidden ?? false,
@@ -4591,7 +4615,7 @@ try {
     ) {
       throw new Error(`special-spores 40b: unexpected start UI ${JSON.stringify(startUi)}`);
     }
-    await capture(page, { path: `${OUT}/40b-spores-start.png` });
+    await shoot(page, { path: `${OUT}/40b-spores-start.png` });
 
     // 40c: Drag spores onto the flower and observe infection + golden pollen spread, wallet untouched.
     const decaySlot = await (await page.$('.item-slot[data-item="decay"]')).boundingBox();
@@ -4611,7 +4635,7 @@ try {
       for (const candidate of [pt, await page.evaluate(() => window.__pickableCubeScreen?.())]) {
         if (!candidate) continue;
         await page.mouse.move(candidate.x, candidate.y + 48, { steps: 6 });
-        await page.waitForTimeout(80);
+        await tick(page, 80);
         const aimVal = await page.getAttribute('#app', 'data-aim');
         if (/^\d+,\d+,\d+$/.test(aimVal ?? '')) {
           aimed = true;
@@ -4621,16 +4645,22 @@ try {
       await page.mouse.up();
       if (!aimed) continue;
       throwsDone++;
-      await page.waitForFunction((n) => Number(document.getElementById('app')?.dataset.sporesUsed ?? 0) >= n, throwsDone, {
-        timeout: 10000,
-      });
-      await page.waitForTimeout(450);
+      await tickUntil(
+        page,
+        (n) => Number(document.getElementById('app')?.dataset.sporesUsed ?? 0) >= n,
+        `spores throw ${throwsDone}`,
+        throwsDone,
+        10000,
+      );
+      await tick(page, 450);
       const infNow = Number((await page.getAttribute('#app', 'data-infected-now')) ?? 0);
       const infTot = Number((await page.getAttribute('#app', 'data-infected')) ?? 0);
       if (infNow >= 3 || infTot >= 4) break;
     }
     try {
-      await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.infected ?? 0) >= 3, undefined, { timeout: 15000 });
+      await tickUntil(page, () => Number(document.getElementById('app')?.dataset.infected ?? 0) >= 3, 'infected>=3', undefined, 15000);
+      // The picture shows the spread under way: the first cube is gone.
+      await tickUntil(page, (n) => Number(document.getElementById('app')?.dataset.cubes ?? n) < n, 'a decayed cube', startUi.cubes, 15000);
     } catch (err) {
       const snap = await page.evaluate(() => ({ ...document.getElementById('app')?.dataset }));
       throw new Error(`special-spores 40c timeout waiting for infected>=3: ${JSON.stringify(snap)} (${err.message})`);
@@ -4652,16 +4682,16 @@ try {
     ) {
       throw new Error(`special-spores 40c: unexpected spread state ${JSON.stringify(spreadInfo)}`);
     }
-    await capture(page, { path: `${OUT}/40c-spores-spread.png` });
+    await shoot(page, { path: `${OUT}/40c-spores-spread.png` });
 
     // 40e: Transition spores-only -> map -> normal Level 1 restores board and the item bar of world 1 with the own stock.
     await page.click('.hud-back');
     await waitForMap(page);
     await playOnMap(page, 1);
-    await page.waitForSelector('.shop-start');
+    await tickShown(page, '.shop-start');
     await page.click('.shop-start');
-    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-mode="normal"]');
-    await page.waitForTimeout(200);
+    await tickShown(page, '#app[data-screen="game"][data-level="1"][data-mode="normal"]');
+    await tick(page, 200);
     const normalUi = await page.evaluate(() => {
       const decaySlot = document.querySelector('.item-slot[data-item="decay"]');
       const decayCountEl = decaySlot?.querySelector('.item-count');
@@ -4687,14 +4717,14 @@ try {
     ) {
       throw new Error(`special-spores 40e: normal level not restored after spores ${JSON.stringify(normalUi)}`);
     }
-    await capture(page, { path: `${OUT}/40e-spores-to-normal.png` });
+    await shoot(page, { path: `${OUT}/40e-spores-to-normal.png` });
 
     // 40e (part 2): Transition spores-only (World 1, pollen tint) -> World 2 level (L28) resets data-infection-tint to DECAY_TINT (#2e6b0f).
     await page.evaluate(() => localStorage.setItem('color-cannons.unlock-all.v1', '1'));
     await page.goto(BASE);
     await waitForMap(page);
     await playOnMap(page, 204);
-    await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
+    await tickShown(page, '#app[data-screen="game"][data-level="204"][data-mode="spores-only"][data-world="1"]');
     const beforeW2Tint = await page.getAttribute('#app', 'data-infection-tint');
     if (beforeW2Tint !== '#ffd84a') {
       throw new Error(`special-spores 40e: expected pollen tint #ffd84a in spores before W2 switch, got ${beforeW2Tint}`);
@@ -4702,10 +4732,10 @@ try {
     await page.click('.hud-back');
     await waitForMap(page);
     await playOnMap(page, 28);
-    await page.waitForSelector('.shop-start');
+    await tickShown(page, '.shop-start');
     await page.click('.shop-start');
-    await page.waitForSelector('#app[data-screen="game"][data-level="28"][data-mode="normal"][data-world="2"]');
-    await page.waitForTimeout(200);
+    await tickShown(page, '#app[data-screen="game"][data-level="28"][data-mode="normal"][data-world="2"]');
+    await tick(page, 200);
     const w2Ui = await page.evaluate(() => ({
       world: document.getElementById('app')?.dataset.world ?? '',
       infectionTint: document.getElementById('app')?.dataset.infectionTint ?? '',
@@ -4722,14 +4752,14 @@ try {
     ) {
       throw new Error(`special-spores 40e: World 2 level did not reset infection tint after spores ${JSON.stringify(w2Ui)}`);
     }
-    await capture(page, { path: `${OUT}/40e-spores-to-w2.png` });
+    await shoot(page, { path: `${OUT}/40e-spores-to-w2.png` });
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
 
     // 40d: Autoplay win at speed=8 -> win card, progress.v1[204] saved, wallet.v1.items untouched.
     await page.goto(`${BASE}?special=spores&autoplay=1&speed=8`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="204"][data-mode="spores-only"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await tickShown(page, '#app[data-screen="game"][data-level="204"][data-mode="spores-only"]');
+    await tickShown(page, '#app[data-status="won"]', 60000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
     const winInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
@@ -4757,8 +4787,8 @@ try {
     ) {
       throw new Error(`special-spores 40d: unexpected win state ${JSON.stringify(winInfo)}`);
     }
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/40d-spores-win.png` });
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/40d-spores-win.png` });
     console.log(
       `special-spores 40a-40e: W1 locked<L5 / open>=L5 ok, skips shop, ∞ decay, pollen tint=${spreadInfo.infectionTint}, spread infected=${spreadInfo.infected}, switch->normal restores board+items+decay=2, switch->W2 resets tint=${w2Ui.infectionTint}, autoplay win (${winInfo.sporesUsed} spores, ${winInfo.stars204}*, .win-spores, wallet items untouched) ok`,
     );
@@ -7208,7 +7238,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     exitGuard.setCurrentSection(`${sec.id} ${sec.name}`);
     await timed(`${sec.id} ${sec.name}`, async () => {
       const run = async () => {
-        await (sec.ctx === 'game' ? openGame() : openPage());
+        await (sec.ctx === 'game' ? openGame() : openPage({ frozen: sec.ctx === 'frozen' }));
         await sec.fn();
       };
       await withTimeLimit(`section ${sec.id} ${sec.name}`, SECTION_LIMIT_MS, run());

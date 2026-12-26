@@ -516,6 +516,7 @@ try {
   };
   /** Until `selector` matches on a frozen page. */
   const tickShown = (p, selector, maxMs) => tickUntil(p, (sel) => Boolean(document.querySelector(sel)), selector, selector, maxMs);
+  const tickGone = (p, selector, maxMs) => tickUntil(p, (sel) => !document.querySelector(sel), `${selector} gone`, selector, maxMs);
   /** Loads `url` on a frozen page, waits for `selector` and runs the first frames. */
   const openFrozen = async (p, url, selector) => {
     await p.goto(url);
@@ -526,7 +527,10 @@ try {
     await p.setViewportSize(viewport);
     await tick(p, 150);
   };
-  /** A real browser event (WebGL context loss) shows up in `selector`: no game time passes while waiting. */
+  /** Until the frame loop (switched on with `setLiveRender`) has drawn and the perf overlay says so. */
+  const tickDrawn = (p) =>
+    tickUntil(p, () => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, 'a drawn frame');
+  /** A real browser event (WebGL context loss, a PvP message) shows up in `selector`: no game time passes while waiting. */
   const untilEvent = (p, selector) => p.waitForSelector(selector);
   const frozenPages = new WeakSet();
   /** A page whose time only passes through `tick`; its sections use the context 'frozen'. */
@@ -3341,12 +3345,12 @@ try {
     if (backWorld !== null) throw new Error(`world theme sticks to the map after leaving level ${worlds.at(-1)[1]}: ${backWorld}`);
   });
 
-  section('28', 'level-labels', 'page', async () => {
+  section('28', 'level-labels', 'frozen', async () => {
     // 28. Level labels: the level cards of L1..30 and all special levels and the in-game HUD shows exactly one
     // filled-background badge (Fun, Bonus, Spezial, Rätsel) with icon, clean at 412px and 360px.
     const ctx = await newContext(phone);
     await seedSeenAll(ctx);
-    const lp = watch(await ctx.newPage());
+    const lp = await newFrozenPage(ctx);
     try {
       // All levels cleared so every level 1..LEVEL_COUNT can be opened directly from the list.
       const starsAll = Object.fromEntries(Array.from({ length: PROOF_LEVELS.levelCount }, (_, i) => [i + 1, 3]));
@@ -3375,15 +3379,15 @@ try {
       if (bad.length > 0 || new Set(badges.map((b) => b.bg)).size !== 4) {
         throw new Error(`level-labels card check failed: ${JSON.stringify(bad.length > 0 ? bad : badges)}`);
       }
-      await capture(lp, { path: `${OUT}/28a-labels-card.png` });
+      await shoot(lp, { path: `${OUT}/28a-labels-card.png` });
 
       const hudCheckFailures = [];
       const checkGameLabel = async (levelId, expectedId, expectedText, shotFile, expectedWorld = null, shot360File = null) => {
-        await lp.setViewportSize({ width: 412, height: 915 });
+        await resizeFrozen(lp, { width: 412, height: 915 });
         const selector = `L${levelId}`;
         await playOnMap(lp, levelId);
-        await lp.waitForSelector('#app[data-screen="game"]');
-        await lp.waitForTimeout(250);
+        await tickShown(lp, '#app[data-screen="game"]');
+        await tick(lp, 250);
         const world = await lp.getAttribute('#app', 'data-world');
         if (world !== expectedWorld) throw new Error(`level-labels: ${selector} expected world ${expectedWorld}, got ${world}`);
 
@@ -3441,7 +3445,7 @@ try {
           });
 
         const info412 = await measureRegularHud();
-        await capture(lp, { path: `${OUT}/${shotFile}` });
+        await shoot(lp, { path: `${OUT}/${shotFile}` });
         if (
           info412.hidden ||
           info412.id !== expectedId ||
@@ -3465,11 +3469,11 @@ try {
         }
 
         // Verify HUD text readability & no overlap at narrow 360px viewport.
-        await lp.setViewportSize({ width: 360, height: 800 });
-        await lp.waitForTimeout(100);
+        await resizeFrozen(lp, { width: 360, height: 800 });
+        await tick(lp, 100);
         const info360 = await measureRegularHud();
         if (shot360File) {
-          await capture(lp, { path: `${OUT}/${shot360File}` });
+          await shoot(lp, { path: `${OUT}/${shot360File}` });
         }
         if (
           info360.hidden ||
@@ -3564,24 +3568,24 @@ try {
         });
       const vp360 = { width: 360, height: 640 };
       const vp412 = { width: 412, height: 915 };
-      await lp.setViewportSize(vp360);
+      await resizeFrozen(lp, vp360);
       for (let idx = 0; idx < PROOF_LEVELS.keyLevels.length; idx++) {
         const id = PROOF_LEVELS.keyLevels[idx];
         await playOnMap(lp, id);
-        await lp.waitForSelector(`#app[data-screen="game"][data-level="${id}"]`);
-        await lp.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
+        await tickShown(lp, `#app[data-screen="game"][data-level="${id}"]`);
+        await tick(lp, 50);
         const firstVp = idx % 2 === 0 ? vp360 : vp412;
         const secondVp = idx % 2 === 0 ? vp412 : vp360;
         const checkVp = async (vp) => {
           const m = await measureLevelHud();
           if (id === 111 && vp.width === 360) {
-            await capture(lp, { path: `${OUT}/28m-key-l111-360x640.png` });
+            await shoot(lp, { path: `${OUT}/28m-key-l111-360x640.png` });
           }
           if (id === 121 && vp.width === 360) {
-            await capture(lp, { path: `${OUT}/28n-key-l121-360x640.png` });
+            await shoot(lp, { path: `${OUT}/28n-key-l121-360x640.png` });
           }
           if (id === 111 && vp.width === 412) {
-            await capture(lp, { path: `${OUT}/28o-key-l111-412x915.png` });
+            await shoot(lp, { path: `${OUT}/28o-key-l111-412x915.png` });
           }
           if (
             m.hudHeight > 56 ||
@@ -3605,7 +3609,7 @@ try {
           return m;
         };
         await checkVp(firstVp);
-        await lp.setViewportSize(secondVp);
+        await resizeFrozen(lp, secondVp);
         await checkVp(secondVp);
         await lp.evaluate(() => document.querySelector('.hud .hud-back')?.click());
         await waitForMap(lp);
@@ -3621,20 +3625,20 @@ try {
       const specialFailures = [];
       const specialMeasurements = [];
       for (const { id, slug, worldId } of PROOF_LEVELS.specials) {
-        await lp.setViewportSize({ width: 412, height: 915 });
+        await resizeFrozen(lp, { width: 412, height: 915 });
         await playOnMap(lp, id);
-        await lp.waitForSelector('#app[data-screen="game"]');
-        await lp.waitForTimeout(200);
+        await tickShown(lp, '#app[data-screen="game"]');
+        await tick(lp, 200);
         const world = await lp.getAttribute('#app', 'data-world');
         if (world !== worldId) {
           throw new Error(`level-labels: ${selector} expected world ${worldId}, got ${world}`);
         }
         if (slug === 'rockets-only') {
-          await capture(lp, { path: `${OUT}/28d-labels-game-special.png` });
+          await shoot(lp, { path: `${OUT}/28d-labels-game-special.png` });
         }
         for (const vp of specialViewports) {
-          await lp.setViewportSize(vp);
-          await lp.waitForTimeout(100);
+          await resizeFrozen(lp, vp);
+          await tick(lp, 100);
           const m = await lp.evaluate(() => {
             const hud = document.querySelector('.hud').getBoundingClientRect();
             const mid = document.querySelector('.hud-mid').getBoundingClientRect();
@@ -3702,9 +3706,9 @@ try {
             };
           });
           if (slug === 'sandstorm' && vp.width === 360 && vp.height === 640) {
-            await capture(lp, { path: `${OUT}/28h-special-sandstorm-360x640.png` });
+            await shoot(lp, { path: `${OUT}/28h-special-sandstorm-360x640.png` });
           } else if (slug === 'sandstorm' && vp.width === 412 && vp.height === 732) {
-            await capture(lp, { path: `${OUT}/28i-special-sandstorm-412x732.png` });
+            await shoot(lp, { path: `${OUT}/28i-special-sandstorm-412x732.png` });
           }
           const hudOverlapsBar = m.itemBarTop !== null && m.hudBottom > m.itemBarTop + 1;
           const cellOverflow = m.cellCount > 0 && m.maxCellBottom > m.innerHeight + 1;
@@ -3742,29 +3746,28 @@ try {
       // Verify PvP board bottom fit and HUD on compact phone viewports (and unchanged slot size at 412x915).
       const pvpFailures = [];
       const pvpMeasurements = [];
-      const pvpGuest = await ctx.newPage();
+      const pvpGuest = await newFrozenPage(ctx);
       try {
-        await lp.setViewportSize({ width: 412, height: 915 });
-        await lp.goto(`${BASE}?pvpTransport=broadcast&speed=1`);
-        await lp.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+        // The other side answers over a BroadcastChannel: waiting for it passes no game time, so both runs agree.
+        await resizeFrozen(lp, { width: 412, height: 915 });
+        await openFrozen(lp, `${BASE}?pvpTransport=broadcast&speed=1`, '.pvp-entry-btn[data-pvp-entry="1"]');
         await lp.click('.pvp-entry-btn[data-pvp-entry="1"]');
-        await lp.waitForSelector('[data-pvp-create="1"]');
+        await tickShown(lp, '[data-pvp-create="1"]');
         await lp.click('[data-pvp-create="1"]');
-        await lp.waitForSelector('.pvp-room-code');
+        await tickShown(lp, '.pvp-room-code');
         const roomCode = (await lp.textContent('.pvp-room-code'))?.trim() ?? '';
-        await pvpGuest.goto(`${BASE}?pvpTransport=broadcast&speed=1`);
-        await pvpGuest.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+        await openFrozen(pvpGuest, `${BASE}?pvpTransport=broadcast&speed=1`, '.pvp-entry-btn[data-pvp-entry="1"]');
         await pvpGuest.click('.pvp-entry-btn[data-pvp-entry="1"]');
-        await pvpGuest.waitForSelector('.pvp-code-input');
+        await tickShown(pvpGuest, '.pvp-code-input');
         await pvpGuest.fill('.pvp-code-input', roomCode);
         await pvpGuest.click('[data-pvp-join="1"]');
-        await lp.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
-        await pvpGuest.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+        await untilEvent(lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await untilEvent(pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
         await lp.click('.pvp-level-btn[data-pvp-level="1"]');
-        await pvpGuest.waitForSelector('[data-pvp-remote-ready="true"]');
+        await untilEvent(pvpGuest, '[data-pvp-remote-ready="true"]');
         await pvpGuest.click('[data-pvp-ready="1"]');
-        await lp.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
-        await lp.waitForTimeout(200);
+        await untilEvent(lp, '#app[data-screen="game"][data-pvp-phase="playing"]');
+        await tick(lp, 200);
 
         const pvpViewports = [
           { width: 360, height: 640 },
@@ -3774,8 +3777,8 @@ try {
           { width: 412, height: 915 },
         ];
         for (const vp of pvpViewports) {
-          await lp.setViewportSize(vp);
-          await lp.waitForTimeout(100);
+          await resizeFrozen(lp, vp);
+          await tick(lp, 100);
           const m = await lp.evaluate(() => {
             const hud = document.querySelector('.hud').getBoundingClientRect();
             const left = document.querySelector('.hud .hud-left');
@@ -3805,7 +3808,7 @@ try {
             };
           });
           if (vp.width === 360 && vp.height === 700) {
-            await capture(lp, { path: `${OUT}/28l-pvp-360x700.png` });
+            await shoot(lp, { path: `${OUT}/28l-pvp-360x700.png` });
           }
           const cellOverflow = m.cellCount > 0 && m.maxCellBottom > m.innerHeight + 1;
           const largeSlotChanged = vp.height >= 915 && m.slotSize !== null && m.slotSize !== 52;
@@ -4891,12 +4894,11 @@ try {
   });
 
   // 42: R2 lock stones (first lockStones level): visible gray lock stones before unlock, unlocked & vanished after key color cleared, autoplay win.
-  section('42', 'lock-stones', 'page', async () => {
+  section('42', 'lock-stones', 'frozen', async () => {
     const lockLevelId = PROOF_LEVELS.lockStones;
-    await page.setViewportSize(phone.viewport);
-    await page.goto(`${BASE}?level=${lockLevelId}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevelId}"]`);
-    await page.waitForTimeout(250);
+    await resizeFrozen(page, phone.viewport);
+    await openFrozen(page, `${BASE}?level=${lockLevelId}`, `#app[data-screen="game"][data-level="${lockLevelId}"]`);
+    await tick(page, 250);
     const beforeInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       return {
@@ -4908,20 +4910,21 @@ try {
     if (beforeInfo.lockStonesLeft <= 0 || beforeInfo.lockStonesUnlocked !== 0) {
       throw new Error(`lock-stones 42a: expected locked stones at start, got ${JSON.stringify(beforeInfo)}`);
     }
-    await capture(page, { path: `${OUT}/42a-lock-stones-before.png` });
+    await shoot(page, { path: `${OUT}/42a-lock-stones-before.png` });
 
     // 42b: Autoplay clears the key color -> all lock stones unlock & vanish, exposing the core.
-    await page.goto(`${BASE}?level=${lockLevelId}&autoplay=1&speed=16`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevelId}"]`);
-    await page.waitForFunction(
+    await openFrozen(page, `${BASE}?level=${lockLevelId}&autoplay=1&speed=16`, `#app[data-screen="game"][data-level="${lockLevelId}"]`);
+    await tickUntil(
+      page,
       () => {
         const app = document.getElementById('app');
         return Number(app?.dataset.lockStonesUnlocked ?? 0) > 0 && Number(app?.dataset.lockStonesLeft ?? -1) === 0;
       },
+      'all lock stones unlocked',
       null,
-      { timeout: 120000 },
+      120000,
     );
-    await page.waitForTimeout(120);
+    await tick(page, 120);
     const unlockedInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       return {
@@ -4933,11 +4936,11 @@ try {
     if (unlockedInfo.lockStonesLeft !== 0 || unlockedInfo.lockStonesUnlocked !== beforeInfo.lockStonesLeft) {
       throw new Error(`lock-stones 42b: expected all ${beforeInfo.lockStonesLeft} stones unlocked, got ${JSON.stringify(unlockedInfo)}`);
     }
-    await capture(page, { path: `${OUT}/42b-lock-stones-unlocked.png` });
+    await shoot(page, { path: `${OUT}/42b-lock-stones-unlocked.png` });
 
     // 42c: Autoplay finishes the level after unlocking.
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await tickShown(page, '#app[data-status="won"]', 60000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       lockStonesLeft: Number(document.getElementById('app')?.dataset.lockStonesLeft ?? -1),
@@ -4946,8 +4949,8 @@ try {
     if (winInfo.cubes !== 0 || winInfo.lockStonesLeft !== 0) {
       throw new Error(`lock-stones 42c: unexpected win state ${JSON.stringify(winInfo)}`);
     }
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/42c-lock-stones-win.png` });
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/42c-lock-stones-win.png` });
     console.log(
       `lock-stones 42a-42c: L${lockLevelId} start stones=${beforeInfo.lockStonesLeft} -> unlocked=${unlockedInfo.lockStonesUnlocked} (cubes left=${unlockedInfo.cubes}) -> win ok`,
     );
@@ -4983,7 +4986,7 @@ try {
     console.log(`markers 46a-46e: ${seen.join('; ')}`);
   });
 
-  section('47', 'mechanic-locks', 'page', async () => {
+  section('47', 'mechanic-locks', 'frozen', async () => {
     // 47: locked column (first lockedColumn level) shows a cage + "noch N", cage falls away on unlock; lock stones (first lockStones level) show the HUD counter.
     const keyChips = (p) =>
       p.evaluate(() => ({
@@ -5038,10 +5041,9 @@ try {
     const colLevel = PROOF_LEVELS.lockedColumn;
     const stoneLevel = PROOF_LEVELS.lockStones;
     // 47a/b: L16 locked column, then unlock via autoplay.
-    await page.setViewportSize(phone.viewport);
-    await page.goto(`${BASE}?level=${colLevel}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${colLevel}"]`);
-    await page.waitForTimeout(300);
+    await resizeFrozen(page, phone.viewport);
+    await openFrozen(page, `${BASE}?level=${colLevel}`, `#app[data-screen="game"][data-level="${colLevel}"]`);
+    await tick(page, 300);
     const start = await keyChips(page);
     const key = Number(await page.evaluate(() => document.getElementById('app').dataset.lockedColumnColor));
     if (
@@ -5054,28 +5056,26 @@ try {
     ) {
       throw new Error(`locks 47a: unexpected start ${JSON.stringify(start)}`);
     }
-    await capture(page, { path: `${OUT}/47a-locked-column-cage.png` });
+    await shoot(page, { path: `${OUT}/47a-locked-column-cage.png` });
     for (const vp of vps) {
-      await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.waitForTimeout(150);
+      await resizeFrozen(page, { width: vp.width, height: vp.height });
+      await tick(page, 150);
       const l = await layout(page);
       if (!l.chipsInHud || !l.chipsClear || !l.gridsClear || !l.badgeInGrid || l.nChips !== 1 || l.nGrids !== 2) {
         throw new Error(`locks 47a (${vp.tag}): layout ${JSON.stringify(l)}`);
       }
-      if (vp.width !== 412) await capture(page, { path: `${OUT}/47a-locked-column-${vp.tag}.png` });
+      if (vp.width !== 412) await shoot(page, { path: `${OUT}/47a-locked-column-${vp.tag}.png` });
     }
-    await page.setViewportSize(phone.viewport);
-    await page.goto(`${BASE}?level=${colLevel}&autoplay=1&speed=16`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${colLevel}"]`);
-    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.columnUnlocks ?? 0) >= 1, null, { timeout: 90000 });
-    await page.waitForFunction(() => document.querySelectorAll('.col-lock-grid').length === 0, null, { timeout: 5000 });
+    await resizeFrozen(page, phone.viewport);
+    await openFrozen(page, `${BASE}?level=${colLevel}&autoplay=1&speed=16`, `#app[data-screen="game"][data-level="${colLevel}"]`);
+    await tickUntil(page, () => Number(document.getElementById('app')?.dataset.columnUnlocks ?? 0) >= 1, 'the column unlock', null, 90000);
+    await tickGone(page, '.col-lock-grid', 5000);
     const after = await keyChips(page);
     if (after.chips.length !== 0) throw new Error(`locks 47b: key chip stays after unlock ${JSON.stringify(after)}`);
-    await capture(page, { path: `${OUT}/47b-locked-column-open.png` });
+    await shoot(page, { path: `${OUT}/47b-locked-column-open.png` });
     // 47c: L10 lock stones counter.
-    await page.goto(`${BASE}?level=${stoneLevel}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${stoneLevel}"]`);
-    await page.waitForTimeout(300);
+    await openFrozen(page, `${BASE}?level=${stoneLevel}`, `#app[data-screen="game"][data-level="${stoneLevel}"]`);
+    await tick(page, 300);
     const stones = await keyChips(page);
     if (
       stones.chips.length < 1 ||
@@ -5084,15 +5084,15 @@ try {
       throw new Error(`locks 47c: unexpected stone counter ${JSON.stringify(stones)}`);
     }
     for (const vp of vps) {
-      await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.waitForTimeout(150);
+      await resizeFrozen(page, { width: vp.width, height: vp.height });
+      await tick(page, 150);
       const l = await layout(page);
       if (!l.chipsInHud || !l.chipsClear) throw new Error(`locks 47c (${vp.tag}): layout ${JSON.stringify(l)}`);
-      if (vp.width !== 412) await capture(page, { path: `${OUT}/47c-lock-stones-${vp.tag}.png` });
+      if (vp.width !== 412) await shoot(page, { path: `${OUT}/47c-lock-stones-${vp.tag}.png` });
     }
-    await page.setViewportSize(phone.viewport);
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/47c-lock-stones-counter.png` });
+    await resizeFrozen(page, phone.viewport);
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/47c-lock-stones-counter.png` });
     console.log(
       `locks 47a-47c: L${colLevel} key ${key} noch ${start.counts[key]} (cage x2, gone after unlock); L${stoneLevel} chips ${JSON.stringify(stones.chips)}`,
     );
@@ -5417,65 +5417,51 @@ try {
     }
   });
 
-  section('49', 'ice-shell-look', 'page', async () => {
+  section('49', 'ice-shell-look', 'frozen', async () => {
     // 49: Frost-Panzer ice cubes get a glossy translucent shell (bright bevel border, facets, Fresnel rim, glint),
     // one instanced draw. Text line: ice cells, draw calls, triangles at 412 and 360 px.
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
       [{ width: 360, height: 780 }, '360'],
     ]) {
-      await page.setViewportSize(viewport);
-      await page.goto(`${BASE}?special=frost-armor&perf=1`);
-      await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
+      await resizeFrozen(page, viewport);
+      await openFrozen(page, `${BASE}?special=frost-armor&perf=1`, '#app[data-screen="game"][data-level="202"]');
       const ice = Number(await page.evaluate(() => document.getElementById('app')?.dataset.iceLeft ?? 0));
       if (ice <= 0) throw new Error(`ice-shell-look 49: no ice cells at ${tag}`);
       await setLiveRender(page);
-      await page.waitForFunction(
-        () =>
-          Boolean(
-            document.querySelector('.perf-overlay')?.dataset.perf &&
-              JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0,
-          ),
-        null,
-        { timeout: 15000 },
-      );
-      await page.waitForTimeout(600);
+      await tickDrawn(page);
+      await tick(page, 600);
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
-      await capture(page, { path: `${OUT}/49-ice-shell-${tag}.png` });
+      await shoot(page, { path: `${OUT}/49-ice-shell-${tag}.png` });
       console.log(`ice-shell-look ${tag}: ${ice} ice cells, ${perf.calls} draw calls, ${perf.triangles} triangles`);
     }
   });
 
-  section('50', 'two-stage-look', 'page', async () => {
+  section('50', 'two-stage-look', 'frozen', async () => {
     // 50: two-stage cubes (R1) show a glass shell in color A around a smaller dark-outlined core in color B, one instanced draw.
     // Text line: two-stage cells, draw calls, triangles at 412 and 360 px.
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
       [{ width: 360, height: 780 }, '360'],
     ]) {
-      await page.setViewportSize(viewport);
-      await page.goto(`${BASE}?level=${PROOF_LEVELS.twoStage}&perf=1`);
-      await page.waitForSelector(`#app[data-screen="game"][data-level="${PROOF_LEVELS.twoStage}"]`);
+      await resizeFrozen(page, viewport);
+      await openFrozen(
+        page,
+        `${BASE}?level=${PROOF_LEVELS.twoStage}&perf=1`,
+        `#app[data-screen="game"][data-level="${PROOF_LEVELS.twoStage}"]`,
+      );
       const cells = Number(await page.evaluate(() => document.getElementById('app')?.dataset.twoStageLeft ?? 0));
       if (cells <= 0) throw new Error(`two-stage-look 50: no two-stage cells at ${tag}`);
       await setLiveRender(page);
-      await page.waitForFunction(
-        () =>
-          Boolean(
-            document.querySelector('.perf-overlay')?.dataset.perf &&
-              JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0,
-          ),
-        null,
-        { timeout: 15000 },
-      );
-      await page.waitForTimeout(600);
+      await tickDrawn(page);
+      await tick(page, 600);
       const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
-      await capture(page, { path: `${OUT}/50-two-stage-${tag}.png` });
+      await shoot(page, { path: `${OUT}/50-two-stage-${tag}.png` });
       console.log(`two-stage-look ${tag}: ${cells} two-stage cells, ${perf.calls} draw calls, ${perf.triangles} triangles`);
     }
   });
 
-  section('51', 'lock-stone-look', 'page', async () => {
+  section('51', 'lock-stone-look', 'frozen', async () => {
     // 51: R2 lock stones (first lockStones level): dark cracked stone body that overhangs its cube, padlock in the key color with a glyph per key colour.
     // Measured: (a) padlock quad >= 26 CSS px (like proof 46), (b) body edge >= 1.1 cube edges, (c) share of dark neutral stone pixels
     // around the front stones >= STONE_MIN (the body must show next to the padlock), (d) glyph per key colour is distinct in HUD chips.
@@ -5485,7 +5471,7 @@ try {
     // Own context with fresh storage: nothing from earlier sections (seen.v1, wallet, progress) leaks in.
     const ctx = await newContext(phone);
     await seedSeenAll(ctx);
-    const page = watch(await ctx.newPage());
+    const page = await newFrozenPage(ctx);
     try {
       // The share depends on the view angle, so the best value over STONE_SAMPLES fixed angles (evenly spread) is checked.
       const STONE_MIN = 0.2; // best p90 over the 8 fixed angles; measured 0.34 (412) / 0.36 (360), 2026-12-23
@@ -5495,22 +5481,13 @@ try {
         [phone.viewport, '412'],
         [{ width: 360, height: 780 }, '360'],
       ]) {
-        await page.setViewportSize(viewport);
-        await page.goto(`${BASE}?level=${lockLevel}&perf=1`);
-        await page.waitForSelector(`#app[data-screen="game"][data-level="${lockLevel}"]`);
+        await resizeFrozen(page, viewport);
+        await openFrozen(page, `${BASE}?level=${lockLevel}&perf=1`, `#app[data-screen="game"][data-level="${lockLevel}"]`);
         await setLiveRender(page);
         const stones = Number(await page.evaluate(() => document.getElementById('app')?.dataset.lockStonesLeft ?? 0));
         if (stones <= 0) throw new Error(`lock-stone-look 51: no lock stones at ${tag}`);
-        await page.waitForFunction(
-          () =>
-            Boolean(
-              document.querySelector('.perf-overlay')?.dataset.perf &&
-                JSON.parse(document.querySelector('.perf-overlay').dataset.perf).calls > 0,
-            ),
-          null,
-          { timeout: 15000 },
-        );
-        await page.waitForTimeout(600);
+        await tickDrawn(page);
+        await tick(page, 600);
         const perf = await page.evaluate(() => JSON.parse(document.querySelector('.perf-overlay').dataset.perf));
         await setLiveRender(page, false);
         const file = `${OUT}/51-lock-stone-${tag}.png`;
@@ -5519,7 +5496,7 @@ try {
         let median = 0;
         for (let sample = 0; sample < STONE_SAMPLES; sample++) {
           await page.evaluate((angle) => window.__setShapeAngle(angle), (sample * 2 * Math.PI) / STONE_SAMPLES);
-          await capture(page, { path: file });
+          await shoot(page, { path: file });
           const screens = await page.evaluate(() => window.__lockStoneScreens());
           const front = screens.slice(0, 12);
           minSymbol = Math.min(minSymbol, ...front.map((s) => s.symbol));

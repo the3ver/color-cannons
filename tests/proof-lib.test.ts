@@ -56,7 +56,7 @@ describe('frozen sections of scripts/proof.mjs', () => {
   const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
   const blocks = source.split(/^(?= {2}section\()/m);
 
-  it.each(['1', '4', '10', '11', '12', '13', '20', '27', '29', '30', '31', '32', '40', '73'])(
+  it.each(['1', '4', '10', '11', '12', '13', '20', '27', '28', '29', '30', '31', '32', '40', '42', '47', '49', '50', '51', '73'])(
     'section %s runs on the frozen clock and waits on it',
     (id) => {
       const found = blocks.find((b) => b.startsWith(`  section('${id}', `))!;

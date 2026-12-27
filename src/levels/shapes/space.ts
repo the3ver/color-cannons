@@ -1,6 +1,9 @@
 import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
 
 /** World 6 (Weltraum). Colors: 0 red giant, 1 Jupiter orange, 2 starlight, 3 aurora green, 4 Neptune blue, 5 nebula violet. */
+/** Point on the axis of the battle station's dish, `r` away from the center of the station. */
+const dishAt = (r: number): [number, number, number] => [0.34 * r, 10 + 0.5 * r, 0.8 * r];
+
 export const SPACE_SHAPES = {
   spaceCapsule: [
     cyl(4, [0, 3, 0], [0, 15, 0], 9.4, 4.6),
@@ -279,32 +282,65 @@ export const SPACE_SHAPES = {
     paint(box(0, [-1.8, 10.6, 3], [1.8, 12.4, 6])),
   ],
   blackHole: [
-    ell(5, [0, 12, 0], [6.4, 6.4, 6.4]),
-    tor(1, [0, 12, 0], 'y', 8.8, 2.4),
-    ...[0, 1, 2, 3, 4, 5].map((i) =>
-      paint(rot(clip(tor(([2, 0, 1] as const)[i % 3]!, [0, 12, 0], 'y', 8.8, 2.8), box(0, [0, 8, -8.6], [13, 16, 8.6])), 'y', i * 60)),
+    // Dark hollow with a glowing rim.
+    cyl(5, [0, 9.6, 0], [0, 11.6, 0], 7.6),
+    tor(2, [0, 12.2, 0], 'y', 7.4, 1.8),
+    // Broad flat spiral arms with gaps between them.
+    ...spread(4, (a, k) =>
+      [0, 2.4].flatMap((out) =>
+        [-0.4, 0.4].flatMap((dy) =>
+          tube(
+            k % 2 ? 0 : 1,
+            Array.from({ length: 9 }, (_, i) => {
+              const t = i / 8;
+              const angle = t * 2.4;
+              const r = 7.8 + out * (1 - t) + t * 11.4;
+              return [r * Math.sin(angle), 12 + dy, r * Math.cos(angle)] as const;
+            }),
+            2.4,
+            1.3,
+          ).map((p) => rot(p, 'y', a)),
+        ),
+      ),
     ),
-    cyl(4, [0, 16, 0], [0, 25, 0], 1.8, 3.4),
-    cyl(3, [0, 8, 0], [0, -1, 0], 1.8, 3.4),
-  ].map((p) => rot(p, 'z', 14, [0, 12, 0])),
+    // Two thin jets of equal length.
+    cyl(4, [0, 11, 0], [0, 24, 0], 1.8),
+    cyl(4, [0, 11, 0], [0, -2, 0], 1.8),
+    // Bright tips of both jets.
+    paint(box(3, [-2, 20.6, -2], [2, 25, 2])),
+    paint(box(3, [-2, -3, -2], [2, 1.4, 2])),
+  ],
   marsBase: [
-    cyl(1, [0, 0, 0], [0, 4, 0], 13),
-    clip(ell(4, [-1.4, 4, 0], [10.6, 14, 10.6]), box(4, [-13, 4, -13], [13, 19, 13])),
-    clip(ell(4, [8, 4, 6], [5, 7, 5]), box(4, [2, 4, -13], [13, 19, 13])),
-    clip(ell(4, [8, 4, -6], [5, 6, 5]), box(4, [2, 4, -13], [13, 19, 13])),
-    paint(box(2, [-13, 7.4, -13], [13, 9, 13])),
-    cyl(5, [-1.4, 16, 0], [-1.4, 21, 0], 1.6),
-    ell(5, [-1.4, 21.6, 0], [2.6, 2.4, 2.6]),
-    paint(box(5, [-4, 4, 7], [1, 7.4, 13])),
+    // Slab of Mars ground.
+    box(1, [-13, 0, -13], [14, 4, 13]),
+    // Big habitat at the back left: a drum with a dome.
+    cyl(4, [-4.6, 4, -4.6], [-4.6, 9, -4.6], 8.5),
+    clip(ell(4, [-4.6, 9, -4.6], [8.5, 8.4, 8.5]), box(4, [-13, 9, -13], [4, 18, 4])),
+    // Small dome at the front right, joined by a tube.
+    cyl(4, [7.6, 4, 7.6], [7.6, 6, 7.6], 5.8),
+    clip(ell(4, [7.6, 6, 7.6], [5.8, 5.4, 5.8]), box(4, [1, 6, 1], [14, 12, 14])),
+    cyl(5, [-1, 6.6, -1], [6, 6.6, 6], 2.4),
+    paint(box(2, [-13, 7.4, -13], [3.6, 9.4, 3.6])),
+    paint(box(2, [1.6, 5, 1.6], [14, 6.4, 14])),
+    // Airlock at the side of the big habitat.
+    box(5, [-7.6, 4, 1], [-1.6, 10, 7.4]),
+    paint(box(2, [-6.4, 4, 6], [-2.8, 8.6, 8])),
+    // Antenna.
+    cyl(5, [-4.6, 17, -4.6], [-4.6, 21.4, -4.6], 1),
+    ell(2, [-4.6, 21.8, -4.6], [1.8, 1.4, 1.8]),
   ],
   // Special level 206 "Laser-Schnitt"
   battleStation: [
-    ell(5, [0, 10, 0], [10, 10, 10]),
-    paint(cyl(1, [0, 9, 0], [0, 11.4, 0], 11)),
-    cut(ell(5, [5, 17.4, 8], [4, 4, 4])),
-    paint(ell(0, [4.4, 15, 6.4], [3.6, 3.6, 3.6])),
-    ...[4, 15].map((y) => paint(cyl(4, [0, y, 0], [0, y + 1.6, 0], 11))),
-    spread(6, (a) => paint(rot(ell(2, [0, 7, 9], [1.3, 1, 2]), 'y', a))),
-    cyl(3, [0, 18.4, 0], [0, 23, 0], 2.4, 1.6),
+    ell(4, [0, 10, 0], [10, 10, 10]),
+    // Trench around the equator: dark lips and floor with a few lights in it.
+    paint(cyl(5, [0, 6.8, 0], [0, 13.2, 0], 11)),
+    cut(cyl(0, [0, 8.4, 0], [0, 11.6, 0], 11)),
+    cyl(5, [0, 8.4, 0], [0, 11.6, 0], 7.8),
+    spread(4, (a) => paint(rot(ell(1, [0, 10, 7.6], [1.8, 2, 1.8]), 'y', a + 45))),
+    // Sunken dish on the upper front in a color of its own, with the emitter in the middle.
+    paint(cyl(2, dishAt(5), dishAt(11), 5.2)),
+    cut(cyl(2, dishAt(7.4), dishAt(13), 4)),
+    paint(cyl(3, dishAt(5), dishAt(11), 1.6)),
+    paint(cyl(0, [0, -1, 0], [0, 2.4, 0], 11)),
   ],
 } satisfies Record<string, ShapeParts>;

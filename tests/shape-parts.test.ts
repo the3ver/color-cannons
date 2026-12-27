@@ -4,7 +4,7 @@ import type { Size3 } from '../src/core/types';
 import { generateLevel, type LevelSpec } from '../src/levels/generator';
 import { LEVEL_SPECS } from '../src/levels/index';
 import { isPartShape, type PartShape, PART_SHAPES, partCells } from '../src/levels/shapes/index';
-import { box, cap, cut, cyl, pair, paint, poly, rasterize } from '../src/levels/shapes/parts';
+import { box, cap, cut, cyl, hull, pair, paint, poly, rasterize } from '../src/levels/shapes/parts';
 import { SPECIAL_LEVEL_SPECS } from '../src/levels/special';
 
 const SHIPPED: readonly { spec: LevelSpec; shape: PartShape }[] = [...LEVEL_SPECS, ...SPECIAL_LEVEL_SPECS.map((s) => s.levelSpec)].flatMap(
@@ -71,6 +71,13 @@ describe('part shapes: rasterizer', () => {
     ] as const;
     expect(() => poly(1, triangle, 2, -2)).toThrow('poly needs');
     expect(() => poly(1, triangle.slice(1), -2, 2)).toThrow('poly needs');
+  });
+
+  it('rejects a hull without height or with a bow raked back behind its shoulder', () => {
+    const ok = { stern: -10, shoulder: 2, bow: 12, deck: 6, beam: 4, keel: 0.5, rake: 5 };
+    expect(() => hull(1, ok)).not.toThrow();
+    expect(() => hull(1, { ...ok, deck: 0 })).toThrow('hull needs');
+    expect(() => hull(1, { ...ok, rake: 10 })).toThrow('hull needs');
   });
 
   it('drops loose pieces, fills cavities and thickens thin limbs', () => {

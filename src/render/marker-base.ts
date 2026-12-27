@@ -66,10 +66,11 @@ export interface MarkerPulse {
   mix: number;
 }
 
-/** Optional extras: `atlas` = texture is a cols x rows grid and each instance picks a cell via the `aCell` attribute; `halo: false` = texture brings its own outline. */
+/** Optional extras: `scale` = factor on the shared symbol size (min px, world edge and cap); `atlas` = texture is a cols x rows grid and each instance picks a cell via the `aCell` attribute; `halo: false` = texture brings its own outline. */
 export interface MarkerOptions {
   atlas?: { cols: number; rows: number };
   halo?: boolean;
+  scale?: number;
 }
 
 /**
@@ -89,7 +90,8 @@ export class MarkerBase {
     private readonly pulse: MarkerPulse,
     options: MarkerOptions = {},
   ) {
-    const { atlas, halo = true } = options;
+    const { atlas, halo = true, scale = 1 } = options;
+    const size = scale === 1 ? sizeUniform : { value: sizeUniform.value.clone().multiplyScalar(scale) };
     this.atlas = atlas;
     const tex = halo ? haloTexture(map, atlas?.cols, atlas?.rows) : map;
     if (atlas) {
@@ -101,7 +103,7 @@ export class MarkerBase {
     this.material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.uTime;
       shader.uniforms.uHalfH = viewportHalfH;
-      shader.uniforms.uMarkerSize = sizeUniform;
+      shader.uniforms.uMarkerSize = size;
       shader.vertexShader = shader.vertexShader
         .replace(
           'void main() {',

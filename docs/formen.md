@@ -7,7 +7,7 @@ Regel: Jede Form und jeder Name kommt im ganzen Spiel nur einmal vor, auch nicht
 - `src/levels/shapes/<welt>.ts`: Formen aus Bauteilen (`PART_SHAPES`). Jedes Bauteil bringt seine Farbe mit (`ColorId`, Palette der Welt), außen sieht der Spieler immer genau diese Farben.
 
 ## Bauteile (`src/levels/shapes/parts.ts`)
-- Körper: `ell`, `box`, `cyl`, `cap`, `tube`, `tor`, `poly`. Umformen: `rot`, `clip`, `pair` (spiegelt an x), `spread` (n-mal um die y-Achse).
+- Körper: `ell`, `box`, `cyl`, `cap`, `tube`, `tor`, `poly`, `hull` (Schiffsrumpf mit spitzem Bug und schrägen Bordwänden). Umformen: `rot`, `clip`, `pair` (spiegelt an x), `spread` (n-mal um die y-Achse).
 - `cut` schneidet weg, `paint` färbt nur vorhandene Würfel. Reihenfolge der Liste zählt.
 - `rasterize` streckt die Form auf das ganze Grid, verdickt Teile unter 2 Würfeln, lässt lose Teile weg und füllt Hohlräume. `extentOf` liefert die Maße für eine unverzerrte Grid-Größe.
 
@@ -26,5 +26,5 @@ Rätsel brauchen deshalb außen höchstens `colors - 2` Farben, sonst wirft der 
 
 ## Neue Form
 1. Eintrag in `src/levels/shapes/<welt>.ts`, Level in `src/levels/index.ts`.
-2. Ansehen: `node scripts/shape-sheet.mjs <bild.png> 26-50 203` (Level-IDs oder Bereiche) oder `<form>@<welt>[:<längste Seite>]`.
+2. Ansehen: `node scripts/shape-sheet.mjs <bild.png> 26-50 203` (Level-IDs oder Bereiche) oder `<form>@<welt>[:<längste Seite>]`. Mit `--angles=-0.6,1.4` je Blickwinkel eine Kachel.
 3. `tests/shape-catalog.test.ts` wird rot, wenn Form oder Name schon vorkommt oder die Form nach Größenangleich zu mindestens 85 % mit einer anderen übereinstimmt. `tests/shape-parts.test.ts` prüft ein Stück, mindestens 2 Würfel dick, Farben außen.

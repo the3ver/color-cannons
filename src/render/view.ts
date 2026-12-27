@@ -11,7 +11,7 @@ import { createHitParticles, type HitParticles } from '../fx/particles';
 import { initialPixelRatio, nextPixelRatio, pixelRatioCap, type PixelRatioState } from './pixel-ratio';
 import { CubeInstances, infectedHex, LOCK_STONE_HEX, POLLEN_TINT, SANDSTORM_CUBE_HEX, type StageOverlays } from './cube-instances';
 import { CUBE_BEVEL_RADIUS, CUBE_EDGE } from './cube-metrics';
-import { SEAM_COLOR, SeamInstances } from './cube-seams';
+import { SeamInstances } from './cube-seams';
 import { attachCubeSymbolAttribute, createCubeSymbolMaterial, CUBE_SYMBOL_MIN_PX, cubeScreenPx } from './cube-symbols';
 import { cameraFrame, SHAPE_SHIFT_UP, type StageRect } from './framing';
 import { screenToWorld, worldToScreen } from './screen-space';
@@ -122,9 +122,9 @@ export class GameView {
   private readonly shadowGeometry = new THREE.BoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
-  /** Thin neutral rods plugging the 4-way rounded-bevel channels where 4 occupied cubes meet. */
+  /** Thin rods, tinted like the cubes around them, plugging the channels where 4 occupied cubes meet. */
   private readonly seamGeometry = new THREE.BoxGeometry(1, 1, 1);
-  private readonly seamMaterial = new THREE.MeshStandardMaterial({ color: SEAM_COLOR, roughness: 0.72, metalness: 0 });
+  private readonly seamMaterial = new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0 });
   private seamMesh: THREE.InstancedMesh | null = null;
   /** Active proof inspection override (fixed angle/tilt, uniform cubes, high-contrast background). */
   private seamInspect: { angle: number; tilt: number; core: THREE.Mesh | null } | null = null;
@@ -461,14 +461,7 @@ export class GameView {
     this.cubeSymbols.setVisible(false);
     if (this.seamMesh) this.seamMesh.visible = !opts.hidePlugs;
     this.instances?.update();
-    if (this.cubes) {
-      this.tmpColor.setHex(opts.cubeHex);
-      for (let i = 0; i < this.cubes.count; i++) this.cubes.setColorAt(i, this.tmpColor);
-      if (this.cubes.instanceColor) {
-        this.cubes.instanceColor.clearUpdateRanges();
-        this.cubes.instanceColor.needsUpdate = true;
-      }
-    }
+    this.instances?.paintAll(opts.cubeHex);
     this.pivot.rotation.set(opts.tilt, opts.angle, 0);
     this.renderer.render(this.scene, this.camera);
   }

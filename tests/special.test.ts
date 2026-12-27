@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { botAct, newBotMemory, pickBestLaserTarget, pickBestNetTarget } from '../src/core/bot';
+import { botAct, newBotMemory, pickBestLaserTarget, pickBestNetTarget, playLevel } from '../src/core/bot';
 import { cameraInGrid } from '../src/core/camera';
 import {
   createGame,
@@ -210,6 +210,17 @@ describe('special level specs', () => {
     expect(state.stars).toBe(3);
     expect(stormStarts).toBeGreaterThanOrEqual(1);
     expect(stormEnds).toBeGreaterThanOrEqual(1);
+  });
+
+  it.each([
+    ['frost-armor', 4.4],
+    ['sandstorm', 5.8],
+  ] as const)('%s takes the bot about %d minutes (within 20 %%)', (slug, minutes) => {
+    const result = playLevel(getSpecialLevel(slug).level, { allowDiscard: false });
+    expect(result.won).toBe(true);
+    const took = result.ticks / TICK_HZ / 60;
+    expect(took).toBeGreaterThanOrEqual(minutes * 0.8);
+    expect(took).toBeLessThanOrEqual(minutes * 1.2);
   });
 
   it('runs sandstorm timer deterministically, emits sandstormStart/End, and leaves colorHex untouched', () => {
@@ -772,7 +783,8 @@ describe('lasers-only core mode', () => {
 
   it('random visible laser shots reach 3-star par in at most 10% of 100 seeds at 20, 60 and 150 ticks wait', () => {
     const { spec, level } = getSpecialLevel('laser-cut');
-    for (const waitTicks of [20, 60, 150]) {
+    // 15 ticks is the laser cooldown, the fastest a player can fire.
+    for (const waitTicks of [LASER_COOLDOWN_TICKS, 20, 60, 150]) {
       let threeStars = 0;
       for (let seed = 1; seed <= 100; seed++) {
         const rng = new Rng(seed);

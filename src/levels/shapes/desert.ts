@@ -1,6 +1,41 @@
-import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
+import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type Part, type ShapeParts, spread, tor, tube } from './parts';
 
 /** World 2 (Wüste). Colors: 0 brick, 1 terracotta, 2 saffron, 3 cactus green, 4 oasis blue, 5 plum. */
+/** Open whirl: separate rings, each wider and pushed further around the axis, joined by sand streaks. */
+function sandWhirl(): (Part | readonly Part[])[] {
+  const rise = 6.4;
+  const ring = (i: number) => ({ x: Math.cos(i * 2.2) * 2.2, y: 3 + i * rise, z: Math.sin(i * 2.2) * 2.2, R: 2.4 + i * 2.4 });
+  const bands = [5, 1, 0, 2] as const;
+  const levels = bands.map((_, i) => ring(i));
+  const top = levels[levels.length - 1]!;
+  return [
+    cyl(2, [0, 0, 0], [0, 3, 0], 2.4),
+    ...levels.map((l, i) => tor(bands[i]!, [l.x, l.y, l.z], 'y', l.R, 1.4)),
+    // Streaks that carry the sand up from ring to ring.
+    ...[0, 180].map((a) =>
+      tube(
+        2,
+        levels.map((l, i) => {
+          const phi = ((a + i * 70) * Math.PI) / 180;
+          return [l.x + Math.cos(phi) * l.R, l.y, l.z + Math.sin(phi) * l.R] as const;
+        }),
+        1.2,
+      ),
+    ),
+    // Frayed rim: tongues of uneven length that fly off the top ring.
+    ...[0, 72, 144, 216, 288].map((a, i) => {
+      const phi = (a * Math.PI) / 180;
+      const at = (r: number, turn: number) => [top.x + Math.cos(phi + turn) * r, 0, top.z + Math.sin(phi + turn) * r] as const;
+      const from = at(top.R, 0);
+      const to = at(top.R + 1.6 + (i % 3), 0.45);
+      return cap(2, [from[0], top.y, from[2]], [to[0], top.y + 1.6 + (i % 2) * 2.2, to[2]], 1.3);
+    }),
+    // Something caught in the storm.
+    ell(3, [top.R + 1, 11, 0], [2.2, 2.2, 2.2]),
+    cap(3, [ring(1).R, 3 + rise, 0], [top.R + 1, 11, 0], 1.3),
+  ];
+}
+
 export const DESERT_SHAPES = {
   treasureChest: [
     box(1, [-9, 0, -6], [9, 8, 6]),
@@ -357,49 +392,65 @@ export const DESERT_SHAPES = {
     box(5, [-1.3, 0, 2.6], [1.3, 6.8, 5.4]),
     ell(0, [0, 21, 4], [1.7, 2.6, 1.7]),
   ],
+  // Lies diagonally on the grid: more length for tail, legs and head.
   lizard: [
-    ell(3, [0, 4.4, 0], [4.6, 3.8, 6.6]),
-    ell(3, [0, 5.4, 8.6], [4.2, 3.8, 4.8]),
+    // Long body low to the ground, narrow neck, saffron flanks.
+    ell(3, [0, 5.2, 0], [5.8, 4.4, 8]),
+    paint(box(2, [-6, 0, -7], [6, 3, 7])),
+    cap(3, [0, 5.4, 5], [0, 8.6, 9.6], 3.2, 2.8),
+    // Raised wedge head with snout, eyes and forked tongue.
+    ell(3, [0, 9.8, 11.6], [4.4, 3.2, 4]),
+    cap(3, [0, 9.4, 12], [0, 9, 17], 2.8, 1.8),
+    pair(ell(0, [3.4, 11.6, 12], [1.8, 2, 2])),
+    pair(paint(ell(5, [4.6, 12, 13], [1.2, 1.3, 1.3]))),
+    cap(0, [0, 8.6, 17], [0, 8.4, 19.6], 1),
+    pair(cap(0, [0, 8.4, 19.4], [2, 8.4, 22], 0.9)),
+    // Long tail that curls and ends in a point.
     tube(
       3,
       [
-        [0, 3.4, -5],
-        [2, 2.8, -9.6],
-        [6.6, 2.2, -11],
-        [10, 2, -8],
+        [0, 4.6, -6],
+        [0, 3.8, -12],
+        [-1.6, 3, -17],
+        [-5.6, 2.4, -20.6],
+        [-11, 1.8, -21],
+        [-15, 1.8, -18],
       ],
-      2.8,
-      1.5,
+      4.4,
+      0.9,
     ),
-    paint(ell(1, [10, 1.6, -8], [2.8, 3, 2.8])),
-    pair(
-      tube(
-        4,
-        [
-          [3, 3.4, 4],
-          [7.8, 3.4, 6],
-          [8.8, 1.4, 9],
-        ],
-        1.6,
-        1.5,
-      ),
+    // Splayed legs: elbow out, foot forward, three toes.
+    ...[
+      [4.6, 8],
+      [-4.6, -7],
+    ].flatMap(([z, footZ]) =>
+      pair([
+        ...tube(
+          3,
+          [
+            [3, 5, z!],
+            [8, 5.4, z!],
+            [10, 1.4, footZ!],
+          ],
+          2.6,
+          1.9,
+        ),
+        ...[
+          [13.4, -0.6],
+          [12.8, 2.8],
+          [10, 4.2],
+        ].flatMap(([x, dz]) => [
+          cap(3, [10, 1.4, footZ!], [x!, 1.4, footZ! + dz!], 1.4),
+          // Cyan claws.
+          paint(ell(4, [x!, 1.4, footZ! + dz!], [1, 2, 1])),
+        ]),
+      ]),
     ),
-    pair(
-      tube(
-        4,
-        [
-          [3, 3.4, -3.4],
-          [7.8, 3.4, -4],
-          [9, 1.4, -1],
-        ],
-        1.6,
-        1.5,
-      ),
-    ),
-    ...[-4, -0.4, 3.2].map((z) => ell(2, [0, 8.2, z], [1.5, 2.2, 1.5])),
-    pair(ell(0, [3, 8, 9.4], [1.8, 1.9, 1.9])),
-    cap(5, [0, 4.6, 12], [0, 4.6, 16], 1.3),
-  ],
+    // Saffron diamonds with terracotta centers along the back.
+    ...[-5, -1, 3].flatMap((z) => [paint(ell(2, [0, 8.6, z], [2.4, 3, 1.8])), paint(ell(1, [0, 9, z], [1.1, 2, 0.9]))]),
+  ]
+    .flat()
+    .map((p) => rot(p, 'y', 42)),
   coveredWagon: [
     box(1, [-5, 5, -9], [5, 9.4, 9]),
     clip(cyl(2, [0, 9.4, -9], [0, 9.4, 9], 6.6), box(2, [-7, 9.4, -9], [7, 18, 9])),
@@ -410,15 +461,7 @@ export const DESERT_SHAPES = {
     box(1, [-1.2, 5, 9], [1.2, 7.4, 14]),
   ],
   // Special level 203 "Sandsturm"
-  sandTornado: [
-    ...[0, 1, 2, 3, 4, 5, 6].map((i) => {
-      const x = Math.cos(i * 1.2) * 1.6;
-      const z = Math.sin(i * 1.2) * 1.6;
-      return cyl(([2, 1, 0, 2, 1, 5, 2] as const)[i]!, [x, i * 2.6, z], [x, i * 2.6 + 2.6, z], 2 + i * 0.95, 2.4 + i * 1.05);
-    }),
-    cap(3, [2, 9, 0], [9, 9.6, 0], 1.5),
-    ell(3, [9.6, 10, 0], [2.2, 2.2, 2.2]),
-  ],
+  sandTornado: sandWhirl(),
   egyptObelisk: [
     box(0, [-6, 0, -6], [6, 3, 6]),
     box(0, [-4.6, 3, -4.6], [4.6, 5, 4.6]),

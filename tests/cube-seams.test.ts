@@ -9,8 +9,10 @@ import {
   computeSeamPlugs,
   plugCrossSection,
   plugEndInset,
+  SEAM_COLOR,
   SEAM_INSET,
   SEAM_PLUG_WIDTH,
+  SEAM_SHADE,
   SeamInstances,
   type SeamPlug,
 } from '../src/render/cube-seams';
@@ -151,4 +153,83 @@ describe('cube seams (4-cube edge plugs)', () => {
     expect(checks).toBeGreaterThan(20);
     expect(partial).toBeGreaterThan(checks / 2);
   }, 180000);
+
+  const plugColorOf = (cubeColors: (number | null)[]): number => {
+    const grid = solidGrid(2, 2, 1);
+    const mesh = SeamInstances.createMesh(grid);
+    new SeamInstances(grid, mesh, (cell, out) => {
+      const hex = cubeColors[cell]!;
+      if (hex === null) return false;
+      out.setHex(hex);
+      return true;
+    }).rebuild(grid);
+    const c = new THREE.Color();
+    mesh.getColorAt(0, c);
+    return c.getHex();
+  };
+  const shaded = (hex: number): number => new THREE.Color(hex).multiplyScalar(SEAM_SHADE).getHex();
+
+  it('paints a plug in the shaded color most neighbouring cubes show, on a tie the darkest one', () => {
+    expect(plugColorOf([0xffee00, 0xffee00, 0xffee00, 0x0033aa])).toBe(shaded(0xffee00));
+    expect(plugColorOf([0xffee00, 0x0033aa, 0xffee00, 0x0033aa])).toBe(shaded(0x0033aa));
+    expect(plugColorOf([null, null, 0xffee00, null])).toBe(shaded(0xffee00));
+    expect(plugColorOf([null, null, null, null])).toBe(new THREE.Color(SEAM_COLOR).getHex());
+  });
+
+  /** Every plug of a full CubeInstances scene, as `position -> color`. */
+  const plugColors = (mesh: THREE.InstancedMesh): string[] => {
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const out: string[] = [];
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
+      mesh.getColorAt(i, c);
+      out.push(`${m.elements[12]!.toFixed(3)},${m.elements[13]!.toFixed(3)},${m.elements[14]!.toFixed(3)}:${c.getHexString()}`);
+    }
+    return out.sort();
+  };
+  const scene = (state: ReturnType<typeof createGame>) => {
+    const cubes = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), state.level.voxels.length);
+    const seams = SeamInstances.createMesh(state.grid);
+    const inst = new CubeInstances(state, cubes, null, {}, {}, seams);
+    inst.update();
+    return { inst, seams };
+  };
+
+  it('plug colors follow removed and recolored cubes like a fresh build', () => {
+    const state = createGame(LEVELS[5]!);
+    const { inst, seams } = scene(state);
+    const surface = () => state.grid.voxels().filter((v) => state.grid.isSurface(v.x, v.y, v.z));
+    const gone = surface().slice(0, 25);
+    for (const v of gone) state.grid.remove(v.x, v.y, v.z);
+    inst.removed(gone);
+    inst.update();
+    expect(plugColors(seams)).toEqual(plugColors(scene(state).seams));
+
+    const before = plugColors(seams);
+    const changed = surface().slice(0, 40);
+    for (const v of changed) state.grid.set(v.x, v.y, v.z, ((v.color + 1) % 6) as 0 | 1 | 2 | 3 | 4 | 5);
+    seams.instanceColor!.clearUpdateRanges();
+    inst.recolor(changed);
+    inst.update();
+    expect(plugColors(seams)).not.toEqual(before);
+    expect(plugColors(seams)).toEqual(plugColors(scene(state).seams));
+    expect(seams.instanceColor!.updateRanges.length).toBeGreaterThan(0);
+  });
+
+  it('a clam never lends its hidden cube color to a plug', () => {
+    const state = createGame(LEVELS[5]!);
+    for (const v of state.grid.voxels()) state.clamCells.add(state.grid.index(v.x, v.y, v.z));
+    const { seams } = scene(state);
+    const neutral = new THREE.Color(SEAM_COLOR).getHexString();
+    expect(new Set(plugColors(seams).map((p) => p.split(':')[1]))).toEqual(new Set([neutral]));
+  });
+
+  it('paintAll repaints the plugs with the cubes', () => {
+    const { inst, seams } = scene(createGame(LEVELS[5]!));
+    inst.paintAll(0x20a0ff);
+    expect(new Set(plugColors(seams).map((p) => p.split(':')[1]))).toEqual(
+      new Set([new THREE.Color(0x20a0ff).multiplyScalar(SEAM_SHADE).getHexString()]),
+    );
+  });
 });

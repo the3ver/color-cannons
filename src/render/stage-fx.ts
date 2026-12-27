@@ -527,16 +527,20 @@ export function specialIconSvg(icon: SpecialIconId): string {
   return rocketSvg();
 }
 
-/** Look of the Kraftfeld: a faint honeycomb bubble around each generator. */
+/** Look of the Kraftfeld: a bright cyan honeycomb bubble around each generator. */
 export const SHIELD_LOOK = {
   /** Sphere radius in cube units: covers the cubes of the field (centre distance `BALANCE.shields.radius` + half-cube margin). */
   radius: BALANCE.shields.radius + 0.6,
-  color: '#bdefff',
-  /** Alpha in the middle of a honeycomb cell, on a honeycomb line and at the rim; never above 0.18 so cube colors stay true. */
-  faceAlpha: 0.03,
-  lineAlpha: 0.13,
-  rimAlpha: 0.18,
+  color: '#4df3ff',
+  /** Alpha in the middle of a honeycomb cell and on a honeycomb line: low, so cube colors and symbols stay readable. */
+  faceAlpha: 0.1,
+  lineAlpha: 0.3,
+  /** Alpha of the narrow bright outline of the bubble. */
+  rimAlpha: 0.85,
 } as const;
+
+/** Antenna size relative to the other cell symbols. */
+export const ANTENNA_SCALE = 1.6;
 
 /** Instanced force-field bubbles, one per generator. One draw call. */
 export class ShieldOverlay {
@@ -578,8 +582,9 @@ void main() {
   vec3 d = abs(vDir);
   vec2 uv = d.x > d.y && d.x > d.z ? vDir.zy / d.x : d.y > d.z ? vDir.xz / d.y : vDir.xy / d.z;
   float line = 1.0 - smoothstep(0.03, 0.09, hexEdge(uv * 3.5));
-  float rim = pow(1.0 - abs(dot(normalize(vNormal2), normalize(vView))), 2.0);
-  float alpha = max(mix(uAlpha.x, uAlpha.y, line), uAlpha.z * smoothstep(0.15, 0.7, rim));
+  // Grazing angle: 0 facing the camera, 1 on the outline.
+  float grazing = 1.0 - abs(dot(normalize(vNormal2), normalize(vView)));
+  float alpha = max(mix(uAlpha.x, uAlpha.y, line), uAlpha.z * smoothstep(0.55, 0.8, grazing));
   gl_FragColor = vec4(uColor, alpha);
   #include <colorspace_fragment>
 }`,
@@ -645,7 +650,7 @@ function antennaTexture(): THREE.Texture {
 /** Floating billboard antenna over each Kraftfeld generator (a MarkerBase kind, one draw call). */
 export class AntennaMarkers extends MarkerBase {
   constructor() {
-    super(antennaTexture(), { glow: 0x9ee8ff, speed: 1.4, mix: 0.8 }, { halo: false });
+    super(antennaTexture(), { glow: 0x4df3ff, speed: 1.4, mix: 0.8 }, { halo: false, scale: ANTENNA_SCALE });
   }
 }
 

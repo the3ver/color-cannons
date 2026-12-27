@@ -41,11 +41,15 @@ function levelsOf(item: string): Level[] {
 
 const view = new GameView(document.getElementById('c') as HTMLCanvasElement);
 view.resize(TILE.width, TILE.height, { x: 0, y: 0, ...TILE });
-for (const level of (new URLSearchParams(location.search).get('items') ?? '').split(',').flatMap(levelsOf)) {
+const query = new URLSearchParams(location.search);
+const angles = (query.get('angles') || '-0.6').split(',').map(Number);
+if (!angles.every(Number.isFinite)) throw new Error(`not a list of angles: ${query.get('angles')}`);
+const levels = (query.get('items') ?? '').split(',').flatMap(levelsOf);
+for (const [level, angle] of levels.flatMap((l) => angles.map((a) => [l, a] as const))) {
   const plain: Level = { ...level };
   delete plain.mechanics;
   const state = createGame(plain);
-  state.dragAngle = -0.6;
+  state.dragAngle = angle;
   view.setState(state);
   view.render(0, 0, []);
   const figure = document.createElement('figure');

@@ -9,13 +9,16 @@ import {
   createProofExitGuard,
   DEFAULT_SHARDS,
   extractLiteralProofLevelIds,
+  fixPvpRandom,
   formatTimings,
+  holdPvpMessages,
   parseOnly,
   parseShard,
   pauseClock,
   pickMechanicLevels,
   pickProofLevels,
   planSections,
+  type PvpHold,
   shardCount,
   shardFailures,
   splitShards,
@@ -23,6 +26,7 @@ import {
 } from '../scripts/proof-lib';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
+import { generateRoomCode } from '../src/pvp/protocol';
 import { DEMO_LEVEL } from '../src/ui/rocket-demo';
 
 describe('parseOnly', () => {
@@ -113,6 +117,54 @@ describe('frozen sections of scripts/proof.mjs', () => {
     expect(block.split('\n')[0]).toContain("'frozen'");
     // Wall-time waits and unstepped captures make two runs differ; `live` is the page 73 measures frame cost on.
     expect(block).not.toMatch(/(?<!\blive)\.waitFor|\bcapture\(|pauseClock|Date\.now\(|(?<!costCtx)\.newPage\(/);
+  });
+});
+
+describe('PvP init scripts', () => {
+  const name = 'color-cannons-pvp:ABCDEF';
+
+  it('holds PvP messages until flush and never hands a page its own', async () => {
+    const native = globalThis.BroadcastChannel;
+    const pages = [0, 1].map(() => {
+      holdPvpMessages();
+      const hold = (globalThis as unknown as { __pvpHold: PvpHold }).__pvpHold;
+      const channel = new globalThis.BroadcastChannel(name);
+      const got: unknown[] = [];
+      channel.addEventListener('message', (e) => got.push((e as MessageEvent).data));
+      globalThis.BroadcastChannel = native;
+      return { hold, channel, got };
+    });
+    const [a, b] = pages as [(typeof pages)[number], (typeof pages)[number]];
+    try {
+      expect(a.hold.listening()).toBe(true);
+      expect(a.hold.mark('m0')).toBe(false); // nothing posted yet
+      a.channel.postMessage(1);
+      a.channel.postMessage(2);
+      expect(a.hold.mark('m1')).toBe(true);
+      expect(a.hold.mark('m2')).toBe(false);
+      await expect.poll(() => b.hold.arrived('m1')).toBe(true);
+      expect(b.got).toEqual([]);
+      expect(b.hold.flush()).toBe(2);
+      expect(b.got).toEqual([1, 2]);
+      expect(b.hold.flush()).toBe(0);
+      expect(a.hold.flush()).toBe(0);
+    } finally {
+      a.channel.close();
+      b.channel.close();
+    }
+    expect(a.hold.listening()).toBe(false);
+  });
+
+  it('fixes the room code and the match seed, other random draws stay random', () => {
+    const random = crypto.getRandomValues;
+    try {
+      fixPvpRandom();
+      expect(generateRoomCode()).toBe('ABCDEF');
+      expect([...crypto.getRandomValues(new Uint32Array(1))]).toEqual([28]);
+      expect(crypto.getRandomValues(new Uint8Array(32)).some((v) => v > 5)).toBe(true);
+    } finally {
+      crypto.getRandomValues = random;
+    }
   });
 });
 

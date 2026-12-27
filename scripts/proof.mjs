@@ -12,8 +12,10 @@ import { createServer } from 'vite';
 import {
   acquireLock,
   animationsOnFakeClock,
+  fixPvpRandom,
   formatTimings,
   freezeForCapture,
+  holdPvpMessages,
   installFrozenClock,
   installProofExitGuard,
   parseOnly,
@@ -491,11 +493,11 @@ try {
   // queues intermediate frames and no `gl.readPixels` drain is needed. Animations follow this clock.
   const tick = (p, ms) => p.clock.runFor(ms);
   /** Advance the page in 50 ms steps until `cond` (evaluated in the page) holds. */
-  const tickUntil = async (p, cond, what, arg, maxMs = 20000) => {
+  const tickUntil = async (p, cond, what, arg, maxMs = 20000, step = () => tick(p, 50)) => {
     for (let t = 0; t <= maxMs; t += 50) {
       const value = await p.evaluate(cond, arg);
       if (value) return value;
-      await tick(p, 50);
+      await step();
     }
     throw new Error(`timeout waiting for ${what}`);
   };
@@ -532,34 +534,48 @@ try {
   /** Until the frame loop (switched on with `setLiveRender`) has drawn and the perf overlay says so. */
   const tickDrawn = (p) =>
     tickUntil(p, () => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, 'a drawn frame');
-  /**
-   * For what another page sends (PvP, BroadcastChannel): `send` triggers it. Waits in real time, without passing game
-   * time, until a message of `type` has arrived at every page of `receivers`, so the game time at which it takes
-   * effect does not depend on the load. Fixed game time is the caller's `tick`.
-   */
-  const pvpExchange = async (room, receivers, type, send) => {
-    for (const p of receivers) {
-      await p.evaluate(
-        ([name, t]) => {
-          window.__pvpArrived = undefined;
-          const channel = new BroadcastChannel(name);
-          channel.addEventListener('message', (e) => {
-            if (e.data?.payload?.type !== t) return;
-            window.__pvpArrived = t;
-            channel.close();
-          });
-        },
-        [`color-cannons-pvp:${room}`, type],
-      );
-    }
-    await send();
-    for (const p of receivers) {
-      for (let waited = 0; (await p.evaluate(() => window.__pvpArrived)) !== type; waited += 50) {
-        if (waited >= 30000) throw new Error(`PvP message '${type}' did not arrive`);
-        await new Promise((r) => setTimeout(r, 50));
+  // ---- PvP (`?pvpTransport=broadcast`, two pages of one context) ----
+  // Both pages share the frozen clock. What one sends is held in the other (`holdPvpMessages`) and handed over here,
+  // while the clock stands: it takes effect at the same game time in every run, however long delivery takes.
+  const preparePvp = async (ctx) => {
+    await ctx.addInitScript(fixPvpRandom);
+    await ctx.addInitScript(holdPvpMessages);
+  };
+  let pvpMark = 0;
+  /** Delivers what the pages sent each other, replies included. */
+  const pvpDeliver = async (pages) => {
+    for (;;) {
+      for (const from of pages) {
+        const mark = `m${++pvpMark}`;
+        if (!(await from.evaluate((m) => window.__pvpHold.mark(m), mark))) continue;
+        for (const to of pages) {
+          if (to === from || !(await to.evaluate(() => window.__pvpHold.listening()))) continue;
+          for (let waited = 0; !(await to.evaluate((m) => window.__pvpHold.arrived(m), mark)); waited += 10) {
+            if (waited >= 30000) throw new Error('PvP message did not arrive');
+            await new Promise((r) => setTimeout(r, 10));
+          }
+        }
       }
+      let delivered = 0;
+      for (const p of pages) delivered += await p.evaluate(() => window.__pvpHold.flush());
+      if (!delivered) return;
     }
   };
+  /** `tick` for connected PvP pages: messages take effect between steps of 50 ms. */
+  const pvpTick = async (pages, ms) => {
+    await pvpDeliver(pages);
+    for (let t = 0; t < ms; t += 50) {
+      await tick(pages[0], Math.min(50, ms - t));
+      await pvpDeliver(pages);
+    }
+  };
+  /** `tickUntil` for connected PvP pages; `p` is the one `cond` is evaluated in. */
+  const pvpUntil = async (pages, p, cond, what, arg, maxMs) => {
+    await pvpDeliver(pages);
+    return tickUntil(p, cond, what, arg, maxMs, () => pvpTick(pages, 50));
+  };
+  const pvpShown = (pages, p, selector, maxMs) =>
+    pvpUntil(pages, p, (sel) => Boolean(document.querySelector(sel)), selector, selector, maxMs);
   const frozenPages = new WeakSet();
   // The fake clock belongs to the context: a second page shares it and must not pause it again.
   const frozenContexts = new WeakSet();
@@ -3774,13 +3790,8 @@ try {
       const pvpMeasurements = [];
       const pvpGuest = await newFrozenPage(ctx);
       try {
-        // The other side answers over a BroadcastChannel (`pvpExchange`).
         await resizeFrozen(lp, { width: 412, height: 915 });
-        // The host draws the match seed (one uint32) at random, and with it the cannons in the picture: fix it.
-        await lp.addInitScript(() => {
-          const random = crypto.getRandomValues.bind(crypto);
-          crypto.getRandomValues = (array) => (array instanceof Uint32Array && array.length === 1 ? array.fill(28) : random(array));
-        });
+        await preparePvp(ctx);
         await openFrozen(lp, `${BASE}?pvpTransport=broadcast&speed=1`, '.pvp-entry-btn[data-pvp-entry="1"]');
         await lp.click('.pvp-entry-btn[data-pvp-entry="1"]');
         await tickShown(lp, '[data-pvp-create="1"]');
@@ -3791,15 +3802,15 @@ try {
         await pvpGuest.click('.pvp-entry-btn[data-pvp-entry="1"]');
         await tickShown(pvpGuest, '.pvp-code-input');
         await pvpGuest.fill('.pvp-code-input', roomCode);
-        await pvpExchange(roomCode, [lp, pvpGuest], 'hello', () => pvpGuest.click('[data-pvp-join="1"]'));
-        await tickShown(lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
-        await tickShown(pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
-        await pvpExchange(roomCode, [pvpGuest], 'levelPick', () => lp.click('.pvp-level-btn[data-pvp-level="1"]'));
-        await tickShown(pvpGuest, '[data-pvp-remote-ready="true"]');
-        // The host's countdown starts when `ready` arrives; it runs out on the fake clock.
-        await pvpExchange(roomCode, [lp], 'ready', () => pvpGuest.click('[data-pvp-ready="1"]'));
-        await tickShown(lp, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
-        await tick(lp, 200);
+        const pair = [lp, pvpGuest];
+        await pvpGuest.click('[data-pvp-join="1"]');
+        await pvpShown(pair, lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await pvpShown(pair, pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await lp.click('.pvp-level-btn[data-pvp-level="1"]');
+        await pvpShown(pair, pvpGuest, '[data-pvp-remote-ready="true"]');
+        await pvpGuest.click('[data-pvp-ready="1"]');
+        await pvpShown(pair, lp, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
+        await pvpTick(pair, 200);
 
         const pvpViewports = [
           { width: 360, height: 640 },
@@ -3809,8 +3820,8 @@ try {
           { width: 412, height: 915 },
         ];
         for (const vp of pvpViewports) {
-          await resizeFrozen(lp, vp);
-          await tick(lp, 100);
+          await lp.setViewportSize(vp);
+          await pvpTick(pair, 250);
           const m = await lp.evaluate(() => {
             const hud = document.querySelector('.hud').getBoundingClientRect();
             const left = document.querySelector('.hud .hud-left');

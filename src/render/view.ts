@@ -122,7 +122,7 @@ export class GameView {
   private readonly shadowGeometry = new THREE.BoxGeometry(CUBE_EDGE, CUBE_EDGE, CUBE_EDGE);
   private readonly shadowMaterial = new THREE.MeshBasicMaterial();
   private shadowCubes: THREE.InstancedMesh | null = null;
-  /** Thin neutral rods plugging the 4-way rounded-bevel channels where 4 occupied cubes meet. */
+  /** Thin rods, tinted like the cubes around them, plugging the channels where 4 occupied cubes meet. */
   private readonly seamGeometry = new THREE.BoxGeometry(1, 1, 1);
   private readonly seamMaterial = new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0 });
   private seamMesh: THREE.InstancedMesh | null = null;

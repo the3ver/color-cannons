@@ -57,6 +57,28 @@ function isSurfaceOrHeld(grid: VoxelGrid, held: ReadonlyMap<number, unknown> | u
   return held !== undefined && held.size > 0 && held.has(i);
 }
 
+/** Offsets of the 4 voxels around an edge keyed by `(x, y, z, axis)`, indexed by axis. */
+const QUAD_OFFSETS: readonly (readonly (readonly [number, number, number])[])[] = [
+  [
+    [0, -1, -1],
+    [0, 0, -1],
+    [0, -1, 0],
+    [0, 0, 0],
+  ],
+  [
+    [-1, 0, -1],
+    [0, 0, -1],
+    [-1, 0, 0],
+    [0, 0, 0],
+  ],
+  [
+    [-1, -1, 0],
+    [0, -1, 0],
+    [-1, 0, 0],
+    [0, 0, 0],
+  ],
+];
+
 /** True when all 4 voxels surrounding edge `(x, y, z, axis)` are occupied. */
 function quadOccupied(
   grid: VoxelGrid,
@@ -66,30 +88,10 @@ function quadOccupied(
   z: number,
   axis: SeamAxis,
 ): boolean {
-  if (axis === 0) {
-    return (
-      occupied(grid, held, x, y - 1, z - 1) &&
-      occupied(grid, held, x, y, z - 1) &&
-      occupied(grid, held, x, y - 1, z) &&
-      occupied(grid, held, x, y, z)
-    );
-  }
-  if (axis === 1) {
-    return (
-      occupied(grid, held, x - 1, y, z - 1) &&
-      occupied(grid, held, x, y, z - 1) &&
-      occupied(grid, held, x - 1, y, z) &&
-      occupied(grid, held, x, y, z)
-    );
-  }
-  return (
-    occupied(grid, held, x - 1, y - 1, z) &&
-    occupied(grid, held, x, y - 1, z) &&
-    occupied(grid, held, x - 1, y, z) &&
-    occupied(grid, held, x, y, z)
-  );
+  return QUAD_OFFSETS[axis]!.every(([dx, dy, dz]) => occupied(grid, held, x + dx, y + dy, z + dz));
 }
 
+/** True when a voxel around the edge is on the surface. Only valid after `quadOccupied`. */
 function quadHasSurface(
   grid: VoxelGrid,
   held: ReadonlyMap<number, unknown> | undefined,
@@ -98,28 +100,7 @@ function quadHasSurface(
   z: number,
   axis: SeamAxis,
 ): boolean {
-  if (axis === 0) {
-    return (
-      isSurfaceOrHeld(grid, held, x, y - 1, z - 1) ||
-      isSurfaceOrHeld(grid, held, x, y, z - 1) ||
-      isSurfaceOrHeld(grid, held, x, y - 1, z) ||
-      isSurfaceOrHeld(grid, held, x, y, z)
-    );
-  }
-  if (axis === 1) {
-    return (
-      isSurfaceOrHeld(grid, held, x - 1, y, z - 1) ||
-      isSurfaceOrHeld(grid, held, x, y, z - 1) ||
-      isSurfaceOrHeld(grid, held, x - 1, y, z) ||
-      isSurfaceOrHeld(grid, held, x, y, z)
-    );
-  }
-  return (
-    isSurfaceOrHeld(grid, held, x - 1, y - 1, z) ||
-    isSurfaceOrHeld(grid, held, x, y - 1, z) ||
-    isSurfaceOrHeld(grid, held, x - 1, y, z) ||
-    isSurfaceOrHeld(grid, held, x, y, z)
-  );
+  return QUAD_OFFSETS[axis]!.some(([dx, dy, dz]) => isSurfaceOrHeld(grid, held, x + dx, y + dy, z + dz));
 }
 
 /**
@@ -210,19 +191,6 @@ export function writePlugMatrix(plug: SeamPlug, out: THREE.Matrix4): THREE.Matri
   return out.set(w, 0, 0, plug.x, 0, w, 0, plug.y, 0, 0, len, plug.z, 0, 0, 0, 1);
 }
 
-/** Grid cells of the 4 voxels around edge `(x, y, z, axis)`. */
-export function seamQuadCells(grid: VoxelGrid, x: number, y: number, z: number, axis: SeamAxis): number[] {
-  const out: number[] = [];
-  for (let a = -1; a <= 0; a++) {
-    for (let b = -1; b <= 0; b++) {
-      if (axis === 0) out.push(grid.index(x, y + a, z + b));
-      else if (axis === 1) out.push(grid.index(x + a, y, z + b));
-      else out.push(grid.index(x + a, y + b, z));
-    }
-  }
-  return out;
-}
-
 /**
  * Maintains the edge-plug InstancedMesh incrementally alongside `CubeInstances`.
  * Swap-removes vanished plugs, appends newly exposed plugs, and uploads only touched matrices.
@@ -300,8 +268,8 @@ export class SeamInstances {
   private plugColor(grid: VoxelGrid, x: number, y: number, z: number, axis: SeamAxis): THREE.Color {
     let n = 0;
     if (this.colorOf) {
-      for (const cell of seamQuadCells(grid, x, y, z, axis)) {
-        if (this.colorOf(cell, this.quadColors[n]!)) n++;
+      for (const [dx, dy, dz] of QUAD_OFFSETS[axis]!) {
+        if (this.colorOf(grid.index(x + dx, y + dy, z + dz), this.quadColors[n]!)) n++;
       }
     }
     if (n === 0) return this.tmpColor.setHex(SEAM_COLOR);

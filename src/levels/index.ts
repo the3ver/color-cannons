@@ -307,7 +307,7 @@ const BASE_SPECS: readonly BaseSpec[] = [
     seed: 8080,
   },
   { id: 81, name: 'Lore', kind: 'bonus', shape: 'mineCart', pattern: 'motif', size: { x: 21, y: 19, z: 11 }, colors: 6, seed: 8585 },
-  { id: 82, name: 'Fackel', kind: 'fun', shape: 'torch', pattern: 'motif', size: { x: 14, y: 24, z: 14 }, colors: 6, seed: 8284 },
+  { id: 82, name: 'Fackel', kind: 'fun', shape: 'torch', pattern: 'motif', size: { x: 14, y: 24, z: 14 }, colors: 6, seed: 8288 },
   {
     id: 83,
     name: 'Ritterhelm',

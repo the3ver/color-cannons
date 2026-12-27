@@ -186,10 +186,16 @@ describe('captures independent of real time', () => {
     expect(await calls(2)).toEqual(['scale 2', 'throwaway']);
   });
 
+  it('captures only from a page at scale 1, whatever the capture ratio', () => {
+    const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    const captureNow = source.slice(source.indexOf('const captureNow ='), source.indexOf('await rasterAfresh('));
+    expect(captureNow).toMatch(/^ {4}if \(inner\[2\] !== 1\) \{$/m);
+  });
+
   it('takes every PNG of scripts/proof.mjs through capture, apart from the listed pixel measurements', () => {
     const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
     expect(source).toContain('await rasterAfresh(dpr, setScale,');
-    // 70 compares two screenshots in memory, 63 writes a canvas crop for inspection.
+    // 52 compares two screenshots in memory, 63 writes a canvas crop for inspection.
     expect(source.match(/\.screenshot\([^)]*\)/g)).toEqual(['.screenshot()', '.screenshot()', '.screenshot({ path: inspectPath })']);
   });
 });

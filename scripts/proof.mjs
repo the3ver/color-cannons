@@ -331,7 +331,8 @@ try {
     if (inner[0] !== width || inner[1] !== height) {
       throw new Error(`viewport drift before ${path}: page ${inner[0]}x${inner[1]}, Playwright ${width}x${height}`);
     }
-    if (dpr === 1 && inner[2] !== 1) {
+    // For every `dpr`: `rasterAfresh` only drops old layers if it changes the scale, so the page has to start at 1.
+    if (inner[2] !== 1) {
       throw new Error(`expected device pixel ratio 1 before ${path}, got ${inner[2]}`);
     }
     const setScale = (deviceScaleFactor) =>

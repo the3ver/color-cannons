@@ -52,15 +52,50 @@ describe('proof section ids', () => {
   });
 });
 
-describe('world map sections of scripts/proof.mjs', () => {
+describe('frozen sections of scripts/proof.mjs', () => {
   const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
   const blocks = source.split(/^(?= {2}section\()/m);
 
-  it.each(['1', '10', '12', '20', '29', '30', '40', '73'])('section %s runs on the frozen clock and waits on it', (id) => {
-    const block = blocks.find((b) => b.startsWith(`  section('${id}', `))!;
+  it.each([
+    '1',
+    '4',
+    '10',
+    '11',
+    '12',
+    '13',
+    '20',
+    '27',
+    '28',
+    '29',
+    '30',
+    '31',
+    '32',
+    '40',
+    '42',
+    '45',
+    '47',
+    '49',
+    '50',
+    '51',
+    '52',
+    '53',
+    '56',
+    '58',
+    '59',
+    '63',
+    '68',
+    '70',
+    '72',
+    '73',
+    '75',
+    '76',
+  ])('section %s runs on the frozen clock and waits on it', (id) => {
+    const found = blocks.find((b) => b.startsWith(`  section('${id}', `))!;
+    // Only the section itself: helpers defined after it may wait for real events.
+    const block = found.slice(0, found.indexOf('\n  });\n'));
     expect(block.split('\n')[0]).toContain("'frozen'");
     // Wall-time waits and unstepped captures make two runs differ; `live` is the page 73 measures frame cost on.
-    expect(block).not.toMatch(/\bpage\.waitFor|\bp\.waitFor|waitForFunction|pauseClock/);
+    expect(block).not.toMatch(/(?<!\blive)\.waitFor|\bcapture\(|pauseClock|Date\.now\(|(?<!costCtx)\.newPage\(/);
   });
 });
 

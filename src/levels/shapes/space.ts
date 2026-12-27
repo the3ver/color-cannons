@@ -279,22 +279,26 @@ export const SPACE_SHAPES = {
     paint(box(0, [-1.8, 10.6, 3], [1.8, 12.4, 6])),
   ],
   blackHole: [
-    // Thick glowing rim around a dark hollow.
+    // Dark hollow with a glowing rim.
     cyl(5, [0, 9.6, 0], [0, 11.6, 0], 7.6),
-    tor(2, [0, 12.2, 0], 'y', 7.4, 1.6),
-    // Four spiral arms with gaps between them.
+    tor(2, [0, 12.2, 0], 'y', 7.4, 1.8),
+    // Broad flat spiral arms with gaps between them.
     ...spread(4, (a, k) =>
-      tube(
-        k % 2 ? 0 : 1,
-        Array.from({ length: 9 }, (_, i) => {
-          const t = i / 8;
-          const angle = t * 2.6;
-          const r = 7.8 + t * 11.4;
-          return [r * Math.sin(angle), 12, r * Math.cos(angle)] as const;
-        }),
-        2.5,
-        1.2,
-      ).map((p) => rot(p, 'y', a)),
+      [0, 2.4].flatMap((out) =>
+        [-0.4, 0.4].flatMap((dy) =>
+          tube(
+            k % 2 ? 0 : 1,
+            Array.from({ length: 9 }, (_, i) => {
+              const t = i / 8;
+              const angle = t * 2.4;
+              const r = 7.8 + out * (1 - t) + t * 11.4;
+              return [r * Math.sin(angle), 12 + dy, r * Math.cos(angle)] as const;
+            }),
+            2.4,
+            1.3,
+          ).map((p) => rot(p, 'y', a)),
+        ),
+      ),
     ),
     // Two thin jets of equal length.
     cyl(4, [0, 11, 0], [0, 24, 0], 1.8),

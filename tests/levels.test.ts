@@ -224,7 +224,7 @@ describe('shipped LEVELS', () => {
       '79:5898bf6dc3cd0ecd',
       '80:51097af26f38246a',
       '81:ac0aa6695d3c9060',
-      '82:b1dcf8e806754449',
+      '82:317148a25196dc17',
       '83:79f514c0a7acc753',
       '84:24c411976469599b',
       '85:38c2b61d204a2fad',
@@ -291,7 +291,7 @@ describe('shipped LEVELS', () => {
       '146:aa5f4a1ad6cc3a77',
       '147:742abc24fd7bd245',
       '148:96d67cca0d8b018b',
-      '149:239a12dc18a46de2',
+      '149:0e6c98f5628a388d',
       '150:b06d5b6d63c0ea6f',
     ]);
   });

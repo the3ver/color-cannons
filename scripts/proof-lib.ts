@@ -176,26 +176,6 @@ export function formatTimings(timings: readonly SectionTiming[], total: number):
   ];
 }
 
-interface PausablePage {
-  evaluate(fn: () => number): Promise<number>;
-  clock: { pauseAt(time: number): Promise<unknown> };
-}
-
-/**
- * Pauses an installed fake clock just ahead of its current time. The clock keeps running until then, so under
- * load the round trip between reading the time and `pauseAt` can overtake the target; retry with a wider margin.
- */
-export async function pauseClock(page: PausablePage, attempts = 6): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 250 * 2 ** (attempt - 1));
-      return;
-    } catch (e) {
-      if (attempt >= attempts || !String(e).includes('fast-forward to the past')) throw e;
-    }
-  }
-}
-
 /** `Date.now()` of the frozen proof clock at load (ms). */
 export const PROOF_CLOCK_START = 60_000;
 
@@ -272,6 +252,86 @@ export function animationsOnFakeClock(): void {
   };
   requestAnimationFrame(frame);
   (window as unknown as { __proofSyncAnimations?: () => void }).__proofSyncAnimations = sync;
+}
+
+/**
+ * Init script for PvP pages (self-contained). The host's random draws are fixed: room code `ABCDEF` and one match
+ * seed, so both show the same values in every run.
+ */
+export function fixPvpRandom(): void {
+  const random = crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
+    if (array instanceof Uint32Array && array.length === 1) array.fill(28);
+    else if (array instanceof Uint8Array && array.length === 6) array.set([0, 1, 2, 3, 4, 5]);
+    else return random(array as Uint8Array<ArrayBuffer>) as unknown as T;
+    return array;
+  };
+}
+
+/** What `holdPvpMessages` leaves in the page as `__pvpHold`. */
+export interface PvpHold {
+  /** Whether a PvP channel is open here. */
+  listening(): boolean;
+  /** Sends `id` after everything posted so far; false if nothing was posted since the last mark. */
+  mark(id: string): boolean;
+  /** Whether mark `id` of another page is here, and with it everything that page posted before it. */
+  arrived(id: string): boolean;
+  /** Hands the held messages to the game; returns how many. */
+  flush(): number;
+}
+
+/**
+ * Init script for PvP pages (self-contained): what arrives on a PvP BroadcastChannel is held until `flush`, so it
+ * takes effect at the game time the proof chooses, not when the browser delivers it. A channel never receives its
+ * own posts.
+ */
+export function holdPvpMessages(): void {
+  const prefix = 'color-cannons-pvp:';
+  const Native = globalThis.BroadcastChannel;
+  const channels = new Set<BroadcastChannel>();
+  const held: (() => void)[] = [];
+  const marks = new Set<string>();
+  let posted = false;
+  globalThis.BroadcastChannel = class extends Native {
+    constructor(name: string) {
+      super(name);
+      if (name.startsWith(prefix)) channels.add(this);
+    }
+    override postMessage(message: unknown): void {
+      if (this.name.startsWith(prefix)) posted = true;
+      super.postMessage(message);
+    }
+    override addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+      if (type !== 'message' || !this.name.startsWith(prefix)) {
+        super.addEventListener(type, listener);
+        return;
+      }
+      super.addEventListener(type, (event) => {
+        const mark = (event as MessageEvent).data?.proofMark;
+        if (mark) marks.add(mark);
+        else held.push(() => (typeof listener === 'function' ? listener.call(this, event) : listener.handleEvent(event)));
+      });
+    }
+    override close(): void {
+      channels.delete(this);
+      super.close();
+    }
+  };
+  (globalThis as unknown as { __pvpHold: PvpHold }).__pvpHold = {
+    listening: () => channels.size > 0,
+    mark(id) {
+      if (!posted || channels.size === 0) return false;
+      posted = false;
+      for (const c of channels) Native.prototype.postMessage.call(c, { proofMark: id });
+      return true;
+    },
+    arrived: (id) => marks.has(id),
+    flush() {
+      const due = held.splice(0);
+      for (const deliver of due) deliver();
+      return due.length;
+    },
+  };
 }
 
 /**

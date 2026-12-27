@@ -12,8 +12,10 @@ import { createServer } from 'vite';
 import {
   acquireLock,
   animationsOnFakeClock,
+  fixPvpRandom,
   formatTimings,
   freezeForCapture,
+  holdPvpMessages,
   installFrozenClock,
   installProofExitGuard,
   parseOnly,
@@ -269,10 +271,10 @@ if (shards > 1) {
 
 /** Proof sections in run order. `id` is the number in comments and screenshot names; each id is unique. */
 const sections = [];
-/** `ctx`: 'page' (real clock, `page`), 'frozen' (frozen clock, `page`) or 'game' (frozen clock, `gp`). Each section gets a fresh context. */
+/** `ctx`: 'frozen' (frozen clock, `page`) or 'game' (frozen clock, `gp`). Each section gets a fresh context. */
 const section = (id, name, ctx, fn) => {
   if (sections.some((s) => s.id === id)) throw new Error(`duplicate proof section id ${id} (${name})`);
-  if (!['page', 'frozen', 'game'].includes(ctx)) throw new Error(`unknown context '${ctx}' of proof section ${id} (${name})`);
+  if (!['frozen', 'game'].includes(ctx)) throw new Error(`unknown context '${ctx}' of proof section ${id} (${name})`);
   sections.push({ id, name, ctx, fn });
 };
 
@@ -470,9 +472,8 @@ try {
   const winToMap = async (p) => {
     await p.click('.win-card .btn:not(.secondary)');
     await waitForMap(p);
-    // The reveal runs on map frames, so a frozen page has to be stepped through it.
-    if (frozenPages.has(p)) await tickUntil(p, () => !document.querySelector('.map[data-reveal]'), 'the end of the reveal');
-    else await p.waitForSelector('.map:not([data-reveal])');
+    // The reveal runs on map frames, so the page has to be stepped through it.
+    await tickUntil(p, () => !document.querySelector('.map[data-reveal]'), 'the end of the reveal');
   };
   // Intro cards pause the game on first sight of a mechanic; sections other than 45 start from "everything seen"
   // (`*`, see src/ui/seen.ts). The script also re-seeds after a section's `localStorage.clear()` + reload.
@@ -491,11 +492,11 @@ try {
   // queues intermediate frames and no `gl.readPixels` drain is needed. Animations follow this clock.
   const tick = (p, ms) => p.clock.runFor(ms);
   /** Advance the page in 50 ms steps until `cond` (evaluated in the page) holds. */
-  const tickUntil = async (p, cond, what, arg, maxMs = 20000) => {
+  const tickUntil = async (p, cond, what, arg, maxMs = 20000, step = () => tick(p, 50)) => {
     for (let t = 0; t <= maxMs; t += 50) {
       const value = await p.evaluate(cond, arg);
       if (value) return value;
-      await tick(p, 50);
+      await step();
     }
     throw new Error(`timeout waiting for ${what}`);
   };
@@ -532,34 +533,48 @@ try {
   /** Until the frame loop (switched on with `setLiveRender`) has drawn and the perf overlay says so. */
   const tickDrawn = (p) =>
     tickUntil(p, () => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, 'a drawn frame');
-  /**
-   * For what another page sends (PvP, BroadcastChannel): `send` triggers it. Waits in real time, without passing game
-   * time, until a message of `type` has arrived at every page of `receivers`, so the game time at which it takes
-   * effect does not depend on the load. Fixed game time is the caller's `tick`.
-   */
-  const pvpExchange = async (room, receivers, type, send) => {
-    for (const p of receivers) {
-      await p.evaluate(
-        ([name, t]) => {
-          window.__pvpArrived = undefined;
-          const channel = new BroadcastChannel(name);
-          channel.addEventListener('message', (e) => {
-            if (e.data?.payload?.type !== t) return;
-            window.__pvpArrived = t;
-            channel.close();
-          });
-        },
-        [`color-cannons-pvp:${room}`, type],
-      );
-    }
-    await send();
-    for (const p of receivers) {
-      for (let waited = 0; (await p.evaluate(() => window.__pvpArrived)) !== type; waited += 50) {
-        if (waited >= 30000) throw new Error(`PvP message '${type}' did not arrive`);
-        await new Promise((r) => setTimeout(r, 50));
+  // ---- PvP (`?pvpTransport=broadcast`, two pages of one context) ----
+  // Both pages share the frozen clock. What one sends is held in the other (`holdPvpMessages`) and handed over here,
+  // while the clock stands: it takes effect at the same game time in every run, however long delivery takes.
+  const preparePvp = async (ctx) => {
+    await ctx.addInitScript(fixPvpRandom);
+    await ctx.addInitScript(holdPvpMessages);
+  };
+  let pvpMark = 0;
+  /** Delivers what the pages sent each other, replies included. */
+  const pvpDeliver = async (pages) => {
+    for (;;) {
+      for (const from of pages) {
+        const mark = `m${++pvpMark}`;
+        if (!(await from.evaluate((m) => window.__pvpHold.mark(m), mark))) continue;
+        for (const to of pages) {
+          if (to === from || !(await to.evaluate(() => window.__pvpHold.listening()))) continue;
+          for (let waited = 0; !(await to.evaluate((m) => window.__pvpHold.arrived(m), mark)); waited += 10) {
+            if (waited >= 30000) throw new Error('PvP message did not arrive');
+            await new Promise((r) => setTimeout(r, 10));
+          }
+        }
       }
+      let delivered = 0;
+      for (const p of pages) delivered += await p.evaluate(() => window.__pvpHold.flush());
+      if (!delivered) return;
     }
   };
+  /** `tick` for connected PvP pages: messages take effect between steps of 50 ms. */
+  const pvpTick = async (pages, ms) => {
+    await pvpDeliver(pages);
+    for (let t = 0; t < ms; t += 50) {
+      await tick(pages[0], Math.min(50, ms - t));
+      await pvpDeliver(pages);
+    }
+  };
+  /** `tickUntil` for connected PvP pages; `p` is the one `cond` is evaluated in. */
+  const pvpUntil = async (pages, p, cond, what, arg, maxMs) => {
+    await pvpDeliver(pages);
+    return tickUntil(p, cond, what, arg, maxMs, () => pvpTick(pages, 50));
+  };
+  const pvpShown = (pages, p, selector, maxMs) =>
+    pvpUntil(pages, p, (sel) => Boolean(document.querySelector(sel)), selector, selector, maxMs);
   const frozenPages = new WeakSet();
   // The fake clock belongs to the context: a second page shares it and must not pause it again.
   const frozenContexts = new WeakSet();
@@ -573,13 +588,13 @@ try {
     return p;
   };
   // Every section starts from its own context (see the runner at the end), so none depends on what ran before it
-  // or on which other sections share its process. `context` and `page` belong to the running 'page' or 'frozen' section.
+  // or on which other sections share its process. `context` and `page` belong to the running 'frozen' section.
   let context;
   let page;
-  const openPage = async ({ frozen = false } = {}) => {
+  const openPage = async () => {
     context = await newContext(phone);
     await seedSeenAll(context);
-    page = frozen ? await newFrozenPage(context) : watch(await context.newPage());
+    page = await newFrozenPage(context);
     await resetStorageTutorialSeen(page);
   };
   const closePage = async () => {
@@ -2308,7 +2323,7 @@ try {
     console.log(`net 60: aimed at ${aimed}, caught ${after.caught} cubes (${cubesBefore} -> ${after.cubes}), item used`);
   });
 
-  section('19', 'pvp', 'page', async () => {
+  section('19', 'pvp', 'frozen', async () => {
     // 19. Issue #19: Online PvP two-browser proof via ?pvpTransport=broadcast.
     const pvpWallet = JSON.stringify({ coins: 175, items: { rocket: 2, turbo: 1, joker: 0 } });
     const pvpProgress = JSON.stringify({ stars: { 1: 3, 2: 2, 3: 3 } });
@@ -2321,14 +2336,13 @@ try {
       },
       [pvpWallet, pvpProgress],
     );
-    await page.goto(`${BASE}?pvpTransport=broadcast&autoplay=1&speed=8`);
-    await page.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+    await preparePvp(context);
+    await openFrozen(page, `${BASE}?pvpTransport=broadcast&autoplay=1&speed=8`, '.pvp-entry-btn[data-pvp-entry="1"]');
     await page.click('.pvp-entry-btn[data-pvp-entry="1"]');
-    await page.waitForSelector('#app[data-screen="pvp"][data-pvp-view="entry"]');
+    await tickShown(page, '#app[data-screen="pvp"][data-pvp-view="entry"]');
 
     // 19a: Connection tips collapsed by default, readable when expanded at 360px.
-    await page.setViewportSize({ width: 360, height: 780 });
-    await page.waitForTimeout(100);
+    await resizeFrozen(page, { width: 360, height: 780 });
     const tipsClosed = await page.evaluate(() => document.querySelector('details.pvp-tips')?.open ?? true);
     if (tipsClosed) throw new Error('expected connection tips to be collapsed by default');
     await page.click('details.pvp-tips summary');
@@ -2343,61 +2357,66 @@ try {
     if (!tipsCheck.open || tipsCheck.overflow) {
       throw new Error(`unexpected connection tips state at 360px: ${JSON.stringify(tipsCheck)}`);
     }
-    await capture(page, { path: `${OUT}/19a-pvp-entry-tips-360.png` });
-    await page.setViewportSize(phone.viewport);
+    await shoot(page, { path: `${OUT}/19a-pvp-entry-tips-360.png` });
+    await resizeFrozen(page, phone.viewport);
 
     // 19b: Host opens room -> Guest joins in second page -> Host picks Level 1 (auto-ready).
     await page.click('[data-pvp-create="1"]');
-    await page.waitForSelector('.pvp-room-code');
+    await tickShown(page, '.pvp-room-code');
     const roomCode = (await page.textContent('.pvp-room-code'))?.trim() ?? '';
     if (roomCode.length !== 6) throw new Error(`expected 6-char room code, got "${roomCode}"`);
 
-    const guestPage = watch(await context.newPage());
+    const guestPage = await newFrozenPage(context);
+    const pair = [page, guestPage];
     try {
-      await guestPage.goto(`${BASE}?pvpTransport=broadcast&autoplay=1&speed=2`);
-      await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+      await openFrozen(guestPage, `${BASE}?pvpTransport=broadcast&autoplay=1&speed=2`, '.pvp-entry-btn[data-pvp-entry="1"]');
       await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
-      await guestPage.waitForSelector('.pvp-code-input');
+      await tickShown(guestPage, '.pvp-code-input');
       await guestPage.fill('.pvp-code-input', roomCode);
       await guestPage.click('[data-pvp-join="1"]');
 
-      await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
-      await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await pvpShown(pair, page, '#app[data-screen="pvp"][data-pvp-phase="lobby"]', 10000);
+      await pvpShown(pair, guestPage, '#app[data-screen="pvp"][data-pvp-phase="lobby"]', 10000);
 
       // Host proposes Level 1 -> automatically ready; Guest sees Host ready.
       await page.click('.pvp-level-btn[data-pvp-level="1"]');
-      await page.waitForSelector('[data-pvp-local-ready="true"]');
-      await guestPage.waitForSelector('[data-pvp-remote-ready="true"]');
-      await capture(guestPage, { path: `${OUT}/19b-pvp-lobby.png` });
+      await pvpShown(pair, page, '[data-pvp-local-ready="true"]');
+      await pvpShown(pair, guestPage, '[data-pvp-remote-ready="true"]');
+      await shoot(guestPage, { path: `${OUT}/19b-pvp-lobby.png` });
 
       // 19c: Guest confirms Ready -> both enter 3-2-1 countdown.
       await guestPage.click('[data-pvp-ready="1"]');
-      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
-      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="countdown"]', { timeout: 10000 });
-      await guestPage.waitForSelector('.pvp-countdown:not([hidden])');
-      await capture(guestPage, { path: `${OUT}/19c-pvp-countdown.png` });
+      await pvpShown(pair, page, '#app[data-screen="game"][data-pvp-phase="countdown"]', 10000);
+      await pvpShown(pair, guestPage, '#app[data-screen="game"][data-pvp-phase="countdown"]', 10000);
+      await pvpShown(pair, guestPage, '.pvp-countdown:not([hidden])');
+      // The first frames of the game screen (HUD, cube count); the countdown still shows 3.
+      await pvpTick(pair, 200);
+      await shoot(guestPage, { path: `${OUT}/19c-pvp-countdown.png` });
 
       // 19d: Match starts -> Host bot clears cubes -> Guest HUD shows opponent progress cleanly at 360px.
-      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
-      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+      await pvpShown(pair, page, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
+      await pvpShown(pair, guestPage, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
       // Both players start with one of the cheaper item of the level's world, whatever they own.
       for (const p of [page, guestPage]) {
         const items = await p.evaluate(() => document.getElementById('app').dataset.items);
         if (items !== itemsText({ [PROOF_LEVELS.worldItems[0][0]]: 1 })) throw new Error(`PvP start items: ${items}`);
       }
-      await capture(page, { path: `${OUT}/19h-pvp-start-host.png` });
-      await capture(guestPage, { path: `${OUT}/19h-pvp-start-guest.png` });
-      await guestPage.waitForFunction(
+      await shoot(page, { path: `${OUT}/19h-pvp-start-host.png` });
+      await shoot(guestPage, { path: `${OUT}/19h-pvp-start-guest.png` });
+      await pvpUntil(
+        pair,
+        guestPage,
         () => {
           const opp = document.getElementById('app')?.dataset.pvpOpponent ?? '';
           const [c, t] = opp.split('/').map(Number);
           return Number.isFinite(c) && Number.isFinite(t) && t > 0 && c > 0;
         },
+        'opponent progress',
         null,
-        { timeout: 90000 },
+        90000,
       );
       await guestPage.setViewportSize({ width: 360, height: 780 });
-      await guestPage.waitForTimeout(150);
+      await pvpTick(pair, 150);
       const pvpHudCheck = await guestPage.evaluate(() => {
         const hud = document.querySelector('.hud').getBoundingClientRect();
         const pvpHud = document.querySelector('.pvp-hud').getBoundingClientRect();
@@ -2435,14 +2454,14 @@ try {
       ) {
         throw new Error(`unexpected PvP HUD at 360px: ${JSON.stringify(pvpHudCheck)}`);
       }
-      await capture(guestPage, { path: `${OUT}/19d-pvp-playing-360.png` });
+      await shoot(guestPage, { path: `${OUT}/19d-pvp-playing-360.png` });
       await guestPage.setViewportSize(phone.viewport);
 
       // 19e/19f: Host wins -> Host shows Gewonnen!, Guest shows Verloren, both show identical numbers, storage untouched.
-      await page.waitForSelector('.pvp-result-card[data-pvp-outcome="win"]', { timeout: 60000 });
-      await guestPage.waitForSelector('.pvp-result-card[data-pvp-outcome="loss"]', { timeout: 60000 });
-      // Wait briefly for loser's final cube count sync to settle on winner's card
-      await page.waitForTimeout(150);
+      await pvpShown(pair, page, '.pvp-result-card[data-pvp-outcome="win"]', 60000);
+      await pvpShown(pair, guestPage, '.pvp-result-card[data-pvp-outcome="loss"]', 60000);
+      // The loser's final cube count reaches the winner's card.
+      await pvpTick(pair, 150);
 
       const readResult = (p) =>
         p.evaluate(() => {
@@ -2472,15 +2491,15 @@ try {
       ) {
         throw new Error(`PvP result mismatch (#54): host=${JSON.stringify(hostRes)} guest=${JSON.stringify(guestRes)}`);
       }
-      await capture(page, { path: `${OUT}/19e-pvp-result-win.png` });
-      await capture(guestPage, { path: `${OUT}/19f-pvp-result-loss.png` });
+      await shoot(page, { path: `${OUT}/19e-pvp-result-win.png` });
+      await shoot(guestPage, { path: `${OUT}/19f-pvp-result-loss.png` });
 
       // 19g: Issue #55: "Nochmal" keeps connection, moves both to lobby ("Gegner möchte nochmal" on guest), starts round 2 without code.
-      await page.waitForSelector('[data-pvp-rematch="1"]');
+      await pvpShown(pair, page, '[data-pvp-rematch="1"]');
       await page.click('[data-pvp-rematch="1"]');
-      await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
-      await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
-      await guestPage.waitForSelector('[data-pvp-rematch-hint="1"]', { timeout: 5000 });
+      await pvpShown(pair, page, '#app[data-screen="pvp"][data-pvp-phase="lobby"]', 10000);
+      await pvpShown(pair, guestPage, '#app[data-screen="pvp"][data-pvp-phase="lobby"]', 10000);
+      await pvpShown(pair, guestPage, '[data-pvp-rematch-hint="1"]', 5000);
       const rematchCheck = await guestPage.evaluate(
         (expectedCode) => ({
           hint: document.querySelector('[data-pvp-rematch-hint="1"]')?.textContent ?? '',
@@ -2492,14 +2511,14 @@ try {
       if (rematchCheck.hint !== 'Gegner möchte nochmal' || !rematchCheck.sameCode) {
         throw new Error(`unexpected PvP rematch lobby state (#55): ${JSON.stringify(rematchCheck)}`);
       }
-      await capture(guestPage, { path: `${OUT}/19g-pvp-rematch-lobby.png` });
+      await shoot(guestPage, { path: `${OUT}/19g-pvp-rematch-lobby.png` });
 
       // Start second round directly from lobby without re-entering room code
       await guestPage.click('.pvp-level-btn[data-pvp-level="2"]');
-      await page.waitForSelector('[data-pvp-remote-ready="true"]', { timeout: 5000 });
+      await pvpShown(pair, page, '[data-pvp-remote-ready="true"]', 5000);
       await page.click('[data-pvp-ready="1"]');
-      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', { timeout: 15000 });
-      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', { timeout: 15000 });
+      await pvpShown(pair, page, '#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', 15000);
+      await pvpShown(pair, guestPage, '#app[data-screen="game"][data-pvp-phase="playing"][data-level="2"]', 15000);
 
       const postPvpStorage = await page.evaluate(() => ({
         wallet: localStorage.getItem('color-cannons.wallet.v1'),
@@ -2863,7 +2882,7 @@ try {
     console.log(`level-time: first=${first.text} (${first.timeMs} ms), list=${listTime.text}, new-best + slower-preserved ok`);
   });
 
-  section('24', 'pvp-bars', 'page', async () => {
+  section('24', 'pvp-bars', 'frozen', async () => {
     // 24. Issue #53: Two-bar PvP progress HUD ("Du" / "Gegner") with equal bar tracks, counts and delta badge.
     // Verified across start (0/N), mid-match (diverging progress), near-end, and viewports 360px, 412px, tablet landscape.
     async function inspectPvpBars(targetPage) {
@@ -2955,33 +2974,32 @@ try {
     }
 
     await seedStorage(page, { progress: { stars: { 1: 3 } } });
-    await page.setViewportSize(phone.viewport);
-    await page.goto(`${BASE}?pvpTransport=broadcast&speed=6`);
-    await page.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+    await resizeFrozen(page, phone.viewport);
+    await preparePvp(context);
+    await openFrozen(page, `${BASE}?pvpTransport=broadcast&speed=6`, '.pvp-entry-btn[data-pvp-entry="1"]');
     await page.click('.pvp-entry-btn[data-pvp-entry="1"]');
-    await page.waitForSelector('[data-pvp-create="1"]');
+    await tickShown(page, '[data-pvp-create="1"]');
     await page.click('[data-pvp-create="1"]');
-    await page.waitForSelector('.pvp-room-code');
+    await tickShown(page, '.pvp-room-code');
     const roomCode = (await page.textContent('.pvp-room-code'))?.trim() ?? '';
 
-    const guestPage = watch(await context.newPage());
+    const guestPage = await newFrozenPage(context);
+    const pair = [page, guestPage];
     try {
-      await guestPage.setViewportSize(phone.viewport);
-      await guestPage.goto(`${BASE}?pvpTransport=broadcast&speed=6`);
-      await guestPage.waitForSelector('.pvp-entry-btn[data-pvp-entry="1"]');
+      await openFrozen(guestPage, `${BASE}?pvpTransport=broadcast&speed=6`, '.pvp-entry-btn[data-pvp-entry="1"]');
       await guestPage.click('.pvp-entry-btn[data-pvp-entry="1"]');
-      await guestPage.waitForSelector('.pvp-code-input');
+      await tickShown(guestPage, '.pvp-code-input');
       await guestPage.fill('.pvp-code-input', roomCode);
       await guestPage.click('[data-pvp-join="1"]');
 
-      await page.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
-      await guestPage.waitForSelector('#app[data-screen="pvp"][data-pvp-phase="lobby"]', { timeout: 10000 });
+      await pvpShown(pair, page, '#app[data-screen="pvp"][data-pvp-phase="lobby"]', 10000);
+      await pvpShown(pair, guestPage, '#app[data-screen="pvp"][data-pvp-phase="lobby"]', 10000);
       await page.click('.pvp-level-btn[data-pvp-level="1"]');
-      await guestPage.waitForSelector('[data-pvp-remote-ready="true"]');
+      await pvpShown(pair, guestPage, '[data-pvp-remote-ready="true"]');
       await guestPage.click('[data-pvp-ready="1"]');
 
-      await page.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
-      await guestPage.waitForSelector('#app[data-screen="game"][data-pvp-phase="playing"]', { timeout: 10000 });
+      await pvpShown(pair, page, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
+      await pvpShown(pair, guestPage, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
 
       // 24a: Start (0/N vs 0/N, delta 0, "Gleichauf") at 412x915.
       const startInfo = await inspectPvpBars(page);
@@ -2996,36 +3014,42 @@ try {
       ) {
         throw new Error(`expected 0/N tied start state ("Gleichauf"): ${JSON.stringify(startInfo)}`);
       }
-      await capture(page, { path: `${OUT}/24a-pvp-bars-start.png` });
+      await shoot(page, { path: `${OUT}/24a-pvp-bars-start.png` });
 
       // 24b: Diverging progress (Host fires 3 cannons, Guest fires 1 cannon) -> inspect at 360x780.
       for (let i = 0; i < 3; i++) {
         await tapFrontOnce(page, i);
-        await page.waitForTimeout(80);
+        await pvpTick(pair, 80);
       }
       await tapFrontOnce(guestPage, 0);
-      await page.waitForFunction(
+      await pvpUntil(
+        pair,
+        page,
         () => {
           const [lc] = (document.getElementById('app')?.dataset.pvpLocal ?? '').split('/').map(Number);
           const [oc] = (document.getElementById('app')?.dataset.pvpOpponent ?? '').split('/').map(Number);
           return lc > oc && oc > 0;
         },
+        'host ahead',
         null,
-        { timeout: 15000 },
+        15000,
       );
-      await guestPage.waitForFunction(
+      await pvpUntil(
+        pair,
+        guestPage,
         () => {
           const [lc] = (document.getElementById('app')?.dataset.pvpLocal ?? '').split('/').map(Number);
           const [oc] = (document.getElementById('app')?.dataset.pvpOpponent ?? '').split('/').map(Number);
           return oc > lc && lc > 0;
         },
+        'guest behind',
         null,
-        { timeout: 15000 },
+        15000,
       );
 
       await page.setViewportSize({ width: 360, height: 780 });
       await guestPage.setViewportSize({ width: 360, height: 780 });
-      await page.waitForTimeout(250);
+      await pvpTick(pair, 250);
       const midHost360 = await inspectPvpBars(page);
       const midGuest360 = await inspectPvpBars(guestPage);
       assertBarsClean(midHost360, 'mid-host@360');
@@ -3044,32 +3068,34 @@ try {
           `expected opposite lead states & Klartext: host=${JSON.stringify(midHost360)} guest=${JSON.stringify(midGuest360)}`,
         );
       }
-      await capture(page, { path: `${OUT}/24b-pvp-bars-mid-360.png` });
-      await capture(guestPage, { path: `${OUT}/24b2-pvp-bars-behind-360.png` });
+      await shoot(page, { path: `${OUT}/24b-pvp-bars-mid-360.png` });
+      await shoot(guestPage, { path: `${OUT}/24b2-pvp-bars-behind-360.png` });
 
       // 24c: Near end (>= 70% local, < 100%) at 412x915, then 24d at Tablet landscape (1024x768).
       await page.setViewportSize(phone.viewport);
       let col = 0;
-      const nearDeadline = Date.now() + 20000;
-      while (Date.now() < nearDeadline) {
+      for (let t = 0; t < 20000; t += 120) {
         const [lc, lt] = ((await page.getAttribute('#app', 'data-pvp-local')) ?? '0/1').split('/').map(Number);
         if (lt > 0 && lc / lt >= 0.72) break;
         await tapFrontOnce(page, col++);
-        await page.waitForTimeout(120);
+        await pvpTick(pair, 120);
       }
-      await page.waitForTimeout(250);
+      // At speed 6 the match is over within a few hundred ms from here: step only as far as the pictures need.
+      await pvpTick(pair, 50);
       const near412 = await inspectPvpBars(page);
       assertBarsClean(near412, 'near-end@412');
       if (!(near412.localFillPct >= 70 && near412.localFillPct < 100)) {
         throw new Error(`expected near-end fill in [70, 100): ${JSON.stringify(near412)}`);
       }
-      await capture(page, { path: `${OUT}/24c-pvp-bars-near-end-412.png` });
+      await shoot(page, { path: `${OUT}/24c-pvp-bars-near-end-412.png` });
 
       await page.setViewportSize({ width: 1024, height: 768 });
-      await page.waitForTimeout(250);
+      await pvpTick(pair, 100);
       const tabletInfo = await inspectPvpBars(page);
       assertBarsClean(tabletInfo, 'tablet@1024x768');
-      await capture(page, { path: `${OUT}/24d-pvp-bars-tablet-landscape.png` });
+      const tabletPhase = await page.getAttribute('#app', 'data-pvp-phase');
+      if (tabletPhase !== 'playing') throw new Error(`expected a running match in the tablet picture, got phase ${tabletPhase}`);
+      await shoot(page, { path: `${OUT}/24d-pvp-bars-tablet-landscape.png` });
 
       await page.setViewportSize(phone.viewport);
       console.log(
@@ -3774,13 +3800,8 @@ try {
       const pvpMeasurements = [];
       const pvpGuest = await newFrozenPage(ctx);
       try {
-        // The other side answers over a BroadcastChannel (`pvpExchange`).
         await resizeFrozen(lp, { width: 412, height: 915 });
-        // The host draws the match seed (one uint32) at random, and with it the cannons in the picture: fix it.
-        await lp.addInitScript(() => {
-          const random = crypto.getRandomValues.bind(crypto);
-          crypto.getRandomValues = (array) => (array instanceof Uint32Array && array.length === 1 ? array.fill(28) : random(array));
-        });
+        await preparePvp(ctx);
         await openFrozen(lp, `${BASE}?pvpTransport=broadcast&speed=1`, '.pvp-entry-btn[data-pvp-entry="1"]');
         await lp.click('.pvp-entry-btn[data-pvp-entry="1"]');
         await tickShown(lp, '[data-pvp-create="1"]');
@@ -3791,15 +3812,15 @@ try {
         await pvpGuest.click('.pvp-entry-btn[data-pvp-entry="1"]');
         await tickShown(pvpGuest, '.pvp-code-input');
         await pvpGuest.fill('.pvp-code-input', roomCode);
-        await pvpExchange(roomCode, [lp, pvpGuest], 'hello', () => pvpGuest.click('[data-pvp-join="1"]'));
-        await tickShown(lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
-        await tickShown(pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
-        await pvpExchange(roomCode, [pvpGuest], 'levelPick', () => lp.click('.pvp-level-btn[data-pvp-level="1"]'));
-        await tickShown(pvpGuest, '[data-pvp-remote-ready="true"]');
-        // The host's countdown starts when `ready` arrives; it runs out on the fake clock.
-        await pvpExchange(roomCode, [lp], 'ready', () => pvpGuest.click('[data-pvp-ready="1"]'));
-        await tickShown(lp, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
-        await tick(lp, 200);
+        const pair = [lp, pvpGuest];
+        await pvpGuest.click('[data-pvp-join="1"]');
+        await pvpShown(pair, lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await pvpShown(pair, pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await lp.click('.pvp-level-btn[data-pvp-level="1"]');
+        await pvpShown(pair, pvpGuest, '[data-pvp-remote-ready="true"]');
+        await pvpGuest.click('[data-pvp-ready="1"]');
+        await pvpShown(pair, lp, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
+        await pvpTick(pair, 200);
 
         const pvpViewports = [
           { width: 360, height: 640 },
@@ -3809,8 +3830,8 @@ try {
           { width: 412, height: 915 },
         ];
         for (const vp of pvpViewports) {
-          await resizeFrozen(lp, vp);
-          await tick(lp, 100);
+          await lp.setViewportSize(vp);
+          await pvpTick(pair, 250);
           const m = await lp.evaluate(() => {
             const hud = document.querySelector('.hud').getBoundingClientRect();
             const left = document.querySelector('.hud .hud-left');
@@ -7286,7 +7307,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     exitGuard.setCurrentSection(`${sec.id} ${sec.name}`);
     await timed(`${sec.id} ${sec.name}`, async () => {
       const run = async () => {
-        await (sec.ctx === 'game' ? openGame() : openPage({ frozen: sec.ctx === 'frozen' }));
+        await (sec.ctx === 'game' ? openGame() : openPage());
         await sec.fn();
       };
       await withTimeLimit(`section ${sec.id} ${sec.name}`, SECTION_LIMIT_MS, run());

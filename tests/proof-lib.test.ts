@@ -9,13 +9,15 @@ import {
   createProofExitGuard,
   DEFAULT_SHARDS,
   extractLiteralProofLevelIds,
+  fixPvpRandom,
   formatTimings,
+  holdPvpMessages,
   parseOnly,
   parseShard,
-  pauseClock,
   pickMechanicLevels,
   pickProofLevels,
   planSections,
+  type PvpHold,
   shardCount,
   shardFailures,
   splitShards,
@@ -23,6 +25,7 @@ import {
 } from '../scripts/proof-lib';
 import { createGame, PLACE_TICKS, PROJECTILE_TICKS, SLOT_COUNT, step, tapFront } from '../src/core/game';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
+import { generateRoomCode } from '../src/pvp/protocol';
 import { DEMO_LEVEL } from '../src/ui/rocket-demo';
 
 describe('parseOnly', () => {
@@ -48,7 +51,14 @@ describe('proof section ids', () => {
 
   it('runs only with a known context, so a typo cannot fall back to the real clock', () => {
     const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
-    expect(source).toContain("if (!['page', 'frozen', 'game'].includes(ctx)) throw new Error(");
+    expect(source).toContain("if (!['frozen', 'game'].includes(ctx)) throw new Error(");
+  });
+
+  it('registers no section on the real clock', () => {
+    const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    const contexts = [...source.matchAll(/^ {2}section\(\s*'[^']+',\s*'[^']+',\s*'([^']+)'/gm)].map((m) => m[1]!);
+    expect(contexts.length).toBe(source.match(/^\s*section\(/gm)?.length);
+    expect(contexts.filter((ctx) => ctx !== 'frozen' && ctx !== 'game')).toEqual([]);
   });
 });
 
@@ -56,7 +66,7 @@ describe('frozen sections of scripts/proof.mjs', () => {
   const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
   const blocks = source.split(/^(?= {2}section\()/m);
 
-  it.each([
+  const frozenIds = [
     '1',
     '3',
     '4',
@@ -67,9 +77,11 @@ describe('frozen sections of scripts/proof.mjs', () => {
     '14',
     '16',
     '17',
+    '19',
     '20',
     '21',
     '23',
+    '24',
     '26',
     '27',
     '28',
@@ -106,13 +118,68 @@ describe('frozen sections of scripts/proof.mjs', () => {
     '74',
     '75',
     '76',
-  ])('section %s runs on the frozen clock and waits on it', (id) => {
+  ];
+
+  it('lists every frozen section of scripts/proof.mjs, so a new one is checked too', () => {
+    const frozen = [...source.matchAll(/^ {2}section\(\s*'([^']+)',\s*'[^']+',\s*'frozen'/gm)].map((m) => m[1]!);
+    expect(frozen.filter((id) => !frozenIds.includes(id))).toEqual([]);
+  });
+
+  it.each(frozenIds)('section %s runs on the frozen clock and waits on it', (id) => {
     const found = blocks.find((b) => b.startsWith(`  section('${id}', `))!;
     // Only the section itself: helpers defined after it may wait for real events.
     const block = found.slice(0, found.indexOf('\n  });\n'));
     expect(block.split('\n')[0]).toContain("'frozen'");
     // Wall-time waits and unstepped captures make two runs differ; `live` is the page 73 measures frame cost on.
     expect(block).not.toMatch(/(?<!\blive)\.waitFor|\bcapture\(|pauseClock|Date\.now\(|(?<!costCtx)\.newPage\(/);
+  });
+});
+
+describe('PvP init scripts', () => {
+  const name = 'color-cannons-pvp:ABCDEF';
+
+  it('holds PvP messages until flush and never hands a page its own', async () => {
+    const native = globalThis.BroadcastChannel;
+    const pages = [0, 1].map(() => {
+      holdPvpMessages();
+      const hold = (globalThis as unknown as { __pvpHold: PvpHold }).__pvpHold;
+      const channel = new globalThis.BroadcastChannel(name);
+      const got: unknown[] = [];
+      channel.addEventListener('message', (e) => got.push((e as MessageEvent).data));
+      globalThis.BroadcastChannel = native;
+      return { hold, channel, got };
+    });
+    const [a, b] = pages as [(typeof pages)[number], (typeof pages)[number]];
+    try {
+      expect(a.hold.listening()).toBe(true);
+      expect(a.hold.mark('m0')).toBe(false); // nothing posted yet
+      a.channel.postMessage(1);
+      a.channel.postMessage(2);
+      expect(a.hold.mark('m1')).toBe(true);
+      expect(a.hold.mark('m2')).toBe(false);
+      await expect.poll(() => b.hold.arrived('m1')).toBe(true);
+      expect(b.got).toEqual([]);
+      expect(b.hold.flush()).toBe(2);
+      expect(b.got).toEqual([1, 2]);
+      expect(b.hold.flush()).toBe(0);
+      expect(a.hold.flush()).toBe(0);
+    } finally {
+      a.channel.close();
+      b.channel.close();
+    }
+    expect(a.hold.listening()).toBe(false);
+  });
+
+  it('fixes the room code and the match seed, other random draws stay random', () => {
+    const random = crypto.getRandomValues;
+    try {
+      fixPvpRandom();
+      expect(generateRoomCode()).toBe('ABCDEF');
+      expect([...crypto.getRandomValues(new Uint32Array(1))]).toEqual([28]);
+      expect(crypto.getRandomValues(new Uint8Array(32)).some((v) => v > 5)).toBe(true);
+    } finally {
+      crypto.getRandomValues = random;
+    }
   });
 });
 
@@ -185,41 +252,6 @@ describe('shards', () => {
       '[proof] 1 a 2.0',
       '[proof] total 10.0',
     ]);
-  });
-});
-
-describe('pauseClock', () => {
-  /** A fake clock that keeps running: each CDP round trip costs `lagMs` of page time. */
-  const clockPage = (lagMs: number[]) => {
-    let now = 1000;
-    const targets: number[] = [];
-    return {
-      targets,
-      evaluate: async () => now,
-      clock: {
-        pauseAt: async (t: number) => {
-          now += lagMs.shift() ?? 0;
-          if (t < now) throw new Error('clock.pauseAt: Error: Cannot fast-forward to the past');
-          targets.push(t - now);
-        },
-      },
-    };
-  };
-
-  it('retries with a fresh time and a wider margin when a slow round trip overtakes the target', async () => {
-    const page = clockPage([400, 600, 10]);
-    await pauseClock(page);
-    expect(page.targets).toEqual([990]);
-  });
-
-  it('gives up after a few attempts and does not swallow other errors', async () => {
-    await expect(pauseClock(clockPage(new Array(9).fill(1e9)))).rejects.toThrow(/fast-forward to the past/);
-    const broken = { evaluate: async () => 0, clock: { pauseAt: async () => Promise.reject(new Error('page closed')) } };
-    await expect(pauseClock(broken)).rejects.toThrow('page closed');
-  });
-
-  it('is the only way scripts/proof.mjs pauses a clock', () => {
-    expect(readFileSync(resolve('scripts/proof.mjs'), 'utf8')).not.toMatch(/\.pauseAt\(/);
   });
 });
 

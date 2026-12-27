@@ -1,6 +1,45 @@
+import type { ColorId } from '../../core/types';
 import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
 
 /** World 2 (Wüste). Colors: 0 brick, 1 terracotta, 2 saffron, 3 cactus green, 4 oasis blue, 5 plum. */
+/** Open whirl: separate rings, each wider and pushed further around the axis, joined by sand streaks. */
+export function sandWhirl(o: { rings: number; rise: number; grow: number; shift: number; tube: number; bands?: readonly ColorId[] }) {
+  const ring = (i: number) => ({
+    x: Math.cos(i * 2.2) * o.shift,
+    y: 3 + i * o.rise,
+    z: Math.sin(i * 2.2) * o.shift,
+    R: 2.4 + i * o.grow,
+  });
+  const levels = Array.from({ length: o.rings }, (_, i) => ring(i));
+  const top = levels[o.rings - 1]!;
+  return [
+    cyl(2, [0, 0, 0], [0, 3, 0], 2.4),
+    ...levels.map((l, i) => tor((o.bands ?? ([0, 1, 2, 5] as const))[i % 4]!, [l.x, l.y, l.z], 'y', l.R, o.tube)),
+    // Streaks that carry the sand up from ring to ring.
+    ...[0, 180].map((a) =>
+      tube(
+        2,
+        levels.map((l, i) => {
+          const phi = ((a + i * 70) * Math.PI) / 180;
+          return [l.x + Math.cos(phi) * l.R, l.y, l.z + Math.sin(phi) * l.R] as const;
+        }),
+        1.2,
+      ),
+    ),
+    // Frayed rim: tongues of uneven length that fly off the top ring.
+    ...[0, 72, 144, 216, 288].map((a, i) => {
+      const phi = (a * Math.PI) / 180;
+      const at = (r: number, turn: number) => [top.x + Math.cos(phi + turn) * r, 0, top.z + Math.sin(phi + turn) * r] as const;
+      const from = at(top.R, 0);
+      const to = at(top.R + 1.6 + (i % 3), 0.45);
+      return cap(2, [from[0], top.y, from[2]], [to[0], top.y + 1.6 + (i % 2) * 2.2, to[2]], 1.3);
+    }),
+    // Something caught in the storm.
+    ell(3, [top.R + 1, 11, 0], [2.2, 2.2, 2.2]),
+    cap(3, [ring(1).R, 3 + o.rise, 0], [top.R + 1, 11, 0], 1.3),
+  ];
+}
+
 export const DESERT_SHAPES = {
   treasureChest: [
     box(1, [-9, 0, -6], [9, 8, 6]),
@@ -426,15 +465,7 @@ export const DESERT_SHAPES = {
     box(1, [-1.2, 5, 9], [1.2, 7.4, 14]),
   ],
   // Special level 203 "Sandsturm"
-  sandTornado: [
-    ...[0, 1, 2, 3, 4, 5, 6].map((i) => {
-      const x = Math.cos(i * 1.2) * 1.6;
-      const z = Math.sin(i * 1.2) * 1.6;
-      return cyl(([2, 1, 0, 2, 1, 5, 2] as const)[i]!, [x, i * 2.6, z], [x, i * 2.6 + 2.6, z], 2 + i * 0.95, 2.4 + i * 1.05);
-    }),
-    cap(3, [2, 9, 0], [9, 9.6, 0], 1.5),
-    ell(3, [9.6, 10, 0], [2.2, 2.2, 2.2]),
-  ],
+  sandTornado: sandWhirl({ rings: 4, rise: 6.4, grow: 2.4, shift: 2.2, tube: 1.4, bands: [5, 1, 0, 2] }),
   egyptObelisk: [
     box(0, [-6, 0, -6], [6, 3, 6]),
     box(0, [-4.6, 3, -4.6], [4.6, 5, 4.6]),

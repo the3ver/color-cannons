@@ -1,4 +1,4 @@
-import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
+import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube, hull } from './parts';
 
 /** World 5 (Korallenriff). Colors: 0 coral, 1 clown orange, 2 sunbeam yellow, 3 seagrass, 4 lagoon blue, 5 jelly violet. */
 export const REEF_SHAPES = {
@@ -541,24 +541,13 @@ export const REEF_SHAPES = {
   ],
   // Special level 205 "Netz-Fang"
   fishingBoat: [
-    poly(
-      4,
-      [
-        [-10, 7],
-        [-9, 0],
-        [8, 0],
-        [13, 9],
-        [8, 7],
-      ],
-      -5,
-      5,
-    ),
-    paint(box(0, [-11, 0, -6], [14, 2.6, 6])),
-    box(2, [1, 6, -3.4], [7, 13, 3.4]),
-    box(1, [0, 12.4, -4.4], [8, 15, 4.4]),
-    cyl(5, [-4, 6, 0], [-4, 18, 0], 1.4),
-    cap(5, [-4, 16, 0], [-10, 19, 0], 1.3),
-    ell(3, [-9.6, 14.4, 0], [2.6, 4, 2.6]),
+    hull(4, { stern: -11, shoulder: 2, bow: 15, deck: 9, beam: 6, keel: 0.4, rake: 6 }),
+    paint(box(0, [-12, 0, -7], [17, 4.2, 7])),
+    box(2, [-1, 8, -3], [5, 13, 3]),
+    box(1, [-2, 13, -3], [5, 15.4, 3]),
+    cyl(5, [-6, 7, 0], [-6, 19, 0], 1.3),
+    cap(5, [-6, 17, 0], [-11, 19, 0], 1.3),
+    ell(3, [-11, 14, 0], [2.4, 4, 2.4]),
   ],
   beacon: [
     clip(ell(5, [0, 0, 0], [9.4, 5, 9.4]), box(5, [-10, 0, -10], [10, 5, 10])),

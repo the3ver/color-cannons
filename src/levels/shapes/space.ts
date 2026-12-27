@@ -1,6 +1,9 @@
 import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
 
 /** World 6 (Weltraum). Colors: 0 red giant, 1 Jupiter orange, 2 starlight, 3 aurora green, 4 Neptune blue, 5 nebula violet. */
+/** Point on the axis of the battle station's dish, `r` away from the center of the station. */
+const dishAt = (r: number): [number, number, number] => [0.34 * r, 10 + 0.5 * r, 0.8 * r];
+
 export const SPACE_SHAPES = {
   spaceCapsule: [
     cyl(4, [0, 3, 0], [0, 15, 0], 9.4, 4.6),
@@ -328,12 +331,16 @@ export const SPACE_SHAPES = {
   ],
   // Special level 206 "Laser-Schnitt"
   battleStation: [
-    ell(5, [0, 10, 0], [10, 10, 10]),
-    paint(cyl(1, [0, 9, 0], [0, 11.4, 0], 11)),
-    cut(ell(5, [5, 17.4, 8], [4, 4, 4])),
-    paint(ell(0, [4.4, 15, 6.4], [3.6, 3.6, 3.6])),
-    ...[4, 15].map((y) => paint(cyl(4, [0, y, 0], [0, y + 1.6, 0], 11))),
-    spread(6, (a) => paint(rot(ell(2, [0, 7, 9], [1.3, 1, 2]), 'y', a))),
-    cyl(3, [0, 18.4, 0], [0, 23, 0], 2.4, 1.6),
+    ell(4, [0, 10, 0], [10, 10, 10]),
+    // Trench around the equator: dark lips and floor with a few lights in it.
+    paint(cyl(5, [0, 6.8, 0], [0, 13.2, 0], 11)),
+    cut(cyl(0, [0, 8.4, 0], [0, 11.6, 0], 11)),
+    cyl(5, [0, 8.4, 0], [0, 11.6, 0], 7.8),
+    spread(4, (a) => paint(rot(ell(1, [0, 10, 7.6], [1.8, 2, 1.8]), 'y', a + 45))),
+    // Sunken dish on the upper front in a color of its own, with the emitter in the middle.
+    paint(cyl(2, dishAt(5), dishAt(11), 5.2)),
+    cut(cyl(2, dishAt(7.4), dishAt(13), 4)),
+    paint(cyl(3, dishAt(5), dishAt(11), 1.6)),
+    paint(cyl(0, [0, -1, 0], [0, 2.4, 0], 11)),
   ],
 } satisfies Record<string, ShapeParts>;

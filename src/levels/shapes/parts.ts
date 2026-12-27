@@ -95,6 +95,24 @@ export function poly(tint: ColorId, points: readonly (readonly [number, number])
   });
 }
 
+/**
+ * Ship hull along x from `stern` to the pointed bow at `bow`, keel at y = 0, deck at y = `deck`.
+ * The sides taper to a point from `shoulder` on, slope inwards to `keel` (share of `beam`) and
+ * the bow rakes back by `rake` towards the keel.
+ */
+export function hull(
+  tint: ColorId,
+  o: { stern: number; shoulder: number; bow: number; deck: number; beam: number; keel: number; rake: number },
+): Part {
+  return add(tint, [o.stern, 0, -o.beam], [o.bow, o.deck, o.beam], (x, y, z) => {
+    if (x < o.stern || y < 0 || y > o.deck) return false;
+    const up = y / o.deck;
+    const tip = o.bow - o.rake * (1 - up);
+    const taper = Math.min(1, (tip - x) / (tip - o.shoulder));
+    return Math.abs(z) <= o.beam * (o.keel + (1 - o.keel) * up) * taper;
+  });
+}
+
 /** Rotates a part by `deg` around `axis` through `pivot`. */
 export function rot(part: Part, axis: 'x' | 'y' | 'z', deg: number, pivot: Vec3 = [0, 0, 0]): Part {
   const [u, v] = axis === 'x' ? [1, 2] : axis === 'y' ? [2, 0] : [0, 1];

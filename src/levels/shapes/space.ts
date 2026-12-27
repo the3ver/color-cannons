@@ -279,23 +279,48 @@ export const SPACE_SHAPES = {
     paint(box(0, [-1.8, 10.6, 3], [1.8, 12.4, 6])),
   ],
   blackHole: [
-    ell(5, [0, 12, 0], [6.4, 6.4, 6.4]),
-    tor(1, [0, 12, 0], 'y', 8.8, 2.4),
-    ...[0, 1, 2, 3, 4, 5].map((i) =>
-      paint(rot(clip(tor(([2, 0, 1] as const)[i % 3]!, [0, 12, 0], 'y', 8.8, 2.8), box(0, [0, 8, -8.6], [13, 16, 8.6])), 'y', i * 60)),
+    // Thick glowing rim around a dark hollow.
+    cyl(5, [0, 9.6, 0], [0, 11.6, 0], 7.6),
+    tor(2, [0, 12.2, 0], 'y', 7.4, 1.6),
+    // Four spiral arms with gaps between them.
+    ...spread(4, (a, k) =>
+      tube(
+        k % 2 ? 0 : 1,
+        Array.from({ length: 9 }, (_, i) => {
+          const t = i / 8;
+          const angle = t * 2.6;
+          const r = 7.8 + t * 11.4;
+          return [r * Math.sin(angle), 12, r * Math.cos(angle)] as const;
+        }),
+        2.5,
+        1.2,
+      ).map((p) => rot(p, 'y', a)),
     ),
-    cyl(4, [0, 16, 0], [0, 25, 0], 1.8, 3.4),
-    cyl(3, [0, 8, 0], [0, -1, 0], 1.8, 3.4),
-  ].map((p) => rot(p, 'z', 14, [0, 12, 0])),
+    // Two thin jets of equal length.
+    cyl(4, [0, 11, 0], [0, 24, 0], 1.8),
+    cyl(4, [0, 11, 0], [0, -2, 0], 1.8),
+    // Bright tips of both jets.
+    paint(box(3, [-2, 20.6, -2], [2, 25, 2])),
+    paint(box(3, [-2, -3, -2], [2, 1.4, 2])),
+  ],
   marsBase: [
-    cyl(1, [0, 0, 0], [0, 4, 0], 13),
-    clip(ell(4, [-1.4, 4, 0], [10.6, 14, 10.6]), box(4, [-13, 4, -13], [13, 19, 13])),
-    clip(ell(4, [8, 4, 6], [5, 7, 5]), box(4, [2, 4, -13], [13, 19, 13])),
-    clip(ell(4, [8, 4, -6], [5, 6, 5]), box(4, [2, 4, -13], [13, 19, 13])),
-    paint(box(2, [-13, 7.4, -13], [13, 9, 13])),
-    cyl(5, [-1.4, 16, 0], [-1.4, 21, 0], 1.6),
-    ell(5, [-1.4, 21.6, 0], [2.6, 2.4, 2.6]),
-    paint(box(5, [-4, 4, 7], [1, 7.4, 13])),
+    // Slab of Mars ground.
+    box(1, [-13, 0, -13], [14, 4, 13]),
+    // Big habitat at the back left: a drum with a dome.
+    cyl(4, [-4.6, 4, -4.6], [-4.6, 9, -4.6], 8.5),
+    clip(ell(4, [-4.6, 9, -4.6], [8.5, 8.4, 8.5]), box(4, [-13, 9, -13], [4, 18, 4])),
+    // Small dome at the front right, joined by a tube.
+    cyl(4, [7.6, 4, 7.6], [7.6, 6, 7.6], 5.8),
+    clip(ell(4, [7.6, 6, 7.6], [5.8, 5.4, 5.8]), box(4, [1, 6, 1], [14, 12, 14])),
+    cyl(5, [-1, 6.6, -1], [6, 6.6, 6], 2.4),
+    paint(box(2, [-13, 7.4, -13], [3.6, 9.4, 3.6])),
+    paint(box(2, [1.6, 5, 1.6], [14, 6.4, 14])),
+    // Airlock at the side of the big habitat.
+    box(5, [-7.6, 4, 1], [-1.6, 10, 7.4]),
+    paint(box(2, [-6.4, 4, 6], [-2.8, 8.6, 8])),
+    // Antenna.
+    cyl(5, [-4.6, 17, -4.6], [-4.6, 21.4, -4.6], 1),
+    ell(2, [-4.6, 21.8, -4.6], [1.8, 1.4, 1.8]),
   ],
   // Special level 206 "Laser-Schnitt"
   battleStation: [

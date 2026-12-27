@@ -173,7 +173,7 @@ const BASE_SPECS: readonly BaseSpec[] = [
     colors: 6,
     seed: 4848,
   },
-  { id: 49, name: 'Echse', kind: 'bonus', shape: 'lizard', pattern: 'motif', size: { x: 24, y: 12, z: 24 }, colors: 6, seed: 4949 },
+  { id: 49, name: 'Echse', kind: 'bonus', shape: 'lizard', pattern: 'motif', size: { x: 24, y: 14, z: 24 }, colors: 6, seed: 4949 },
   {
     id: 50,
     name: 'Planwagen',
@@ -302,12 +302,12 @@ const BASE_SPECS: readonly BaseSpec[] = [
     kind: 'puzzle',
     shape: 'furnace',
     pattern: 'shells',
-    size: { x: 17, y: 24, z: 18 },
+    size: { x: 17, y: 24, z: 16 },
     colors: 6,
     seed: 8080,
   },
   { id: 81, name: 'Lore', kind: 'bonus', shape: 'mineCart', pattern: 'motif', size: { x: 21, y: 19, z: 11 }, colors: 6, seed: 8585 },
-  { id: 82, name: 'Fackel', kind: 'fun', shape: 'torch', pattern: 'motif', size: { x: 14, y: 24, z: 16 }, colors: 6, seed: 8284 },
+  { id: 82, name: 'Fackel', kind: 'fun', shape: 'torch', pattern: 'motif', size: { x: 14, y: 24, z: 14 }, colors: 6, seed: 8284 },
   {
     id: 83,
     name: 'Ritterhelm',
@@ -725,7 +725,7 @@ const BASE_SPECS: readonly BaseSpec[] = [
     pattern: 'motif',
     size: { x: 24, y: 24, z: 24 },
     colors: 6,
-    seed: 14901,
+    seed: 14911,
   },
   {
     id: 150,

@@ -7209,7 +7209,11 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       [1280, 800],
     ];
     const results = [];
-    for (const world of PROOF_LEVELS.worlds.filter((w) => w.id === 5 || w.id === 6)) {
+    for (const world of PROOF_LEVELS.worlds) {
+      // Worlds 5 and 6 have side layers of their own and are checked. Worlds 1-4 only have the full-width landscape
+      // (--world-scenery) and sky (--world-sky): measured, NOT checked, because each world stays below 2% at some size.
+      const edge = world.id >= 5;
+      const layers = edge ? [['--world-edge-left', '--world-edge-right']] : [['--world-scenery'], ['--world-sky']];
       // One page per world (loading a level under SwiftShader is the slow part); only the viewport changes.
       const ctx = await newContext(phone);
       await seedSeenAll(ctx);
@@ -7236,56 +7240,60 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
             return readFileSync(path).toString('base64');
           };
           const withLayers = await shot();
-          await p.evaluate(() => {
-            const app = document.getElementById('app');
-            app.style.setProperty('--world-edge-left', 'none');
-            app.style.setProperty('--world-edge-right', 'none');
-          });
-          const without = await shot();
-          const res = await p.evaluate(
-            async ([a, b]) => {
-              const pixels = async (data) => {
-                const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-                const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
-                c.drawImage(img, 0, 0);
-                return c.getImageData(0, 0, img.width, img.height);
-              };
-              const [on, off] = [await pixels(a), await pixels(b)];
-              const rects = ['.hud', '.item-bar', '.board'].map((s) => document.querySelector(s).getBoundingClientRect());
-              const [hud, , board] = rects;
-              // Free area: below the HUD, outside item bar and board; on portrait screens only above the board.
-              const bottom = board.left > innerWidth / 2 ? innerHeight : board.top;
-              const covered = (x, y) => rects.some((r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
-              const side = { left: [0, 0], right: [0, 0] };
-              let middle = 0;
-              for (let y = Math.ceil(hud.bottom); y < bottom; y++) {
-                for (let x = 0; x < on.width; x++) {
-                  if (covered(x, y)) continue;
-                  const i = (y * on.width + x) * 4;
-                  const changed = [0, 1, 2].some((k) => Math.abs(on.data[i + k] - off.data[i + k]) > 24);
-                  if (x >= on.width * 0.3 && x < on.width * 0.7) middle += changed;
-                  else {
-                    const s = x < on.width / 2 ? side.left : side.right;
-                    s[0] += changed;
-                    s[1]++;
+          const measure = (without) =>
+            p.evaluate(
+              async ([a, b]) => {
+                const pixels = async (data) => {
+                  const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+                  const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+                  c.drawImage(img, 0, 0);
+                  return c.getImageData(0, 0, img.width, img.height);
+                };
+                const [on, off] = [await pixels(a), await pixels(b)];
+                const rects = ['.hud', '.item-bar', '.board'].map((s) => document.querySelector(s).getBoundingClientRect());
+                const [hud, , board] = rects;
+                // Free area: below the HUD, outside item bar and board; on portrait screens only above the board.
+                const bottom = board.left > innerWidth / 2 ? innerHeight : board.top;
+                const covered = (x, y) => rects.some((r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom);
+                const side = { left: [0, 0], right: [0, 0] };
+                let middle = 0;
+                for (let y = Math.ceil(hud.bottom); y < bottom; y++) {
+                  for (let x = 0; x < on.width; x++) {
+                    if (covered(x, y)) continue;
+                    const i = (y * on.width + x) * 4;
+                    const changed = [0, 1, 2].some((k) => Math.abs(on.data[i + k] - off.data[i + k]) > 24);
+                    if (x >= on.width * 0.3 && x < on.width * 0.7) middle += changed;
+                    else {
+                      const s = x < on.width / 2 ? side.left : side.right;
+                      s[0] += changed;
+                      s[1]++;
+                    }
                   }
                 }
-              }
-              return { left: side.left[0] / side.left[1], right: side.right[0] / side.right[1], middle };
-            },
-            [withLayers, without],
-          );
+                return { left: side.left[0] / side.left[1], right: side.right[0] / side.right[1], middle };
+              },
+              [withLayers, without],
+            );
+          const measured = [];
+          for (const vars of layers) {
+            await p.evaluate((names) => {
+              for (const name of names) document.getElementById('app').style.setProperty(name, 'none');
+            }, vars);
+            measured.push(await measure(await shot()));
+            await p.evaluate((names) => {
+              for (const name of names) document.getElementById('app').style.removeProperty(name);
+            }, vars);
+          }
+          const [res, sky] = measured;
           const pct = (v) => `${(v * 100).toFixed(1)}%`;
-          results.push(`${label} L${pct(res.left)} R${pct(res.right)} M${res.middle}px`);
+          const skyText = sky ? ` sky L${pct(sky.left)} R${pct(sky.right)}` : '';
+          results.push(`${label} L${pct(res.left)} R${pct(res.right)} M${res.middle}px${skyText}${edge ? '' : ' (measured only)'}`);
           // Middle: a few pixels of the existing 1 px stars rasterize differently between two screenshots.
-          if (res.left < 0.02 || res.right < 0.02 || res.middle > 50) {
+          if (edge && (res.left < 0.02 || res.right < 0.02 || res.middle > 50)) {
             throw new Error(`side-scenery 70 ${label}: ${JSON.stringify(res)} (need left/right >= 2% of the free side area, middle <= 50)`);
           }
           await p.evaluate(() => {
             for (const el of document.querySelectorAll('#app > *, #app .game *')) el.style.visibility = '';
-            const app = document.getElementById('app');
-            app.style.removeProperty('--world-edge-left');
-            app.style.removeProperty('--world-edge-right');
           });
         }
       } finally {
@@ -7293,7 +7301,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       }
     }
     rmSync(`${OUT}/70-diff.png`);
-    console.log(`side-scenery 70: ${results.join(', ')}`);
+    console.log(`side-scenery 70:\n  ${results.join('\n  ')}`);
   });
 
   const label = (s) => `${s.id} ${s.name}`;

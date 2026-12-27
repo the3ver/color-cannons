@@ -18,7 +18,6 @@ import {
   installProofExitGuard,
   parseOnly,
   parseShard,
-  pauseClock,
   pickMechanicLevels,
   pickProofLevels,
   planSections,
@@ -1471,35 +1470,37 @@ try {
     console.log('context loss + pause/resume ok');
   });
 
-  section('3', 'win', 'page', async () => {
+  section('3', 'win', 'frozen', async () => {
     // 3. Win screen: bot plays level 1 at 16x speed.
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
-    await page.waitForTimeout(500);
-    await capture(page, { path: `${OUT}/3-win.png` });
+    await tickShown(page, '#app[data-status="won"]', 120000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card');
+    await tick(page, 500);
+    await shoot(page, { path: `${OUT}/3-win.png` });
 
     // Leaving right after a win must not show the old win overlay over the next level.
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
     // Leave in the page itself, in the frame of the win: a click from here can lose the race against the overlay.
-    await page.waitForFunction(
+    await tickUntil(
+      page,
       () => {
         const won = document.getElementById('app').dataset.status === 'won';
         if (won) document.querySelector('.hud-back').click();
         return won;
       },
-      null,
-      { timeout: 120000 },
+      'the win of level 1',
+      undefined,
+      120000,
     );
     // The shop opens from the cheapest unlocked item up (rocket); the wins above paid less.
     await page.evaluate((c) => localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: c, items: {} })), PRICES.rocket);
     await page.goto(BASE);
     await waitForMap(page);
     await playOnMap(page, 1);
-    await page.waitForSelector('#app[data-screen="shop"]');
+    await tickShown(page, '#app[data-screen="shop"]');
     await page.click('.shop-start');
-    await page.waitForSelector('#app[data-screen="game"]');
-    await page.waitForTimeout(900);
+    await tickShown(page, '#app[data-screen="game"]');
+    await tick(page, 900);
     const stale = await page.$('#app[data-status="playing"] .overlay:not([hidden])');
     if (stale) throw new Error('old win overlay shown over a running level');
     console.log('no stale win overlay');
@@ -1666,72 +1667,77 @@ try {
     );
   });
 
-  section('14', 'next-level-shop', 'page', async () => {
+  section('14', 'next-level-shop', 'frozen', async () => {
     // 14. Issue #13 & shop-skip: after winning a level, "Weiter" leads to the map; Level 2 opens the shop when the balance reaches the cheapest
     // item of the world (Blüten-Sporen - 25 + 25 repeat win) and skips directly to Level 2 below it (0 + 25), keeping owned items.
     await seedStorage(page, { wallet: { coins: PRICES.decay - 25, items: {} }, progress: { stars: { 1: 3 } } });
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await tickShown(page, '#app[data-status="won"]', 120000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card');
     await winToMap(page);
     await playOnMap(page, 2);
-    await page.waitForSelector('#app[data-screen="shop"][data-level="2"]');
+    await tickShown(page, '#app[data-screen="shop"][data-level="2"]');
     const nextShopLevel = await page.textContent('.shop-level');
     if (!nextShopLevel?.includes('Level 2')) {
       throw new Error(`expected shop header for Level 2 after Weiter, got "${nextShopLevel}"`);
     }
-    await capture(page, { path: `${OUT}/14-next-level-shop.png` });
+    await shoot(page, { path: `${OUT}/14-next-level-shop.png` });
     await page.click('.shop-start');
-    await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
+    await tickShown(page, '#app[data-screen="game"][data-level="2"]');
 
     await page.evaluate(() => {
       localStorage.setItem('color-cannons.wallet.v1', JSON.stringify({ coins: 0, items: { decay: 1 } }));
     });
     await page.goto(`${BASE}?level=1&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 120000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
+    await tickShown(page, '#app[data-status="won"]', 120000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card');
     await winToMap(page);
     await playOnMap(page, 2);
-    await page.waitForSelector('#app[data-screen="game"][data-level="2"]');
-    await page.waitForFunction((exp) => document.getElementById('app').dataset.items === exp, itemsText({ decay: 1 }));
-    await capture(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
+    await tickShown(page, '#app[data-screen="game"][data-level="2"]');
+    await tickUntil(page, (exp) => document.getElementById('app').dataset.items === exp, 'the owned item', itemsText({ decay: 1 }));
+    // The new level has had no frame yet: cannons and HUD appear with the first ones.
+    await tick(page, 250);
+    await shoot(page, { path: `${OUT}/14b-next-level-shop-skip.png` });
     console.log(
       `next-level shop: win (${PRICES.decay} coins) -> Weiter -> shop L2 -> Start; win (25 coins) -> Weiter skips shop directly to L2 with owned items`,
     );
   });
 
-  section('74', 'puzzle', 'page', async () => {
+  section('74', 'puzzle', 'frozen', async () => {
     // 74. Issue #14: puzzle levels (start with intact outer shell + exposed inner shell via autoplay).
     for (const puzzleId of PROOF_LEVELS.puzzles) {
-      await page.goto(`${BASE}?level=${puzzleId}`);
-      await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
-      const initialCubes = await page.waitForFunction(() => {
-        const n = Number(document.getElementById('app')?.dataset.cubes ?? 0);
-        return n > 0 ? n : null;
-      });
-      const startCount = await initialCubes.jsonValue();
-      await page.waitForTimeout(300);
-      await capture(page, { path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
+      await openFrozen(page, `${BASE}?level=${puzzleId}`, `#app[data-screen="game"][data-level="${puzzleId}"]`);
+      const startCount = await tickUntil(
+        page,
+        () => {
+          const n = Number(document.getElementById('app')?.dataset.cubes ?? 0);
+          return n > 0 ? n : null;
+        },
+        'the cubes',
+      );
+      await tick(page, 300);
+      await shoot(page, { path: `${OUT}/15-l${puzzleId}a-puzzle-start.png` });
 
       const targetCubes = Math.floor(startCount * 0.55);
-      await page.goto(`${BASE}?level=${puzzleId}&autoplay=1&speed=16`);
-      await page.waitForSelector(`#app[data-screen="game"][data-level="${puzzleId}"]`);
-      await page.waitForFunction(
+      await openFrozen(page, `${BASE}?level=${puzzleId}&autoplay=1&speed=16`, `#app[data-screen="game"][data-level="${puzzleId}"]`);
+      await tickUntil(
+        page,
         (limit) => {
           const app = document.getElementById('app');
           const n = Number(app?.dataset.cubes ?? Infinity);
           return n > 0 && n <= limit;
         },
+        `at most ${targetCubes} cubes`,
         targetCubes,
-        { timeout: 60000 },
+        60000,
       );
       const peeledCount = Number(await page.getAttribute('#app', 'data-cubes'));
-      await capture(page, { path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
+      await shoot(page, { path: `${OUT}/15-l${puzzleId}b-puzzle-peeled.png` });
       console.log(`puzzle L${puzzleId}: start ${startCount} cubes -> peeled ${peeledCount} cubes`);
     }
   });
 
-  section('16', 'tutorial', 'page', async () => {
+  section('16', 'tutorial', 'frozen', async () => {
     // Tutorial bubble must stay inside the viewport, off the ring target, and off HUD, item bar, slots and cannons.
     const assertTutorialBubbleClear = async (label) => {
       const res = await page.evaluate(() => {
@@ -1760,12 +1766,11 @@ try {
     // 16a: Fresh player auto-starts T1 at t1-tap-first; wrong tap blocked, col 0 advances to t1-explain-color.
     await page.goto(BASE);
     await page.evaluate(() => localStorage.clear());
-    await page.goto(`${BASE}?speed=4`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
-    await page.waitForSelector('.tutorial-layer:not([hidden])');
-    await page.waitForTimeout(200);
+    await openFrozen(page, `${BASE}?speed=4`, '#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+    await tickShown(page, '.tutorial-layer:not([hidden])');
+    await tick(page, 200);
     await assertTutorialBubbleClear('16a');
-    await capture(page, { path: `${OUT}/16a-tutorial-t1-step1.png` });
+    await shoot(page, { path: `${OUT}/16a-tutorial-t1-step1.png` });
 
     // Wrong column tap must be blocked.
     await page.tap('.row-front .cell[data-col="1"]');
@@ -1773,58 +1778,62 @@ try {
       throw new Error(`expected col 1 tap blocked in t1-tap-first, got ${await page.getAttribute('#app', 'data-tutorial')}`);
     }
     await page.tap('.row-front .cell[data-col="0"]');
-    await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
-    await page.waitForTimeout(200);
+    await tickShown(page, '#app[data-tutorial="t1-explain-color"]');
+    await tick(page, 200);
     await assertTutorialBubbleClear('16b');
-    await capture(page, { path: `${OUT}/16b-tutorial-t1-step2.png` });
+    await shoot(page, { path: `${OUT}/16b-tutorial-t1-step2.png` });
 
     // Finish T1: tap col 1 -> t1-free, then tap col 2 and wait for T1 win card -> Weiter -> T2.
     await page.tap('.row-front .cell[data-col="1"]');
-    await page.waitForSelector('#app[data-tutorial="t1-free"]');
+    await tickShown(page, '#app[data-tutorial="t1-free"]');
     await page.tap('.row-front .cell[data-col="2"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
-    await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+    await tickShown(page, '#app[data-status="won"]', 30000);
+    await tickShown(page, '.overlay:not([hidden]) .tutorial-win-card');
     await page.click('.tutorial-win-card .btn:not(.secondary)');
 
     // 16c: T2 drag shape prompt -> drag diagonally -> t2-free -> finish T2 -> Weiter -> Tutorial Shop.
-    await page.waitForSelector('#app[data-screen="game"][data-level="t2"][data-tutorial="t2-drag-shape"]');
-    await page.waitForSelector('.tutorial-layer:not([hidden])');
-    await page.waitForTimeout(200);
+    await tickShown(page, '#app[data-screen="game"][data-level="t2"][data-tutorial="t2-drag-shape"]');
+    await tickShown(page, '.tutorial-layer:not([hidden])');
+    await tick(page, 200);
     await assertTutorialBubbleClear('16c');
-    await capture(page, { path: `${OUT}/16c-tutorial-t2-drag.png` });
+    await shoot(page, { path: `${OUT}/16c-tutorial-t2-drag.png` });
 
     await page.mouse.move(phone.viewport.width * 0.35, phone.viewport.height * 0.38);
     await page.mouse.down();
     await page.mouse.move(phone.viewport.width * 0.72, phone.viewport.height * 0.28, { steps: 10 });
     await page.mouse.up();
-    await page.waitForSelector('#app[data-tutorial="t2-free"]');
+    await tickShown(page, '#app[data-tutorial="t2-free"]');
     for (const col of [0, 1, 2, 3]) {
       await page.tap(`.row-front .cell[data-col="${col}"]`);
     }
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
-    await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+    await tickShown(page, '#app[data-status="won"]', 30000);
+    await tickShown(page, '.overlay:not([hidden]) .tutorial-win-card');
     await page.click('.tutorial-win-card .btn:not(.secondary)');
 
     // 16d: Tutorial Shop with isolated item-price coins -> buy Blüten-Sporen -> Start -> T3.
-    await page.waitForSelector('#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-item"]');
+    await tickShown(page, '#app[data-screen="shop"][data-level="tutorial"][data-tutorial="shop-buy-item"]');
     if ((await page.textContent('.shop .coin-balance .coin-amount')) !== String(PRICES.decay)) {
       throw new Error(`expected tutorial shop coins ${PRICES.decay}, got ${await page.textContent('.shop .coin-balance .coin-amount')}`);
     }
-    await page.waitForTimeout(200);
+    await tick(page, 200);
     await assertTutorialBubbleClear('16d');
-    await capture(page, { path: `${OUT}/16d-tutorial-shop.png` });
+    await shoot(page, { path: `${OUT}/16d-tutorial-shop.png` });
 
     await page.click('.shop-buy[data-item="decay"]');
-    await page.waitForSelector('#app[data-tutorial="shop-start"]');
-    await page.waitForFunction(() => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0', null, {
-      timeout: 3000,
-    });
+    await tickShown(page, '#app[data-tutorial="shop-start"]');
+    await tickUntil(
+      page,
+      () => document.querySelector('.shop .coin-balance .coin-amount')?.textContent === '0',
+      'the spent coins',
+      undefined,
+      3000,
+    );
     await page.click('.shop-start');
 
     // 16e: T3 item drag prompt (also check 360px layout non-overlap with HUD & item-bar).
-    await page.waitForSelector('#app[data-screen="game"][data-level="t3"][data-tutorial="t3-use-item"]');
-    await page.setViewportSize({ width: 360, height: 780 });
-    await page.waitForTimeout(200);
+    await tickShown(page, '#app[data-screen="game"][data-level="t3"][data-tutorial="t3-use-item"]');
+    await resizeFrozen(page, { width: 360, height: 780 });
+    await tick(page, 50);
     const tutOverlap = await page.evaluate(() => {
       const bubble = document.querySelector('.tutorial-bubble').getBoundingClientRect();
       const hud = document.querySelector('.hud').getBoundingClientRect();
@@ -1836,9 +1845,8 @@ try {
       throw new Error(`tutorial bubble overlaps HUD or item-bar at 360px: ${JSON.stringify(tutOverlap)}`);
     }
     await assertTutorialBubbleClear('16e 360px');
-    await capture(page, { path: `${OUT}/16e-tutorial-t3-item.png` });
-    await page.setViewportSize(phone.viewport);
-    await page.waitForTimeout(150);
+    await shoot(page, { path: `${OUT}/16e-tutorial-t3-item.png` });
+    await resizeFrozen(page, phone.viewport);
 
     // Drag the spores from the item slot onto a pickable cube -> infection -> t3-free -> finish T3 -> Level 1.
     const itemSlotBox = await (await page.$('.item-slot[data-item="decay"]')).boundingBox();
@@ -1847,20 +1855,20 @@ try {
     await page.mouse.move(itemSlotBox.x + itemSlotBox.width / 2, itemSlotBox.y + itemSlotBox.height / 2);
     await page.mouse.down();
     await page.mouse.move(t3Target.x, t3Target.y + 48, { steps: 10 });
-    await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 5000 });
+    await tickUntil(page, () => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), 'an aim in T3', undefined, 5000);
     await page.mouse.up();
-    await page.waitForSelector('#app[data-tutorial="t3-free"]');
+    await tickShown(page, '#app[data-tutorial="t3-free"]');
     for (let round = 0; round < 2; round++) {
       for (const col of [0, 1, 2, 3]) {
         if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
         await page.tap(`.row-front .cell[data-col="${col}"]`);
-        await page.waitForTimeout(120);
+        await tick(page, 120);
       }
     }
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 30000 });
-    await page.waitForSelector('.overlay:not([hidden]) .tutorial-win-card');
+    await tickShown(page, '#app[data-status="won"]', 30000);
+    await tickShown(page, '.overlay:not([hidden]) .tutorial-win-card');
     await page.click('.tutorial-win-card .btn:not(.secondary)');
-    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+    await tickShown(page, '#app[data-screen="game"][data-level="1"][data-tutorial=""]');
     const postTutStorage = await page.evaluate(() => ({
       tutorial: localStorage.getItem('color-cannons.tutorial.v1'),
       wallet: localStorage.getItem('color-cannons.wallet.v1'),
@@ -1872,12 +1880,11 @@ try {
 
     // 16f: Fresh start -> Skip button ("Überspringen") -> Level 1 directly + tutorial.v1=skipped.
     await page.evaluate(() => localStorage.clear());
-    await page.goto(BASE);
-    await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+    await openFrozen(page, BASE, '#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
     await page.click('.tutorial-skip-btn');
-    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/16f-tutorial-skip.png` });
+    await tickShown(page, '#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/16f-tutorial-skip.png` });
 
     // 16g: Existing player replays from Settings -> tap col 0 -> Abort ("Abbrechen") -> Level 1 directly.
     // Wallet and progress of the existing player stay byte-identical.
@@ -1891,15 +1898,15 @@ try {
       [existingWallet, existingProgress],
     );
     await page.click('.game .settings-btn');
-    await page.waitForSelector('.settings-dialog');
+    await tickShown(page, '.settings-dialog');
     await page.click('.settings-tutorial');
-    await page.waitForSelector('#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
+    await tickShown(page, '#app[data-screen="game"][data-level="t1"][data-tutorial="t1-tap-first"]');
     await page.tap('.row-front .cell[data-col="0"]');
-    await page.waitForSelector('#app[data-tutorial="t1-explain-color"]');
+    await tickShown(page, '#app[data-tutorial="t1-explain-color"]');
     await page.click('.tutorial-skip-btn');
-    await page.waitForSelector('#app[data-screen="game"][data-level="1"][data-tutorial=""]');
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/16g-tutorial-abort-settings.png` });
+    await tickShown(page, '#app[data-screen="game"][data-level="1"][data-tutorial=""]');
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/16g-tutorial-abort-settings.png` });
     const afterAbort = await page.evaluate(() => [
       localStorage.getItem('color-cannons.tutorial.v1'),
       localStorage.getItem('color-cannons.wallet.v1'),
@@ -1927,7 +1934,7 @@ try {
     );
   });
 
-  section('17', 'special', 'page', async () => {
+  section('17', 'special', 'frozen', async () => {
     // 17. Special level "Nur Raketen" inside World 4 (Vulkanwelt):
     // locked before L80, unlocked via unlock-all and after L80, skips shop,
     // World 4 theme (data-world="4"), ∞ rocket badge, hidden board/turbo/joker/decay,
@@ -1964,13 +1971,13 @@ try {
     await page.reload();
     await waitForMap(page);
     await selectOnMap(page, 201);
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/17a-special-map.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/17a-special-map.png` });
 
     // Starting the special level skips the shop even with 200 coins and applies the World 4 theme.
     await playOnMap(page, 201);
-    await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]');
-    await page.waitForTimeout(250);
+    await tickShown(page, '#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]');
+    await tick(page, 250);
     const specialUi = await page.evaluate(() => ({
       boardHidden: document.querySelector('.board')?.hidden ?? false,
       turboHidden: document.querySelector('.item-slot[data-item="turbo"]')?.hidden ?? false,
@@ -1989,7 +1996,7 @@ try {
     ) {
       throw new Error(`unexpected rockets-only UI state: ${JSON.stringify(specialUi)}`);
     }
-    await capture(page, { path: `${OUT}/17b-special-start.png` });
+    await shoot(page, { path: `${OUT}/17b-special-start.png` });
 
     // Launch two infinite rockets onto pickable cubes -> explosions occur, found=0, wallet untouched.
     const spRocketSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
@@ -1999,10 +2006,10 @@ try {
       await page.mouse.move(spRocketSlot.x + spRocketSlot.width / 2, spRocketSlot.y + spRocketSlot.height / 2);
       await page.mouse.down();
       await page.mouse.move(spTarget.x, spTarget.y + 48, { steps: 8 });
-      await page.waitForFunction(() => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), null, { timeout: 10000 });
+      await tickUntil(page, () => /^\d+,\d+,\d+$/.test(document.getElementById('app').dataset.aim ?? ''), 'an aim', undefined, 10000);
       await page.mouse.up();
-      await page.waitForFunction((n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n, shot, { timeout: 10000 });
-      await page.waitForTimeout(300);
+      await tickUntil(page, (n) => Number(document.getElementById('app').dataset.explosions ?? 0) >= n, `explosion ${shot}`, shot, 10000);
+      await tick(page, 300);
     }
     const postSpecial = await page.evaluate(() => ({
       rocketsUsed: Number(document.getElementById('app').dataset.rocketsUsed ?? 0),
@@ -2013,11 +2020,10 @@ try {
     if (postSpecial.rocketsUsed < 2 || postSpecial.found !== 0 || postSpecial.count !== '∞' || postSpecial.wallet !== specialWallet) {
       throw new Error(`unexpected state after rockets-only launches: ${JSON.stringify(postSpecial)}`);
     }
-    await capture(page, { path: `${OUT}/17c-special-rocket-boom.png` });
+    await shoot(page, { path: `${OUT}/17c-special-rocket-boom.png` });
 
     // 360px layout check in rockets-only mode.
-    await page.setViewportSize({ width: 360, height: 780 });
-    await page.waitForTimeout(150);
+    await resizeFrozen(page, { width: 360, height: 780 });
     const spHud360 = await page.evaluate(() => {
       const hud = document.querySelector('.hud').getBoundingClientRect();
       const bar = document.querySelector('.item-bar').getBoundingClientRect();
@@ -2033,13 +2039,16 @@ try {
     if (spHud360.overlap || spHud360.leftClipped || spHud360.starsClipped) {
       throw new Error(`rockets-only 360px HUD check failed: ${JSON.stringify(spHud360)}`);
     }
-    await capture(page, { path: `${OUT}/17d-special-360.png` });
-    await page.setViewportSize(phone.viewport);
+    await shoot(page, { path: `${OUT}/17d-special-360.png` });
+    await resizeFrozen(page, phone.viewport);
 
     // Automated rocket clear to victory at speed=8 -> win overlay, progress.v1[201] saved, wallet items untouched.
-    await page.goto(`${BASE}?special=rockets-only&speed=8`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]');
-    await page.waitForTimeout(150);
+    await openFrozen(
+      page,
+      `${BASE}?special=rockets-only&speed=8`,
+      '#app[data-screen="game"][data-level="201"][data-mode="rockets-only"][data-world="4"]',
+    );
+    await tick(page, 150);
     const fastSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
     let aimMisses = 0;
     const MAX_AIM_MISSES = 5;
@@ -2047,7 +2056,7 @@ try {
       if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
       const target = await page.evaluate(() => window.__pickableCubeScreen?.());
       if (!fastSlot || !target) {
-        await page.waitForTimeout(80);
+        await tick(page, 80);
         continue;
       }
       const prevExplosions = Number((await page.getAttribute('#app', 'data-explosions')) ?? 0);
@@ -2061,18 +2070,20 @@ try {
         if (aimMisses > MAX_AIM_MISSES) {
           throw new Error(`rockets-only speed=8: ${aimMisses} failed aim throws (limit ${MAX_AIM_MISSES}) at shot ${shot}`);
         }
-        await page.waitForTimeout(50);
+        await tick(page, 50);
         continue;
       }
-      await page.waitForFunction(
+      await tickUntil(
+        page,
         (n) =>
           document.getElementById('app').dataset.status === 'won' || Number(document.getElementById('app').dataset.explosions ?? 0) > n,
+        `the rocket of shot ${shot}`,
         prevExplosions,
-        { timeout: 15000 },
+        15000,
       );
-      await page.waitForTimeout(50);
+      await tick(page, 50);
     }
-    await page.waitForSelector('#app[data-status="won"] .win-card', { timeout: 10000 });
+    await tickShown(page, '#app[data-status="won"] .overlay:not([hidden]) .win-card', 10000);
     const winState = await page.evaluate(() => {
       const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
       const wallet = JSON.parse(localStorage.getItem('color-cannons.wallet.v1') ?? '{}');
@@ -2085,16 +2096,17 @@ try {
     if (!winState.stars201 || winState.stars201 < 1 || winState.items?.rocket !== 3 || winState.items?.turbo !== 1) {
       throw new Error(`unexpected rockets-only win state: ${JSON.stringify(winState)}`);
     }
-    await capture(page, { path: `${OUT}/17e-special-win.png` });
+    await shoot(page, { path: `${OUT}/17e-special-win.png` });
 
     // A normal volcano level restores board, turbo, and original wallet rocket count (3).
     const volcanoLevel = PROOF_LEVELS.shopLevels[3];
-    await page.goto(`${BASE}?level=${volcanoLevel}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${volcanoLevel}"][data-mode="normal"]`);
-    await page.waitForFunction(
+    await openFrozen(page, `${BASE}?level=${volcanoLevel}`, `#app[data-screen="game"][data-level="${volcanoLevel}"][data-mode="normal"]`);
+    await tickUntil(
+      page,
       () =>
         !document.querySelector('.board')?.hidden &&
         document.querySelector('.item-slot[data-item="rocket"] .item-count')?.textContent === '3',
+      'board and rocket count of a normal level',
     );
     console.log(
       `special 17a-17e: in world 4, locked before L80, unlock-all + L80 open, data-world=4, skips shop, ∞ rocket, 2 explosions, 360px clean, automated win (stars201=${winState.stars201}), wallet items untouched, normal level restored ok`,
@@ -2527,7 +2539,7 @@ try {
     console.log('worlds 20a-20b: new player sees L1 only and world 2 closed, L27 in view on return, back to world 1 ok');
   });
 
-  section('21', 'bonus', 'page', async () => {
+  section('21', 'bonus', 'frozen', async () => {
     // 21. Issue #37 (PR 2): Bonus mode (hidden ?bonusdemo=1): coin cube markers, <10s urgent HUD timer,
     // completion card with coins credited only on win, and wallet.v1.items untouched by run-local rockets.
     await page.setViewportSize(phone.viewport);
@@ -2537,10 +2549,9 @@ try {
     });
 
     // 21a: Intact bonus construct showing golden coin cube markers & bonus HUD at 1:00.
-    await page.goto(`${BASE}?bonusdemo=1`);
-    await page.waitForSelector('#app[data-screen="game"][data-mode="bonus"]');
-    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.coinCubes) > 0);
-    await page.waitForTimeout(250);
+    await openFrozen(page, `${BASE}?bonusdemo=1`, '#app[data-screen="game"][data-mode="bonus"]');
+    await tickUntil(page, () => Number(document.getElementById('app')?.dataset.coinCubes) > 0, 'coin cubes');
+    await tick(page, 250);
     const startCheck = await page.evaluate(() => {
       const hud = document.querySelector('.hud').getBoundingClientRect();
       const bhud = document.querySelector('.bonus-hud').getBoundingClientRect();
@@ -2563,18 +2574,20 @@ try {
     ) {
       throw new Error(`unexpected bonus start HUD: ${JSON.stringify(startCheck)}`);
     }
-    await capture(page, { path: `${OUT}/21a-bonus-markers.png` });
+    await shoot(page, { path: `${OUT}/21a-bonus-markers.png` });
 
     // 21b: Autoplay at 8x until timer drops under 10 s (urgent red pill), wallet still untouched before win.
-    await page.goto(`${BASE}?bonusdemo=1&autoplay=1&speed=8`);
-    await page.waitForSelector('#app[data-screen="game"][data-mode="bonus"]');
-    await page.waitForFunction(
+    await openFrozen(page, `${BASE}?bonusdemo=1&autoplay=1&speed=8`, '#app[data-screen="game"][data-mode="bonus"]');
+    await tickUntil(
+      page,
       () => {
         const ds = document.getElementById('app')?.dataset;
         const t = Number(ds?.bonusTime);
         return t > 0 && t <= 9 && Number(ds?.bonusCoins) > 0;
       },
-      { timeout: 60000 },
+      'the urgent bonus timer',
+      undefined,
+      60000,
     );
     const lowCheck = await page.evaluate(() => {
       const timer = document.querySelector('.bonus-timer');
@@ -2591,12 +2604,12 @@ try {
     if (lowCheck.wallet.coins !== 50 || lowCheck.wallet.items?.rocket !== 1) {
       throw new Error(`wallet modified before bonus completion: ${JSON.stringify(lowCheck.wallet)}`);
     }
-    await capture(page, { path: `${OUT}/21b-bonus-timer-low.png` });
+    await shoot(page, { path: `${OUT}/21b-bonus-timer-low.png` });
 
     // 21c: Wait for timer completion -> win card with coins credited, wallet.v1.items still untouched.
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card');
-    await page.waitForTimeout(350);
+    await tickShown(page, '#app[data-status="won"]', 60000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card');
+    await tick(page, 350);
     const winCheck = await page.evaluate(() => {
       const coinsEl = document.querySelector('.win-coins');
       const summary = document.querySelector('.win-bonus-summary')?.textContent?.trim() ?? '';
@@ -2614,7 +2627,7 @@ try {
     if (winCheck.wallet.coins !== 50 + winCheck.reward || winCheck.wallet.items?.rocket !== 1) {
       throw new Error(`unexpected wallet after bonus completion: ${JSON.stringify(winCheck.wallet)}`);
     }
-    await capture(page, { path: `${OUT}/21c-bonus-win.png` });
+    await shoot(page, { path: `${OUT}/21c-bonus-win.png` });
     console.log(
       `bonus 21a-21c: coin markers (${startCheck.coinCubes}), urgent timer (${lowCheck.timerText}), win card (+${winCheck.reward} coins, wallet.v1.items untouched) ok`,
     );
@@ -2748,27 +2761,24 @@ try {
     await gp.setViewportSize(phone.viewport);
   });
 
-  section('23', 'level-time', 'page', async () => {
+  section('23', 'level-time', 'frozen', async () => {
     // 23. Level time & best time (Issue #36 E1): legacy save without bestTimeMs loads cleanly,
     // first manual clear records bestTimeMs and displays it in win overlay + map (persists across reload),
     // faster repeat clear shows "Neue Bestzeit!", slower repeat clear keeps old best time.
     async function playLevel1Manually() {
-      await page.goto(`${BASE}?level=1&speed=16`);
-      await page.waitForSelector('.row-front .cell .cannon');
-      const deadline = Date.now() + 60000;
-      let col = 0;
-      while (Date.now() < deadline) {
+      await openFrozen(page, `${BASE}?level=1&speed=16`, '.row-front .cell .cannon');
+      // At most 750 turns of 80 ms (60 s).
+      for (let col = 0; col < 750; col++) {
         const status = await page.getAttribute('#app', 'data-status');
         if (status === 'won') break;
         const sel = `.row-front .cell[data-col="${col % 4}"]`;
-        col++;
         if (await page.locator(`${sel} .cannon`).count()) {
           await page.tap(sel).catch(() => {});
         }
-        await page.waitForTimeout(80);
+        await tick(page, 80);
       }
-      await page.waitForSelector('#app[data-status="won"]', { timeout: 10000 });
-      await page.waitForSelector('.overlay:not([hidden]) .win-card');
+      await tickShown(page, '#app[data-status="won"]', 10000);
+      await tickShown(page, '.overlay:not([hidden]) .win-card');
     }
 
     // Level 2 cleared by an old version without times: stars on the place, no time on the card.
@@ -2794,8 +2804,8 @@ try {
     if (!/^Zeit: \d+:\d{2}$/.test(first.text) || !(first.timeMs > 0) || first.newBest !== 'false') {
       throw new Error(`unexpected first-clear .win-time: ${JSON.stringify(first)}`);
     }
-    await page.waitForTimeout(500);
-    await capture(page, { path: `${OUT}/23a-time-first-win.png` });
+    await tick(page, 500);
+    await shoot(page, { path: `${OUT}/23a-time-first-win.png` });
 
     await winToMap(page);
     await selectOnMap(page, 1);
@@ -2806,7 +2816,7 @@ try {
     if (listTime.bestMs !== first.timeMs || !/^\d+:\d{2}$/.test(listTime.text)) {
       throw new Error(`unexpected map .level-time: ${JSON.stringify(listTime)} vs ${first.timeMs}`);
     }
-    await capture(page, { path: `${OUT}/23b-time-list.png` });
+    await shoot(page, { path: `${OUT}/23b-time-list.png` });
 
     await page.goto(BASE);
     await page.reload();
@@ -2832,8 +2842,8 @@ try {
     if (!faster.isNewBest || faster.badge !== 'Neue Bestzeit!' || !(faster.bestMs > 0 && faster.bestMs < slowerSeedMs)) {
       throw new Error(`expected Neue Bestzeit! on faster clear, got ${JSON.stringify(faster)}`);
     }
-    await page.waitForTimeout(500);
-    await capture(page, { path: `${OUT}/23c-time-new-best.png` });
+    await tick(page, 500);
+    await shoot(page, { path: `${OUT}/23c-time-new-best.png` });
 
     // Slower repeat clear -> keeps 0:01 best time.
     await seedStorage(page, { progress: { stars: { 1: 3 }, bestTimeMs: { 1: 1000 } } });
@@ -3207,141 +3217,112 @@ try {
     );
   });
 
-  section('26', 'shop-feedback', 'page', async () => {
-    // 26. Issue #61: Shop purchase & rejection feedback with Fake-Clock mid-animation screenshots,
+  section('26', 'shop-feedback', 'frozen', async () => {
+    // 26. Issue #61: Shop purchase & rejection feedback with mid-animation screenshots,
     // class addition/removal checks, visible coin countdown, and prefers-reduced-motion check.
-    const ctx = await newContext(phone);
-    await seedSeenAll(ctx);
-    const sp = watch(await ctx.newPage());
-    try {
-      await sp.clock.install({ time: 0 });
-      await seedStorage(sp, { wallet: { coins: PRICES.decay + 40, items: {} }, progress: { stars: { 1: 3 } } });
-      await pauseClock(sp);
+    await seedStorage(page, { wallet: { coins: PRICES.decay + 40, items: {} }, progress: { stars: { 1: 3 } } });
 
-      await playOnMap(sp, 1);
-      await sp.waitForSelector('#app[data-screen="shop"]');
+    await playOnMap(page, 1);
+    await tickShown(page, '#app[data-screen="shop"]');
 
-      // 1. Successful purchase: Blüten-Sporen from price+40 -> 40 coins.
-      await sp.click('.shop-buy[data-item="decay"]');
-      const buyStart = await sp.evaluate(() => ({
-        cardPurchased: document.querySelector('.shop-item[data-item="decay"]')?.classList.contains('is-purchased') ?? false,
-        ownedPop: document.querySelector('.shop-item[data-item="decay"] .shop-item-owned')?.classList.contains('is-pop') ?? false,
-        spending: document.querySelector('.shop .coin-balance')?.classList.contains('is-spending') ?? false,
-        floatPlus: document.querySelector('.shop-item[data-item="decay"] .shop-float-plus')?.textContent ?? null,
-        coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta')?.textContent ?? null,
-      }));
-      if (
-        !buyStart.cardPurchased ||
-        !buyStart.ownedPop ||
-        !buyStart.spending ||
-        buyStart.floatPlus !== '+1' ||
-        buyStart.coinDelta !== `-${PRICES.decay}`
-      ) {
-        throw new Error(`shop-feedback buy start failed: ${JSON.stringify(buyStart)}`);
-      }
-
-      // Advance fake clock into the middle of the animation (160 ms) and freeze CSS animations at 160 ms.
-      await sp.clock.runFor(160);
-      await sp.evaluate(() => {
-        for (const anim of document.getAnimations()) {
-          anim.pause();
-          anim.currentTime = 160;
-        }
-      });
-      const buyMidCoins = Number(await sp.textContent('.shop .coin-balance .coin-amount'));
-      if (!(buyMidCoins > 40 && buyMidCoins < PRICES.decay + 40)) {
-        throw new Error(`expected mid-countdown coin balance strictly between 40 and ${PRICES.decay + 40}, got ${buyMidCoins}`);
-      }
-      await sp.screenshot({ path: `${OUT}/26a-shop-buy-anim.png` });
-
-      // Resume animations and advance past cleanup (600 ms).
-      await sp.evaluate(() => {
-        for (const anim of document.getAnimations()) anim.play();
-      });
-      await sp.clock.runFor(600);
-      const buyAfter = await sp.evaluate(() => ({
-        coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
-        cardPurchased: document.querySelector('.shop-item[data-item="decay"]')?.classList.contains('is-purchased') ?? false,
-        ownedPop: document.querySelector('.shop-item[data-item="decay"] .shop-item-owned')?.classList.contains('is-pop') ?? false,
-        spending: document.querySelector('.shop .coin-balance')?.classList.contains('is-spending') ?? false,
-        floatPlus: document.querySelector('.shop-item[data-item="decay"] .shop-float-plus') !== null,
-        coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta') !== null,
-      }));
-      if (
-        buyAfter.coins !== '40' ||
-        buyAfter.cardPurchased ||
-        buyAfter.ownedPop ||
-        buyAfter.spending ||
-        buyAfter.floatPlus ||
-        buyAfter.coinDelta
-      ) {
-        throw new Error(`shop-feedback buy cleanup failed: ${JSON.stringify(buyAfter)}`);
-      }
-
-      // 2. Rejected purchase: Umfärber with 40 coins left.
-      await sp.click('.shop-buy[data-item="recolor"]', { force: true });
-      const rejectStart = await sp.evaluate(() => ({
-        cardRejected: document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
-        btnRejected: document.querySelector('.shop-buy[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
-        floatPlus: document.querySelector('.shop-item[data-item="recolor"] .shop-float-plus') !== null,
-      }));
-      if (!rejectStart.cardRejected || !rejectStart.btnRejected || rejectStart.floatPlus) {
-        throw new Error(`shop-feedback reject start failed: ${JSON.stringify(rejectStart)}`);
-      }
-
-      // Advance fake clock to peak shake (120 ms) and freeze CSS animations at 120 ms.
-      await sp.clock.runFor(120);
-      await sp.evaluate(() => {
-        for (const anim of document.getAnimations()) {
-          anim.pause();
-          anim.currentTime = 120;
-        }
-      });
-      await sp.screenshot({ path: `${OUT}/26b-shop-reject-anim.png` });
-
-      await sp.evaluate(() => {
-        for (const anim of document.getAnimations()) anim.play();
-      });
-      await sp.clock.runFor(500);
-      const rejectAfter = await sp.evaluate(() => ({
-        coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
-        cardRejected: document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
-        btnRejected: document.querySelector('.shop-buy[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
-      }));
-      if (rejectAfter.coins !== '40' || rejectAfter.cardRejected || rejectAfter.btnRejected) {
-        throw new Error(`shop-feedback reject cleanup failed: ${JSON.stringify(rejectAfter)}`);
-      }
-
-      // 3. Reduced motion: immediate coin update, no floating badges, class still added & removed.
-      await sp.emulateMedia({ reducedMotion: 'reduce' });
-      await sp.clock.resume();
-      await seedStorage(sp, { wallet: { coins: PRICES.recolor + 50, items: {} }, progress: { stars: { 1: 3 } } });
-      await pauseClock(sp);
-      await playOnMap(sp, 1);
-      await sp.waitForSelector('#app[data-screen="shop"]');
-      await sp.click('.shop-buy[data-item="recolor"]');
-      const reducedStart = await sp.evaluate(() => ({
-        coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
-        cardPurchased: document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-purchased') ?? false,
-        floatPlus: document.querySelector('.shop-item[data-item="recolor"] .shop-float-plus') !== null,
-        coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta') !== null,
-      }));
-      if (reducedStart.coins !== '50' || !reducedStart.cardPurchased || reducedStart.floatPlus || reducedStart.coinDelta) {
-        throw new Error(`shop-feedback reduced-motion check failed: ${JSON.stringify(reducedStart)}`);
-      }
-      await sp.clock.runFor(600);
-      const reducedCleared = await sp.evaluate(
-        () => !(document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-purchased') ?? true),
-      );
-      if (!reducedCleared) throw new Error('shop-feedback reduced-motion class did not clear');
-
-      console.log(
-        `shop-feedback 26: buy mid-countdown=${buyMidCoins} (price+40->40), +1 & glow clean, ` +
-          `reject shake clean, reduced-motion immediate (price+50->50)`,
-      );
-    } finally {
-      await ctx.close();
+    // 1. Successful purchase: Blüten-Sporen from price+40 -> 40 coins.
+    await page.click('.shop-buy[data-item="decay"]');
+    const buyStart = await page.evaluate(() => ({
+      cardPurchased: document.querySelector('.shop-item[data-item="decay"]')?.classList.contains('is-purchased') ?? false,
+      ownedPop: document.querySelector('.shop-item[data-item="decay"] .shop-item-owned')?.classList.contains('is-pop') ?? false,
+      spending: document.querySelector('.shop .coin-balance')?.classList.contains('is-spending') ?? false,
+      floatPlus: document.querySelector('.shop-item[data-item="decay"] .shop-float-plus')?.textContent ?? null,
+      coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta')?.textContent ?? null,
+    }));
+    if (
+      !buyStart.cardPurchased ||
+      !buyStart.ownedPop ||
+      !buyStart.spending ||
+      buyStart.floatPlus !== '+1' ||
+      buyStart.coinDelta !== `-${PRICES.decay}`
+    ) {
+      throw new Error(`shop-feedback buy start failed: ${JSON.stringify(buyStart)}`);
     }
+
+    // Advance the clock into the middle of the animation (160 ms); the animations follow it.
+    await tick(page, 160);
+    const buyMidCoins = Number(await page.textContent('.shop .coin-balance .coin-amount'));
+    if (!(buyMidCoins > 40 && buyMidCoins < PRICES.decay + 40)) {
+      throw new Error(`expected mid-countdown coin balance strictly between 40 and ${PRICES.decay + 40}, got ${buyMidCoins}`);
+    }
+    await shoot(page, { path: `${OUT}/26a-shop-buy-anim.png`, animations: 'keep', dpr: 1 });
+
+    // Advance past cleanup (600 ms).
+    await tick(page, 600);
+    const buyAfter = await page.evaluate(() => ({
+      coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
+      cardPurchased: document.querySelector('.shop-item[data-item="decay"]')?.classList.contains('is-purchased') ?? false,
+      ownedPop: document.querySelector('.shop-item[data-item="decay"] .shop-item-owned')?.classList.contains('is-pop') ?? false,
+      spending: document.querySelector('.shop .coin-balance')?.classList.contains('is-spending') ?? false,
+      floatPlus: document.querySelector('.shop-item[data-item="decay"] .shop-float-plus') !== null,
+      coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta') !== null,
+    }));
+    if (
+      buyAfter.coins !== '40' ||
+      buyAfter.cardPurchased ||
+      buyAfter.ownedPop ||
+      buyAfter.spending ||
+      buyAfter.floatPlus ||
+      buyAfter.coinDelta
+    ) {
+      throw new Error(`shop-feedback buy cleanup failed: ${JSON.stringify(buyAfter)}`);
+    }
+
+    // 2. Rejected purchase: Umfärber with 40 coins left.
+    await page.click('.shop-buy[data-item="recolor"]', { force: true });
+    const rejectStart = await page.evaluate(() => ({
+      cardRejected: document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
+      btnRejected: document.querySelector('.shop-buy[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
+      floatPlus: document.querySelector('.shop-item[data-item="recolor"] .shop-float-plus') !== null,
+    }));
+    if (!rejectStart.cardRejected || !rejectStart.btnRejected || rejectStart.floatPlus) {
+      throw new Error(`shop-feedback reject start failed: ${JSON.stringify(rejectStart)}`);
+    }
+
+    // Advance the clock to peak shake (120 ms); the animations follow it.
+    await tick(page, 120);
+    await shoot(page, { path: `${OUT}/26b-shop-reject-anim.png`, animations: 'keep', dpr: 1 });
+
+    await tick(page, 500);
+    const rejectAfter = await page.evaluate(() => ({
+      coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
+      cardRejected: document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
+      btnRejected: document.querySelector('.shop-buy[data-item="recolor"]')?.classList.contains('is-rejected') ?? false,
+    }));
+    if (rejectAfter.coins !== '40' || rejectAfter.cardRejected || rejectAfter.btnRejected) {
+      throw new Error(`shop-feedback reject cleanup failed: ${JSON.stringify(rejectAfter)}`);
+    }
+
+    // 3. Reduced motion: immediate coin update, no floating badges, class still added & removed.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await seedStorage(page, { wallet: { coins: PRICES.recolor + 50, items: {} }, progress: { stars: { 1: 3 } } });
+    await playOnMap(page, 1);
+    await tickShown(page, '#app[data-screen="shop"]');
+    await page.click('.shop-buy[data-item="recolor"]');
+    const reducedStart = await page.evaluate(() => ({
+      coins: document.querySelector('.shop .coin-balance .coin-amount')?.textContent ?? '',
+      cardPurchased: document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-purchased') ?? false,
+      floatPlus: document.querySelector('.shop-item[data-item="recolor"] .shop-float-plus') !== null,
+      coinDelta: document.querySelector('.shop .coin-balance .shop-coin-delta') !== null,
+    }));
+    if (reducedStart.coins !== '50' || !reducedStart.cardPurchased || reducedStart.floatPlus || reducedStart.coinDelta) {
+      throw new Error(`shop-feedback reduced-motion check failed: ${JSON.stringify(reducedStart)}`);
+    }
+    await tick(page, 600);
+    const reducedCleared = await page.evaluate(
+      () => !(document.querySelector('.shop-item[data-item="recolor"]')?.classList.contains('is-purchased') ?? true),
+    );
+    if (!reducedCleared) throw new Error('shop-feedback reduced-motion class did not clear');
+
+    console.log(
+      `shop-feedback 26: buy mid-countdown=${buyMidCoins} (price+40->40), +1 & glow clean, ` +
+        `reject shake clean, reduced-motion immediate (price+50->50)`,
+    );
   });
 
   section('27', 'world-themes', 'frozen', async () => {
@@ -4344,43 +4325,43 @@ try {
     }
   });
 
-  section('37', 'two-stage-ice', 'page', async () => {
+  section('37', 'two-stage-ice', 'frozen', async () => {
     // 37. R1 two-stage cubes (before/after first hits) + Frost-Panzer special level (Welt 3 card, start, ice break, autoplay win).
     await page.setViewportSize(phone.viewport);
 
     // 37a: R1 two-stage level (first twoStage level) at start — outer cubes with inner-color core dots.
     const r1LevelId = PROOF_LEVELS.twoStage;
-    await page.goto(`${BASE}?level=${r1LevelId}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"]`);
-    const r1Start = await (
-      await page.waitForFunction(() => {
+    await openFrozen(page, `${BASE}?level=${r1LevelId}`, `#app[data-screen="game"][data-level="${r1LevelId}"]`);
+    const r1Start = await tickUntil(
+      page,
+      () => {
         const app = document.getElementById('app');
         const left = Number(app?.dataset.twoStageLeft ?? 0);
         return left > 0 ? { left, hits: Number(app?.dataset.stageHits ?? 0) } : null;
-      })
-    ).jsonValue();
+      },
+      'two-stage cubes',
+    );
     if (r1Start.left <= 0 || r1Start.hits !== 0) {
       throw new Error(`two-stage-ice 37a: expected twoStageLeft>0 & stageHits=0, got ${JSON.stringify(r1Start)}`);
     }
-    await page.waitForTimeout(250);
-    await capture(page, { path: `${OUT}/37a-r1-before.png` });
+    await tick(page, 250);
+    await shoot(page, { path: `${OUT}/37a-r1-before.png` });
 
     // 37b: that level with autoplay after first stage hits — inner colors revealed.
-    await page.goto(`${BASE}?level=${r1LevelId}&autoplay=1&speed=4`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${r1LevelId}"]`);
-    const r1After = await (
-      await page.waitForFunction(
-        (startLeft) => {
-          const app = document.getElementById('app');
-          const hits = Number(app?.dataset.stageHits ?? 0);
-          const left = Number(app?.dataset.twoStageLeft ?? 0);
-          return hits >= 15 && left < startLeft ? { hits, left } : null;
-        },
-        r1Start.left,
-        { timeout: 25000 },
-      )
-    ).jsonValue();
-    await capture(page, { path: `${OUT}/37b-r1-after-hit.png` });
+    await openFrozen(page, `${BASE}?level=${r1LevelId}&autoplay=1&speed=4`, `#app[data-screen="game"][data-level="${r1LevelId}"]`);
+    const r1After = await tickUntil(
+      page,
+      (startLeft) => {
+        const app = document.getElementById('app');
+        const hits = Number(app?.dataset.stageHits ?? 0);
+        const left = Number(app?.dataset.twoStageLeft ?? 0);
+        return hits >= 15 && left < startLeft ? { hits, left } : null;
+      },
+      'first stage hits',
+      r1Start.left,
+      25000,
+    );
+    await shoot(page, { path: `${OUT}/37b-r1-after-hit.png` });
 
     // 37c: Frost-Panzer in Welt 3 (Eiswelt) of the map: locked before L55, unlocked at L55 with its own ice icon.
     await seedStorage(page, { wallet: { coins: 0, items: {} }, progress: clearedBefore(55) });
@@ -4390,47 +4371,46 @@ try {
     const frostIconSvg = await mapPlace(page, 202).locator('.map-place-num').innerHTML();
     if (!frostIconSvg.includes('polygon'))
       throw new Error(`two-stage-ice 37c: expected ice crystal SVG icon, got ${frostIconSvg.slice(0, 80)}`);
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/37c-frost-map-w3.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/37c-frost-map-w3.png` });
 
     // 37d: Frost-Panzer start (?special=frost-armor) — frosted outer shell in Welt 3 theme.
-    await page.goto(`${BASE}?special=frost-armor`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="202"][data-world="3"]');
-    const frostStart = await (
-      await page.waitForFunction(() => {
+    await openFrozen(page, `${BASE}?special=frost-armor`, '#app[data-screen="game"][data-level="202"][data-world="3"]');
+    const frostStart = await tickUntil(
+      page,
+      () => {
         const app = document.getElementById('app');
         const ice = Number(app?.dataset.iceLeft ?? 0);
         return ice > 0 ? { ice, breaks: Number(app?.dataset.iceBreaks ?? 0) } : null;
-      })
-    ).jsonValue();
+      },
+      'the ice shells',
+    );
     if (frostStart.ice <= 0 || frostStart.breaks !== 0) {
       throw new Error(`two-stage-ice 37d: expected iceLeft>0 & iceBreaks=0, got ${JSON.stringify(frostStart)}`);
     }
-    await page.waitForTimeout(250);
-    await capture(page, { path: `${OUT}/37d-frost-start.png` });
+    await tick(page, 250);
+    await shoot(page, { path: `${OUT}/37d-frost-start.png` });
 
     // 37e: Frost-Panzer mid-game — ice shells breaking on first hits.
-    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=4`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
-    const frostMid = await (
-      await page.waitForFunction(
-        (startIce) => {
-          const app = document.getElementById('app');
-          const breaks = Number(app?.dataset.iceBreaks ?? 0);
-          const ice = Number(app?.dataset.iceLeft ?? 0);
-          return breaks >= 25 && ice > 0 && ice < startIce ? { breaks, ice } : null;
-        },
-        frostStart.ice,
-        { timeout: 25000 },
-      )
-    ).jsonValue();
-    await capture(page, { path: `${OUT}/37e-frost-ice-break.png` });
+    await openFrozen(page, `${BASE}?special=frost-armor&autoplay=1&speed=4`, '#app[data-screen="game"][data-level="202"]');
+    const frostMid = await tickUntil(
+      page,
+      (startIce) => {
+        const app = document.getElementById('app');
+        const breaks = Number(app?.dataset.iceBreaks ?? 0);
+        const ice = Number(app?.dataset.iceLeft ?? 0);
+        return breaks >= 25 && ice > 0 && ice < startIce ? { breaks, ice } : null;
+      },
+      'breaking ice',
+      frostStart.ice,
+      25000,
+    );
+    await shoot(page, { path: `${OUT}/37e-frost-ice-break.png` });
 
     // 37f: Frost-Panzer autoplay win (fast-forward, `capture` draws the end frame).
-    await page.goto(`${BASE}?special=frost-armor&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="202"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await openFrozen(page, `${BASE}?special=frost-armor&autoplay=1&speed=16`, '#app[data-screen="game"][data-level="202"]');
+    await tickShown(page, '#app[data-status="won"]', 150000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
     const frostWin = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       iceLeft: Number(document.getElementById('app')?.dataset.iceLeft ?? -1),
@@ -4440,8 +4420,8 @@ try {
     if (frostWin.cubes !== 0 || frostWin.iceLeft !== 0 || frostWin.iceBreaks <= 0 || frostWin.hasWinRockets) {
       throw new Error(`two-stage-ice 37f: unexpected win state ${JSON.stringify(frostWin)}`);
     }
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/37f-frost-win.png` });
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/37f-frost-win.png` });
     console.log(
       `two-stage-ice 37a-37f: R1 ${r1Start.left}->${r1After.left} (${r1After.hits} stageHits), Frost-Panzer ice ${frostStart.ice}->${frostMid.ice}->0 (${frostWin.iceBreaks} iceBreaks, win) ok`,
     );
@@ -4511,7 +4491,7 @@ try {
     console.log(`fun-resonance-drill 38a-38d: F1 (${resonances}x, ${resonanceCubes} cubes), F2 (${drills}x, ${drillCubes} cubes) ok`);
   });
 
-  section('39', 'special-sandstorm', 'page', async () => {
+  section('39', 'special-sandstorm', 'frozen', async () => {
     // 39. Sandsturm special level (id 203, Wüste / Welt 2):
     //  - 39a: Card in World 2 locked before L30, unlocked via unlock-all with its own icon
     //  - 39b: Start before storm (calm, multi-color cubes & cannons, countdown banner)
@@ -4529,16 +4509,19 @@ try {
     if (!sandIconSvg.includes('<path') || !sandIconSvg.includes('#c88c32')) {
       throw new Error(`special-sandstorm 39a: expected sandstorm SVG icon, got ${sandIconSvg.slice(0, 80)}`);
     }
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/39a-sandstorm-map-w2.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/39a-sandstorm-map-w2.png` });
 
     // Clean unlock-all so subsequent sections start cleanly.
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
 
     // 39b: Start (?special=sandstorm) — calm phase before first storm.
-    await page.goto(`${BASE}?special=sandstorm`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="203"][data-world="2"][data-sandstorm="calm"]');
-    await page.waitForTimeout(250);
+    await openFrozen(
+      page,
+      `${BASE}?special=sandstorm`,
+      '#app[data-screen="game"][data-level="203"][data-world="2"][data-sandstorm="calm"]',
+    );
+    await tick(page, 250);
     const beforeInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c').trim());
@@ -4561,12 +4544,12 @@ try {
     ) {
       throw new Error(`special-sandstorm 39b: unexpected pre-storm state ${JSON.stringify(beforeInfo)}`);
     }
-    await capture(page, { path: `${OUT}/39b-sandstorm-before.png` });
+    await shoot(page, { path: `${OUT}/39b-sandstorm-before.png` });
 
     // 39c: During sandstorm (?special=sandstorm&autoplay=1&speed=4) — uniform sand color on cubes & cannons.
     await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=4`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="203"][data-sandstorm="on"]', { timeout: 20000 });
-    await page.waitForTimeout(120);
+    await tickShown(page, '#app[data-screen="game"][data-level="203"][data-sandstorm="on"]', 20000);
+    await tick(page, 120);
     const duringInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c').trim());
@@ -4593,7 +4576,7 @@ try {
     ) {
       throw new Error(`special-sandstorm 39c: unexpected storm state ${JSON.stringify(duringInfo)}`);
     }
-    await capture(page, { path: `${OUT}/39c-sandstorm-during.png` });
+    await shoot(page, { path: `${OUT}/39c-sandstorm-during.png` });
 
     // Accessibility: prefers-reduced-motion dampens sandstorm particles and stops drift animations.
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -4609,8 +4592,8 @@ try {
     }
 
     // Post-storm calm phase: colors must be restored on both cubes and cannons.
-    await page.waitForSelector('#app[data-screen="game"][data-level="203"][data-sandstorm="calm"]', { timeout: 15000 });
-    await page.waitForTimeout(120);
+    await tickShown(page, '#app[data-screen="game"][data-level="203"][data-sandstorm="calm"]', 15000);
+    await tick(page, 120);
     const afterInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       const cannons = [...document.querySelectorAll('.cannon:not(.joker)')].map((c) => c.style.getPropertyValue('--c').trim());
@@ -4634,10 +4617,9 @@ try {
     }
 
     // 39d: Autoplay win (fast-forward, `capture` draws the end frame).
-    await page.goto(`${BASE}?special=sandstorm&autoplay=1&speed=16`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="203"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await openFrozen(page, `${BASE}?special=sandstorm&autoplay=1&speed=16`, '#app[data-screen="game"][data-level="203"]');
+    await tickShown(page, '#app[data-status="won"]', 150000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       sandstormStarts: Number(document.getElementById('app')?.dataset.sandstormStarts ?? 0),
@@ -4647,8 +4629,8 @@ try {
     if (winInfo.cubes !== 0 || winInfo.sandstormStarts < 1 || !winInfo.veilHidden) {
       throw new Error(`special-sandstorm 39d: unexpected win state ${JSON.stringify(winInfo)}`);
     }
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/39d-sandstorm-win.png` });
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/39d-sandstorm-win.png` });
     console.log(
       `special-sandstorm 39a-39d: W2 locked/unlock-all ok, pre cubeColors=${beforeInfo.cubeColors} cannons=${beforeInfo.cannonColors.length} -> storm cubeColors=${duringInfo.cubeColors} cannons=${duringInfo.cannonColors[0]} (reduced-motion opacity=${reducedInfo.opacity}) -> calm cubeColors=${afterInfo.cubeColors} cannons=${afterInfo.cannonColors.length}, win (${winInfo.sandstormStarts} storms) ok`,
     );
@@ -4876,7 +4858,7 @@ try {
   });
 
   // 41. All worlds special-level overview: show each world's special level on the map and win each automatically.
-  section('41', 'all-specials-4worlds', 'page', async () => {
+  section('41', 'all-specials-4worlds', 'frozen', async () => {
     await resetStorageTutorialSeen(page);
     await page.evaluate(() => {
       localStorage.setItem('color-cannons.unlock-all.v1', '1');
@@ -4906,23 +4888,29 @@ try {
       await page.goto(BASE);
       await waitForMap(page);
       await selectOnMap(page, sp.id);
-      await page.waitForTimeout(120);
-      await capture(page, { path: `${OUT}/41-w${sp.world}-map-${sp.slug}.png` });
+      await tick(page, 120);
+      await shoot(page, { path: `${OUT}/41-w${sp.world}-map-${sp.slug}.png` });
 
       if (sp.auto === 'bot') {
-        await page.goto(`${BASE}?special=${sp.slug}&autoplay=1&speed=16`);
-        await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
-        await page.waitForSelector('#app[data-status="won"]', { timeout: 150000 });
-        await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+        await openFrozen(
+          page,
+          `${BASE}?special=${sp.slug}&autoplay=1&speed=16`,
+          `#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`,
+        );
+        await tickShown(page, '#app[data-status="won"]', 150000);
+        await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
       } else {
-        await page.goto(`${BASE}?special=${sp.slug}&speed=8`);
-        await page.waitForSelector(`#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`);
-        await page.waitForTimeout(150);
+        await openFrozen(
+          page,
+          `${BASE}?special=${sp.slug}&speed=8`,
+          `#app[data-screen="game"][data-level="${sp.id}"][data-world="${sp.world}"]`,
+        );
+        await tick(page, 150);
         const rSlot = await (await page.$('.item-slot[data-item="rocket"]')).boundingBox();
         for (let shot = 1; shot <= 50; shot++) {
           if ((await page.getAttribute('#app', 'data-status')) === 'won') break;
           if (!rSlot) {
-            await page.waitForTimeout(80);
+            await tick(page, 80);
             continue;
           }
           const prevEx = Number((await page.getAttribute('#app', 'data-explosions')) ?? 0);
@@ -4931,28 +4919,30 @@ try {
           const target = await page.evaluate(() => window.__pickableCubeScreen?.());
           if (!target) {
             await page.mouse.up();
-            await page.waitForTimeout(80);
+            await tick(page, 80);
             continue;
           }
           await page.mouse.move(target.x, target.y + 48, { steps: 4 });
           await page.mouse.up();
-          await page.waitForFunction(
+          await tickUntil(
+            page,
             (n) =>
               document.getElementById('app').dataset.status === 'won' || Number(document.getElementById('app').dataset.explosions ?? 0) > n,
+            `${sp.slug}: the rocket of shot ${shot}`,
             prevEx,
-            { timeout: 15000 },
+            15000,
           );
-          await page.waitForTimeout(50);
+          await tick(page, 50);
         }
-        await page.waitForSelector('#app[data-status="won"] .win-card', { timeout: 10000 });
+        await tickShown(page, '#app[data-status="won"] .overlay:not([hidden]) .win-card', 10000);
       }
       const stars = await page.evaluate((id) => {
         const p = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
         return p.stars?.[id] ?? 0;
       }, sp.id);
       if (stars < 1) throw new Error(`all-specials-4worlds 41: ${sp.slug} did not save stars`);
-      await page.waitForTimeout(150);
-      await capture(page, { path: `${OUT}/41-w${sp.world}-win-${sp.slug}.png` });
+      await tick(page, 150);
+      await shoot(page, { path: `${OUT}/41-w${sp.world}-win-${sp.slug}.png` });
       summary.push(`W${sp.world}:${sp.slug}=${stars}*`);
     }
     await page.evaluate(() => localStorage.removeItem('color-cannons.unlock-all.v1'));
@@ -5164,10 +5154,10 @@ try {
     );
   });
 
-  section('43', 'fun-color-combo', 'page', async () => {
+  section('43', 'fun-color-combo', 'frozen', async () => {
     const comboLevelId = PROOF_LEVELS.colorCombo;
     // Tap two same-color front-row cannons (picking the color pair with the most shots so the combo holds for seconds,
-    // avoiding a race against the bot's brief 0.4 s opening window on L8 under SwiftShader).
+    // avoiding a race against the bot's brief 0.4 s opening window of the combo level).
     const tapSameColorPair = async (p) => {
       const cols = await p.evaluate(() => {
         const byColor = new Map();
@@ -5193,16 +5183,17 @@ try {
       for (const col of cols) await p.tap(`.row-front .cell[data-col="${col}"]`);
     };
     await resetStorageTutorialSeen(page);
-    await page.goto(`${BASE}?level=${comboLevelId}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await openFrozen(page, `${BASE}?level=${comboLevelId}`, `#app[data-screen="game"][data-level="${comboLevelId}"]`);
     await tapSameColorPair(page);
-    await page.waitForFunction(
+    await tickUntil(
+      page,
       () =>
         Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 &&
         !document.querySelector('.combo-banner')?.hidden &&
         document.querySelectorAll('.slot.combo-fire').length >= 2,
+      'an active color combo',
       undefined,
-      { timeout: 10000 },
+      10000,
     );
     const activeInfo = await page.evaluate(() => ({
       colorCombo: Number(document.getElementById('app')?.dataset.colorCombo ?? 0),
@@ -5213,19 +5204,20 @@ try {
     if (activeInfo.colorCombo < 2 || activeInfo.comboSlots < 2 || !activeInfo.bannerText.includes('Farb-Combo')) {
       throw new Error(`fun-color-combo 43a: expected active color combo, got ${JSON.stringify(activeInfo)}`);
     }
-    await capture(page, { path: `${OUT}/43a-color-combo-active.png` });
+    await shoot(page, { path: `${OUT}/43a-color-combo-active.png` });
 
     // 43a-360: Verify combo banner fits without overlapping HUD, item bar, or slots at 360 px width.
-    const p360 = watch(await context.newPage());
+    const p360 = await newFrozenPage(context);
     try {
       await p360.setViewportSize({ width: 360, height: 780 });
-      await p360.goto(`${BASE}?level=${comboLevelId}`);
-      await p360.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
+      await openFrozen(p360, `${BASE}?level=${comboLevelId}`, `#app[data-screen="game"][data-level="${comboLevelId}"]`);
       await tapSameColorPair(p360);
-      await p360.waitForFunction(
+      await tickUntil(
+        p360,
         () => Number(document.getElementById('app')?.dataset.colorCombo ?? 0) >= 2 && !document.querySelector('.combo-banner')?.hidden,
+        'an active color combo at 360 px',
         undefined,
-        { timeout: 10000 },
+        10000,
       );
       const layout360 = await p360.evaluate(() => {
         const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
@@ -5251,11 +5243,10 @@ try {
       await p360.close();
     }
 
-    // 43b: Autoplay wins L5 with 3 stars and >= 1 triggered colorCombo.
-    await page.goto(`${BASE}?level=${comboLevelId}&autoplay=1&speed=16`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${comboLevelId}"]`);
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    // 43b: Autoplay wins that level with 3 stars and >= 1 triggered colorCombo.
+    await openFrozen(page, `${BASE}?level=${comboLevelId}&autoplay=1&speed=16`, `#app[data-screen="game"][data-level="${comboLevelId}"]`);
+    await tickShown(page, '#app[data-status="won"]', 60000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
     const winInfo = await page.evaluate(() => {
       const starsText = document.querySelector('.overlay:not([hidden]) .win-stars')?.textContent?.trim() ?? '';
       return {
@@ -5268,20 +5259,19 @@ try {
     if (winInfo.cubes !== 0 || winInfo.colorCombos < 1 || !winInfo.bannerHidden || winInfo.stars !== 3) {
       throw new Error(`fun-color-combo 43b: unexpected win state ${JSON.stringify(winInfo)}`);
     }
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/43b-color-combo-win.png` });
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/43b-color-combo-win.png` });
     console.log(
-      `fun-color-combo 43a-43b: L5 active combo=${activeInfo.bannerText} (slots=${activeInfo.comboSlots}) -> win (${winInfo.colorCombos} combos, ${winInfo.stars}*) ok`,
+      `fun-color-combo 43a-43b: L${comboLevelId} active combo=${activeInfo.bannerText} (slots=${activeInfo.comboSlots}) -> win (${winInfo.colorCombos} combos, ${winInfo.stars}*) ok`,
     );
   });
 
-  section('44', 'locked-column-slots', 'page', async () => {
+  section('44', 'locked-column-slots', 'frozen', async () => {
     const levelId = PROOF_LEVELS.lockedColumn; // first locked-column level (4 lanes)
     const { column: lockCol, keyColor: lockKey } = PROOF_LEVELS.lockedColumnSpec;
     await page.setViewportSize(phone.viewport);
-    await page.goto(`${BASE}?level=${levelId}`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
-    await page.waitForTimeout(250);
+    await openFrozen(page, `${BASE}?level=${levelId}`, `#app[data-screen="game"][data-level="${levelId}"]`);
+    await tick(page, 250);
     const beforeInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       return {
@@ -5306,12 +5296,12 @@ try {
     }
     // Tapping the locked column must not release its cannon.
     await page.locator(`.row-front .cell[data-col="${lockCol}"]`).click({ force: true });
-    await page.waitForTimeout(120);
+    await tick(page, 120);
     const afterBlockedTap = await page.evaluate(() => document.getElementById('app')?.dataset.slots ?? '');
     if (afterBlockedTap !== '-,-,-,-') {
       throw new Error(`locked-column 44a: tap on locked column changed slots to ${afterBlockedTap}`);
     }
-    await capture(page, { path: `${OUT}/44a-locked-column-before.png` });
+    await shoot(page, { path: `${OUT}/44a-locked-column-before.png` });
 
     // Check .col-lock-badge geometry & zero overlap at 412px, 360px and tablet landscape (1024x768)
     // on a dedicated page so `page` never suffers CDP viewport drift across later captures.
@@ -5320,13 +5310,11 @@ try {
       { width: 360, height: 780, tag: '360x780' },
       { width: 1024, height: 768, tag: '1024x768' },
     ];
-    const vpPage = watch(await context.newPage());
+    const vpPage = await newFrozenPage(context);
     try {
-      await vpPage.goto(`${BASE}?level=${levelId}`);
-      await vpPage.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
+      await openFrozen(vpPage, `${BASE}?level=${levelId}`, `#app[data-screen="game"][data-level="${levelId}"]`);
       for (const vp of lockViewports) {
-        await vpPage.setViewportSize({ width: vp.width, height: vp.height });
-        await vpPage.waitForTimeout(120);
+        await resizeFrozen(vpPage, { width: vp.width, height: vp.height });
         const badgeCheck = await vpPage.evaluate(() => {
           const overlaps = (a, b) => a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1;
           const cell = document.querySelector('.row-front .cell.col-locked');
@@ -5378,9 +5366,9 @@ try {
     }
 
     // 44b: Autoplay clears keyColor -> column unlocks.
-    await page.goto(`${BASE}?level=${levelId}&autoplay=1&speed=16`);
-    await page.waitForSelector(`#app[data-screen="game"][data-level="${levelId}"]`);
-    await page.waitForFunction(
+    await openFrozen(page, `${BASE}?level=${levelId}&autoplay=1&speed=16`, `#app[data-screen="game"][data-level="${levelId}"]`);
+    await tickUntil(
+      page,
       () => {
         const app = document.getElementById('app');
         return (
@@ -5389,10 +5377,11 @@ try {
           document.querySelectorAll('.col-lock-badge').length === 0
         );
       },
-      null,
-      { timeout: 45000 },
+      'the unlocked column',
+      undefined,
+      45000,
     );
-    await page.waitForTimeout(120);
+    await tick(page, 120);
     const unlockedInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       return {
@@ -5405,11 +5394,11 @@ try {
     if (unlockedInfo.lockedColumn !== '' || unlockedInfo.columnUnlocks !== 1 || unlockedInfo.lockedCells !== 0) {
       throw new Error(`locked-column 44b: unexpected unlocked state ${JSON.stringify(unlockedInfo)}`);
     }
-    await capture(page, { path: `${OUT}/44b-locked-column-unlocked.png` });
+    await shoot(page, { path: `${OUT}/44b-locked-column-unlocked.png` });
 
     // 44c: Autoplay wins the level after unlocking.
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 90000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
+    await tickShown(page, '#app[data-status="won"]', 90000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
     const winInfo = await page.evaluate(() => ({
       cubes: Number(document.getElementById('app')?.dataset.cubes ?? -1),
       lockedColumn: document.getElementById('app')?.dataset.lockedColumn ?? '',
@@ -5418,17 +5407,17 @@ try {
     if (winInfo.cubes !== 0 || winInfo.lockedColumn !== '' || winInfo.columnUnlocks !== 1) {
       throw new Error(`locked-column 44c: unexpected win state ${JSON.stringify(winInfo)}`);
     }
-    await page.waitForTimeout(200);
-    await capture(page, { path: `${OUT}/44c-locked-column-win.png` });
+    await tick(page, 200);
+    await shoot(page, { path: `${OUT}/44c-locked-column-win.png` });
     console.log(
       `locked-column 44a-44c: L${levelId} (4 slots, col ${lockCol} locked key=${lockKey}) -> unlocked (cubes left=${unlockedInfo.cubes}) -> win ok`,
     );
   });
 
-  section('48', 'projectile-muzzle', 'page', async () => {
+  section('48', 'projectile-muzzle', 'frozen', async () => {
     // 48: shots start at the muzzle of their cannon even when the level opens behind an intro card
     // (game paused, no render after setState: a stale camera matrix put the starts far above the cannons).
-    // Own context with real time and fresh storage, so the intro card shows; dpr 1 captures, because a DPR
+    // Own context with fresh storage, so the intro card shows; dpr 1 captures, because a DPR
     // switch resizes the view and recomputes the starts, which would hide the bug.
     for (const [viewport, tag] of [
       [phone.viewport, '412'],
@@ -5436,7 +5425,7 @@ try {
     ]) {
       const ctx = await newContext({ ...phone, viewport });
       await seedStorageVersion(ctx);
-      const p = watch(await ctx.newPage());
+      const p = await newFrozenPage(ctx);
       try {
         await p.goto(BASE);
         await p.evaluate(() => {
@@ -5444,22 +5433,20 @@ try {
           localStorage.setItem('color-cannons.tutorial.v1', JSON.stringify({ status: 'skipped' }));
         });
         const cardLevel = PROOF_LEVELS.colorCombo; // first level with an intro card (the card is the point)
-        await p.goto(`${BASE}?level=${cardLevel}&speed=0.05`);
-        await p.waitForSelector('.mech-ok');
+        await openFrozen(p, `${BASE}?level=${cardLevel}&speed=0.05`, '.mech-ok');
         await setLiveRender(p);
         while (await p.locator('.mech-ok').count()) await p.click('.mech-ok');
         const lanes = await p.locator('.row-front .cell').count();
         for (let c = 0; c < lanes; c++) await p.tap(`.row-front .cell[data-col="${c}"]`);
-        const firstShots = async (maxK) => {
-          for (let t = 0; t < 400; t++) {
-            const s = await p.evaluate(() => window.__shotScreens?.() ?? []);
-            if (s.length > 0 && s.some((x) => x.k <= maxK)) return s;
-            await p.waitForTimeout(25);
-          }
-          throw new Error('projectile-muzzle 48: no shot in flight');
-        };
-        const shots = await firstShots(0.08);
-        await capture(p, { path: `${OUT}/48a-shot-at-muzzle-${tag}.png`, dpr: 1 });
+        const shots = await tickUntil(
+          p,
+          () => {
+            const s = window.__shotScreens?.() ?? [];
+            return s.some((x) => x.k <= 0.08) ? s : null;
+          },
+          'projectile-muzzle 48: a fresh shot',
+        );
+        await shoot(p, { path: `${OUT}/48a-shot-at-muzzle-${tag}.png`, dpr: 1 });
         const slots = await p.evaluate(() =>
           [...document.querySelectorAll('.slot')].map((s) => {
             const r = s.getBoundingClientRect();
@@ -5474,8 +5461,14 @@ try {
             return !r || x.x < r.left - 24 || x.x > r.right + 24 || x.y < r.top - 24 || x.y > r.bottom + 24;
           });
         if (off.length) throw new Error(`projectile-muzzle 48: fresh shots off their cannon: ${JSON.stringify({ off, slots })}`);
-        await p.waitForFunction(() => (window.__shotScreens?.() ?? []).some((x) => x.k >= 0.4 && x.k <= 0.7), null, { timeout: 30000 });
-        await capture(p, { path: `${OUT}/48b-shot-on-the-way-${tag}.png`, dpr: 1 });
+        await tickUntil(
+          p,
+          () => (window.__shotScreens?.() ?? []).some((x) => x.k >= 0.4 && x.k <= 0.7),
+          'projectile-muzzle 48: a shot on the way',
+          undefined,
+          30000,
+        );
+        await shoot(p, { path: `${OUT}/48b-shot-on-the-way-${tag}.png`, dpr: 1 });
         console.log(`projectile-muzzle ${tag}: ${shots.length} fresh shots start on their cannon after the intro card`);
       } finally {
         await ctx.close();
@@ -6390,7 +6383,7 @@ try {
   });
 
   // 62: World 5 special level "Netz-Fang" (id 205, slug net-catch, mode nets-only): list card, before/after net cast, autoplay win + stars.
-  section('62', 'special-net-catch', 'page', async () => {
+  section('62', 'special-net-catch', 'frozen', async () => {
     await resetStorageTutorialSeen(page);
     await page.setViewportSize(phone.viewport);
     // Hidden before L105.
@@ -6411,13 +6404,13 @@ try {
     await page.goto(BASE);
     await waitForMap(page);
     await selectOnMap(page, 205);
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/62a-net-catch-map.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/62a-net-catch-map.png` });
 
     // Click card -> skips shop, opens level 205 in World 5 nets-only mode.
     await playOnMap(page, 205);
-    await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
-    await page.waitForTimeout(250);
+    await tickShown(page, '#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
+    await tick(page, 250);
     const before = await page.evaluate(() => {
       const app = document.getElementById('app');
       const board = document.querySelector('.board');
@@ -6434,7 +6427,7 @@ try {
     if (!before.boardHidden || before.cubes <= 0 || before.netsUsed !== 0 || before.visibleItems.join(',') !== 'net:∞') {
       throw new Error(`special-net-catch 62b: unexpected initial UI: ${JSON.stringify(before)}`);
     }
-    await capture(page, { path: `${OUT}/62b-net-catch-before.png` });
+    await shoot(page, { path: `${OUT}/62b-net-catch-before.png` });
 
     // Drag net from item slot onto a visible cube.
     const netSlot = await (await page.$('.item-slot[data-item="net"]')).boundingBox();
@@ -6444,8 +6437,8 @@ try {
     await page.mouse.down();
     await page.mouse.move(target.x, target.y + 48, { steps: 6 });
     await page.mouse.up();
-    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.netsUsed ?? 0) >= 1, null, { timeout: 10000 });
-    await page.waitForTimeout(150);
+    await tickUntil(page, () => Number(document.getElementById('app')?.dataset.netsUsed ?? 0) >= 1, 'the net', undefined, 10000);
+    await tick(page, 150);
     const after = await page.evaluate(() => {
       const app = document.getElementById('app');
       return {
@@ -6456,14 +6449,17 @@ try {
     if (after.netsUsed < 1 || after.cubes >= before.cubes) {
       throw new Error(`special-net-catch 62c: net cast did not remove cubes: before=${before.cubes}, after=${JSON.stringify(after)}`);
     }
-    await capture(page, { path: `${OUT}/62c-net-catch-after.png` });
+    await shoot(page, { path: `${OUT}/62c-net-catch-after.png` });
 
     // Autoplay win at speed=8 -> .win-nets, progress.v1[205] stars saved, wallet.v1.items untouched.
-    await page.goto(`${BASE}?special=net-catch&autoplay=1&speed=8`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.waitForTimeout(150);
+    await openFrozen(
+      page,
+      `${BASE}?special=net-catch&autoplay=1&speed=8`,
+      '#app[data-screen="game"][data-level="205"][data-mode="nets-only"][data-world="5"]',
+    );
+    await tickShown(page, '#app[data-status="won"]', 60000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
+    await tick(page, 150);
     const winInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
@@ -6478,7 +6474,7 @@ try {
     if (winInfo.netsUsed < 1 || !winInfo.winNetsText.includes('Netze') || winInfo.stars205 < 1 || winInfo.walletNet !== 2) {
       throw new Error(`special-net-catch 62d: unexpected win state: ${JSON.stringify(winInfo)}`);
     }
-    await capture(page, { path: `${OUT}/62d-net-catch-win.png` });
+    await shoot(page, { path: `${OUT}/62d-net-catch-win.png` });
     console.log(
       `special-net-catch 62a-62d: W5 locked<L105 / open>=L105 ok, skips shop, ∞ net, cast ${before.cubes}->${after.cubes} cubes, autoplay win (${winInfo.netsUsed} nets, ${winInfo.stars205}*, .win-nets, wallet items untouched) ok`,
     );
@@ -6604,7 +6600,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     }
   });
   // 64: Kraftfeld: intro card, bubbles with antennas, then a destroyed generator takes its field down (412x915 and 360x640).
-  section('64', 'shield', 'page', async () => {
+  section('64', 'shield', 'frozen', async () => {
     const must = (cond, msg) => {
       if (!cond) throw new Error(`shield 64: ${msg}`);
     };
@@ -6620,13 +6616,11 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         localStorage.setItem('color-cannons.seen.v1', '["rocket-cube"]');
         localStorage.setItem('color-cannons.tutorial.v1', 'done');
       }, PROOF_LEVELS.storageVersion);
-      const p = await ctx.newPage();
-      p.on('pageerror', (e) => errors.push(`shield pageerror: ${e.message}`));
-      p.on('console', (m) => m.type() === 'error' && errors.push(`shield console: ${m.text()}`));
+      const p = await newFrozenPage(ctx);
       // Layout: the listed elements exist, lie inside the viewport, and their text is not clipped sideways.
       const fits = async (selectors) => {
         const bad = await p.evaluate((list) => {
-          // Autoplay runs on: measure the resting layout, not a cannon in mid-flight.
+          // Measure the resting layout, not a cannon in mid-flight.
           for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
           const out = [];
           for (const sel of list) {
@@ -6648,26 +6642,32 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
           return { shields: Number(d.shields), cells: Number(d.shieldCells), toast: d.mechToast ?? '' };
         });
       try {
-        await p.goto(`${BASE}?level=${id}${query}`);
-        await p.waitForSelector('.info-dialog .mech-card[data-mechanic="shield"]');
-        await p.waitForTimeout(400);
+        await openFrozen(p, `${BASE}?level=${id}${query}`, '.info-dialog .mech-card[data-mechanic="shield"]');
+        await tick(p, 400);
         const cards = await p.evaluate(() => [...document.querySelectorAll('.info-dialog .mech-card')].map((c) => c.dataset.mechanic));
         must(cards.join() === 'shield', `cards ${cards}`);
         await fits(['.info-dialog .mech-card[data-mechanic="shield"]', '.mech-ok']);
-        await capture(p, { path: `${OUT}/64a-intro-shield${suffix}.png` });
+        await shoot(p, { path: `${OUT}/64a-intro-shield${suffix}.png` });
         await p.click('.mech-ok');
-        await p.waitForSelector('.info-dialog', { state: 'detached' });
-        await p.waitForSelector('.pulse-layer', { state: 'hidden', timeout: 10000 });
-        await p.waitForTimeout(300);
+        await tickGone(p, '.info-dialog');
+        await tickUntil(
+          p,
+          () => !document.querySelector('.pulse-layer')?.checkVisibility({ visibilityProperty: true }),
+          'the end of the field pulse',
+          undefined,
+          10000,
+        );
+        await tick(p, 300);
         const on = await data();
         must(on.shields >= 3 && on.cells > 0, `fields missing: ${JSON.stringify(on)}`);
         await fits(['.board']);
-        await capture(p, { path: `${OUT}/64b-shields-on${suffix}.png` });
+        await shoot(p, { path: `${OUT}/64b-shields-on${suffix}.png` });
 
         // Autoplay shoots a generator sooner or later: its field and antenna vanish with a toast.
-        // Measure the toast rect inside the same waitForFunction: at speed=8 it stays only ~0.18 s.
+        // Measure the toast rect in the same step that sees it: at speed=8 it stays only ~0.18 s.
         await p.goto(`${BASE}?level=${id}${query}&autoplay=1&speed=8`);
-        const toastHandle = await p.waitForFunction(
+        const off = await tickUntil(
+          p,
           (n) => {
             const d = document.getElementById('app')?.dataset ?? {};
             if (!(Number(d.shields) < n && d.mechToast === 'Kraftfeld aus!')) return false;
@@ -6685,13 +6685,13 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
               toastBad: bad,
             };
           },
+          'the field going down',
           on.shields,
-          { timeout: 240000, polling: 'raf' },
+          240000,
         );
-        const off = await toastHandle.jsonValue();
         must(off.toastBad.length === 0, `layout ${size.width}x${size.height}: ${off.toastBad.join(', ')}`);
         await fits(['.board']);
-        await capture(p, { path: `${OUT}/64c-shield-down${suffix}.png` });
+        await shoot(p, { path: `${OUT}/64c-shield-down${suffix}.png` });
         must(off.shields < on.shields && off.cells < on.cells, `field still up: ${JSON.stringify(off)}`);
         console.log(
           `shield 64${suffix}: L${id}${query} generators ${on.shields} -> ${off.shields}, shielded cubes ${on.cells} -> ${off.cells}`,
@@ -6769,7 +6769,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
   });
 
   // 67: Spezial-Level "Laser-Schnitt" (id 206, Welt 6): Liste, vorher, Layout auf 4 Handygrößen, Laser-Schnitt nachher, Autoplay-Sieg.
-  section('67', 'special-laser-cut', 'page', async () => {
+  section('67', 'special-laser-cut', 'frozen', async () => {
     await resetStorageTutorialSeen(page);
     await page.setViewportSize(phone.viewport);
     // Hidden before L130.
@@ -6790,13 +6790,13 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     await page.goto(BASE);
     await waitForMap(page);
     await selectOnMap(page, 206);
-    await page.waitForTimeout(150);
-    await capture(page, { path: `${OUT}/67a-laser-cut-map.png` });
+    await tick(page, 150);
+    await shoot(page, { path: `${OUT}/67a-laser-cut-map.png` });
 
     // Click card -> skips shop, opens level 206 in World 6 lasers-only mode.
     await playOnMap(page, 206);
-    await page.waitForSelector('#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]');
-    await page.waitForTimeout(250);
+    await tickShown(page, '#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]');
+    await tick(page, 250);
     const before = await page.evaluate(() => {
       const app = document.getElementById('app');
       const board = document.querySelector('.board');
@@ -6813,7 +6813,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     if (!before.boardHidden || before.cubes <= 0 || before.lasersUsed !== 0 || before.visibleItems.join(',') !== 'laser:∞') {
       throw new Error(`special-laser-cut 67b: unexpected initial UI: ${JSON.stringify(before)}`);
     }
-    await capture(page, { path: `${OUT}/67b-laser-cut-before.png` });
+    await shoot(page, { path: `${OUT}/67b-laser-cut-before.png` });
 
     // Check HUD & item-bar layout across all four phone viewports without overlap or overflow.
     const viewports = [
@@ -6823,8 +6823,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
       { width: 412, height: 915 },
     ];
     for (const vp of viewports) {
-      await page.setViewportSize(vp);
-      await page.waitForTimeout(100);
+      await resizeFrozen(page, vp);
       const issues = await page.evaluate(() => {
         const out = [];
         const hud = document.querySelector('.hud')?.getBoundingClientRect();
@@ -6851,7 +6850,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
         throw new Error(`special-laser-cut 67 layout ${vp.width}x${vp.height}: ${issues.join(', ')}`);
       }
       if (vp.width === 360 && vp.height === 640) {
-        await capture(page, { path: `${OUT}/67e-laser-cut-360x640.png` });
+        await shoot(page, { path: `${OUT}/67e-laser-cut-360x640.png` });
       }
     }
 
@@ -6867,8 +6866,8 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     }
     await page.mouse.move(target.x, target.y + 48, { steps: 6 });
     await page.mouse.up();
-    await page.waitForFunction(() => Number(document.getElementById('app')?.dataset.lasersUsed ?? 0) >= 1, null, { timeout: 10000 });
-    await page.waitForTimeout(40);
+    await tickUntil(page, () => Number(document.getElementById('app')?.dataset.lasersUsed ?? 0) >= 1, 'the laser cut', undefined, 10000);
+    await tick(page, 40);
     const after = await page.evaluate(() => {
       const app = document.getElementById('app');
       return {
@@ -6880,14 +6879,17 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     if (after.lasersUsed < 1 || after.cubes >= before.cubes || after.laserCubes < 1) {
       throw new Error(`special-laser-cut 67c: laser cut did not remove cubes: before=${before.cubes}, after=${JSON.stringify(after)}`);
     }
-    await capture(page, { path: `${OUT}/67c-laser-cut-after.png` });
+    await shoot(page, { path: `${OUT}/67c-laser-cut-after.png` });
 
     // Autoplay win at speed=8 -> .win-lasers, progress.v1[206] stars saved, wallet.v1.items untouched.
-    await page.goto(`${BASE}?special=laser-cut&autoplay=1&speed=8`);
-    await page.waitForSelector('#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]');
-    await page.waitForSelector('#app[data-status="won"]', { timeout: 60000 });
-    await page.waitForSelector('.overlay:not([hidden]) .win-card', { timeout: 10000 });
-    await page.waitForTimeout(150);
+    await openFrozen(
+      page,
+      `${BASE}?special=laser-cut&autoplay=1&speed=8`,
+      '#app[data-screen="game"][data-level="206"][data-mode="lasers-only"][data-world="6"]',
+    );
+    await tickShown(page, '#app[data-status="won"]', 60000);
+    await tickShown(page, '.overlay:not([hidden]) .win-card', 10000);
+    await tick(page, 150);
     const winInfo = await page.evaluate(() => {
       const app = document.getElementById('app');
       const progress = JSON.parse(localStorage.getItem('color-cannons.progress.v1') ?? '{}');
@@ -6909,7 +6911,7 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     ) {
       throw new Error(`special-laser-cut 67d: unexpected win state: ${JSON.stringify(winInfo)}`);
     }
-    await capture(page, { path: `${OUT}/67d-laser-cut-win.png` });
+    await shoot(page, { path: `${OUT}/67d-laser-cut-win.png` });
     console.log(
       `special-laser-cut 67a-67e: W6 locked<L130 / open>=L130 ok, 4 viewports ok, skips shop, ∞ laser, cut ${before.cubes}->${after.cubes} cubes, autoplay win (${winInfo.lasersUsed} lasers, ${winInfo.stars206}*, .win-lasers, wallet items untouched) ok`,
     );

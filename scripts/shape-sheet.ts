@@ -43,6 +43,7 @@ const view = new GameView(document.getElementById('c') as HTMLCanvasElement);
 view.resize(TILE.width, TILE.height, { x: 0, y: 0, ...TILE });
 const query = new URLSearchParams(location.search);
 const angles = (query.get('angles') || '-0.6').split(',').map(Number);
+if (!angles.every(Number.isFinite)) throw new Error(`not a list of angles: ${query.get('angles')}`);
 const levels = (query.get('items') ?? '').split(',').flatMap(levelsOf);
 for (const [level, angle] of levels.flatMap((l) => angles.map((a) => [l, a] as const))) {
   const plain: Level = { ...level };

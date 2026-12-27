@@ -1,4 +1,4 @@
-import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
+import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube, hull } from './parts';
 
 /** World 3 (Eiswelt). Colors: 0 polar red, 1 amber, 2 aurora yellow, 3 aurora green, 4 glacier blue, 5 polar violet. */
 export const ICE_SHAPES = {
@@ -324,23 +324,11 @@ export const ICE_SHAPES = {
   ],
   // Special level 202 "Frost-Panzer"
   icebreaker: [
-    poly(
-      0,
-      [
-        [-11, 5],
-        [-9, 0],
-        [8, 0],
-        [14, 9],
-        [-11, 9],
-      ],
-      -4.6,
-      4.6,
-    ),
-    cut(rot(box(0, [6, -2, 0], [22, 14, 9]), 'y', 32, [6, 0, 4.6])),
-    cut(rot(box(0, [6, -2, -9], [22, 14, 0]), 'y', -32, [6, 0, -4.6])),
-    paint(box(5, [-12, 0, -6], [15, 3, 6])),
-    box(2, [-8, 9, -3.4], [3, 14, 3.4]),
-    paint(box(4, [-9, 11, -4], [4, 12.8, 4])),
-    cyl(1, [-5, 14, 0], [-5, 20, 0], 2.4),
+    hull(0, { stern: -14, shoulder: 3, bow: 16, deck: 7, beam: 4.6, keel: 0.55, rake: 7 }),
+    paint(box(4, [-15, 0, -7], [17, 2.6, 7])),
+    box(1, [-11, 7, -3], [7, 11.5, 3]),
+    box(5, [1, 11.5, -3], [7, 14.5, 3]),
+    // Two thin funnels, far enough apart to stay separate on the grid.
+    ...[-9, -3].map((x) => cyl(2, [x, 11.5, 0], [x, 19.5, 0], 1)),
   ],
 } satisfies Record<string, ShapeParts>;

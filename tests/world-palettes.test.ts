@@ -142,7 +142,7 @@ describe('world palettes', () => {
   }
 
   // Side scenery sits next to the shape and behind the cannons: muted colors only.
-  for (const worldId of [5, 6]) {
+  for (const worldId of [4, 5, 6]) {
     it(`world ${worldId} side scenery uses no color close to a cube color (OKLab >= ${MIN_BACKGROUND})`, () => {
       const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
       const block = css.match(new RegExp(`\\[data-world='${worldId}'\\]\\s*\\{\\n([^}]*--bg-top[^}]*)\\}`))?.[1] ?? '';

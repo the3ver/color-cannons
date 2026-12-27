@@ -26,5 +26,5 @@ Rätsel brauchen deshalb außen höchstens `colors - 2` Farben, sonst wirft der 
 
 ## Neue Form
 1. Eintrag in `src/levels/shapes/<welt>.ts`, Level in `src/levels/index.ts`.
-2. Ansehen: `node scripts/shape-sheet.mjs <bild.png> 26-50 203` (Level-IDs oder Bereiche) oder `<form>@<welt>[:<längste Seite>]`.
+2. Ansehen: `node scripts/shape-sheet.mjs <bild.png> 26-50 203` (Level-IDs oder Bereiche) oder `<form>@<welt>[:<längste Seite>]`. Mit `--angles=-0.6,1.4` je Blickwinkel eine Kachel.
 3. `tests/shape-catalog.test.ts` wird rot, wenn Form oder Name schon vorkommt oder die Form nach Größenangleich zu mindestens 85 % mit einer anderen übereinstimmt. `tests/shape-parts.test.ts` prüft ein Stück, mindestens 2 Würfel dick, Farben außen.

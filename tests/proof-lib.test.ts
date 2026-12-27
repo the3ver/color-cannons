@@ -3,9 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   acquireLock,
+  animationsOnFakeClock,
   createProofExitGuard,
   DEFAULT_SHARDS,
   extractLiteralProofLevelIds,
@@ -18,6 +19,7 @@ import {
   pickProofLevels,
   planSections,
   type PvpHold,
+  rasterAfresh,
   shardCount,
   shardFailures,
   splitShards,
@@ -132,6 +134,69 @@ describe('frozen sections of scripts/proof.mjs', () => {
     expect(block.split('\n')[0]).toContain("'frozen'");
     // Wall-time waits and unstepped captures make two runs differ; `live` is the page 73 measures frame cost on.
     expect(block).not.toMatch(/(?<!\blive)\.waitFor|\bcapture\(|pauseClock|Date\.now\(|(?<!costCtx)\.newPage\(/);
+  });
+});
+
+// Pixels must not depend on what the browser does in real time between two fake frames (#44).
+describe('captures independent of real time', () => {
+  it('never lets a :active style match, also inside at-rules', () => {
+    const rule = (selectorText: string) => ({ selectorText, cssRules: [] as unknown[] });
+    const rules = [rule('.cell .cannon:active'), rule('.a:not(:active), .b:active:not(.c)'), rule('.cell .cannon')];
+    const nested = rule('.shop-buy:active');
+    const sheet = { cssRules: [...rules, { cssRules: [nested] }] };
+    vi.stubGlobal(
+      'Element',
+      class {
+        animate() {}
+      },
+    );
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.stubGlobal('document', {
+      styleSheets: [sheet],
+      getAnimations: () => [],
+      getElementById: () => null,
+      addEventListener: () => {},
+    });
+    try {
+      animationsOnFakeClock();
+      (window as unknown as { __proofSyncAnimations: () => void }).__proofSyncAnimations();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect([...rules, nested].map((r) => r.selectorText)).toEqual([
+      '.cell .cannon:not(*)',
+      '.a:not(:not(*)), .b:not(*):not(.c)',
+      '.cell .cannon',
+      '.shop-buy:not(*)',
+    ]);
+  });
+
+  it('rasters once at another scale before a capture at scale 1', async () => {
+    const calls = async (dpr: number) => {
+      const log: string[] = [];
+      await rasterAfresh(
+        dpr,
+        async (scale) => log.push(`scale ${scale}`),
+        async () => log.push('throwaway'),
+      );
+      return log;
+    };
+    expect(await calls(1)).toEqual(['scale 2', 'throwaway', 'scale 1']);
+    expect(await calls(2)).toEqual(['scale 2', 'throwaway']);
+  });
+
+  it('captures only from a page at scale 1, whatever the capture ratio', () => {
+    const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    const captureNow = source.slice(source.indexOf('const captureNow ='), source.indexOf('await rasterAfresh('));
+    expect(captureNow).toMatch(/^ {4}if \(inner\[2\] !== 1\) \{$/m);
+  });
+
+  it('takes every PNG of scripts/proof.mjs through capture, apart from the listed pixel measurements', () => {
+    const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    expect(source).toContain('await rasterAfresh(dpr, setScale,');
+    // 52 compares two screenshots in memory, 63 writes a canvas crop for inspection.
+    expect(source.match(/\.screenshot\([^)]*\)/g)).toEqual(['.screenshot()', '.screenshot()', '.screenshot({ path: inspectPath })']);
   });
 });
 
@@ -492,7 +557,7 @@ describe('createProofExitGuard & installProofExitGuard', () => {
     const idx = src.indexOf('Emulation.clearDeviceMetricsOverride');
     expect(idx).toBeGreaterThan(-1);
     const snippet = src.slice(idx, idx + 800);
-    const closeFinally = snippet.indexOf('if (!captureFailed && overrideDpr && restoredDpr !== 1)');
+    const closeFinally = snippet.indexOf('if (!captureFailed && restoredDpr !== 1)');
     expect(closeFinally).toBeGreaterThan(-1);
   });
 });

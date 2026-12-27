@@ -198,6 +198,9 @@ export async function installFrozenClock(page: FreezablePage): Promise<void> {
 /**
  * Init script (runs in the page, so self-contained): every animation is held and its time set from the fake clock
  * once per fake frame. Chromium's compositor clock would otherwise run them in real time.
+ *
+ * `:active` rules never match: Chromium sets and releases the state after a tap on real timers, and the transition
+ * it starts would reach a screenshot at a load-dependent point.
  */
 export function animationsOnFakeClock(): void {
   const state = new WeakMap<Animation, { last: number; t: number }>();
@@ -209,7 +212,20 @@ export function animationsOnFakeClock(): void {
     }
     return s;
   };
+  const patched = new WeakSet<CSSStyleSheet>();
+  const ignorePress = (rules: CSSRuleList) => {
+    for (const rule of rules as unknown as Iterable<CSSStyleRule & CSSGroupingRule>) {
+      // `:not(*)` matches nothing, and keeps `:not(:active)` true.
+      if (rule.selectorText?.includes(':active')) rule.selectorText = rule.selectorText.replaceAll(':active', ':not(*)');
+      if (rule.cssRules?.length) ignorePress(rule.cssRules);
+    }
+  };
   const sync = () => {
+    for (const sheet of document.styleSheets ?? []) {
+      if (patched.has(sheet)) continue;
+      patched.add(sheet);
+      ignorePress(sheet.cssRules);
+    }
     const now = performance.now();
     // The game pauses its own Web Animations with the game; CSS animations keep running there.
     const gamePaused = document.getElementById('app')?.dataset.paused === 'true';
@@ -367,6 +383,17 @@ export function freezeForCapture(settle: boolean): void {
     style?.remove();
     for (const a of held) a.play();
   };
+}
+
+/**
+ * Rasters the page once and throws the image away, so a capture inherits nothing from earlier frames. Chromium keeps
+ * layers (`will-change`) and tiles rastered while something moved, at moments that depend on real time; only a change
+ * of the device scale drops them all. So a capture at scale 1 takes this throwaway at scale 2.
+ */
+export async function rasterAfresh(dpr: number, setScale: (scale: number) => Promise<unknown>, throwaway: () => Promise<unknown>) {
+  await setScale(dpr === 1 ? 2 : dpr);
+  await throwaway();
+  if (dpr === 1) await setScale(1);
 }
 
 /** Runs in the page after the screenshot. */

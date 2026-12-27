@@ -23,6 +23,7 @@ import {
   pickMechanicLevels,
   pickProofLevels,
   planSections,
+  rasterAfresh,
   releaseCapture,
   shardCount,
   shardFailures,
@@ -330,32 +331,33 @@ try {
     if (inner[0] !== width || inner[1] !== height) {
       throw new Error(`viewport drift before ${path}: page ${inner[0]}x${inner[1]}, Playwright ${width}x${height}`);
     }
-    const overrideDpr = dpr !== 1;
-    if (!overrideDpr && inner[2] !== 1) {
+    // For every `dpr`: `rasterAfresh` only drops old layers if it changes the scale, so the page has to start at 1.
+    if (inner[2] !== 1) {
       throw new Error(`expected device pixel ratio 1 before ${path}, got ${inner[2]}`);
     }
+    const setScale = (deviceScaleFactor) =>
+      cdp.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor,
+        mobile: true,
+        screenWidth: width,
+        screenHeight: height,
+        screenOrientation: { angle: 0, type: 'portraitPrimary' },
+        dontSetVisibleSize: true,
+      });
     let restoredDpr = 1;
     let captureFailed = false;
     try {
-      if (overrideDpr) {
-        await cdp.send('Emulation.setDeviceMetricsOverride', {
-          width,
-          height,
-          deviceScaleFactor: dpr,
-          mobile: true,
-          screenWidth: width,
-          screenHeight: height,
-          screenOrientation: { angle: 0, type: 'portraitPrimary' },
-          dontSetVisibleSize: true,
+      await rasterAfresh(dpr, setScale, async () => {
+        await p.evaluate(freezeForCapture, animations !== 'keep');
+        // Chromium reuses tiles rastered earlier, with edges that depend on when that happened: throw one screenshot of
+        // the hidden page away, so the real one is rastered from scratch.
+        await p.evaluate(() => {
+          document.body.style.visibility = 'hidden';
         });
-      }
-      await p.evaluate(freezeForCapture, animations !== 'keep');
-      // Chromium reuses tiles rastered earlier, with edges that depend on when that happened: throw one screenshot of
-      // the hidden page away, so the real one is rastered from scratch.
-      await p.evaluate(() => {
-        document.body.style.visibility = 'hidden';
+        await cdp.send('Page.captureScreenshot', { format: 'png' });
       });
-      await cdp.send('Page.captureScreenshot', { format: 'png' });
       await p.evaluate(() => {
         document.body.style.visibility = '';
         window.__redraw?.();
@@ -367,18 +369,16 @@ try {
       captureFailed = true;
       throw err;
     } finally {
-      if (overrideDpr) {
-        // Clear DPR override and re-sync Playwright if clearing reverted Chromium to a previous viewport.
-        await cdp.send('Emulation.clearDeviceMetricsOverride');
-        const [iw, ih] = await p.evaluate(() => [window.innerWidth, window.innerHeight]);
-        if (iw !== width || ih !== height) {
-          await p.setViewportSize({ width, height: height + 1 });
-          await p.setViewportSize({ width, height });
-        }
-        restoredDpr = await p.evaluate(() => window.devicePixelRatio);
+      // Clear DPR override and re-sync Playwright if clearing reverted Chromium to a previous viewport.
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      const [iw, ih] = await p.evaluate(() => [window.innerWidth, window.innerHeight]);
+      if (iw !== width || ih !== height) {
+        await p.setViewportSize({ width, height: height + 1 });
+        await p.setViewportSize({ width, height });
       }
+      restoredDpr = await p.evaluate(() => window.devicePixelRatio);
     }
-    if (!captureFailed && overrideDpr && restoredDpr !== 1) {
+    if (!captureFailed && restoredDpr !== 1) {
       throw new Error(`checks after ${path} would run at device pixel ratio ${restoredDpr}, not 1`);
     }
   };
@@ -4300,7 +4300,6 @@ try {
         } else if (state.digCol !== null) {
           await tapFrontCell(state.digCol);
           await swipeSlotDown(state.freeSlotIdx);
-          continue;
         }
       }
     }

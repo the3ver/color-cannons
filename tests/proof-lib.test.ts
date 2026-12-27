@@ -14,7 +14,6 @@ import {
   holdPvpMessages,
   parseOnly,
   parseShard,
-  pauseClock,
   pickMechanicLevels,
   pickProofLevels,
   planSections,
@@ -52,7 +51,14 @@ describe('proof section ids', () => {
 
   it('runs only with a known context, so a typo cannot fall back to the real clock', () => {
     const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
-    expect(source).toContain("if (!['page', 'frozen', 'game'].includes(ctx)) throw new Error(");
+    expect(source).toContain("if (!['frozen', 'game'].includes(ctx)) throw new Error(");
+  });
+
+  it('registers no section on the real clock', () => {
+    const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
+    const contexts = [...source.matchAll(/^ {2}section\(\s*'[^']+',\s*'[^']+',\s*'([^']+)'/gm)].map((m) => m[1]!);
+    expect(contexts.length).toBe(source.match(/^\s*section\(/gm)?.length);
+    expect(contexts.filter((ctx) => ctx !== 'frozen' && ctx !== 'game')).toEqual([]);
   });
 });
 
@@ -71,9 +77,11 @@ describe('frozen sections of scripts/proof.mjs', () => {
     '14',
     '16',
     '17',
+    '19',
     '20',
     '21',
     '23',
+    '24',
     '26',
     '27',
     '28',
@@ -237,41 +245,6 @@ describe('shards', () => {
       '[proof] 1 a 2.0',
       '[proof] total 10.0',
     ]);
-  });
-});
-
-describe('pauseClock', () => {
-  /** A fake clock that keeps running: each CDP round trip costs `lagMs` of page time. */
-  const clockPage = (lagMs: number[]) => {
-    let now = 1000;
-    const targets: number[] = [];
-    return {
-      targets,
-      evaluate: async () => now,
-      clock: {
-        pauseAt: async (t: number) => {
-          now += lagMs.shift() ?? 0;
-          if (t < now) throw new Error('clock.pauseAt: Error: Cannot fast-forward to the past');
-          targets.push(t - now);
-        },
-      },
-    };
-  };
-
-  it('retries with a fresh time and a wider margin when a slow round trip overtakes the target', async () => {
-    const page = clockPage([400, 600, 10]);
-    await pauseClock(page);
-    expect(page.targets).toEqual([990]);
-  });
-
-  it('gives up after a few attempts and does not swallow other errors', async () => {
-    await expect(pauseClock(clockPage(new Array(9).fill(1e9)))).rejects.toThrow(/fast-forward to the past/);
-    const broken = { evaluate: async () => 0, clock: { pauseAt: async () => Promise.reject(new Error('page closed')) } };
-    await expect(pauseClock(broken)).rejects.toThrow('page closed');
-  });
-
-  it('is the only way scripts/proof.mjs pauses a clock', () => {
-    expect(readFileSync(resolve('scripts/proof.mjs'), 'utf8')).not.toMatch(/\.pauseAt\(/);
   });
 });
 

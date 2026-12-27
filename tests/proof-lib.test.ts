@@ -66,7 +66,7 @@ describe('frozen sections of scripts/proof.mjs', () => {
   const source = readFileSync(resolve(__dirname, '../scripts/proof.mjs'), 'utf8');
   const blocks = source.split(/^(?= {2}section\()/m);
 
-  it.each([
+  const frozenIds = [
     '1',
     '3',
     '4',
@@ -118,7 +118,14 @@ describe('frozen sections of scripts/proof.mjs', () => {
     '74',
     '75',
     '76',
-  ])('section %s runs on the frozen clock and waits on it', (id) => {
+  ];
+
+  it('lists every frozen section of scripts/proof.mjs, so a new one is checked too', () => {
+    const frozen = [...source.matchAll(/^ {2}section\(\s*'([^']+)',\s*'[^']+',\s*'frozen'/gm)].map((m) => m[1]!);
+    expect(frozen.filter((id) => !frozenIds.includes(id))).toEqual([]);
+  });
+
+  it.each(frozenIds)('section %s runs on the frozen clock and waits on it', (id) => {
     const found = blocks.find((b) => b.startsWith(`  section('${id}', `))!;
     // Only the section itself: helpers defined after it may wait for real events.
     const block = found.slice(0, found.indexOf('\n  });\n'));

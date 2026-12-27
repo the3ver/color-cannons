@@ -461,14 +461,7 @@ export class GameView {
     this.cubeSymbols.setVisible(false);
     if (this.seamMesh) this.seamMesh.visible = !opts.hidePlugs;
     this.instances?.update();
-    if (this.cubes) {
-      this.tmpColor.setHex(opts.cubeHex);
-      for (let i = 0; i < this.cubes.count; i++) this.cubes.setColorAt(i, this.tmpColor);
-      if (this.cubes.instanceColor) {
-        this.cubes.instanceColor.clearUpdateRanges();
-        this.cubes.instanceColor.needsUpdate = true;
-      }
-    }
+    this.instances?.paintAll(opts.cubeHex);
     this.pivot.rotation.set(opts.tilt, opts.angle, 0);
     this.renderer.render(this.scene, this.camera);
   }

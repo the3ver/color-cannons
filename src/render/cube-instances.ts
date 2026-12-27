@@ -262,6 +262,16 @@ export class CubeInstances {
     return true;
   }
 
+  /** Proof helper: paints every shown cube in one color (until the next rebuild). */
+  paintAll(hex: number): void {
+    this.tmpColor.setHex(hex);
+    for (let i = 0; i < this.count; i++) this.cubes.setColorAt(i, this.tmpColor);
+    if (this.cubes.instanceColor) {
+      this.cubes.instanceColor.clearUpdateRanges();
+      this.cubes.instanceColor.needsUpdate = true;
+    }
+  }
+
   /** Number of distinct display colors currently written into the cube InstancedMesh. */
   distinctColorCount(): number {
     if (!this.cubes.instanceColor || this.count === 0) return 0;

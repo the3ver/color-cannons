@@ -534,15 +534,32 @@ try {
   const tickDrawn = (p) =>
     tickUntil(p, () => JSON.parse(document.querySelector('.perf-overlay')?.dataset.perf ?? '{}').calls > 0, 'a drawn frame');
   /**
-   * For what another page sends (PvP): messages are real browser events, so give them real time, but always pass the
-   * same game time (4 s, longer than the PvP countdown), however fast they arrive.
+   * For what another page sends (PvP, BroadcastChannel): `send` triggers it. Waits in real time, without passing game
+   * time, until a message of `type` has arrived at every page of `receivers`, so the game time at which it takes
+   * effect does not depend on the load. Fixed game time is the caller's `tick`.
    */
-  const tickExchange = async (p, selector) => {
-    for (let i = 0; i < 40; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-      await tick(p, 100);
+  const pvpExchange = async (room, receivers, type, send) => {
+    for (const p of receivers) {
+      await p.evaluate(
+        ([name, t]) => {
+          window.__pvpArrived = undefined;
+          const channel = new BroadcastChannel(name);
+          channel.addEventListener('message', (e) => {
+            if (e.data?.payload?.type !== t) return;
+            window.__pvpArrived = t;
+            channel.close();
+          });
+        },
+        [`color-cannons-pvp:${room}`, type],
+      );
     }
-    if (!(await p.$(selector))) throw new Error(`timeout waiting for ${selector}`);
+    await send();
+    for (const p of receivers) {
+      for (let waited = 0; (await p.evaluate(() => window.__pvpArrived)) !== type; waited += 50) {
+        if (waited >= 30000) throw new Error(`PvP message '${type}' did not arrive`);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }
   };
   const frozenPages = new WeakSet();
   // The fake clock belongs to the context: a second page shares it and must not pause it again.
@@ -677,7 +694,7 @@ try {
       'settings dialog: defaults true/true/false, vibration off and perf on persist across reload, perf overlay toggles immediately',
     );
 
-    // Game page at a mid-sized fun level on the real clock: HUD layout, populated perf overlay in viewport, and pause via settings.
+    // Game page at a mid-sized fun level: HUD layout, populated perf overlay in viewport, and pause via settings.
     await openFrozen(page, `${BASE}?level=${PROOF_LEVELS.fun}&perf=1`, '#app[data-screen="game"]');
     await setLiveRender(page);
     await tickUntil(
@@ -1419,15 +1436,19 @@ try {
     await setLiveRender(page);
     // The WebGL events are real ones: no game time passes until they have fired. `data-gl` follows with the next frame.
     const glEvent = (type, call) =>
-      page.evaluate(
-        ([t, c]) =>
-          new Promise((resolve) => {
-            const canvas = document.querySelector('canvas');
-            window.__loseCtx ??= canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
-            canvas.addEventListener(t, () => resolve(), { once: true });
-            window.__loseCtx[c]();
-          }),
-        [type, call],
+      withTimeout(
+        page.evaluate(
+          ([t, c]) =>
+            new Promise((resolve) => {
+              const canvas = document.querySelector('canvas');
+              window.__loseCtx ??= canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+              canvas.addEventListener(t, () => resolve(), { once: true });
+              window.__loseCtx[c]();
+            }),
+          [type, call],
+        ),
+        30000,
+        `${type} event`,
       );
     await glEvent('webglcontextlost', 'loseContext');
     await tickShown(page, '#app[data-gl="lost"]');
@@ -3772,7 +3793,7 @@ try {
       const pvpMeasurements = [];
       const pvpGuest = await newFrozenPage(ctx);
       try {
-        // The other side answers over a BroadcastChannel: waiting for it passes no game time, so both runs agree.
+        // The other side answers over a BroadcastChannel (`pvpExchange`).
         await resizeFrozen(lp, { width: 412, height: 915 });
         // The host draws the match seed (one uint32) at random, and with it the cannons in the picture: fix it.
         await lp.addInitScript(() => {
@@ -3789,13 +3810,14 @@ try {
         await pvpGuest.click('.pvp-entry-btn[data-pvp-entry="1"]');
         await tickShown(pvpGuest, '.pvp-code-input');
         await pvpGuest.fill('.pvp-code-input', roomCode);
-        await pvpGuest.click('[data-pvp-join="1"]');
-        await tickExchange(lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
-        await tickExchange(pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
-        await lp.click('.pvp-level-btn[data-pvp-level="1"]');
-        await tickExchange(pvpGuest, '[data-pvp-remote-ready="true"]');
-        await pvpGuest.click('[data-pvp-ready="1"]');
-        await tickExchange(lp, '#app[data-screen="game"][data-pvp-phase="playing"]');
+        await pvpExchange(roomCode, [lp, pvpGuest], 'hello', () => pvpGuest.click('[data-pvp-join="1"]'));
+        await tickShown(lp, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await tickShown(pvpGuest, '#app[data-screen="pvp"][data-pvp-phase="lobby"]');
+        await pvpExchange(roomCode, [pvpGuest], 'levelPick', () => lp.click('.pvp-level-btn[data-pvp-level="1"]'));
+        await tickShown(pvpGuest, '[data-pvp-remote-ready="true"]');
+        // The host's countdown starts when `ready` arrives; it runs out on the fake clock.
+        await pvpExchange(roomCode, [lp], 'ready', () => pvpGuest.click('[data-pvp-ready="1"]'));
+        await tickShown(lp, '#app[data-screen="game"][data-pvp-phase="playing"]', 10000);
         await tick(lp, 200);
 
         const pvpViewports = [

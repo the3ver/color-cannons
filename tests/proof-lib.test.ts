@@ -95,7 +95,7 @@ describe('frozen sections of scripts/proof.mjs', () => {
     const block = found.slice(0, found.indexOf('\n  });\n'));
     expect(block.split('\n')[0]).toContain("'frozen'");
     // Wall-time waits and unstepped captures make two runs differ; `live` is the page 73 measures frame cost on.
-    expect(block).not.toMatch(/(?<!\blive)\.waitFor|pauseClock|Date\.now\(|(?<!costCtx)\.newPage\(/);
+    expect(block).not.toMatch(/(?<!\blive)\.waitFor|\bcapture\(|pauseClock|Date\.now\(|(?<!costCtx)\.newPage\(/);
   });
 });
 

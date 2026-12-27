@@ -7210,9 +7210,9 @@ print(f'{sys.argv[2]}: holes=0 fg={fg}')`,
     ];
     const results = [];
     for (const world of PROOF_LEVELS.worlds) {
-      // Worlds 5 and 6 have side layers of their own and are checked. Worlds 1-4 only have the full-width landscape
+      // Worlds 4-6 have side layers of their own and are checked. Worlds 1-3 only have the full-width landscape
       // (--world-scenery) and sky (--world-sky): measured, NOT checked, because each world stays below 2% at some size.
-      const edge = world.id >= 5;
+      const edge = world.id >= 4;
       const layers = edge ? [['--world-edge-left', '--world-edge-right']] : [['--world-scenery'], ['--world-sky']];
       // One page per world (loading a level under SwiftShader is the slow part); only the viewport changes.
       const ctx = await newContext(phone);

@@ -24,7 +24,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
   const failed = new Promise((_, reject) => page.once('pageerror', reject));
   failed.catch(() => {});
-  await page.goto(`http://127.0.0.1:${port}/scripts/shape-sheet.html?items=${encodeURIComponent(items.join(','))}&angles=${encodeURIComponent(angles)}`);
+  await page.goto(
+    `http://127.0.0.1:${port}/scripts/shape-sheet.html?items=${encodeURIComponent(items.join(','))}&angles=${encodeURIComponent(angles)}`,
+  );
   await Promise.race([page.waitForSelector('body[data-ready="1"]', { timeout: 120000 }), failed]);
   await page.screenshot({ path: out, fullPage: true });
   console.log(`${out}: ${await page.locator('figure').count()} shapes`);

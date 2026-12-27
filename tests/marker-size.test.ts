@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MARKER_MAX_WORLD, MARKER_MIN_PX, MARKER_WORLD_SIZE, markerWorldSize } from '../src/render/marker-base';
+import * as THREE from 'three';
+import { MARKER_MAX_WORLD, MARKER_MIN_PX, MARKER_WORLD_SIZE, MarkerBase, markerWorldSize } from '../src/render/marker-base';
+import { ANTENNA_SCALE, SHIELD_LOOK } from '../src/render/stage-fx';
 
 describe('markerWorldSize', () => {
   const projY = 2.4;
@@ -17,5 +19,28 @@ describe('markerWorldSize', () => {
 
   it('is capped', () => {
     expect(markerWorldSize(1000, projY, halfH)).toBe(MARKER_MAX_WORLD);
+  });
+});
+
+describe('per-kind marker scale', () => {
+  const sizeOf = (scale?: number): THREE.Vector3 => {
+    const marker = new MarkerBase(new THREE.Texture(), { glow: 0xffffff, speed: 1, mix: 0 }, { halo: false, scale });
+    const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: 'void main() {}' };
+    marker.material.onBeforeCompile(shader as never, undefined as never);
+    return shader.uniforms.uMarkerSize!.value as THREE.Vector3;
+  };
+
+  it('grows the antenna in min px, world edge and cap, and leaves other markers alone', () => {
+    expect(ANTENNA_SCALE).toBeGreaterThan(1.4);
+    expect(sizeOf(ANTENNA_SCALE).toArray()).toEqual([MARKER_WORLD_SIZE, MARKER_MAX_WORLD, MARKER_MIN_PX].map((v) => v * ANTENNA_SCALE));
+    expect(sizeOf().toArray()).toEqual([MARKER_WORLD_SIZE, MARKER_MAX_WORLD, MARKER_MIN_PX]);
+  });
+});
+
+describe('Kraftfeld look', () => {
+  it('keeps the fill light enough for cube colors and the outline bright enough for a dark world', () => {
+    expect(SHIELD_LOOK.faceAlpha).toBeLessThanOrEqual(0.12);
+    expect(SHIELD_LOOK.lineAlpha).toBeLessThanOrEqual(0.3);
+    expect(SHIELD_LOOK.rimAlpha).toBeGreaterThanOrEqual(0.8);
   });
 });

@@ -2,11 +2,16 @@ import * as THREE from 'three';
 import type { VoxelGrid } from '../core/grid';
 import { CUBE_BEVEL_RADIUS, CUBE_EDGE } from './cube-metrics';
 
-/**
- * Neutral mid-grey for 4-way edge plugs; lit with MeshStandardMaterial so the recessed dot at each
- * 4-cube intersection blends like natural groove shading without reading as black lines.
- */
+/** Plug color where no cube around the edge lends one (no color source given). */
 export const SEAM_COLOR = 0x767c8c;
+
+/** Plug = color of a neighbouring cube times this (linear light), so the recessed dot reads as that cube's groove shade. */
+export const SEAM_SHADE = 0.45;
+
+/** Writes the display color of the cube at grid cell `cell` into `out`; false if that cell lends no color. */
+export type SeamColorSource = (cell: number, out: THREE.Color) => boolean;
+
+const luma = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 /** Small recession beyond the bevel tangent so air-facing plug caps never z-fight or protrude. */
 const PLUG_END_MARGIN = 0.01;
@@ -205,6 +210,19 @@ export function writePlugMatrix(plug: SeamPlug, out: THREE.Matrix4): THREE.Matri
   return out.set(w, 0, 0, plug.x, 0, w, 0, plug.y, 0, 0, len, plug.z, 0, 0, 0, 1);
 }
 
+/** Grid cells of the 4 voxels around edge `(x, y, z, axis)`. */
+export function seamQuadCells(grid: VoxelGrid, x: number, y: number, z: number, axis: SeamAxis): number[] {
+  const out: number[] = [];
+  for (let a = -1; a <= 0; a++) {
+    for (let b = -1; b <= 0; b++) {
+      if (axis === 0) out.push(grid.index(x, y + a, z + b));
+      else if (axis === 1) out.push(grid.index(x + a, y, z + b));
+      else out.push(grid.index(x + a, y + b, z));
+    }
+  }
+  return out;
+}
+
 /**
  * Maintains the edge-plug InstancedMesh incrementally alongside `CubeInstances`.
  * Swap-removes vanished plugs, appends newly exposed plugs, and uploads only touched matrices.
@@ -215,10 +233,13 @@ export class SeamInstances {
   private readonly seen = new Set<number>();
   private readonly tmpMatrix = new THREE.Matrix4();
   private count = 0;
+  private readonly tmpColor = new THREE.Color();
+  private readonly quadColors = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
 
   constructor(
     grid: VoxelGrid,
     readonly mesh: THREE.InstancedMesh,
+    private readonly colorOf?: SeamColorSource,
   ) {
     const { x, y, z } = grid.size;
     this.slotOf = new Int32Array(x * y * z * 3).fill(-1);
@@ -228,7 +249,7 @@ export class SeamInstances {
   /** Creates a sized InstancedMesh for `grid` using optional shared geometry and material. */
   static createMesh(grid: VoxelGrid, geometry?: THREE.BufferGeometry, material?: THREE.Material): THREE.InstancedMesh {
     const geo = geometry ?? new THREE.BoxGeometry(1, 1, 1);
-    const mat = material ?? new THREE.MeshStandardMaterial({ color: SEAM_COLOR, roughness: 0.72, metalness: 0 });
+    const mat = material ?? new THREE.MeshStandardMaterial({ roughness: 0.72, metalness: 0 });
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, maxSeamCount(grid)));
     mesh.count = 0;
     mesh.castShadow = false;
@@ -256,6 +277,7 @@ export class SeamInstances {
             const id = cell * 3 + axis;
             const slot = this.count++;
             this.mesh.setMatrixAt(slot, writePlugMatrix(plug, this.tmpMatrix));
+            this.mesh.setColorAt(slot, this.plugColor(grid, x, y, z, axis));
             this.seamOf[slot] = id;
             this.slotOf[id] = slot;
           }
@@ -265,6 +287,36 @@ export class SeamInstances {
     this.mesh.count = this.count;
     this.mesh.instanceMatrix.clearUpdateRanges();
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) {
+      this.mesh.instanceColor.clearUpdateRanges();
+      this.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /**
+   * Color of one plug: the shaded color most cubes around the edge show, on a tie the darkest one,
+   * so a dot never stands out brighter than its neighbourhood.
+   */
+  private plugColor(grid: VoxelGrid, x: number, y: number, z: number, axis: SeamAxis): THREE.Color {
+    let n = 0;
+    if (this.colorOf) {
+      for (const cell of seamQuadCells(grid, x, y, z, axis)) {
+        if (this.colorOf(cell, this.quadColors[n]!)) n++;
+      }
+    }
+    if (n === 0) return this.tmpColor.setHex(SEAM_COLOR);
+    let best = 0;
+    let bestVotes = 0;
+    for (let i = 0; i < n; i++) {
+      const c = this.quadColors[i]!;
+      let votes = 0;
+      for (let j = 0; j < n; j++) if (this.quadColors[j]!.equals(c)) votes++;
+      if (votes > bestVotes || (votes === bestVotes && luma(c) < luma(this.quadColors[best]!))) {
+        best = i;
+        bestVotes = votes;
+      }
+    }
+    return this.tmpColor.copy(this.quadColors[best]!).multiplyScalar(SEAM_SHADE);
   }
 
   /**
@@ -320,11 +372,13 @@ export class SeamInstances {
     writePlugMatrix(plug, this.tmpMatrix);
     if (slot >= 0) {
       this.mesh.setMatrixAt(slot, this.tmpMatrix);
+      this.mesh.setColorAt(slot, this.plugColor(grid, x, y, z, axis));
       this.touched(slot);
       return;
     }
     const next = this.count++;
     this.mesh.setMatrixAt(next, this.tmpMatrix);
+    this.mesh.setColorAt(next, this.plugColor(grid, x, y, z, axis));
     this.seamOf[next] = id;
     this.slotOf[id] = next;
     this.touched(next);
@@ -338,6 +392,8 @@ export class SeamInstances {
     const moved = this.seamOf[last]!;
     this.mesh.getMatrixAt(last, this.tmpMatrix);
     this.mesh.setMatrixAt(slot, this.tmpMatrix);
+    this.mesh.getColorAt(last, this.tmpColor);
+    this.mesh.setColorAt(slot, this.tmpColor);
     this.seamOf[slot] = moved;
     this.slotOf[moved] = slot;
     this.touched(slot);
@@ -346,5 +402,9 @@ export class SeamInstances {
   private touched(slot: number): void {
     this.mesh.instanceMatrix.addUpdateRange(slot * 16, 16);
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) {
+      this.mesh.instanceColor.addUpdateRange(slot * 3, 3);
+      this.mesh.instanceColor.needsUpdate = true;
+    }
   }
 }

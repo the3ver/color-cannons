@@ -192,7 +192,15 @@ export class CubeInstances {
     this.worldId = themeWorldId(state.level.id);
     this.palette = paletteHex(this.worldId);
     this.symbolAttr = cubes.geometry.getAttribute(CUBE_SYMBOL_ATTR) as THREE.InstancedBufferAttribute | undefined;
-    this.seams = seamsMesh ? new SeamInstances(state.grid, seamsMesh) : null;
+    this.seams = seamsMesh ? new SeamInstances(state.grid, seamsMesh, (cell, out) => this.seamColor(cell, out)) : null;
+  }
+
+  /** Seam plugs borrow the shown cube color. A clam lends none: its shell may be hiding the cube's color. */
+  private seamColor(cell: number, out: THREE.Color): boolean {
+    const slot = this.instanceOf[cell]!;
+    if (slot < 0 || this.state.clamCells.has(cell)) return false;
+    this.cubes.getColorAt(slot, out);
+    return true;
   }
 
   /** Keeps showing these cubes (already removed from the grid) through rebuilds and neighbour updates until `removed` gets them. */
@@ -270,6 +278,7 @@ export class CubeInstances {
       this.cubes.instanceColor.clearUpdateRanges();
       this.cubes.instanceColor.needsUpdate = true;
     }
+    this.seams?.rebuild(this.state.grid, this.held);
   }
 
   /** Number of distinct display colors currently written into the cube InstancedMesh. */
@@ -374,6 +383,7 @@ export class CubeInstances {
       this.symbolAttr?.setX(slot, cubeSymbolForCell(this.state, i, color));
       this.touched(slot);
     }
+    this.seams?.updateCells(grid, this.held, this.recolorPending);
     this.recolorPending.length = 0;
   }
 

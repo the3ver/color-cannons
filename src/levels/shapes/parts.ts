@@ -104,6 +104,8 @@ export function hull(
   tint: ColorId,
   o: { stern: number; shoulder: number; bow: number; deck: number; beam: number; keel: number; rake: number },
 ): Part {
+  if (o.deck <= 0 || o.bow - o.rake <= o.shoulder)
+    throw new Error('hull needs deck > 0 and a bow that reaches past the shoulder at the keel');
   return add(tint, [o.stern, 0, -o.beam], [o.bow, o.deck, o.beam], (x, y, z) => {
     if (x < o.stern || y < 0 || y > o.deck) return false;
     const up = y / o.deck;

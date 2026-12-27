@@ -1,20 +1,16 @@
-import type { ColorId } from '../../core/types';
-import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type ShapeParts, spread, tor, tube } from './parts';
+import { box, cap, clip, cut, cyl, ell, pair, paint, poly, rot, type Part, type ShapeParts, spread, tor, tube } from './parts';
 
 /** World 2 (Wüste). Colors: 0 brick, 1 terracotta, 2 saffron, 3 cactus green, 4 oasis blue, 5 plum. */
 /** Open whirl: separate rings, each wider and pushed further around the axis, joined by sand streaks. */
-export function sandWhirl(o: { rings: number; rise: number; grow: number; shift: number; tube: number; bands?: readonly ColorId[] }) {
-  const ring = (i: number) => ({
-    x: Math.cos(i * 2.2) * o.shift,
-    y: 3 + i * o.rise,
-    z: Math.sin(i * 2.2) * o.shift,
-    R: 2.4 + i * o.grow,
-  });
-  const levels = Array.from({ length: o.rings }, (_, i) => ring(i));
-  const top = levels[o.rings - 1]!;
+function sandWhirl(): (Part | readonly Part[])[] {
+  const rise = 6.4;
+  const ring = (i: number) => ({ x: Math.cos(i * 2.2) * 2.2, y: 3 + i * rise, z: Math.sin(i * 2.2) * 2.2, R: 2.4 + i * 2.4 });
+  const bands = [5, 1, 0, 2] as const;
+  const levels = bands.map((_, i) => ring(i));
+  const top = levels[levels.length - 1]!;
   return [
     cyl(2, [0, 0, 0], [0, 3, 0], 2.4),
-    ...levels.map((l, i) => tor((o.bands ?? ([0, 1, 2, 5] as const))[i % 4]!, [l.x, l.y, l.z], 'y', l.R, o.tube)),
+    ...levels.map((l, i) => tor(bands[i]!, [l.x, l.y, l.z], 'y', l.R, 1.4)),
     // Streaks that carry the sand up from ring to ring.
     ...[0, 180].map((a) =>
       tube(
@@ -36,7 +32,7 @@ export function sandWhirl(o: { rings: number; rise: number; grow: number; shift:
     }),
     // Something caught in the storm.
     ell(3, [top.R + 1, 11, 0], [2.2, 2.2, 2.2]),
-    cap(3, [ring(1).R, 3 + o.rise, 0], [top.R + 1, 11, 0], 1.3),
+    cap(3, [ring(1).R, 3 + rise, 0], [top.R + 1, 11, 0], 1.3),
   ];
 }
 
@@ -465,7 +461,7 @@ export const DESERT_SHAPES = {
     box(1, [-1.2, 5, 9], [1.2, 7.4, 14]),
   ],
   // Special level 203 "Sandsturm"
-  sandTornado: sandWhirl({ rings: 4, rise: 6.4, grow: 2.4, shift: 2.2, tube: 1.4, bands: [5, 1, 0, 2] }),
+  sandTornado: sandWhirl(),
   egyptObelisk: [
     box(0, [-6, 0, -6], [6, 3, 6]),
     box(0, [-4.6, 3, -4.6], [4.6, 5, 4.6]),

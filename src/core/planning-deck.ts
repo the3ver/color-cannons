@@ -8,14 +8,27 @@
 import { Rng } from './rng';
 import type { ColorId, PlanningDeckSpec } from './types';
 
+/** How the deck is dealt into the waiting rows of a level. */
+export interface OpeningLayout {
+  /** Waiting columns (`lanesFor(level).length`). */
+  columns: number;
+  /** Verdeckte Kanonen: the back row shows no colors. */
+  hiddenBackRow: boolean;
+}
+
 /**
- * Deck places of the opening traps with 4 lanes (row 0 is places 0..3, row 1 is 4..7): first where a
+ * Deck places of the opening traps (row 0 is places 0..columns-1, row 1 the next ones): first where a
  * player who only taps the left column draws from (both rows, then the next two cards), then the
  * second column, so that avoiding a column does not avoid the traps.
+ * With a hidden back row nobody can plan behind a trap, so the traps only sit on the lanes, one column
+ * stays free and the player sees which lanes to leave alone.
  */
-const OPENING_PLACES = [0, 4, 8, 9, 1, 5];
-/** Largest `PlanningDeckSpec.open`. */
-export const MAX_PLANNING_OPEN = OPENING_PLACES.length;
+export function openingPlaces({ columns, hiddenBackRow }: OpeningLayout): number[] {
+  if (hiddenBackRow) return Array.from({ length: columns - 1 }, (_, i) => i);
+  return [0, columns, 2 * columns, 2 * columns + 1, 1, columns + 1];
+}
+/** Largest `PlanningDeckSpec.open` of any layout. */
+export const MAX_PLANNING_OPEN = 6;
 
 /**
  * Pure and deterministic: the same cannons, depths and `spec` give the same order.
@@ -25,10 +38,14 @@ export function orderPlanningDeck<T extends { color: ColorId }>(
   cannons: readonly T[],
   colorDepth: readonly number[],
   spec: PlanningDeckSpec,
+  layout: OpeningLayout,
 ): T[] {
   if (!Number.isInteger(spec.open) || spec.open < 0 || spec.open > MAX_PLANNING_OPEN) {
     throw new RangeError(`planning deck: open ${spec.open} outside 0..${MAX_PLANNING_OPEN}`);
   }
+  // A layout with fewer places takes fewer traps: mechanics switched on at runtime must not crash a level
+  // (shipped levels are checked against their own layout by `validateLevelFormat`).
+  const openings = openingPlaces(layout);
   const rng = new Rng(spec.seed);
   const ordered = rng
     .shuffle([...cannons])
@@ -40,9 +57,10 @@ export function orderPlanningDeck<T extends { color: ColorId }>(
     .sort((a, b) => a.at - b.at)
     .map((e) => e.cannon);
   // The opening: the most deeply buried cannons go first, each holds its slot until late in the level.
-  const deepest = [...ordered].sort((a, b) => colorDepth[b.color]! - colorDepth[a.color]!).slice(0, spec.open);
+  const traps = Math.min(spec.open, openings.length);
+  const deepest = [...ordered].sort((a, b) => colorDepth[b.color]! - colorDepth[a.color]!).slice(0, traps);
   const rest = ordered.filter((c) => !deepest.includes(c));
-  const places = OPENING_PLACES.slice(0, deepest.length).sort((a, b) => a - b);
+  const places = openings.slice(0, deepest.length).sort((a, b) => a - b);
   for (let i = 0; i < places.length; i++) rest.splice(places[i]!, 0, deepest[i]!);
   return rest;
 }

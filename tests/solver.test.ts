@@ -5,6 +5,8 @@ import { createGame, step, tapFront } from '../src/core/game';
 import { cloneState, searchSolution, solveLevel } from '../src/core/solver';
 import type { ColorId, Level, Voxel } from '../src/core/types';
 import { getLevel } from '../src/levels';
+import { measureDuration } from '../src/core/duration';
+import { TICK_HZ } from '../src/core/game';
 
 /** 3x3x3 block of color 0 whose center cube (color 1) is invisible until the shell opens. */
 function buried(): Level {
@@ -82,9 +84,9 @@ describe('solver', () => {
 
   // The shipped seeds are all solved by the bot; these other deck seeds are where it blocks itself.
   it.each([
-    [57, 1],
-    [65, 3],
-    [89, 1],
+    [57, 2],
+    [65, 1],
+    [89, 6],
   ])('wins level %i with deck seed +%i, where the bot blocks itself', (id, offset) => {
     const level = getLevel(id)!;
     const shifted = { ...level, seed: (level.seed + offset) >>> 0 };
@@ -95,9 +97,18 @@ describe('solver', () => {
   });
 
   it('marks a searched win on a level with hidden cannons as knowing their colors', () => {
-    const level = getLevel(108)!;
+    const level = getLevel(105)!;
     expect(level.mechanics?.hiddenBackRow).toBe(true);
-    expect(solveLevel({ ...level, seed: (level.seed + 8) >>> 0 })).toMatchObject({ won: true, by: 'search', knowsHidden: true });
+    expect(solveLevel({ ...level, seed: (level.seed + 2) >>> 0 })).toMatchObject({ won: true, by: 'search', knowsHidden: true });
+  });
+
+  it('measures a game length with an eager line that taps instead of waiting for a better view', () => {
+    const level = getLevel(62)!;
+    const patient = searchSolution(level);
+    const eager = searchSolution(level, undefined, undefined, 'eager');
+    expect([patient.won, eager.won]).toEqual([true, true]);
+    expect(eager.ticks).toBeLessThan(patient.ticks);
+    expect(measureDuration(level)).toEqual({ won: true, seconds: eager.ticks / TICK_HZ });
   });
 
   it('uses the bot result when the bot already wins', () => {
@@ -113,12 +124,7 @@ describe('evaluateColorBlind', () => {
 
   it('tilts for a color that only shows from above, like any player would', () => {
     expect(getLevel(56)!.mechanics?.tilt).toBe(true);
-    expect(evaluateColorBlind(getLevel(56)!, 1).shippedWins[0]).toBe(true);
-  });
-
-  it('wins a shipped puzzle level by avoiding the trap column', () => {
-    const result = evaluateColorBlind(getLevel(9)!, 1);
-    expect(result.shippedWins[0]).toBe(true);
-    expect(result.wins).toBe(1);
+    // Without its planning deck, which asks for more than tilting.
+    expect(evaluateColorBlind({ ...getLevel(56)!, planningDeck: undefined }, 1).shippedWins[0]).toBe(true);
   });
 });

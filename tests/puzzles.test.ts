@@ -143,6 +143,7 @@ describe('shipped LEVELS puzzle/fun/bonus classification', () => {
         { won: true, discards: 0, stars: kind === 'bonus' ? 1 : 3 },
         kind === 'puzzle' ? puzzleEv : kind === 'fun' ? funEv : null,
         kind === 'bonus' ? bonusEv : null,
+        kind === 'puzzle' ? { window: [0, 0.3], ev: { attentiveWins: 0, blindWins: [0, 0, 0, 0], runs: 20 } } : null,
       );
       expect(ok, `kind "${kind}" must pass`).toBe(true);
     }

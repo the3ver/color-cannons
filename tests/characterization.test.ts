@@ -17,6 +17,7 @@ import { LEVELS } from '../src/levels';
  * All re-pinned in v0.4.50 (PR A Tempo): fire rate scales with level size, Endspurt ramp, cube cap ~5200 (L50), L8 seed.
  * L12/L50 re-pinned in v0.4.86: exclusive mechanics per world (L12 Farb-Combo, L50 lock stones + locked column).
  * L8/L12 re-pinned in v0.4.48: Farb-Combo moves to L8, L12 flower uses sectors (5 colors).
+ * L19/L21/L25/L28/L30/L50 re-pinned with the planning decks for all puzzle levels (issue #175).
  */
 function trace(level: Level, opts: BotOptions): { hash: string; won: boolean; ticks: number; shots: number; discards: number } {
   const state = createGame(level);
@@ -77,19 +78,19 @@ const CASES: { name: string; level: Level; opts: BotOptions; expected: string }[
     expected: '45b9cdac ticks=25061 shots=622 discards=2',
   },
   { name: 'L12', level: byId(12), opts: { allowDiscard: false }, expected: '8db2eed1 ticks=10420 shots=564 discards=0' },
-  { name: 'L19', level: byId(19), opts: { allowDiscard: false }, expected: '78e525eb ticks=33177 shots=2409 discards=0' },
+  { name: 'L19', level: byId(19), opts: { allowDiscard: false }, expected: '736993e5 ticks=56403 shots=2409 discards=0' },
   { name: 'L20', level: byId(20), opts: { allowDiscard: false }, expected: 'f563458f ticks=28391 shots=1206 discards=0' },
   { name: 'L20 discard', level: byId(20), opts: { allowDiscard: true }, expected: 'f563458f ticks=28391 shots=1206 discards=0' },
-  { name: 'L21', level: byId(21), opts: { allowDiscard: false }, expected: 'b9cb0555 ticks=37282 shots=3184 discards=0' },
+  { name: 'L21', level: byId(21), opts: { allowDiscard: false }, expected: 'f817a82f ticks=41693 shots=3184 discards=0' },
   {
     name: 'L25 seed 99',
     level: { ...byId(25), seed: 99 },
     opts: { allowDiscard: false },
-    expected: '7d91ee5b ticks=36813 shots=2947 discards=0',
+    expected: '1ef8d9c1 ticks=48169 shots=2947 discards=0',
   },
-  { name: 'L28', level: byId(28), opts: { allowDiscard: false }, expected: '822f70e4 ticks=38457 shots=3478 discards=0' },
-  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '07c5ea1b ticks=37926 shots=3398 discards=0' },
-  { name: 'L50', level: byId(50), opts: { allowDiscard: false }, expected: '3ac2c584 ticks=59069 shots=3522 discards=0' },
+  { name: 'L28', level: byId(28), opts: { allowDiscard: false }, expected: 'ac893a77 ticks=35632 shots=3478 discards=0' },
+  { name: 'L30', level: byId(30), opts: { allowDiscard: false }, expected: '2012961f ticks=33613 shots=3398 discards=0' },
+  { name: 'L50', level: byId(50), opts: { allowDiscard: false }, expected: '44af50d2 ticks=51935 shots=3522 discards=0' },
 ];
 
 describe('characterization: target sequence and bot result', () => {

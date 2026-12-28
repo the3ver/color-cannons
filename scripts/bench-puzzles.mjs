@@ -21,7 +21,7 @@ try {
   const { measureDuration } = await vite.ssrLoadModule('/src/core/duration.ts');
   const { SOLVER_MAX_NODES, solveLevel } = await vite.ssrLoadModule('/src/core/solver.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
-  const { curveGoal, curveWindow } = await vite.ssrLoadModule('/src/levels/puzzle-curve.ts');
+  const { curveGoal, shippedWindow } = await vite.ssrLoadModule('/src/levels/puzzle-curve.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
 
   const tStart = performance.now();
@@ -88,7 +88,7 @@ try {
       if (blind.shippedWins[0]) blindColumn0Wins++;
     }
 
-    const planning = spec.kind === 'puzzle' ? { window: curveWindow(spec.id), ev: evaluatePlanning(level) } : null;
+    const planning = spec.kind === 'puzzle' ? { window: shippedWindow(spec.id), ev: evaluatePlanning(level) } : null;
     if (planning) {
       planningRows.push(
         `| ${spec.id} | ${spec.name} | ${planning.ev.attentiveWins}/${planning.ev.runs} (${curveGoal(spec.id)}) | ${planning.ev.blindWins.join(', ')} von ${planning.ev.runs} |`,

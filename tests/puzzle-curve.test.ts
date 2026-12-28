@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEVEL_SPECS } from '../src/levels';
-import { curveGoal, curveWindow, WORLD_WINS } from '../src/levels/puzzle-curve';
+import { shippedWindow, curveGoal, curveWindow, WORLD_WINS } from '../src/levels/puzzle-curve';
 import { WORLDS, worldForLevel } from '../src/levels/worlds';
 
 const puzzles = LEVEL_SPECS.filter((s) => s.kind === 'puzzle');
@@ -34,5 +34,11 @@ describe('puzzle curve data', () => {
     const mean = WORLDS.map((w, i) => WORLD_WINS[i]! / inWorld(w.id).length);
     const easier = WORLDS.filter((w, i) => w.id > 1 && mean[i]! > mean[i - 1]!).map((w) => w.id);
     expect(easier).toEqual([5]);
+  });
+
+  it('holds a known deviation to its pinned value and every other level to its window', () => {
+    expect(shippedWindow(41)).toEqual([0, 0]);
+    expect(shippedWindow(36)).toEqual([1, 1]);
+    expect(shippedWindow(4)).toEqual([0.8, 1]);
   });
 });

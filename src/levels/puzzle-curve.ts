@@ -53,6 +53,12 @@ export const CURVE_DEVIATIONS: Readonly<Record<number, number>> = {
   115: 20, // leichter
 };
 
+/** Window the shipped deck is held to: a known deviation must reproduce its pinned value exactly. */
+export function shippedWindow(levelId: number): readonly [number, number] {
+  const wins = CURVE_DEVIATIONS[levelId];
+  return wins === undefined ? curveWindow(levelId) : [wins / 20, wins / 20];
+}
+
 /**
  * Wins of the rule-of-thumb player summed over the puzzles of each world (20 runs per level).
  * Issue #175 asks that no world from 2 on is easier on average than the one before; world 5

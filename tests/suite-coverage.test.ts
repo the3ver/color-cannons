@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LEVEL_COUNT } from '../src/core/types';
+import { WORLDS } from '../src/levels/worlds';
 import { DURATION_CHUNKS } from './duration-suite';
 
 const ALL_IDS = Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1);
@@ -34,6 +35,15 @@ describe('bot and duration test chunk coverage', () => {
     for (const chunk of Object.keys(DURATION_CHUNKS)) {
       const src = readFileSync(resolve(dir, `duration-${chunk}.test.ts`), 'utf8');
       expect(src, `duration-${chunk}.test.ts calls defineDurationSuite('${chunk}')`).toContain(`defineDurationSuite('${chunk}')`);
+    }
+  });
+
+  it('every world has its puzzle curve test file', () => {
+    const files = readdirSync(dir).filter((f) => /^puzzles-curve-\d+\.test\.ts$/.test(f));
+    expect(files.sort()).toEqual(WORLDS.map((w) => `puzzles-curve-${w.id}.test.ts`).sort());
+    for (const w of WORLDS) {
+      const src = readFileSync(resolve(dir, `puzzles-curve-${w.id}.test.ts`), 'utf8');
+      expect(src, `puzzles-curve-${w.id}.test.ts calls defineCurveSuite(${w.id})`).toContain(`defineCurveSuite(${w.id})`);
     }
   });
 });

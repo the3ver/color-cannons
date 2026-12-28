@@ -30,8 +30,9 @@ function aimFor(id, goal) {
   if (id <= 9) return 17;
   if (goal === 'sanft') return Math.round(15 - ((id - 11) * 4) / 14);
   const world = Math.ceil(id / 25);
-  if (goal === 'leichter') return [0, 0, 16, 11, 14, 10, 10][world];
-  return [0, 0, 6, 1, 4, 0, 1][world];
+  const aim = (goal === 'leichter' ? [undefined, undefined, 16, 11, 14, 10, 10] : [undefined, undefined, 6, 1, 4, 0, 1])[world];
+  if (aim === undefined) throw new Error(`no aim for level ${id} (world ${world}): extend aimFor`);
+  return aim;
 }
 
 const offWindow = (rate, [min, max]) => Math.max(min - rate, rate - max, 0);

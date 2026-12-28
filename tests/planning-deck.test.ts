@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { delayedAct, HUMAN_MAX_DELAY_TICKS, passesPlanning } from '../src/core/eval';
 import { createGame, firstFreeSlot, step, tapFront } from '../src/core/game';
 import { validateLevelFormat } from '../src/core/level';
-import { orderPlanningDeck } from '../src/core/planning-deck';
+import { MAX_PLANNING_OPEN, orderPlanningDeck } from '../src/core/planning-deck';
 import { Rng } from '../src/core/rng';
 import type { ColorId, PlanningDeckSpec } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
@@ -24,6 +24,10 @@ describe('planning deck order', () => {
   it('puts the deepest cannons where the left two columns draw from', () => {
     const order = orderPlanningDeck(cannons, depth, spec);
     for (const place of [0, 1, 4, 5, 8, 9]) expect(order[place]!.color, `place ${place}`).toBe(2);
+  });
+
+  it('refuses more opening traps than it has places for, instead of losing cannons', () => {
+    expect(() => orderPlanningDeck(cannons, depth, { ...spec, open: MAX_PLANNING_OPEN + 1 })).toThrow(RangeError);
   });
 
   it('keeps the shells in order when nothing is pulled forward', () => {
@@ -58,7 +62,7 @@ describe('planning levels', () => {
   it('reject parameters outside their range', () => {
     const level = getLevel(10)!;
     expect(validateLevelFormat(level)).toEqual([]);
-    for (const bad of [{ seed: -1 }, { share: 1.5 }, { reach: 0 }, { open: 7 }]) {
+    for (const bad of [{ seed: -1 }, { share: 1.5 }, { reach: 0 }, { open: MAX_PLANNING_OPEN + 1 }]) {
       const errors = validateLevelFormat({ ...level, planningDeck: { ...level.planningDeck!, ...bad } });
       expect(errors.join(), JSON.stringify(bad)).toContain('planningDeck');
     }

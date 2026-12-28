@@ -14,6 +14,8 @@ import type { ColorId, PlanningDeckSpec } from './types';
  * second column, so that avoiding a column does not avoid the traps.
  */
 const OPENING_PLACES = [0, 4, 8, 9, 1, 5];
+/** Largest `PlanningDeckSpec.open`. */
+export const MAX_PLANNING_OPEN = OPENING_PLACES.length;
 
 /**
  * Pure and deterministic: the same cannons, depths and `spec` give the same order.
@@ -24,6 +26,7 @@ export function orderPlanningDeck<T extends { color: ColorId }>(
   colorDepth: readonly number[],
   spec: PlanningDeckSpec,
 ): T[] {
+  if (spec.open > MAX_PLANNING_OPEN) throw new RangeError(`planning deck: open ${spec.open} > ${MAX_PLANNING_OPEN}`);
   const rng = new Rng(spec.seed);
   const ordered = rng
     .shuffle([...cannons])

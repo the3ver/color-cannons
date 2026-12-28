@@ -1,4 +1,5 @@
 import { isColorId } from './palette';
+import { MAX_PLANNING_OPEN } from './planning-deck';
 import { MAX_COLORS, MAX_SIZE, MIN_COLORS, type Level } from './types';
 
 /**
@@ -24,7 +25,8 @@ export function validateLevelFormat(level: Level): string[] {
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) errors.push(`planningDeck.seed ${seed} not uint32`);
     if (!(share >= 0 && share <= 1)) errors.push(`planningDeck.share ${share} outside 0..1`);
     if (!Number.isInteger(reach) || reach < 1) errors.push(`planningDeck.reach ${reach} invalid`);
-    if (!Number.isInteger(open) || open < 0 || open > 6) errors.push(`planningDeck.open ${open} outside 0..6`);
+    if (!Number.isInteger(open) || open < 0 || open > MAX_PLANNING_OPEN)
+      errors.push(`planningDeck.open ${open} outside 0..${MAX_PLANNING_OPEN}`);
     // The opening places assume 4 open columns.
     if (level.mechanics?.slots === 3 || level.mechanics?.lockedColumn) errors.push('planningDeck needs 4 unlocked columns');
   }

@@ -105,6 +105,11 @@ describe('evaluateColorBlind', () => {
     expect(fun).toEqual({ column: 0, wins: 2, runs: 2, shippedWins: [true, true, true, true] });
   });
 
+  it('tilts for a color that only shows from above, like any player would', () => {
+    expect(getLevel(56)!.mechanics?.tilt).toBe(true);
+    expect(evaluateColorBlind(getLevel(56)!, 1).shippedWins[0]).toBe(true);
+  });
+
   it('wins a shipped puzzle level by avoiding the trap column', () => {
     const result = evaluateColorBlind(getLevel(10)!, 1);
     expect(result.shippedWins[0]).toBe(true);

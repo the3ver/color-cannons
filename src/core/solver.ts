@@ -7,7 +7,7 @@
  * use its result for solvability only, never as a statement about human play.
  */
 import { playLevel, slotShots, visibleCounts } from './bot';
-import { isStuck, isTappable, tryTiltForVisibility } from './eval';
+import { attentiveTilt, isStuck, isTappable } from './eval';
 import {
   createGame,
   firstFreeSlot,
@@ -96,11 +96,7 @@ function advance(state: GameState, minTicks: number): boolean {
       progress = state.tick;
     }
     if (state.tick - progress > STALL_TICKS) return false;
-    if (state.tick % TICK_HZ === 0 && state.level.mechanics?.tilt && state.projectiles.length === 0) {
-      let mask = 0;
-      for (const s of state.slots) if (s?.color != null) mask |= 1 << s.color;
-      tryTiltForVisibility(state, mask);
-    }
+    if (state.tick % TICK_HZ === 0 && state.projectiles.length === 0) attentiveTilt(state, false);
     const free = firstFreeSlot(state) >= 0;
     const tappable = state.rows[0].some((_, c) => isTappable(state, c));
     // The visibility check is costly, and its answer only changes with the cubes or the slot cannons.

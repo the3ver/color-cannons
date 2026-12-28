@@ -26,7 +26,9 @@ export function orderPlanningDeck<T extends { color: ColorId }>(
   colorDepth: readonly number[],
   spec: PlanningDeckSpec,
 ): T[] {
-  if (spec.open > MAX_PLANNING_OPEN) throw new RangeError(`planning deck: open ${spec.open} > ${MAX_PLANNING_OPEN}`);
+  if (!Number.isInteger(spec.open) || spec.open < 0 || spec.open > MAX_PLANNING_OPEN) {
+    throw new RangeError(`planning deck: open ${spec.open} outside 0..${MAX_PLANNING_OPEN}`);
+  }
   const rng = new Rng(spec.seed);
   const ordered = rng
     .shuffle([...cannons])

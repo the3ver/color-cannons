@@ -27,7 +27,9 @@ describe('planning deck order', () => {
   });
 
   it('refuses more opening traps than it has places for, instead of losing cannons', () => {
-    expect(() => orderPlanningDeck(cannons, depth, { ...spec, open: MAX_PLANNING_OPEN + 1 })).toThrow(RangeError);
+    for (const open of [-1, 1.5, MAX_PLANNING_OPEN + 1]) {
+      expect(() => orderPlanningDeck(cannons, depth, { ...spec, open }), `open ${open}`).toThrow(RangeError);
+    }
   });
 
   it('keeps the shells in order when nothing is pulled forward', () => {

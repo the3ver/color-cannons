@@ -149,6 +149,8 @@ export interface SearchResult {
   nodes: number;
   /** Columns tapped on the winning line, in order (empty when not won). */
   taps: number[];
+  /** Simulation ticks of the winning line (0 when not won). */
+  ticks: number;
 }
 
 interface Node {
@@ -180,7 +182,7 @@ export function searchSolution(level: Level, opts?: CreateGameOptions, maxNodes 
     if (!advance(state, move < 0 ? WAIT_TICKS : TAP_TICKS)) continue;
     if (state.status === 'won') {
       const taps = [...stack.map((n) => n.tap), move].filter((c) => c >= 0);
-      return { won: true, nodes, taps };
+      return { won: true, nodes, taps, ticks: state.tick };
     }
     const key = signature(state, waits);
     if (seen.has(key)) continue;
@@ -188,7 +190,7 @@ export function searchSolution(level: Level, opts?: CreateGameOptions, maxNodes 
     nodes++;
     stack.push({ state, moves: rankMoves(state, waits), next: 0, waits, tap: move });
   }
-  return { won: false, nodes, taps: [] };
+  return { won: false, nodes, taps: [], ticks: 0 };
 }
 
 export interface SolveResult {

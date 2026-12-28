@@ -23,7 +23,8 @@ src/core/balance.ts Zentrale Balancing-Konfiguration (`BALANCE`: Timings, Feuerr
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/discard/useItem/setAiming, Ereignisse
 src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung, `world` = einzige Welt des Items, Reihenfolge `ITEM_IDS` nach Preis), `itemsOfWorld`, `Inventory`, `parseInventory`
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
-src/core/solver.ts Vorausplanender Löser (nur Messung und Tests, nicht im Spiel)
+src/core/solver.ts Vorausplanender Löser (nur Messung und Tests, nicht im Spiel); `duration.ts`: Dauer-Messung
+src/core/planning-deck.ts Deck-Reihenfolge für Level mit `planningDeck` (Vorausplanen)
 src/pvp/     Online-PvP: Protokoll, Raumcodes, STUN-ICE-Config, Transport-Interface + Trystero-/BroadcastChannel-Transports (`?pvpTransport=broadcast`), Session-Zustandsautomat (ohne Three.js/DOM)
 src/render/  Three.js-Ansicht (GameView), liest GameState; `framing.ts`: Kamera-Rahmung (FOV, View-Offset) als reine Funktion; `map/`: Gelände, Themen, Kamera und Ansicht der Weltkarte (`WorldMapView`)
 src/ui/      DOM-Oberfläche, Bildschirm-Layout (`layout.ts`: Handy/Tablet hoch/quer, freie Fläche für die Form), Weltkarte (`world-map-screen.ts`; `level-entries.ts`: was offen ist; `map-reveal.ts`: Ablauf des Aufdeckens), Online-PvP-UI (`pvp-ui.ts`), Fortschritt & Einstellungen (localStorage), Gesten
@@ -56,7 +57,7 @@ Single Version Source ist `package.json`. `vite.config.ts` injiziert `__APP_VERS
 
 | Lies | wenn du arbeitest an |
 |---|---|
-| `docs/spielregeln.md` | `src/core/game.ts`, `bot.ts`, `items.ts`, `coins.ts`, `cell-marks.ts`: Lanes, Deck, Items, Raketen, Shop, Münzen, Spezial-Level, Endspurt |
+| `docs/spielregeln.md` | `src/core/game.ts`, `planning-deck.ts`, `bot.ts`, `items.ts`, `coins.ts`, `cell-marks.ts`: Lanes, Deck, Items, Raketen, Shop, Münzen, Spezial-Level, Endspurt |
 | `docs/block-erklaerungen.md` | `src/ui/mechanics.ts`, `seen.ts`, `mechanic-toast.ts`, `tile-mechanics.ts`: neue Mechanik, Einführungskarten, Lexikon, Toasts |
 | `docs/einfuehrungstakt.md` | `src/levels/schedule.ts`, `tests/mechanic-schedule.test.ts`, `STORAGE_VERSION`: Level-Mechaniken, Speicherformat |
 | `docs/weltkarte.md` | `src/render/map/*`, `src/ui/world-map-screen.ts`, `level-entries.ts`, `map-reveal.ts`: Weltkarte, Nebel, Aufdecken |

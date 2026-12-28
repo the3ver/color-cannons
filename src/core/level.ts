@@ -18,6 +18,16 @@ export function validateLevelFormat(level: Level): string[] {
   if (level.kind !== undefined && level.kind !== 'puzzle' && level.kind !== 'fun' && level.kind !== 'bonus') {
     errors.push(`kind ${String(level.kind)} invalid`);
   }
+  const planning = level.planningDeck;
+  if (planning) {
+    const { seed, share, reach, open } = planning;
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) errors.push(`planningDeck.seed ${seed} not uint32`);
+    if (!(share >= 0 && share <= 1)) errors.push(`planningDeck.share ${share} outside 0..1`);
+    if (!Number.isInteger(reach) || reach < 1) errors.push(`planningDeck.reach ${reach} invalid`);
+    if (!Number.isInteger(open) || open < 0 || open > 6) errors.push(`planningDeck.open ${open} outside 0..6`);
+    // The opening places assume 4 open columns.
+    if (level.mechanics?.slots === 3 || level.mechanics?.lockedColumn) errors.push('planningDeck needs 4 unlocked columns');
+  }
   if (level.voxels.length === 0) errors.push('no voxels');
   const seen = new Set<number>();
   const colors = new Set<number>();

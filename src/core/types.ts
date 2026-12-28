@@ -47,6 +47,25 @@ export interface Level {
   kind?: LevelKind;
   /** Optional per-level mechanics; absent = defaults of the game mode. */
   mechanics?: LevelMechanics;
+  /**
+   * The deck asks the player to plan ahead (order: src/core/planning-deck.ts). The level then plays
+   * the same everywhere: a match seed (`CreateGameOptions.seed`) has no effect. Not a rule the player sees.
+   */
+  planningDeck?: PlanningDeckSpec;
+}
+
+/** Hand-picked parameters of a planning deck. */
+export interface PlanningDeckSpec {
+  /** uint32 seed of the order. */
+  seed: number;
+  /** Share (0..1) of the inner-color cannons pulled towards the front. */
+  share: number;
+  /** Farthest a pulled cannon moves forward, in deck places (>= 1). */
+  reach: number;
+  /** Number (0..6) of the most deeply buried cannons placed as opening traps (4 lanes). */
+  open: number;
+  /** A softer level: the rule-of-thumb player may win more often (limits in eval.ts). Measurement only. */
+  gentle?: boolean;
 }
 
 /** Kinds of marked cubes with an effect when destroyed (registry: src/core/cell-marks.ts). */

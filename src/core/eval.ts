@@ -322,6 +322,77 @@ export function evaluateColorBlind(level: Level, seeds = EVAL_SEEDS): ColorBlind
   return { column, wins, runs: seeds, shippedWins };
 }
 
+/** Longest pause of a simulated human before a tap. */
+export const HUMAN_MAX_DELAY_TICKS = 2 * TICK_HZ;
+/** Runs of the shipped deck with different tap timing. */
+export const HUMAN_EVAL_RUNS = 20;
+
+/** Win rate range of the rule-of-thumb player on a planning deck (`Level.planningDeck`). */
+export const PLANNING_ATTENTIVE_WIN_RATE = [0, 0.3] as const;
+/** The same for a `gentle` planning deck. */
+export const PLANNING_GENTLE_ATTENTIVE_WIN_RATE = [0.5, 0.8] as const;
+/** Maximum color-blind win rate on a planning deck, whichever column is avoided. */
+export const PLANNING_MAX_BLIND_WIN_RATE = 0.3;
+
+/** `act` with a seeded pause of 0..2 s before each tap. */
+export function delayedAct(act: (state: GameState) => void, rng: Rng): (state: GameState) => void {
+  let readyAt: number | null = null;
+  return (state) => {
+    if (state.status !== 'playing') return;
+    if (firstFreeSlot(state) < 0) {
+      readyAt = null;
+      act(state);
+      return;
+    }
+    readyAt ??= state.tick + rng.int(0, HUMAN_MAX_DELAY_TICKS);
+    if (state.tick < readyAt) return;
+    const before = state.events.length;
+    act(state);
+    if (state.events.slice(before).some((e) => e.type === 'place')) readyAt = null;
+  };
+}
+
+/**
+ * Wins of a strategy on the shipped deck (the one every player gets) over `runs` tap timings.
+ * Other deck seeds say nothing about a level with a hand-picked deck.
+ */
+export function shippedWins(
+  level: Level,
+  act: (state: GameState) => void,
+  checkBlocked: (state: GameState) => boolean,
+  runs = HUMAN_EVAL_RUNS,
+): number {
+  let wins = 0;
+  for (let k = 0; k < runs; k++) {
+    const rng = new Rng(((level.seed ^ 0x7a9) + k) >>> 0);
+    if (playWithStrategy(level, delayedAct(act, rng), undefined, checkBlocked).won) wins++;
+  }
+  return wins;
+}
+
+export interface PlanningEval {
+  /** Wins of the rule-of-thumb player (`attentiveAct`). */
+  attentiveWins: number;
+  /** Per avoided column: wins of the color-blind player. */
+  blindWins: number[];
+  runs: number;
+}
+
+/** Measures a planning deck on the deck every player gets, over different tap timings. */
+export function evaluatePlanning(level: Level, runs = HUMAN_EVAL_RUNS): PlanningEval {
+  return {
+    attentiveWins: shippedWins(level, attentiveAct, isAttentiveBlocked, runs),
+    blindWins: lanesFor(level).map((_, avoid) => shippedWins(level, laneAct(avoid), isStuck, runs)),
+    runs,
+  };
+}
+
+export function passesPlanning(gentle: boolean, ev: PlanningEval): boolean {
+  const [min, max] = gentle ? PLANNING_GENTLE_ATTENTIVE_WIN_RATE : PLANNING_ATTENTIVE_WIN_RATE;
+  const rate = ev.attentiveWins / ev.runs;
+  return rate >= min && rate <= max && ev.blindWins.every((w) => w / ev.runs <= PLANNING_MAX_BLIND_WIN_RATE);
+}
+
 export interface LevelEval {
   greedyWins: number;
   greedyBlocked: number;
@@ -408,6 +479,8 @@ export function passesLevelThresholds(
   bot: { won: boolean; discards: number; stars: number },
   ev: LevelEval | null,
   bonusEv: BonusEval | null = null,
+  /** For a planning deck: its own limits replace the minimum attentive win rate. */
+  planning: { gentle: boolean; ev: PlanningEval } | null = null,
 ): boolean {
   if (kind === 'puzzle') {
     if (!ev) throw new Error('evaluateLevel result required for puzzle');
@@ -417,7 +490,7 @@ export function passesLevelThresholds(
       bot.stars === 3 &&
       ev.greedyBlocked / ev.greedyRuns >= PUZZLE_MIN_BLOCK_RATE &&
       ev.randomBlocked / ev.randomRuns >= PUZZLE_MIN_BLOCK_RATE &&
-      ev.attentiveWins / ev.attentiveRuns >= PUZZLE_MIN_ATTENTIVE_WIN_RATE
+      (planning ? passesPlanning(planning.gentle, planning.ev) : ev.attentiveWins / ev.attentiveRuns >= PUZZLE_MIN_ATTENTIVE_WIN_RATE)
     );
   }
   if (kind === 'fun') {

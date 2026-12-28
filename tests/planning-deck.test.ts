@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { delayedAct, HUMAN_MAX_DELAY_TICKS, passesPlanning } from '../src/core/eval';
+import { createGame, firstFreeSlot, step, tapFront } from '../src/core/game';
+import { validateLevelFormat } from '../src/core/level';
+import { orderPlanningDeck } from '../src/core/planning-deck';
+import { Rng } from '../src/core/rng';
+import type { ColorId, PlanningDeckSpec } from '../src/core/types';
+import { getLevel, LEVEL_SPECS } from '../src/levels';
+
+const spec: PlanningDeckSpec = { seed: 7, share: 0.5, reach: 10, open: 6 };
+/** 30 cannons; color 0 lies on the surface, 1 one shell below, 2 deepest. */
+const cannons = Array.from({ length: 30 }, (_, id) => ({ id, color: (id % 3) as ColorId }));
+const depth = [0, 1, 2];
+const ids = (list: readonly { id: number }[]) => list.map((c) => c.id);
+
+describe('planning deck order', () => {
+  it('is a deterministic permutation that depends on the seed', () => {
+    const a = ids(orderPlanningDeck(cannons, depth, spec));
+    expect(ids(orderPlanningDeck(cannons, depth, spec))).toEqual(a);
+    expect([...a].sort((x, y) => x - y)).toEqual(ids(cannons));
+    expect(ids(orderPlanningDeck(cannons, depth, { ...spec, seed: 8 }))).not.toEqual(a);
+  });
+
+  it('puts the deepest cannons where the left two columns draw from', () => {
+    const order = orderPlanningDeck(cannons, depth, spec);
+    for (const place of [0, 1, 4, 5, 8, 9]) expect(order[place]!.color, `place ${place}`).toBe(2);
+  });
+
+  it('keeps the shells in order when nothing is pulled forward', () => {
+    const order = orderPlanningDeck(cannons, depth, { ...spec, share: 0, open: 0 });
+    expect(order.map((c) => depth[c.color])).toEqual([...order.map((c) => depth[c.color])].sort());
+  });
+
+  it('pulls inner cannons in front of outer ones', () => {
+    const order = orderPlanningDeck(cannons, depth, { ...spec, share: 1, open: 0 });
+    expect(order.slice(0, 10).some((c) => c.color !== 0)).toBe(true);
+  });
+});
+
+describe('planning levels', () => {
+  const planned = LEVEL_SPECS.filter((s) => s.planningDeck);
+
+  it('are the five trial levels, all puzzles, one of them gentle', () => {
+    expect(planned.map((s) => s.id)).toEqual([10, 33, 62, 92, 122]);
+    expect(planned.every((s) => s.kind === 'puzzle')).toBe(true);
+    expect(planned.filter((s) => s.planningDeck!.gentle).map((s) => s.id)).toEqual([10]);
+  });
+
+  it('play the same deck with any match seed (PvP)', () => {
+    for (const { id } of planned) {
+      const level = getLevel(id)!;
+      const solo = createGame(level);
+      const match = createGame(level, { seed: 12345 });
+      expect([match.rows, match.deck, match.clamCells], `L${id}`).toEqual([solo.rows, solo.deck, solo.clamCells]);
+    }
+  });
+
+  it('reject parameters outside their range', () => {
+    const level = getLevel(10)!;
+    expect(validateLevelFormat(level)).toEqual([]);
+    for (const bad of [{ seed: -1 }, { share: 1.5 }, { reach: 0 }, { open: 7 }]) {
+      const errors = validateLevelFormat({ ...level, planningDeck: { ...level.planningDeck!, ...bad } });
+      expect(errors.join(), JSON.stringify(bad)).toContain('planningDeck');
+    }
+    expect(validateLevelFormat({ ...level, mechanics: { slots: 3 } }).join()).toContain('planningDeck');
+  });
+});
+
+describe('planning measurement', () => {
+  it('waits up to two seconds before a tap', () => {
+    const state = createGame(getLevel(1)!);
+    const taps: number[] = [];
+    const act = delayedAct((s) => {
+      if (firstFreeSlot(s) >= 0 && tapFront(s, 0)) taps.push(s.tick);
+    }, new Rng(3));
+    for (let i = 0; i < 600 && taps.length < 3; i++) {
+      act(state);
+      step(state);
+    }
+    const gaps = taps.map((t, i) => t - (taps[i - 1] ?? -1) - 1);
+    expect(gaps).toHaveLength(3);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(HUMAN_MAX_DELAY_TICKS);
+    expect(Math.max(...gaps)).toBeGreaterThan(0);
+  });
+
+  it('applies the limits of normal and gentle planning decks', () => {
+    const ev = { attentiveWins: 6, blindWins: [6, 0, 0, 0], runs: 20 };
+    expect(passesPlanning(false, ev)).toBe(true);
+    expect(passesPlanning(false, { ...ev, attentiveWins: 7 })).toBe(false);
+    expect(passesPlanning(false, { ...ev, blindWins: [0, 0, 7, 0] })).toBe(false);
+    expect(passesPlanning(true, ev)).toBe(false);
+    expect(passesPlanning(true, { ...ev, attentiveWins: 13 })).toBe(true);
+    expect(passesPlanning(true, { ...ev, attentiveWins: 17 })).toBe(false);
+  });
+});

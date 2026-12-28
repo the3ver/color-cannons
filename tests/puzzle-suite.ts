@@ -5,6 +5,8 @@ import {
   EVAL_SEEDS,
   evaluateBonusLevel,
   evaluateLevel,
+  evaluatePlanning,
+  passesPlanning,
   FUN_MIN_WIN_RATE,
   PUZZLE_MIN_ATTENTIVE_WIN_RATE,
   PUZZLE_MIN_BLOCK_RATE,
@@ -80,9 +82,16 @@ export function definePuzzleLevelSuite(title: string, specs: readonly ShippedSpe
             expect(solveLevel(level).won, `L${spec.id} winnable without discards and items`).toBe(true);
             expect(ev.greedyBlocked / ev.greedyRuns, `L${spec.id} greedy block rate`).toBeGreaterThanOrEqual(PUZZLE_MIN_BLOCK_RATE);
             expect(ev.randomBlocked / ev.randomRuns, `L${spec.id} random block rate`).toBeGreaterThanOrEqual(PUZZLE_MIN_BLOCK_RATE);
-            expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
-              PUZZLE_MIN_ATTENTIVE_WIN_RATE,
-            );
+            if (level.planningDeck) {
+              // Planning decks have their own limits, measured on the deck every player gets.
+              const planning = evaluatePlanning(level);
+              const gentle = level.planningDeck.gentle === true;
+              expect(passesPlanning(gentle, planning), `L${spec.id} planning limits: ${JSON.stringify(planning)}`).toBe(true);
+            } else {
+              expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(
+                PUZZLE_MIN_ATTENTIVE_WIN_RATE,
+              );
+            }
           } else {
             expect(ev.greedyWins / ev.greedyRuns, `L${spec.id} greedy win rate`).toBeGreaterThanOrEqual(FUN_MIN_WIN_RATE);
             expect(ev.randomWins / ev.randomRuns, `L${spec.id} random win rate`).toBeGreaterThanOrEqual(FUN_MIN_WIN_RATE);

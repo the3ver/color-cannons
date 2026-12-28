@@ -824,6 +824,14 @@ function orderPuzzleDeck(grid: VoxelGrid, deck: Cannon[], laneCount = SLOT_COUNT
   return result;
 }
 
+/** The shuffled and ordered deck of a fresh game: exactly one shot per cube (issue #42); discards come back via refillIfNeeded. */
+function startDeck(state: GameState): Cannon[] {
+  const { grid, level } = state;
+  const cannons = makeCannons(state, shotsNeeded(state));
+  if (level.kind !== 'puzzle') return orderDeckBySurface(grid, cannons, 0, state.shieldOf);
+  return orderPuzzleDeck(grid, cannons, state.lanes.length, state.lockedColumn);
+}
+
 export interface PresetCannonSpec {
   color: ColorId;
   shots: number;
@@ -1292,10 +1300,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
       return { kind: 'cannon', id: state.nextId++, color: spec.color, shots: spec.shots };
     });
   } else {
-    // Exactly one shot per cube (issue #42); discarded shots come back via refillIfNeeded.
-    const rawDeck = makeCannons(state, shotsNeeded(state));
-    state.deck =
-      level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck, lanes.length, lockedColumn) : orderDeckBySurface(grid, rawDeck, 0, shieldOf);
+    state.deck = startDeck(state);
   }
   fillRows(state);
   return state;

@@ -15,9 +15,10 @@ try {
     evaluateBonusLevel,
     evaluateColorBlind,
     evaluateLevel,
-    measureDuration,
+    evaluatePlanning,
     passesLevelThresholds,
   } = await vite.ssrLoadModule('/src/core/eval.ts');
+  const { measureDuration } = await vite.ssrLoadModule('/src/core/duration.ts');
   const { SOLVER_MAX_NODES, solveLevel } = await vite.ssrLoadModule('/src/core/solver.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
@@ -29,6 +30,7 @@ try {
   console.log('|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|---|');
 
   let failures = 0;
+  const planningRows = [];
   let puzzleCount = 0;
   let funCount = 0;
   let bonusCount = 0;
@@ -85,7 +87,13 @@ try {
       if (blind.shippedWins[0]) blindColumn0Wins++;
     }
 
-    const ok = passesLevelThresholds(spec.kind, bot, ev) && solved.won;
+    const planning = level.planningDeck ? { gentle: level.planningDeck.gentle === true, ev: evaluatePlanning(level) } : null;
+    if (planning) {
+      planningRows.push(
+        `| ${spec.id} | ${spec.name} | ${planning.ev.attentiveWins}/${planning.ev.runs}${planning.gentle ? ' (sanft)' : ''} | ${planning.ev.blindWins.join(', ')} von ${planning.ev.runs} |`,
+      );
+    }
+    const ok = passesLevelThresholds(spec.kind, bot, ev, null, planning) && solved.won;
     if (!ok) failures++;
 
     console.log(
@@ -100,6 +108,11 @@ try {
   console.log(
     `Rätsel, ausgelieferter Seed: Löser gewinnt ${solverWins}/${puzzleCount}, farbblind Spalte 0 gemieden ${blindColumn0Wins}/${puzzleCount}, beste Spalte ${blindSeedWins}/${puzzleCount}`,
   );
+  if (planningRows.length > 0) {
+    console.log('\nPlanungs-Decks, ausgeliefertes Deck, Tipp-Pause 0 bis 2 s:');
+    console.log('| # | Name | Faustregel | Farbblind je gemiedener Spalte |\n|---:|---|---|---|');
+    for (const row of planningRows) console.log(row);
+  }
   if (failures > 0 || durationRed > 0) process.exitCode = 1;
 } finally {
   await vite.close();

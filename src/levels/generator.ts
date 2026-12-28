@@ -2,7 +2,7 @@ import { cameraInGrid, MAX_TILT } from '../core/camera';
 import { TOP_SIDE_NEIGHBORS, VoxelGrid } from '../core/grid';
 import { PALETTE } from '../core/palette';
 import { Rng } from '../core/rng';
-import type { ColorId, Level, LevelKind, LevelMechanics, Size3, Voxel } from '../core/types';
+import type { ColorId, Level, LevelKind, LevelMechanics, PlanningDeckSpec, Size3, Voxel } from '../core/types';
 import { isVisible, VISIBILITY_ANGLES } from '../core/visibility';
 import { checkLevel } from './check';
 import { formulaMotif } from './shapes/formulas';
@@ -35,6 +35,7 @@ export interface LevelSpec {
   seed: number;
   kind?: LevelKind;
   mechanics?: LevelMechanics;
+  planningDeck?: PlanningDeckSpec;
 }
 
 const MAX_SEED_ATTEMPTS = 64;
@@ -577,6 +578,7 @@ function buildCandidate(spec: LevelSpec, seed: number): Level {
     seed,
     ...(spec.kind ? { kind: spec.kind } : {}),
     ...(mechanics ? { mechanics } : {}),
+    ...(spec.planningDeck ? { planningDeck: spec.planningDeck } : {}),
   };
 }
 
@@ -611,5 +613,6 @@ export function previewLevel(spec: LevelSpec): Level {
     seed: spec.seed,
     ...(spec.kind ? { kind: spec.kind } : {}),
     ...(mechanics ? { mechanics } : {}),
+    ...(spec.planningDeck ? { planningDeck: spec.planningDeck } : {}),
   };
 }

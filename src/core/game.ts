@@ -4,6 +4,7 @@ import { pickCellMarks, triggerCellMarks, type CellMarks, type DestroyBatch, typ
 import { cameraInGrid, clampTilt, shapeCenter, worldToGridOffset } from './camera';
 import { voxelDepths, VoxelGrid } from './grid';
 import { emptyInventory, ITEMS, type Inventory, type ItemId } from './items';
+import { orderPlanningDeck } from './planning-deck';
 import { Rng } from './rng';
 import type { ColorId, Level, LockedColumnSpec, Vec3, Voxel } from './types';
 import { isVisible, VISIBILITY_ANGLES, visibleColorMask } from './visibility';
@@ -824,6 +825,15 @@ function orderPuzzleDeck(grid: VoxelGrid, deck: Cannon[], laneCount = SLOT_COUNT
   return result;
 }
 
+/** The shuffled and ordered deck of a fresh game: exactly one shot per cube (issue #42); discards come back via refillIfNeeded. */
+function startDeck(state: GameState): Cannon[] {
+  const { grid, level } = state;
+  const cannons = makeCannons(state, shotsNeeded(state));
+  if (level.planningDeck) return orderPlanningDeck(cannons, minColorDepth(grid), level.planningDeck);
+  if (level.kind !== 'puzzle') return orderDeckBySurface(grid, cannons, 0, state.shieldOf);
+  return orderPuzzleDeck(grid, cannons, state.lanes.length, state.lockedColumn);
+}
+
 export interface PresetCannonSpec {
   color: ColorId;
   shots: number;
@@ -1185,7 +1195,8 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
   if (opts?.seed !== undefined && (!Number.isInteger(opts.seed) || opts.seed < 0 || opts.seed > 0xffffffff)) {
     throw new RangeError(`seed must be a uint32 integer, got ${opts.seed}`);
   }
-  const seed = opts?.seed ?? level.seed;
+  // A planning deck is picked for exactly this level: cannon sizes, inner colors and clams must match it.
+  const seed = level.planningDeck ? level.seed : (opts?.seed ?? level.seed);
   const grid = VoxelGrid.fromLevel(level);
   const remaining = [0, 0, 0, 0, 0, 0];
   for (const v of level.voxels) remaining[v.color]!++;
@@ -1292,10 +1303,7 @@ export function createGame(level: Level, opts?: CreateGameOptions): GameState {
       return { kind: 'cannon', id: state.nextId++, color: spec.color, shots: spec.shots };
     });
   } else {
-    // Exactly one shot per cube (issue #42); discarded shots come back via refillIfNeeded.
-    const rawDeck = makeCannons(state, shotsNeeded(state));
-    state.deck =
-      level.kind === 'puzzle' ? orderPuzzleDeck(grid, rawDeck, lanes.length, lockedColumn) : orderDeckBySurface(grid, rawDeck, 0, shieldOf);
+    state.deck = startDeck(state);
   }
   fillRows(state);
   return state;

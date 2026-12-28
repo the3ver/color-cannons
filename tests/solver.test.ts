@@ -117,7 +117,7 @@ describe('evaluateColorBlind', () => {
   });
 
   it('wins a shipped puzzle level by avoiding the trap column', () => {
-    const result = evaluateColorBlind(getLevel(10)!, 1);
+    const result = evaluateColorBlind(getLevel(9)!, 1);
     expect(result.shippedWins[0]).toBe(true);
     expect(result.wins).toBe(1);
   });

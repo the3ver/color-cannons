@@ -1,6 +1,17 @@
 import { BALANCE } from './balance';
 import { cameraInGrid, MAX_TILT } from './camera';
-import { BONUS_TICKS, createGame, firstFreeSlot, isColumnLocked, step, tapFront, TICK_HZ, TIME_CUBE_TICKS, type GameState } from './game';
+import {
+  BONUS_TICKS,
+  createGame,
+  firstFreeSlot,
+  isColumnLocked,
+  lanesFor,
+  step,
+  tapFront,
+  TICK_HZ,
+  TIME_CUBE_TICKS,
+  type GameState,
+} from './game';
 import { Rng } from './rng';
 import type { Level, LevelKind } from './types';
 import { isVisible, visibleColorMask } from './visibility';
@@ -111,7 +122,8 @@ export function tryTiltForVisibility(state: GameState, colorMask: number, target
   return false;
 }
 
-function attentiveTilt(state: GameState, includeFront: boolean): void {
+/** Tilts when that brings a waiting slot color (and with `includeFront` a front color) into view. */
+export function attentiveTilt(state: GameState, includeFront: boolean): void {
   if (!state.level.mechanics?.tilt) return;
   let mask = 0;
   for (let i = 0; i < state.slots.length; i++) {
@@ -240,6 +252,74 @@ export function playWithStrategy(
     }
   }
   return { won: state.status === 'won', blocked: false, ticks: state.tick, endspurtTick };
+}
+
+/** True when the column's front cannon can be placed (not locked, not empty). */
+export function isTappable(state: GameState, column: number): boolean {
+  return !isColumnLocked(state, column) && state.rows[0][column] != null;
+}
+
+/**
+ * `isBlocked` for players that tilt and place every front cannon they can: looks from both tilts,
+ * and is also true when a slot is free but no column is tappable.
+ */
+export function isStuck(state: GameState): boolean {
+  if (state.status !== 'playing' || state.projectiles.length > 0) return false;
+  if (firstFreeSlot(state) >= 0 && state.rows[0].some((_, c) => isTappable(state, c))) return false;
+  let mask = 0;
+  for (const s of state.slots) {
+    if (!s) continue;
+    if (!s.active || s.landingTicks > 0 || s.color === null) return false;
+    mask |= 1 << s.color;
+  }
+  if (mask === 0) return true;
+  if (visibleColorMask(state.grid, mask, 0, state.shieldOf) !== 0) return false;
+  return !state.level.mechanics?.tilt || visibleColorMask(state.grid, mask, MAX_TILT, state.shieldOf) === 0;
+}
+
+/**
+ * Color-blind lane strategy: picks columns without looking at colors, avoids the column `avoid` and
+ * otherwise taps the leftmost tappable column. Takes `avoid` only when it is the single tappable one.
+ * Tilts when its placed cannons cannot shoot: that is no planning.
+ */
+export function laneAct(avoid: number): (state: GameState) => void {
+  return (state) => {
+    if (state.status !== 'playing' || state.tick % THINK_TICKS !== 0) return;
+    if (state.projectiles.length === 0 && state.tick % TICK_HZ === 0) attentiveTilt(state, false);
+    if (firstFreeSlot(state) < 0) return;
+    let column = state.rows[0].findIndex((_, c) => c !== avoid && isTappable(state, c));
+    if (column < 0 && isTappable(state, avoid)) column = avoid;
+    if (column >= 0) tapFront(state, column);
+  };
+}
+
+export interface ColorBlindEval {
+  /** The avoided column with the most wins (ties: leftmost). */
+  column: number;
+  wins: number;
+  runs: number;
+  /** Per avoided column: does it win on the shipped seed? */
+  shippedWins: boolean[];
+}
+
+/** Runs `laneAct` for every column as the avoided one over `seeds` consecutive deck seeds; the best column counts. */
+export function evaluateColorBlind(level: Level, seeds = EVAL_SEEDS): ColorBlindEval {
+  const shippedWins: boolean[] = [];
+  let column = 0;
+  let wins = -1;
+  for (let avoid = 0; avoid < lanesFor(level).length; avoid++) {
+    let n = 0;
+    for (let k = 0; k < seeds; k++) {
+      const won = playWithStrategy({ ...level, seed: (level.seed + k) >>> 0 }, laneAct(avoid), undefined, isStuck).won;
+      if (k === 0) shippedWins.push(won);
+      if (won) n++;
+    }
+    if (n > wins) {
+      wins = n;
+      column = avoid;
+    }
+  }
+  return { column, wins, runs: seeds, shippedWins };
 }
 
 export interface LevelEval {

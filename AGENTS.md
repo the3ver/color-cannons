@@ -23,6 +23,7 @@ src/core/balance.ts Zentrale Balancing-Konfiguration (`BALANCE`: Timings, Feuerr
 src/core/game.ts  Spielzustand + step() mit 60 Ticks/s, Eingaben tapFront/discard/useItem/setAiming, Ereignisse
 src/core/items.ts Item-Registry (`ITEMS`: id, Name, Preis, Wirkung, `world` = einzige Welt des Items, Reihenfolge `ITEM_IDS` nach Preis), `itemsOfWorld`, `Inventory`, `parseInventory`
 src/core/bot.ts   Autoplay-Bot (Tests, Proof, ?autoplay=1)
+src/core/solver.ts Vorausplanender Löser (nur Messung und Tests, nicht im Spiel)
 src/pvp/     Online-PvP: Protokoll, Raumcodes, STUN-ICE-Config, Transport-Interface + Trystero-/BroadcastChannel-Transports (`?pvpTransport=broadcast`), Session-Zustandsautomat (ohne Three.js/DOM)
 src/render/  Three.js-Ansicht (GameView), liest GameState; `framing.ts`: Kamera-Rahmung (FOV, View-Offset) als reine Funktion; `map/`: Gelände, Themen, Kamera und Ansicht der Weltkarte (`WorldMapView`)
 src/ui/      DOM-Oberfläche, Bildschirm-Layout (`layout.ts`: Handy/Tablet hoch/quer, freie Fläche für die Form), Weltkarte (`world-map-screen.ts`; `level-entries.ts`: was offen ist; `map-reveal.ts`: Ablauf des Aufdeckens), Online-PvP-UI (`pvp-ui.ts`), Fortschritt & Einstellungen (localStorage), Gesten

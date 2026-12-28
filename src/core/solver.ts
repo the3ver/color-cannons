@@ -200,9 +200,8 @@ export interface SolveResult {
   knowsHidden: boolean;
 }
 
-/** Is the level winnable without discarding and without items? */
-export function solveLevel(level: Level, maxNodes = SOLVER_MAX_NODES): SolveResult {
-  const bot = playLevel(level, { allowDiscard: false });
+/** Is the level winnable without discarding and without items? Pass `bot` when its no-discard run is already there. */
+export function solveLevel(level: Level, maxNodes = SOLVER_MAX_NODES, bot = playLevel(level, { allowDiscard: false })): SolveResult {
   if (bot.won && bot.discards === 0) return { won: true, by: 'bot', nodes: 0, knowsHidden: false };
   const found = searchSolution(level, undefined, maxNodes);
   return { won: found.won, by: 'search', nodes: found.nodes, knowsHidden: isBackRowHidden({ level }) };

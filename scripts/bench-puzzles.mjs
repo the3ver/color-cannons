@@ -18,7 +18,7 @@ try {
     measureDuration,
     passesLevelThresholds,
   } = await vite.ssrLoadModule('/src/core/eval.ts');
-  const { solveLevel } = await vite.ssrLoadModule('/src/core/solver.ts');
+  const { SOLVER_MAX_NODES, solveLevel } = await vite.ssrLoadModule('/src/core/solver.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
 
@@ -75,7 +75,7 @@ try {
 
     const blind = evaluateColorBlind(level, EVAL_SEEDS);
     const blindStr = `${Math.round((blind.wins / blind.runs) * 100)}% (Sp. ${blind.column})`;
-    const solved = solveLevel(level);
+    const solved = solveLevel(level, SOLVER_MAX_NODES, bot);
     const how = solved.by === 'bot' ? 'Bot' : `Suche, ${solved.nodes} Knoten`;
     const hidden = solved.knowsHidden ? ', kennt ?-Farben' : '';
     const solverStr = solved.won ? `ok (${how}${hidden})` : `FAIL (${how}${hidden})`;

@@ -94,6 +94,12 @@ describe('solver', () => {
     expect(searchSolution(shifted)).toEqual(result);
   });
 
+  it('marks a searched win on a level with hidden cannons as knowing their colors', () => {
+    const level = getLevel(108)!;
+    expect(level.mechanics?.hiddenBackRow).toBe(true);
+    expect(solveLevel({ ...level, seed: (level.seed + 8) >>> 0 })).toMatchObject({ won: true, by: 'search', knowsHidden: true });
+  });
+
   it('uses the bot result when the bot already wins', () => {
     expect(solveLevel(getLevel(10)!)).toEqual({ won: true, by: 'bot', nodes: 0, knowsHidden: false });
   });

@@ -1,4 +1,4 @@
-// Evaluates all shipped levels (or BENCH_LEVELS comma list) against greedy, random, attentive, and no-discard bot.
+// Evaluates all shipped levels (or BENCH_LEVELS comma list) against greedy, random, attentive, color-blind, bot, and solver.
 // Usage: node scripts/bench-puzzles.mjs
 import { createServer } from 'vite';
 
@@ -13,24 +13,29 @@ try {
     durationLimitSeconds,
     durationStatus,
     evaluateBonusLevel,
+    evaluateColorBlind,
     evaluateLevel,
     measureDuration,
     passesLevelThresholds,
   } = await vite.ssrLoadModule('/src/core/eval.ts');
+  const { solveLevel } = await vite.ssrLoadModule('/src/core/solver.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');
 
   const tStart = performance.now();
   console.log(
-    '| # | Name | Art | Muster | Würfel | Farben | Verdeckt | Gierig (Win/Block) | Zufall (Win/Block) | Aufmerksam (Win/Block) | Bot (0 Verw.) | Dauer aufmerksam (Grenze) | Check |',
+    '| # | Name | Art | Muster | Würfel | Farben | Verdeckt | Gierig (Win/Block) | Zufall (Win/Block) | Aufmerksam (Win/Block) | Farbblind (gemiedene Spalte) | Löser (0 Verw.) | Bot (0 Verw.) | Dauer aufmerksam (Grenze) | Check |',
   );
-  console.log('|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|');
+  console.log('|---:|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|---|---|');
 
   let failures = 0;
   let puzzleCount = 0;
   let funCount = 0;
   let bonusCount = 0;
   let durationRed = 0;
+  let solverWins = 0;
+  let blindSeedWins = 0;
+  let blindColumn0Wins = 0;
 
   for (const spec of LEVEL_SPECS) {
     if (filterIds && !filterIds.has(spec.id)) continue;
@@ -51,7 +56,7 @@ try {
       const ok = passesLevelThresholds(spec.kind, bot, null, bonusEv);
       if (!ok) failures++;
       console.log(
-        `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | - | - | ${bonusEv.wins}/${bonusEv.runs} (${bonusEv.avgStars.toFixed(2)}★) | ${botStr} | ${durStr} | ${ok ? 'OK' : 'FAIL'} |`,
+        `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | - | - | ${bonusEv.wins}/${bonusEv.runs} (${bonusEv.avgStars.toFixed(2)}★) | - | - | ${botStr} | ${durStr} | ${ok ? 'OK' : 'FAIL'} |`,
       );
       continue;
     }
@@ -68,17 +73,32 @@ try {
     const aWinPct = Math.round((ev.attentiveWins / ev.attentiveRuns) * 100);
     const aBlkPct = Math.round((ev.attentiveBlocked / ev.attentiveRuns) * 100);
 
-    const ok = passesLevelThresholds(spec.kind, bot, ev);
+    const blind = evaluateColorBlind(level, EVAL_SEEDS);
+    const blindStr = `${Math.round((blind.wins / blind.runs) * 100)}% (Sp. ${blind.column})`;
+    const solved = solveLevel(level);
+    const how = solved.by === 'bot' ? 'Bot' : `Suche, ${solved.nodes} Knoten`;
+    const hidden = solved.knowsHidden ? ', kennt ?-Farben' : '';
+    const solverStr = solved.won ? `ok (${how}${hidden})` : `FAIL (${how}${hidden})`;
+    if (spec.kind === 'puzzle') {
+      if (solved.won) solverWins++;
+      if (blind.shippedWins.some(Boolean)) blindSeedWins++;
+      if (blind.shippedWins[0]) blindColumn0Wins++;
+    }
+
+    const ok = passesLevelThresholds(spec.kind, bot, ev) && solved.won;
     if (!ok) failures++;
 
     console.log(
-      `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | ${gWinPct}% / ${gBlkPct}% | ${rWinPct}% / ${rBlkPct}% | ${aWinPct}% / ${aBlkPct}% | ${botStr} | ${durStr} | ${ok ? 'OK' : 'FAIL'} |`,
+      `| ${spec.id} | ${spec.name} | ${spec.kind} | ${spec.pattern} | ${level.voxels.length} | ${spec.colors} | ${buriedColors}/${spec.colors} (${Math.round(occ.overall * 100)}%) | ${gWinPct}% / ${gBlkPct}% | ${rWinPct}% / ${rBlkPct}% | ${aWinPct}% / ${aBlkPct}% | ${blindStr} | ${solverStr} | ${botStr} | ${durStr} | ${ok ? 'OK' : 'FAIL'} |`,
     );
   }
 
   const elapsed = ((performance.now() - tStart) / 1000).toFixed(1);
   console.log(
     `\nSumme: ${puzzleCount} puzzle, ${funCount} fun, ${bonusCount} bonus, ${failures} Fehler, ${durationRed} Dauer rot (${elapsed}s)`,
+  );
+  console.log(
+    `Rätsel, ausgelieferter Seed: Löser gewinnt ${solverWins}/${puzzleCount}, farbblind Spalte 0 gemieden ${blindColumn0Wins}/${puzzleCount}, beste Spalte ${blindSeedWins}/${puzzleCount}`,
   );
   if (failures > 0 || durationRed > 0) process.exitCode = 1;
 } finally {

@@ -448,14 +448,14 @@ function botActLaser(state: GameState): void {
 }
 
 /** Shots of this color already sitting on slots. */
-function slotShots(state: GameState, color: ColorId): number {
+export function slotShots(state: GameState, color: ColorId): number {
   let shots = 0;
   for (const s of state.slots) if (s?.color === color) shots += s.shots;
   return shots;
 }
 
 /** Visible, unreserved cubes per color for colors in `colorMask` at the current rotation. */
-function visibleCounts(state: GameState, colorMask: number): number[] {
+export function visibleCounts(state: GameState, colorMask: number): number[] {
   const eye = cameraInGrid(state.level.size, state.angle, state.tilt);
   const { grid } = state;
   const counts = [0, 0, 0, 0, 0, 0];

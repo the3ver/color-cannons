@@ -9,6 +9,7 @@ import {
   PUZZLE_MIN_ATTENTIVE_WIN_RATE,
   PUZZLE_MIN_BLOCK_RATE,
 } from '../src/core/eval';
+import { solveLevel } from '../src/core/solver';
 import { LEVEL_COUNT } from '../src/core/types';
 import { getLevel, LEVEL_SPECS } from '../src/levels';
 
@@ -76,6 +77,7 @@ export function definePuzzleLevelSuite(title: string, specs: readonly ShippedSpe
           }
           const ev = evaluateLevel(level, EVAL_SEEDS);
           if (spec.kind === 'puzzle') {
+            expect(solveLevel(level).won, `L${spec.id} winnable without discards and items`).toBe(true);
             expect(ev.greedyBlocked / ev.greedyRuns, `L${spec.id} greedy block rate`).toBeGreaterThanOrEqual(PUZZLE_MIN_BLOCK_RATE);
             expect(ev.randomBlocked / ev.randomRuns, `L${spec.id} random block rate`).toBeGreaterThanOrEqual(PUZZLE_MIN_BLOCK_RATE);
             expect(ev.attentiveWins / ev.attentiveRuns, `L${spec.id} attentive win rate`).toBeGreaterThanOrEqual(

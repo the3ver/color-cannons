@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { durationLimitSeconds, durationStatus, measureDuration } from '../src/core/eval';
+import { measureDuration } from '../src/core/duration';
+import { durationLimitSeconds, durationStatus } from '../src/core/eval';
 import { getLevel } from '../src/levels';
 import { WORLDS } from '../src/levels/worlds';
 

@@ -15,9 +15,9 @@ try {
     evaluateBonusLevel,
     evaluateColorBlind,
     evaluateLevel,
-    measureDuration,
     passesLevelThresholds,
   } = await vite.ssrLoadModule('/src/core/eval.ts');
+  const { measureDuration } = await vite.ssrLoadModule('/src/core/duration.ts');
   const { SOLVER_MAX_NODES, solveLevel } = await vite.ssrLoadModule('/src/core/solver.ts');
   const { getLevel, LEVEL_SPECS } = await vite.ssrLoadModule('/src/levels/index.ts');
   const { measureOcclusion } = await vite.ssrLoadModule('/src/levels/occlusion.ts');

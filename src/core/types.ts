@@ -62,10 +62,8 @@ export interface PlanningDeckSpec {
   share: number;
   /** Farthest a pulled cannon moves forward, in deck places (>= 1). */
   reach: number;
-  /** Number (0..6) of the most deeply buried cannons placed as opening traps (4 lanes). */
+  /** Number (0..6) of the most deeply buried cannons placed as opening traps (`openingPlaces`). */
   open: number;
-  /** A softer level: the rule-of-thumb player may win more often (limits in eval.ts). Measurement only. */
-  gentle?: boolean;
 }
 
 /** Kinds of marked cubes with an effect when destroyed (registry: src/core/cell-marks.ts). */

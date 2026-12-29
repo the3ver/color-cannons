@@ -105,10 +105,6 @@ export const BALANCE = {
     largeMaxUnits: 20,
     /** Share of exposed-color cannons dealt before initially hidden colors enter the queue. */
     hiddenColorLead: 0.65,
-    /** Max deeper-shell trap cannons placed at the front of stage 0 in puzzle levels. */
-    puzzleStageTraps: 4,
-    /** Active-shell cannons interleaved with the leading traps of stage 0. */
-    puzzleStageLeadActive: 6,
   },
 
   /** Shop prices, item effects, and in-level rocket drop rate. */

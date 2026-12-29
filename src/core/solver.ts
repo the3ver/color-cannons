@@ -112,8 +112,15 @@ function advance(state: GameState, minTicks: number): boolean {
   return true;
 }
 
+/**
+ * `patient` waits for a better view before it taps a cannon the visible cubes cover only partly;
+ * `eager` taps first, like a player who does not sit and watch. Patient finds wins in fewer
+ * decisions, eager gives the length of a game (`measureDuration`).
+ */
+export type SearchPace = 'patient' | 'eager';
+
 /** Moves of a decision, most promising first. */
-function rankMoves(state: GameState, waits: number): Move[] {
+function rankMoves(state: GameState, waits: number, pace: SearchPace): Move[] {
   const counts = visibleCounts(state, 0b111111);
   const covered: [number, number][] = [];
   const partial: [number, number][] = [];
@@ -133,7 +140,8 @@ function rankMoves(state: GameState, waits: number): Move[] {
   }
   const columns = (list: [number, number][]) => list.sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, c]) => c);
   const wait = waits < MAX_WAITS && state.slots.some((s) => s !== null) ? [-1] : [];
-  return [...columns(covered), ...wait, ...columns(partial), ...columns(digging)];
+  const after = pace === 'patient' ? [...wait, ...columns(partial)] : [...columns(partial), ...wait];
+  return [...columns(covered), ...after, ...columns(digging)];
 }
 
 /** Positions that play the same: cubes left, cannons on slots (any order), waiting rows, deck. */
@@ -163,9 +171,14 @@ interface Node {
 }
 
 /** Depth-first search without discards and items, at most `maxNodes` decisions. */
-export function searchSolution(level: Level, opts?: CreateGameOptions, maxNodes = SOLVER_MAX_NODES): SearchResult {
+export function searchSolution(
+  level: Level,
+  opts?: CreateGameOptions,
+  maxNodes = SOLVER_MAX_NODES,
+  pace: SearchPace = 'patient',
+): SearchResult {
   const root = createGame(level, opts);
-  const stack: Node[] = [{ state: root, moves: rankMoves(root, 0), next: 0, waits: 0, tap: -1 }];
+  const stack: Node[] = [{ state: root, moves: rankMoves(root, 0, pace), next: 0, waits: 0, tap: -1 }];
   const seen = new Set<string>();
   let nodes = 1;
   while (stack.length > 0 && nodes < maxNodes) {
@@ -188,7 +201,7 @@ export function searchSolution(level: Level, opts?: CreateGameOptions, maxNodes 
     if (seen.has(key)) continue;
     seen.add(key);
     nodes++;
-    stack.push({ state, moves: rankMoves(state, waits), next: 0, waits, tap: move });
+    stack.push({ state, moves: rankMoves(state, waits, pace), next: 0, waits, tap: move });
   }
   return { won: false, nodes, taps: [], ticks: 0 };
 }

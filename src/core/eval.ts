@@ -22,8 +22,6 @@ const THINK_TICKS = 6;
 export const EVAL_SEEDS = 10;
 /** Minimum blockade rate (0..1) on both greedy and random for a puzzle level. */
 export const PUZZLE_MIN_BLOCK_RATE = 0.7;
-/** Minimum win rate (0..1) on attentive play for a puzzle level. */
-export const PUZZLE_MIN_ATTENTIVE_WIN_RATE = 0.6;
 /** Minimum win rate (0..1) on greedy, random, and attentive for a fun level. */
 export const FUN_MIN_WIN_RATE = 0.9;
 /** Number of seeds evaluated for a bonus level. */
@@ -327,10 +325,6 @@ export const HUMAN_MAX_DELAY_TICKS = 2 * TICK_HZ;
 /** Runs of the shipped deck with different tap timing. */
 export const HUMAN_EVAL_RUNS = 20;
 
-/** Win rate range of the rule-of-thumb player on a planning deck (`Level.planningDeck`). */
-export const PLANNING_ATTENTIVE_WIN_RATE = [0, 0.3] as const;
-/** The same for a `gentle` planning deck. */
-export const PLANNING_GENTLE_ATTENTIVE_WIN_RATE = [0.5, 0.8] as const;
 /** Maximum color-blind win rate on a planning deck, whichever column is avoided. */
 export const PLANNING_MAX_BLIND_WIN_RATE = 0.3;
 
@@ -361,9 +355,11 @@ export function shippedWins(
   act: (state: GameState) => void,
   checkBlocked: (state: GameState) => boolean,
   runs = HUMAN_EVAL_RUNS,
+  /** A search may stop as soon as the wins so far already decide. */
+  decided?: (wins: number, played: number) => boolean,
 ): number {
   let wins = 0;
-  for (let k = 0; k < runs; k++) {
+  for (let k = 0; k < runs && !decided?.(wins, k); k++) {
     const rng = new Rng(((level.seed ^ 0x7a9) + k) >>> 0);
     if (playWithStrategy(level, delayedAct(act, rng), undefined, checkBlocked).won) wins++;
   }
@@ -387,8 +383,9 @@ export function evaluatePlanning(level: Level, runs = HUMAN_EVAL_RUNS): Planning
   };
 }
 
-export function passesPlanning(gentle: boolean, ev: PlanningEval): boolean {
-  const [min, max] = gentle ? PLANNING_GENTLE_ATTENTIVE_WIN_RATE : PLANNING_ATTENTIVE_WIN_RATE;
+/** `window`: allowed win rate of the rule-of-thumb player (curve: src/levels/puzzle-curve.ts). */
+export function passesPlanning(window: readonly [number, number], ev: PlanningEval): boolean {
+  const [min, max] = window;
   const rate = ev.attentiveWins / ev.runs;
   return rate >= min && rate <= max && ev.blindWins.every((w) => w / ev.runs <= PLANNING_MAX_BLIND_WIN_RATE);
 }
@@ -405,12 +402,10 @@ export interface LevelEval {
   attentiveRuns: number;
 }
 
-/**
- * Evaluates a level against greedy (over `seeds` consecutive deck seeds), random
- * (over `seeds` player seeds on the shipped `level.seed`), and attentive
- * (over `seeds` consecutive deck seeds), without discarding or items.
- */
-export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
+export type BlockadeEval = Pick<LevelEval, 'greedyWins' | 'greedyBlocked' | 'greedyRuns' | 'randomWins' | 'randomBlocked' | 'randomRuns'>;
+
+/** The greedy and random part of `evaluateLevel`. */
+export function evaluateBlockade(level: Level, seeds = EVAL_SEEDS): BlockadeEval {
   let greedyWins = 0;
   let greedyBlocked = 0;
   for (let k = 0; k < seeds; k++) {
@@ -428,6 +423,16 @@ export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
     if (res.blocked) randomBlocked++;
   }
 
+  return { greedyWins, greedyBlocked, greedyRuns: seeds, randomWins, randomBlocked, randomRuns: seeds };
+}
+
+/**
+ * Evaluates a level against greedy (over `seeds` consecutive deck seeds), random
+ * (over `seeds` player seeds on the shipped `level.seed`), and attentive
+ * (over `seeds` consecutive deck seeds), without discarding or items.
+ */
+export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
+  const blockade = evaluateBlockade(level, seeds);
   let attentiveWins = 0;
   let attentiveBlocked = 0;
   for (let k = 0; k < seeds; k++) {
@@ -437,12 +442,7 @@ export function evaluateLevel(level: Level, seeds = EVAL_SEEDS): LevelEval {
   }
 
   return {
-    greedyWins,
-    greedyBlocked,
-    greedyRuns: seeds,
-    randomWins,
-    randomBlocked,
-    randomRuns: seeds,
+    ...blockade,
     attentiveWins,
     attentiveBlocked,
     attentiveRuns: seeds,
@@ -479,18 +479,18 @@ export function passesLevelThresholds(
   bot: { won: boolean; discards: number; stars: number },
   ev: LevelEval | null,
   bonusEv: BonusEval | null = null,
-  /** For a planning deck: its own limits replace the minimum attentive win rate. */
-  planning: { gentle: boolean; ev: PlanningEval } | null = null,
+  /** Required for a puzzle level: its planning deck against the window of the curve. */
+  planning: { window: readonly [number, number]; ev: PlanningEval } | null = null,
 ): boolean {
   if (kind === 'puzzle') {
-    if (!ev) throw new Error('evaluateLevel result required for puzzle');
+    if (!ev || !planning) throw new Error('evaluateLevel and evaluatePlanning results required for puzzle');
     return (
       bot.won &&
       bot.discards === 0 &&
       bot.stars === 3 &&
       ev.greedyBlocked / ev.greedyRuns >= PUZZLE_MIN_BLOCK_RATE &&
       ev.randomBlocked / ev.randomRuns >= PUZZLE_MIN_BLOCK_RATE &&
-      (planning ? passesPlanning(planning.gentle, planning.ev) : ev.attentiveWins / ev.attentiveRuns >= PUZZLE_MIN_ATTENTIVE_WIN_RATE)
+      passesPlanning(planning.window, planning.ev)
     );
   }
   if (kind === 'fun') {

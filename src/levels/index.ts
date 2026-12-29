@@ -1,10 +1,11 @@
 import type { Level, LevelKind } from '../core/types';
 import { generateLevel, type LevelSpec } from './generator';
+import { PLANNING_DECKS } from './planning-decks';
 import { LEVEL_MECHANICS } from './schedule';
 
 type BaseSpec = Omit<LevelSpec, 'mechanics'> & { kind: LevelKind };
 
-/** Form, Muster, Größe, Seed je Level. Mechaniken stehen nur im Zeitplan (`schedule.ts`). */
+/** Form, Muster, Größe, Seed je Level. Mechaniken stehen nur im Zeitplan (`schedule.ts`), Decks in `planning-decks.ts`. */
 const BASE_SPECS: readonly BaseSpec[] = [
   // Welt 1: Blumenwiese (1–25)
   { id: 1, name: 'Zauberwürfel', kind: 'fun', shape: 'box', pattern: 'magic-cube', size: { x: 5, y: 4, z: 5 }, colors: 3, seed: 101 },
@@ -34,7 +35,6 @@ const BASE_SPECS: readonly BaseSpec[] = [
     size: { x: 17, y: 17, z: 13 },
     colors: 5,
     seed: 1010,
-    planningDeck: { seed: 1011, share: 0.9, reach: 28, open: 5, gentle: true },
   },
   {
     id: 11,
@@ -131,7 +131,6 @@ const BASE_SPECS: readonly BaseSpec[] = [
     size: { x: 24, y: 11, z: 24 },
     colors: 6,
     seed: 3334,
-    planningDeck: { seed: 4000, share: 0.6, reach: 16, open: 4 },
   },
   { id: 34, name: 'Wüstenkaktus', kind: 'fun', shape: 'cactus', pattern: 'motif', size: { x: 21, y: 21, z: 21 }, colors: 6, seed: 3434 },
   {
@@ -261,7 +260,6 @@ const BASE_SPECS: readonly BaseSpec[] = [
     size: { x: 24, y: 24, z: 24 },
     colors: 6,
     seed: 6262,
-    planningDeck: { seed: 9000, share: 0.3, reach: 8, open: 6 },
   },
   { id: 63, name: 'Schneeeule', kind: 'fun', shape: 'snowyOwl', pattern: 'motif', size: { x: 21, y: 24, z: 18 }, colors: 6, seed: 6363 },
   {
@@ -401,7 +399,6 @@ const BASE_SPECS: readonly BaseSpec[] = [
     size: { x: 13, y: 15, z: 24 },
     colors: 6,
     seed: 9292,
-    planningDeck: { seed: 10009, share: 0.45, reach: 28, open: 6 },
   },
   { id: 93, name: 'T-Rex', kind: 'fun', shape: 'tRex', pattern: 'motif', size: { x: 14, y: 24, z: 24 }, colors: 6, seed: 9393 },
   {
@@ -586,7 +583,6 @@ const BASE_SPECS: readonly BaseSpec[] = [
     size: { x: 17, y: 18, z: 22 },
     colors: 6,
     seed: 12209,
-    planningDeck: { seed: 25001, share: 0.3, reach: 28, open: 4 },
   },
   { id: 123, name: 'Segelschiff', kind: 'fun', shape: 'sailboat', pattern: 'motif', size: { x: 24, y: 24, z: 12 }, colors: 6, seed: 12301 },
   { id: 124, name: 'Rochen', kind: 'fun', shape: 'ray', pattern: 'motif', size: { x: 24, y: 24, z: 24 }, colors: 6, seed: 12401 },
@@ -791,7 +787,8 @@ const BASE_SPECS: readonly BaseSpec[] = [
 
 export const LEVEL_SPECS: readonly (LevelSpec & { kind: LevelKind })[] = BASE_SPECS.map((s) => {
   const mechanics = LEVEL_MECHANICS[s.id];
-  return mechanics ? { ...s, mechanics } : s;
+  const planningDeck = PLANNING_DECKS[s.id];
+  return { ...s, ...(mechanics ? { mechanics } : {}), ...(planningDeck ? { planningDeck } : {}) };
 });
 
 const levelCache = new Map<number, Level>();

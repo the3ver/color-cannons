@@ -140,10 +140,25 @@ export interface ShellGuardDecision {
   reason?: string;
 }
 
+interface Segment {
+  text: string;
+  /** The operator before the segment; a line break after `&&` or `||` only continues it. */
+  op: '&&' | '||' | ';';
+}
+
 /** Splits a shell command line into top-level command segments (best-effort outside quotes). */
-function splitSegments(command: string): string[] {
-  const segments: string[] = [];
+function splitSegments(command: string): Segment[] {
+  const segments: Segment[] = [];
+  let op: Segment['op'] = ';';
   let cur = '';
+  const end = (next: Segment['op']) => {
+    const text = cur.trim();
+    cur = '';
+    if (text) segments.push({ text, op });
+    // A comment or an empty line does not end a pending `&&`.
+    if (!text || text.startsWith('#')) op = next === ';' ? op : next;
+    else op = next;
+  };
   let quote: "'" | '"' | null = null;
   for (let i = 0; i < command.length; i++) {
     const ch = command[i]!;
@@ -158,19 +173,17 @@ function splitSegments(command: string): string[] {
       continue;
     }
     if (ch === ';' || ch === '\n') {
-      if (cur.trim()) segments.push(cur.trim());
-      cur = '';
+      end(';');
       continue;
     }
     if ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|')) {
-      if (cur.trim()) segments.push(cur.trim());
-      cur = '';
+      end(ch === '&' ? '&&' : '||');
       i++;
       continue;
     }
     cur += ch;
   }
-  if (cur.trim()) segments.push(cur.trim());
+  end(';');
   return segments;
 }
 
@@ -197,7 +210,7 @@ export function checkShellCommand(command: string): ShellGuardDecision {
 
   let needsCommitCheck = false;
 
-  for (const seg of splitSegments(command)) {
+  for (const { text: seg } of splitSegments(command)) {
     const git = parseGitSubcommand(seg);
     if (!git) continue;
     const { subcmd, rest } = git;
@@ -263,7 +276,16 @@ function shellWords(segment: string, home: string): { words: ShellWord[]; meta: 
   return { words, meta };
 }
 
+/** After these a `cd` may run later, never or repeatedly. */
+const COMPOUND_WORDS = new Set(['if', 'then', 'elif', 'else', 'for', 'while', 'until', 'do', 'case', 'function']);
+
 const GIT_ENV_RE = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR)(?:=|$)/;
+
+/** Where `chdir(path)` from `base` really ends up: symlinks count before `..`. */
+function physicalDir(path: string, base: string): string | null {
+  const realBase = realPath(base);
+  return realBase && realPath(path, realBase);
+}
 
 /**
  * The directory of every `git commit` in `command`, following `cd` and `git -C` from `cwd`.
@@ -273,10 +295,16 @@ export function commitDirs(command: string, cwd: string, home: string): (string 
   const dirs: (string | null)[] = [];
   let dir: string | null = cwd;
   let redirected = false; // GIT_DIR and friends were exported
-  let heredoc = false; // later lines may be heredoc text, not commands
+  // A later `cd` cannot be followed: heredoc text, compound command or `set -P` came before.
+  let unsure = false;
+  let conditional = false; // `dir` is only right as long as the `&&` chain holds
 
-  for (const segment of splitSegments(command)) {
+  for (const { text: segment, op } of splitSegments(command.replace(/\\\r?\n/g, ''))) {
     if (segment.startsWith('#')) continue;
+    if (conditional && op !== '&&') {
+      dir = null;
+      conditional = false;
+    }
     const { words, meta } = shellWords(segment, home);
     let start = 0;
     while (/^[A-Za-z_]\w*=/.test(words[start]?.value ?? '')) start++;
@@ -293,17 +321,22 @@ export function commitDirs(command: string, cwd: string, home: string): (string 
           const arg: ShellWord | undefined = words[++i];
           // git chdirs for real, so symlinks count before `..`.
           if (!arg?.literal || (target === null && !isAbsolute(arg.value))) target = null;
-          else target = realPath(arg.value, target ?? cwd);
+          else target = physicalDir(arg.value, target ?? cwd);
         } else if (/^--(?:git-dir|work-tree)(?:=|$)/.test(flag)) elsewhere = true;
       }
       dirs.push(elsewhere ? null : target);
     } else if (name === 'cd') {
       const args: ShellWord[] = words.slice(start + 1);
-      while (/^(?:-L|-P|--)$/.test(args[0]?.value ?? '')) args.shift();
+      let physical = false;
+      while (/^(?:-L|-P|--)$/.test(args[0]?.value ?? '')) {
+        const flag = args.shift()!.value;
+        if (flag !== '--') physical = flag === '-P';
+      }
       const [arg] = args;
-      const known = !meta && !heredoc && args.length === 1 && arg!.literal && !arg!.value.startsWith('-');
+      const known = !meta && !unsure && op !== '||' && args.length === 1 && arg!.literal && !arg!.value.startsWith('-');
       if (!known || (dir === null && !isAbsolute(arg!.value))) dir = null;
-      else dir = resolve(dir ?? cwd, arg!.value);
+      else dir = physical ? physicalDir(arg!.value, dir ?? cwd) : resolve(dir ?? cwd, arg!.value);
+      conditional ||= op === '&&';
     } else if (words.some((w) => w.value === 'cd' || w.value === 'pushd' || w.value === 'popd')) {
       dir = null;
     } else if (name === 'source' || name === '.' || name === 'eval') {
@@ -311,7 +344,8 @@ export function commitDirs(command: string, cwd: string, home: string): (string 
     } else if (gitEnv) {
       redirected = true;
     }
-    if (segment.includes('<<')) heredoc = true;
+    const setsPhysical = name === 'set' && words.some((w) => /^-\w*P|^physical$/.test(w.value));
+    if (segment.includes('<<') || setsPhysical || COMPOUND_WORDS.has(name ?? '') || /[({]/.test(meta)) unsure = true;
   }
   return dirs;
 }

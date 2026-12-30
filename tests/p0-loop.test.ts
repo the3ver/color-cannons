@@ -219,6 +219,44 @@ describe('commit target directory', () => {
     }
   });
 
+  it('does not assume that a conditional cd ran', () => {
+    for (const command of [
+      'false && cd /clean; git commit',
+      'true || cd /clean; git commit',
+      'true || cd /clean && git commit',
+      'false && cd /clean || git commit',
+      'false && cd /clean\ngit commit',
+      'false &&\ncd /clean\ngit commit',
+      'false && \\\ncd /clean\ngit commit',
+      'false && # why\ncd /clean\ngit commit',
+      'if false\nthen\ncd /clean\nfi\ngit commit',
+      'f() {\ncd /clean\n}\ngit commit',
+      'while false\ndo\ncd /clean\ndone\ngit commit',
+      'set -P\ncd link/.. && git commit',
+    ]) {
+      expect(dirs(command), command).toEqual([null]);
+    }
+    expect(dirs('npm test && cd /wt && git add -A && git commit')).toEqual(['/wt']);
+    expect(dirs('cd /wt || exit 1\ngit commit')).toEqual(['/wt']);
+    expect(dirs('cd /wt &&\ngit commit')).toEqual(['/wt']);
+  });
+
+  it('resolves cd -P and git -C physically, plain cd logically', () => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'cc-cd-')));
+    mkdirSync(join(tmp, 'wt/sub'), { recursive: true });
+    mkdirSync(join(tmp, 'clean'));
+    const clean = join(tmp, 'clean');
+    const link = join(clean, 'link');
+    symlinkSync(join(tmp, 'wt/sub'), link);
+    const wt = [join(tmp, 'wt')];
+    expect(dirs('cd -P link/.. && git commit', clean)).toEqual(wt);
+    expect(dirs('cd -P link && cd .. && git commit', clean)).toEqual(wt);
+    expect(dirs('cd link && git -C .. commit', clean)).toEqual(wt);
+    expect(dirs('git -C .. commit', link)).toEqual(wt);
+    expect(dirs('cd link/.. && git commit', clean)).toEqual([clean]);
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
   it('flags a commit behind quoted global flags', () => {
     expect(checkShellCommand('git -C "/my wt" commit -m x')).toEqual({ action: 'check-commit' });
     expect(checkShellCommand('git -c user.name="A B" commit -m x')).toEqual({ action: 'check-commit' });

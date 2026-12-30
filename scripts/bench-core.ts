@@ -1,7 +1,7 @@
 // Core timing for `npm run bench`: bot plays a level headless (no Three.js) and reports
 // CPU time per simulated tick, per hit (botAct + step / cubes destroyed) and per findTarget call.
 import { botAct, newBotMemory } from '../src/core/bot';
-import { createGame, findTarget, LANES, step, type GameState } from '../src/core/game';
+import { createGame, findTarget, step, type GameState } from '../src/core/game';
 import type { ColorId } from '../src/core/types';
 import { LEVELS } from '../src/levels';
 
@@ -20,7 +20,7 @@ function timeFindTarget(states: GameState[]): number {
   const t0 = performance.now();
   for (let rep = 0; rep < 3; rep++)
     for (const s of states)
-      for (let slot = 0; slot < LANES.length; slot++) {
+      for (let slot = 0; slot < s.lanes.length; slot++) {
         for (let c = 0; c < s.remaining.length; c++) {
           if (s.remaining[c] === 0) continue;
           findTarget(s, slot, c as ColorId);

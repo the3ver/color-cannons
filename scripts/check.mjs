@@ -103,6 +103,11 @@ function writeCache(cwd, mode, fingerprint, tests) {
 export function runCheck({ cwd = process.cwd(), full = false, useCache = true } = {}) {
   const t0 = performance.now();
   const mode = full ? 'full' : 'fast';
+  // Fresh worktrees have none; say so instead of failing with "exited with code null".
+  if (!existsSync(join(cwd, 'node_modules/.bin/biome'))) {
+    const output = `node_modules is missing in ${cwd}: run "npm ci" there or symlink node_modules (docs/arbeitsablauf.md).`;
+    return { ok: false, cached: false, output };
+  }
   const fingerprint = useCache ? computeFingerprint(cwd) : null;
 
   if (useCache) {

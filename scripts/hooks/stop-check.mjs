@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCheck } from '../check.mjs';
-import { hasRelevantCodeChanges } from './guard-lib.ts';
+import { checkoutOf, hasRelevantCodeChanges } from './guard-lib.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -45,18 +45,22 @@ if (
   allowStop(isAgy);
 }
 
+// Check the checkout the session works in. Outside this repo (or unknown): the one of this hook.
+const session = typeof payload.cwd === 'string' ? checkoutOf(payload.cwd) : null;
+const root = session && session.repo === checkoutOf(REPO_ROOT)?.repo ? session.top : REPO_ROOT;
+
 // Skip check when no code/test/config files were modified in the working tree.
-const status = spawnSync('git', ['status', '--porcelain=v1', '-uall'], { cwd: REPO_ROOT, encoding: 'utf8' });
+const status = spawnSync('git', ['status', '--porcelain=v1', '-uall'], { cwd: root, encoding: 'utf8' });
 if (status.status !== 0 || !hasRelevantCodeChanges(status.stdout)) {
   allowStop(isAgy);
 }
 
-const res = runCheck({ cwd: REPO_ROOT, full: false, useCache: true });
+const res = runCheck({ cwd: root, full: false, useCache: true });
 if (res.ok) {
   allowStop(isAgy);
 }
 
-const reason = `Fast check failed (tsc + test:fast):\n${res.output}`;
+const reason = `Fast check failed (tsc + test:fast) in ${root}:\n${res.output}`;
 if (isAgy) {
   console.log(JSON.stringify({ decision: 'continue', reason }));
 } else {

@@ -4,7 +4,9 @@ Technische Regeln für Worktrees, Pull Requests, Releases, Level-Änderungen und
 
 ## Worktree
 
-Jeder Git-Worktree braucht ein eigenes `node_modules`-Verzeichnis. Fehlt es, schlägt der Pre-Commit-Check (`scripts/hooks/pre-tool-guard.mjs`) fehl und blockiert `git commit`. Richte `node_modules` per `npm ci` oder als Symlink ein. Führe `npm ci` nie in einem Worktree aus, dessen `node_modules` ein Symlink ist, weil `npm ci` sonst das Zielverzeichnis im Haupt-Checkout leert.
+Jeder Git-Worktree braucht ein eigenes `node_modules`-Verzeichnis. Fehlt es, schlagen der Pre-Commit-Check (`scripts/hooks/pre-tool-guard.mjs`) und der Stop-Hook (`stop-check.mjs`) fehl. Richte `node_modules` per `npm ci` oder als Symlink ein. Führe `npm ci` nie in einem Worktree aus, dessen `node_modules` ein Symlink ist, weil `npm ci` sonst das Zielverzeichnis im Haupt-Checkout leert.
+
+Beide prüfen den Checkout, in dem die Session arbeitet (`cwd`), der Commit-Check auch das Ziel von `cd <pfad> && git commit` und `git -C <pfad> commit`. Lässt sich das Ziel nicht bestimmen (Variable, Subshell, Ordner entsteht erst im selben Befehl), blockt er: Schreib dann `git -C <absoluter Pfad> commit` als eigenen Befehl.
 
 ## Pull Request und Merge
 

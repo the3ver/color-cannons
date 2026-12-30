@@ -12,6 +12,8 @@ import { createServer } from 'vite';
 
 /** Hand-checked on the phone (#177): never searched again. */
 const FIXED = [10, 33, 62, 92, 122];
+/** Decks from a wider search than this one (#175): tried first, so that a rerun does not lose them. */
+const FOUND_WIDER = [41];
 const OUTPUT = 'src/levels/planning-decks.ts';
 const MAX_JOBS = 10;
 /** The farther a cannon may move forward, the harder the level: the strongest lever. */
@@ -185,7 +187,7 @@ if (process.send) {
       await m.vite.close();
       process.exit(0);
     }
-    process.send(searchLevel(m, job.id, job.budget, job.keep));
+    process.send(searchLevel(m, job.id, job.budget, job.keep || FOUND_WIDER.includes(job.id)));
   });
   process.send({ ready: true });
 } else {

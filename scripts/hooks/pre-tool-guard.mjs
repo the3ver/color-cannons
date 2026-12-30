@@ -44,7 +44,9 @@ const args = isAgy ? (payload.toolCall.args ?? {}) : (payload.tool_input ?? {});
 
 if (toolName === 'Read' || toolName === 'read_file') {
   const filePath = args.file_path ?? args.Path ?? args.path ?? '';
-  const reason = checkReadPath(filePath, REPO_ROOT);
+  // Claude Code and Antigravity both send the session's working directory as `cwd`.
+  const cwd = typeof payload.cwd === 'string' ? payload.cwd : undefined;
+  const reason = checkReadPath(filePath, REPO_ROOT, cwd);
   if (reason) respond(isAgy, false, reason);
   respond(isAgy, true);
 }

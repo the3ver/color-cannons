@@ -1,21 +1,48 @@
 // Pure guard logic for Claude Code (.claude/settings.json) and Antigravity (.agents/hooks.json).
 // Erasable TypeScript only: Node loads this file directly, Vitest tests it.
-import { isAbsolute, relative, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 const BLOCKED_DIRS = ['node_modules', 'dist', 'proof', '.claude/worktrees', 'android/app/build'];
 
 const PROOF_IMAGE_RE = /\.(?:png|jpe?g|webp|gif)$/i;
 
+/** Path of `path` below `dir` with forward slashes, or `null` if it is `dir` itself or outside. */
+function below(dir: string, path: string): string | null {
+  const rel = relative(dir, path).replace(/\\/g, '/');
+  return !rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel) ? null : rel;
+}
+
+/**
+ * The worktree under `<mainRoot>/.claude/worktrees` that contains `dir`, or `null`.
+ * A worktree has a `.git` entry; the outermost one wins, so nested repos do not count.
+ */
+function worktreeOf(mainRoot: string, dir: string): string | null {
+  const worktrees = join(mainRoot, '.claude/worktrees');
+  let found: string | null = null;
+  for (let d = dir; below(worktrees, d); d = dirname(d)) {
+    if (existsSync(join(d, '.git'))) found = d;
+  }
+  return found;
+}
+
 /**
  * Returns a human-readable deny reason if reading `filePath` is blocked by Read-Guards,
- * or `null` if allowed.
+ * or `null` if allowed. `repoRoot` is the checkout of the hook script, `sessionCwd` the
+ * working directory from the hook payload. Inside its own worktree (the one of `repoRoot`
+ * or of `sessionCwd`) the rules apply relative to that worktree, everywhere else relative
+ * to the main checkout.
  */
-export function checkReadPath(filePath: string, repoRoot: string = process.cwd()): string | null {
+export function checkReadPath(filePath: string, repoRoot: string = process.cwd(), sessionCwd?: string): string | null {
   if (!filePath) return null;
-  const rel = relative(resolve(repoRoot), resolve(repoRoot, filePath)).replace(/\\/g, '/');
-  if (!rel || rel === '..' || rel.startsWith('../') || isAbsolute(rel)) {
-    return null;
-  }
+  const repo = resolve(repoRoot);
+  const mainRoot = repo.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '');
+  const cwd = sessionCwd ? resolve(sessionCwd) : repo;
+  const target = resolve(cwd, filePath);
+  const ownWorktrees = [repo === mainRoot ? null : repo, worktreeOf(mainRoot, cwd)];
+  const own = ownWorktrees.find((root) => root !== null && below(root, target) !== null);
+  const rel = below(own ?? mainRoot, target);
+  if (rel === null) return null;
 
   for (const dir of BLOCKED_DIRS) {
     const re = new RegExp(`(?:^|/)${dir.replace(/\./g, '\\.')}(?:/|$)`);

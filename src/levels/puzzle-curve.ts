@@ -47,7 +47,6 @@ export function curveWindow(levelId: number): readonly [number, number] {
  */
 export const CURVE_DEVIATIONS: Readonly<Record<number, number>> = {
   36: 20, // leichter
-  41: 0, // leichter
   56: 17, // leichter
   105: 20, // leichter
   115: 20, // leichter
@@ -64,4 +63,4 @@ export function shippedWindow(levelId: number): readonly [number, number] {
  * Issue #175 asks that no world from 2 on is easier on average than the one before; world 5
  * misses that (most of the easier levels and the deviations sit there). `tests/puzzle-curve.test.ts` names them.
  */
-export const WORLD_WINS: readonly number[] = [223, 104, 100, 67, 149, 93];
+export const WORLD_WINS: readonly number[] = [223, 117, 100, 67, 149, 93];

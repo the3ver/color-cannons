@@ -37,7 +37,7 @@ describe('puzzle curve data', () => {
   });
 
   it('holds a known deviation to its pinned value and every other level to its window', () => {
-    expect(shippedWindow(41)).toEqual([0, 0]);
+    expect(shippedWindow(41)).toEqual([0.5, 0.8]);
     expect(shippedWindow(36)).toEqual([1, 1]);
     expect(shippedWindow(4)).toEqual([0.8, 1]);
   });

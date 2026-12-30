@@ -241,6 +241,24 @@ describe('commit target directory', () => {
     expect(dirs('cd /wt &&\ngit commit')).toEqual(['/wt']);
   });
 
+  it('reads no operators, quotes or line continuations out of comments', () => {
+    for (const command of [
+      'false && cd /clean\n# &&\ngit commit',
+      'false && cd /clean && true # &&\ngit commit',
+      "false && cd /clean # it's off\ngit commit",
+    ]) {
+      expect(dirs(command), command).toEqual([null]);
+    }
+    expect(dirs('echo # not continued \\\ncd /wt && git commit')).toEqual(['/wt']);
+    expect(dirs('cd /wt # && cd /clean\ngit commit')).toEqual(['/wt']);
+    expect(checkShellCommand("git status # it's fine\ngit reset --hard")).toMatchObject({ action: 'deny' });
+    expect(checkShellCommand('echo a\\ #b; git reset --hard')).toMatchObject({ action: 'deny' });
+    expect(checkShellCommand('echo $# a#b; git reset --hard')).toMatchObject({ action: 'deny' });
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax
+    expect(checkShellCommand('echo ${x/ #a/}; git reset --hard')).toMatchObject({ action: 'deny' });
+    expect(checkShellCommand('git push \\\n  --force')).toMatchObject({ action: 'deny' });
+  });
+
   it('resolves cd -P and git -C physically, plain cd logically', () => {
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'cc-cd-')));
     mkdirSync(join(tmp, 'wt/sub'), { recursive: true });

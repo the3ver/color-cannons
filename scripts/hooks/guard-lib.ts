@@ -151,25 +151,42 @@ function splitSegments(command: string): Segment[] {
   const segments: Segment[] = [];
   let op: Segment['op'] = ';';
   let cur = '';
+  let wordStart = true; // only here does `#` begin a comment
+  let braces = 0; // inside `${...}` it never does
   const end = (next: Segment['op']) => {
     const text = cur.trim();
     cur = '';
+    wordStart = true;
     if (text) segments.push({ text, op });
-    // A comment or an empty line does not end a pending `&&`.
-    if (!text || text.startsWith('#')) op = next === ';' ? op : next;
-    else op = next;
+    // A line break after `&&` or `||` (also with a comment between) does not end the chain.
+    if (text || next !== ';') op = next;
   };
   let quote: "'" | '"' | null = null;
   for (let i = 0; i < command.length; i++) {
     const ch = command[i]!;
+    if (ch === '\\' && quote !== "'") {
+      const next = command[++i] ?? '';
+      if (next !== '\n') {
+        cur += ch + next; // escaped: no operator, quote or comment
+        wordStart = false;
+      }
+      continue;
+    }
     if (quote) {
-      if (ch === quote && command[i - 1] !== '\\') quote = null;
+      if (ch === quote) quote = null;
       cur += ch;
+      continue;
+    }
+    if (ch === '$' && command[i + 1] === '{') braces++;
+    else if (ch === '}' && braces) braces--;
+    if (ch === '#' && wordStart && !braces) {
+      while (i + 1 < command.length && command[i + 1] !== '\n') i++;
       continue;
     }
     if (ch === "'" || ch === '"') {
       quote = ch;
       cur += ch;
+      wordStart = false;
       continue;
     }
     if (ch === ';' || ch === '\n') {
@@ -182,6 +199,7 @@ function splitSegments(command: string): Segment[] {
       continue;
     }
     cur += ch;
+    wordStart = /[\s&|()<>]/.test(ch);
   }
   end(';');
   return segments;
@@ -299,8 +317,7 @@ export function commitDirs(command: string, cwd: string, home: string): (string 
   let unsure = false;
   let conditional = false; // `dir` is only right as long as the `&&` chain holds
 
-  for (const { text: segment, op } of splitSegments(command.replace(/\\\r?\n/g, ''))) {
-    if (segment.startsWith('#')) continue;
+  for (const { text: segment, op } of splitSegments(command)) {
     if (conditional && op !== '&&') {
       dir = null;
       conditional = false;

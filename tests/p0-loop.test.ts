@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error ESM script without .d.ts
 import { bumpVersionInDir, computeVersionCode, parseSemver, resolveNextVersion } from '../scripts/bump-version.mjs';
 // @ts-expect-error ESM script without .d.ts
@@ -63,6 +64,102 @@ describe('guard-lib', () => {
     expect(hasRelevantCodeChanges(' M src/core/game.ts\n')).toBe(true);
     expect(hasRelevantCodeChanges('?? tests/new.test.ts\n')).toBe(true);
     expect(hasRelevantCodeChanges(' M scripts/check.mjs\n')).toBe(true);
+  });
+});
+
+describe('read guard in worktrees', () => {
+  let main = '';
+  let x = '';
+  let x2 = '';
+
+  // A main checkout with the hook scripts and two worktrees whose names share a prefix.
+  beforeAll(() => {
+    main = realpathSync(mkdtempSync(join(tmpdir(), 'cc-guard-')));
+    x = join(main, '.claude/worktrees/x');
+    x2 = join(main, '.claude/worktrees/x-2');
+    cpSync('scripts/hooks', join(main, 'scripts/hooks'), { recursive: true });
+    cpSync('scripts/check.mjs', join(main, 'scripts/check.mjs'));
+    writeFileSync(join(main, 'package.json'), '{ "type": "module" }\n');
+    mkdirSync(join(main, '.git'));
+    for (const wt of [x, x2]) {
+      mkdirSync(join(wt, 'src/core'), { recursive: true });
+      writeFileSync(join(wt, '.git'), 'gitdir: elsewhere\n');
+    }
+    mkdirSync(join(main, '.claude/worktrees/leftover/src'), { recursive: true });
+  });
+  afterAll(() => rmSync(main, { recursive: true, force: true }));
+
+  const own = (file: string, cwd = x) => checkReadPath(file, main, cwd);
+
+  it('allows a session in a worktree to read the files of that worktree', () => {
+    expect(own(join(x, 'src/core/game.ts'))).toBeNull();
+    expect(own(join(x, 'proof/1-level-list.png'))).toBeNull();
+    expect(own(join(x, 'src/core/game.ts'), join(x, 'src/core'))).toBeNull();
+    expect(own('src/core/game.ts')).toBeNull();
+    expect(own('game.ts', join(x, 'src/core'))).toBeNull();
+    expect(own('../core/game.ts', join(x, 'src/core'))).toBeNull();
+  });
+
+  it('keeps the noise and secret rules inside the own worktree', () => {
+    for (const file of [
+      'node_modules/three/package.json',
+      'dist/index.js',
+      'proof/trace.log',
+      'android/app/build/out.apk',
+      '.env',
+      '.env.local',
+      'certs/server.pem',
+      'secrets/signing.key',
+      '.claude/worktrees/y/a.ts',
+    ]) {
+      expect(own(join(x, file)), file).not.toBeNull();
+      expect(own(file), file).not.toBeNull();
+    }
+    // relative path resolved against the session directory
+    expect(own('three/package.json', join(x, 'node_modules'))).toMatch(/node_modules/);
+  });
+
+  it('keeps foreign worktrees blocked, also with similar names and ".."', () => {
+    expect(own(join(x2, 'src/a.ts'))).toMatch(/worktrees/);
+    expect(own(join(x, 'src/a.ts'), x2)).toMatch(/worktrees/);
+    expect(own(`${x}/../x-2/src/a.ts`)).toMatch(/worktrees/);
+    expect(own('../x-2/src/a.ts')).toMatch(/worktrees/);
+    expect(own(join(x, 'src/a.ts'), `${x}/../x-2`)).toMatch(/worktrees/);
+    expect(own(join(x, 'src/a.ts'), join(main, '.claude/worktrees'))).toMatch(/worktrees/);
+  });
+
+  it('keeps worktrees blocked from the main checkout and from folders that are no worktree', () => {
+    const file = join(x, 'src/a.ts');
+    expect(checkReadPath(file, main)).toMatch(/worktrees/);
+    expect(own(file, main)).toMatch(/worktrees/);
+    expect(own(file, join(main, 'src'))).toMatch(/worktrees/);
+    expect(own(file, '/elsewhere')).toMatch(/worktrees/);
+    const leftover = join(main, '.claude/worktrees/leftover');
+    expect(own(join(leftover, 'src/a.ts'), leftover)).toMatch(/worktrees/);
+  });
+
+  it('applies the rules of the main checkout to a session started inside a worktree', () => {
+    expect(checkReadPath(join(x, 'src/a.ts'), x, main)).toBeNull();
+    expect(checkReadPath(join(x2, 'src/a.ts'), x, x)).toMatch(/worktrees/);
+    expect(checkReadPath('../x-2/.env', x, x)).not.toBeNull();
+    expect(checkReadPath(join(main, '.env'), x, x)).toMatch(/\.env/);
+    expect(checkReadPath(join(main, 'src/a.ts'), x, x)).toBeNull();
+  });
+
+  it('passes the cwd of the hook payload to the read guard (Claude Code and Antigravity)', () => {
+    const run = (payload: object) =>
+      spawnSync('node', [join(main, 'scripts/hooks/pre-tool-guard.mjs')], { input: JSON.stringify(payload), encoding: 'utf8' });
+    const claude = (file: string, cwd: unknown) => run({ tool_name: 'Read', tool_input: { file_path: file }, cwd }).status;
+    expect(claude(join(x, 'src/a.ts'), x)).toBe(0);
+    expect(claude(join(x2, 'src/a.ts'), x)).toBe(2);
+    expect(claude(join(x, '.env'), x)).toBe(2);
+    expect(claude(join(x, 'node_modules/a.js'), x)).toBe(2);
+    expect(claude(join(x, 'src/a.ts'), main)).toBe(2);
+    expect(claude(join(main, '.env'), 42)).toBe(2);
+
+    const agy = (file: string) => run({ toolCall: { name: 'read_file', args: { Path: file } }, cwd: x }).stdout;
+    expect(JSON.parse(agy(join(x, 'src/a.ts')))).toEqual({ decision: 'allow' });
+    expect(JSON.parse(agy(join(x2, 'src/a.ts')))).toMatchObject({ decision: 'deny' });
   });
 });
 

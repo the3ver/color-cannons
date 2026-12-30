@@ -140,9 +140,8 @@ describe('shipped LEVELS', () => {
     }
   });
 
-  it('matches pinned voxel position+color hashes for all shipped levels', () => {
-    const hashes = LEVELS.map((level) => `${level.id}:${hashLevel(level)}`);
-    expect(hashes).toEqual([
+  describe('matches pinned voxel position+color hashes', () => {
+    const PINNED_LEVEL_HASHES: readonly string[] = [
       '1:e2a5e33aa5e4af9b',
       '2:f7969781485aaa07',
       '3:90b420aa95062369',
@@ -293,7 +292,30 @@ describe('shipped LEVELS', () => {
       '148:96d67cca0d8b018b',
       '149:0e6c98f5628a388d',
       '150:b06d5b6d63c0ea6f',
-    ]);
+    ];
+
+    for (const world of WORLDS) {
+      it(`world ${world.id} (${world.start}..${world.end})`, () => {
+        const hashes: string[] = [];
+        for (let id = world.start; id <= world.end; id++) {
+          hashes.push(`${id}:${hashLevel(getLevel(id)!)}`);
+        }
+        expect(hashes).toEqual(PINNED_LEVEL_HASHES.slice(world.start - 1, world.end));
+      });
+    }
+
+    it('matches pinned voxel position+color hashes for all shipped levels', () => {
+      const expectedIds = Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1);
+      expect(PINNED_LEVEL_HASHES).toHaveLength(LEVEL_COUNT);
+      expect(PINNED_LEVEL_HASHES.map((entry) => Number(entry.split(':')[0]))).toEqual(expectedIds);
+      const coveredIds: number[] = [];
+      for (const world of WORLDS) {
+        for (let id = world.start; id <= world.end; id++) {
+          coveredIds.push(id);
+        }
+      }
+      expect(coveredIds).toEqual(expectedIds);
+    });
   });
 
   it('caches lazy level lookups via getLevel and LEVELS', () => {

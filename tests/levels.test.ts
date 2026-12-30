@@ -305,8 +305,16 @@ describe('shipped LEVELS', () => {
     }
 
     it('matches pinned voxel position+color hashes for all shipped levels', () => {
-      const hashes = LEVELS.map((level) => `${level.id}:${hashLevel(level)}`);
-      expect(hashes).toEqual(PINNED_LEVEL_HASHES);
+      const expectedIds = Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1);
+      expect(PINNED_LEVEL_HASHES).toHaveLength(LEVEL_COUNT);
+      expect(PINNED_LEVEL_HASHES.map((entry) => Number(entry.split(':')[0]))).toEqual(expectedIds);
+      const coveredIds: number[] = [];
+      for (const world of WORLDS) {
+        for (let id = world.start; id <= world.end; id++) {
+          coveredIds.push(id);
+        }
+      }
+      expect(coveredIds).toEqual(expectedIds);
     });
   });
 

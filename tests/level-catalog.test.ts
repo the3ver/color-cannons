@@ -9,7 +9,7 @@ import { LEVELS } from '../src/levels';
 import { PVP_PROTOCOL_VERSION } from '../src/pvp/protocol';
 
 /** Change both together: raise PVP_PROTOCOL_VERSION, then take the new hash from the failure message. */
-const PINNED = { protocol: 8, catalog: 'e000ee04b45a1882' };
+const PINNED = { protocol: 9, catalog: '7885996b8b8cf836' };
 
 function catalogHash(): string {
   const hash = createHash('sha256');

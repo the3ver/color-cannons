@@ -29,7 +29,7 @@ export const PLANNING_DECKS: Readonly<Record<number, PlanningDeckSpec>> = {
   36: { seed: 36160, share: 0.85, reach: 32, open: 2 },
   37: { seed: 37010, share: 0.5, reach: 8, open: 4 },
   38: { seed: 38092, share: 0.3, reach: 40, open: 6 },
-  41: { seed: 41000, share: 0.95, reach: 32, open: 5 },
+  41: { seed: 346148007, share: 0.97, reach: 40, open: 6 },
   42: { seed: 42013, share: 0.05, reach: 4, open: 6 },
   43: { seed: 43012, share: 0.75, reach: 64, open: 4 },
   45: { seed: 45023, share: 0.9, reach: 16, open: 2 },
